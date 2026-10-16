@@ -1,7 +1,7 @@
 # 源代码和配置文件
 .babelrc
 .browserslistrc
-.eslintrc.js
+.eslintrc.cjs
 webpack.config.js
 vite.config.js
 

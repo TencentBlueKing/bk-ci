@@ -136,6 +136,12 @@ importers:
       '@webpack-cli/serve':
         specifier: ^1.7.0
         version: 1.7.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+      babel-helper-vue-jsx-merge-props:
+        specifier: ^2.0.3
+        version: 2.0.3
+      babel-plugin-transform-vue-jsx:
+        specifier: ^4.0.1
+        version: 4.0.1(babel-helper-vue-jsx-merge-props@2.0.3)
       chalk:
         specifier: ^4.0.0
         version: 4.1.2
@@ -148,6 +154,9 @@ importers:
       cross-env:
         specifier: ^7.0.3
         version: 7.0.3
+      css-minimizer-webpack-plugin:
+        specifier: ^4.2.2
+        version: 4.2.2(webpack@5.76.3(webpack-cli@6.0.1))
       del:
         specifier: 6.1.1
         version: 6.1.1
@@ -157,6 +166,9 @@ importers:
       eslint-config-standard:
         specifier: ^16.0.3
         version: 16.0.3(eslint-plugin-import@2.32.0(@typescript-eslint/parser@1.13.0(eslint@7.32.0))(eslint@7.32.0))(eslint-plugin-node@11.1.0(eslint@7.32.0))(eslint-plugin-promise@6.6.0(eslint@7.32.0))(eslint@7.32.0)
+      eslint-friendly-formatter:
+        specifier: ~4.0.1
+        version: 4.0.1
       eslint-plugin-import:
         specifier: ^2.25.3
         version: 2.32.0(@typescript-eslint/parser@1.13.0(eslint@7.32.0))(eslint@7.32.0)
@@ -202,6 +214,9 @@ importers:
       lint-staged:
         specifier: ^10.2.11
         version: 10.5.4
+      mini-css-extract-plugin:
+        specifier: ^2.9.0
+        version: 2.10.0(webpack@5.76.3(webpack-cli@6.0.1))
       node-fetch:
         specifier: ^2.6.0
         version: 2.7.0(encoding@0.1.13)
@@ -468,9 +483,6 @@ importers:
       eslint:
         specifier: ^7.3.1
         version: 7.32.0
-      eslint-friendly-formatter:
-        specifier: ~4.0.1
-        version: 4.0.1
       eslint-import-resolver-node:
         specifier: ^0.3.9
         version: 0.3.9
@@ -528,9 +540,6 @@ importers:
       codemirror:
         specifier: 5.61.0
         version: 5.61.0
-      core-js:
-        specifier: 3.10.0
-        version: 3.10.0
       dayjs:
         specifier: ^1.11.2
         version: 1.11.19
@@ -622,9 +631,6 @@ importers:
       eslint:
         specifier: ^7.3.1
         version: 7.32.0
-      eslint-friendly-formatter:
-        specifier: ~4.0.1
-        version: 4.0.1
       eslint-import-resolver-node:
         specifier: ^0.3.9
         version: 0.3.9
@@ -746,9 +752,6 @@ importers:
       eslint:
         specifier: ^7.3.1
         version: 7.32.0
-      eslint-friendly-formatter:
-        specifier: ~4.0.1
-        version: 4.0.1
       eslint-import-resolver-node:
         specifier: ^0.3.9
         version: 0.3.9
@@ -897,9 +900,6 @@ importers:
       eslint:
         specifier: ^7.3.1
         version: 7.32.0
-      eslint-friendly-formatter:
-        specifier: ~4.0.1
-        version: 4.0.1
       eslint-import-resolver-node:
         specifier: ^0.3.9
         version: 0.3.9
@@ -1408,9 +1408,6 @@ importers:
       eslint:
         specifier: ^7.3.1
         version: 7.32.0
-      eslint-friendly-formatter:
-        specifier: ~4.0.1
-        version: 4.0.1
       eslint-import-resolver-node:
         specifier: ^0.3.9
         version: 0.3.9
@@ -1746,9 +1743,6 @@ importers:
       eslint:
         specifier: ^7.3.1
         version: 7.32.0
-      eslint-friendly-formatter:
-        specifier: ~4.0.1
-        version: 4.0.1
       eslint-import-resolver-node:
         specifier: ^0.3.9
         version: 0.3.9
@@ -1994,9 +1988,6 @@ importers:
       eslint:
         specifier: ^7.3.1
         version: 7.32.0
-      eslint-friendly-formatter:
-        specifier: ~4.0.1
-        version: 4.0.1
       eslint-import-resolver-node:
         specifier: ^0.3.9
         version: 0.3.9
@@ -2338,9 +2329,6 @@ importers:
       eslint:
         specifier: ^7.3.1
         version: 7.32.0
-      eslint-friendly-formatter:
-        specifier: ~4.0.1
-        version: 4.0.1
       eslint-import-resolver-node:
         specifier: ^0.3.9
         version: 0.3.9
@@ -2462,9 +2450,6 @@ importers:
       eslint:
         specifier: ^7.3.1
         version: 7.32.0
-      eslint-friendly-formatter:
-        specifier: ~4.0.1
-        version: 4.0.1
       eslint-import-resolver-node:
         specifier: ^0.3.9
         version: 0.3.9
@@ -2607,9 +2592,6 @@ importers:
       eslint:
         specifier: ^7.3.1
         version: 7.32.0
-      eslint-friendly-formatter:
-        specifier: ~4.0.1
-        version: 4.0.1
       eslint-import-resolver-node:
         specifier: ^0.3.9
         version: 0.3.9
@@ -8326,10 +8308,6 @@ packages:
 
   core-js-compat@3.48.0:
     resolution: {integrity: sha512-OM4cAF3D6VtH/WkLtWvyNC56EZVXsZdU3iqaMG2B4WvYrlqU831pc4UtG5yp0sE9z8Y02wVN7PjW5Zf9Gt0f1Q==}
-
-  core-js@3.10.0:
-    resolution: {integrity: sha512-MQx/7TLgmmDVamSyfE+O+5BHvG1aUGj/gHhLn1wVtm2B5u1eVIPvh7vkfjwWKNCjrTJB8+He99IntSQ1qP+vYQ==}
-    deprecated: core-js@<3.23.3 is no longer maintained and not recommended for usage due to the number of issues. Because of the V8 engine whims, feature detection in old core-js versions could cause a slowdown up to 100x even if nothing is polyfilled. Some versions have web compatibility issues. Please, upgrade your dependencies to the actual version of core-js.
 
   core-js@3.26.0:
     resolution: {integrity: sha512-+DkDrhoR4Y0PxDz6rurahuB+I45OsEUv8E1maPTB6OuHRohMMcznBq9TMpdpDMm/hUPob/mJJS3PqgbHpMTQgw==}
@@ -24936,8 +24914,6 @@ snapshots:
   core-js-compat@3.48.0:
     dependencies:
       browserslist: 4.28.1
-
-  core-js@3.10.0: {}
 
   core-js@3.26.0: {}
 
