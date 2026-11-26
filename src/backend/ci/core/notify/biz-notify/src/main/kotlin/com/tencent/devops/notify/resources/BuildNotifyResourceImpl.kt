@@ -124,7 +124,6 @@ class BuildNotifyResourceImpl @Autowired constructor(
             textType = textType,
             message = message
         )
-        weworkService.sendTextMessage(weworkNotifyTextMessage)
-        return Result(true)
+        return Result(weworkService.sendTextMessage(weworkNotifyTextMessage))
     }
 }

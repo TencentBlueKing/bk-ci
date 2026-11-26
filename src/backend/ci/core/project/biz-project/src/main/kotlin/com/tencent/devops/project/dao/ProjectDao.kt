@@ -47,6 +47,7 @@ import com.tencent.devops.project.pojo.enums.ProjectApproveStatus
 import com.tencent.devops.project.pojo.enums.ProjectAuthSecrecyStatus
 import com.tencent.devops.project.pojo.enums.ProjectChannelCode
 import com.tencent.devops.project.pojo.enums.ProjectScopeType
+import com.tencent.devops.project.pojo.orgsync.ProjectOrgIds
 import com.tencent.devops.project.pojo.user.UserDeptDetail
 import com.tencent.devops.project.util.ProjectUtils
 import org.jooq.Condition
@@ -238,6 +239,28 @@ class ProjectDao {
                 .and(APPROVAL_STATUS.notIn(UNSUCCESSFUL_CREATE_STATUS))
                 .and(AUTH_SECRECY.eq(ProjectAuthSecrecyStatus.PUBLIC.value))
                 .limit(limit).offset(offset).fetch()
+        }
+    }
+
+    /**
+     * 巡检游标查询：按主键升序取下一批启用且未下线的项目。
+     *
+     * @param minId 上一批的最大 ID，首次传 0
+     * @param limit 本批最大条数
+     */
+    fun listPatrolProjectsByCursor(
+        dslContext: DSLContext,
+        minId: Long,
+        limit: Int
+    ): Result<TProjectRecord> {
+        return with(TProject.T_PROJECT) {
+            dslContext.selectFrom(this)
+                .where(ID.gt(minId))
+                .and(ENABLED.eq(true))
+                .and(IS_OFFLINED.eq(false))
+                .orderBy(ID.asc())
+                .limit(limit)
+                .fetch()
         }
     }
 
@@ -1164,6 +1187,39 @@ class ProjectDao {
                 .set(CENTER_ID, projectOrganizationInfo.centerId)
                 .set(CENTER_NAME, projectOrganizationInfo.centerName)
                 .where(ENGLISH_NAME.eq(englishName))
+                .execute()
+        }
+    }
+
+    /**
+     * 按四层原始组织 ID 做条件更新，同时写入 ID 与名称。
+     *
+     * 四层 ID 使用 `isNotDistinctFrom`（MySQL `<=>`）比较，对 NULL 安全——历史项目可能只有中心没有部门，
+     * 用 `=` 会导致 `NULL = NULL` 恒为 false，更新永不命中。
+     *
+     * @return 影响行数；0 表示期间项目被删除或组织已被他人修改
+     */
+    fun updateOrganizationIfOrgIds(
+        dslContext: DSLContext,
+        englishName: String,
+        originOrgIds: ProjectOrgIds,
+        projectOrganizationInfo: ProjectOrganizationInfo
+    ): Int {
+        with(TProject.T_PROJECT) {
+            return dslContext.update(this)
+                .set(BG_ID, projectOrganizationInfo.bgId)
+                .set(BG_NAME, projectOrganizationInfo.bgName)
+                .set(BUSINESS_LINE_ID, projectOrganizationInfo.businessLineId)
+                .set(BUSINESS_LINE_NAME, projectOrganizationInfo.businessLineName)
+                .set(DEPT_ID, projectOrganizationInfo.deptId)
+                .set(DEPT_NAME, projectOrganizationInfo.deptName)
+                .set(CENTER_ID, projectOrganizationInfo.centerId)
+                .set(CENTER_NAME, projectOrganizationInfo.centerName)
+                .where(ENGLISH_NAME.eq(englishName))
+                .and(BG_ID.isNotDistinctFrom(originOrgIds.bgId))
+                .and(BUSINESS_LINE_ID.isNotDistinctFrom(originOrgIds.businessLineId))
+                .and(CENTER_ID.isNotDistinctFrom(originOrgIds.centerId))
+                .and(DEPT_ID.isNotDistinctFrom(originOrgIds.deptId))
                 .execute()
         }
     }

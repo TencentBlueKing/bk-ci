@@ -119,8 +119,7 @@ class ServiceNotifyResourceImpl @Autowired constructor(
             textType = textType,
             message = message
         )
-        weworkService.sendTextMessage(weworkNotifyTextMessage)
-        return Result(true)
+        return Result(weworkService.sendTextMessage(weworkNotifyTextMessage))
     }
 
     override fun sendWeworkRobotNotify(weworkRobotNotifyMessage: WeworkRobotNotifyMessage): Result<Boolean> {

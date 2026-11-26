@@ -117,6 +117,7 @@ import com.tencent.devops.project.pojo.user.UserDeptDetail
 import com.tencent.devops.project.service.ProjectApprovalService
 import com.tencent.devops.project.service.ProjectExtService
 import com.tencent.devops.project.service.ProjectLabelManageService
+import com.tencent.devops.project.service.ProjectOrgPatrolLedgerService
 import com.tencent.devops.project.service.ProjectPermissionService
 import com.tencent.devops.project.service.ProjectService
 import com.tencent.devops.project.service.ShardingRoutingRuleAssignService
@@ -162,6 +163,10 @@ abstract class AbsProjectServiceImpl @Autowired constructor(
     @Autowired
     @Lazy
     private lateinit var projectLabelManageService: ProjectLabelManageService
+
+    @Autowired
+    @Lazy
+    private lateinit var projectOrgPatrolLedgerService: ProjectOrgPatrolLedgerService
 
     override fun validate(validateType: ProjectValidateType, name: String, projectId: String?) {
         if (name.isBlank()) {
@@ -1541,6 +1546,9 @@ abstract class AbsProjectServiceImpl @Autowired constructor(
             projectId = projectInfo.projectId,
             enabled = enabled
         )
+        if (!enabled) {
+            projectOrgPatrolLedgerService.clearByEnglishName(englishName)
+        }
         try {
             projectExtService.enableProject(
                 userId = userId ?: "system",
@@ -1827,6 +1835,7 @@ abstract class AbsProjectServiceImpl @Autowired constructor(
             englishName = englishName,
             projectOrganizationInfo = projectOrganizationInfo
         )
+        projectOrgPatrolLedgerService.clearByEnglishName(englishName)
     }
 
     override fun listProjectIdsByLabel(
