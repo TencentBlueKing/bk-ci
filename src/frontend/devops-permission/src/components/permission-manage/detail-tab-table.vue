@@ -154,6 +154,7 @@ const outcomeMap = {
   INVALID: 'failed',
   UN_EFFECTIVE: 'failed',
   NOT_EFFECTIVE: 'failed',
+  REVOKE: 'revoke',
 };
 function normalizeOutcome (status) {
   return outcomeMap[status] || 'pending';
@@ -163,6 +164,7 @@ function outcomeText (status) {
     succeed: t('已生效'),
     reject: t('已驳回'),
     failed: t('未生效'),
+    revoke: t('已撤销'),
     pending: t('待处理'),
   };
   return textMap[normalizeOutcome(status)];
@@ -207,6 +209,10 @@ function pageValueChange(value) {
       background: #FFF3E1;
     }
     &.is-pending {
+      color: #63656E;
+      background: #F0F1F5;
+    }
+    &.is-revoke {
       color: #63656E;
       background: #F0F1F5;
     }
