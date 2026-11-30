@@ -62,7 +62,11 @@ interface ApigwAuthMemberInsightResourceV4 {
     @Path("/members/{memberId}/analysis")
     @Operation(
         summary = "成员权限分析报告",
-        tags = ["v4_app_analyze_auth_member_permissions", "v4_user_analyze_auth_member_permissions"]
+        tags = [
+            "v4_app_analyze_auth_member_permissions",
+            "v4_user_analyze_auth_member_permissions",
+            "ai_user_analyze_auth_member_permissions"
+        ]
     )
     fun analyzeUserPermissions(
         @Parameter(
@@ -92,7 +96,8 @@ interface ApigwAuthMemberInsightResourceV4 {
         summary = "资源权限矩阵",
         tags = [
             "v4_app_get_auth_resource_permissions_matrix",
-            "v4_user_get_auth_resource_permissions_matrix"
+            "v4_user_get_auth_resource_permissions_matrix",
+            "ai_user_get_auth_resource_permissions_matrix"
         ]
     )
     fun getResourcePermissionsMatrix(
@@ -124,7 +129,11 @@ interface ApigwAuthMemberInsightResourceV4 {
     @Path("/diagnose")
     @Operation(
         summary = "权限诊断:分析成员为什么没有某权限",
-        tags = ["v4_app_diagnose_auth_permission", "v4_user_diagnose_auth_permission"]
+        tags = [
+            "v4_app_diagnose_auth_permission",
+            "v4_user_diagnose_auth_permission",
+            "ai_user_diagnose_auth_permission"
+        ]
     )
     fun diagnosePermission(
         @Parameter(
@@ -161,7 +170,11 @@ interface ApigwAuthMemberInsightResourceV4 {
     @Path("/compare")
     @Operation(
         summary = "权限对比:比较两个用户的权限差异",
-        tags = ["v4_app_compare_auth_permissions", "v4_user_compare_auth_permissions"]
+        tags = [
+            "v4_app_compare_auth_permissions",
+            "v4_user_compare_auth_permissions",
+            "ai_user_compare_auth_permissions"
+        ]
     )
     fun comparePermissions(
         @Parameter(
@@ -195,7 +208,7 @@ interface ApigwAuthMemberInsightResourceV4 {
     @Path("/authorization/health_check")
     @Operation(
         summary = "项目授权健康检查:扫描授权风险",
-        tags = ["v4_app_check_auth_health", "v4_user_check_auth_health"]
+        tags = ["v4_app_check_auth_health", "v4_user_check_auth_health", "ai_user_check_auth_health"]
     )
     fun checkAuthorizationHealth(
         @Parameter(
