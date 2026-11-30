@@ -59,6 +59,7 @@ import com.tencent.devops.project.service.ProjectPermissionService
 import com.tencent.devops.project.service.ProjectService
 import java.io.InputStream
 import org.glassfish.jersey.media.multipart.FormDataContentDisposition
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 
 @RestResource
@@ -138,7 +139,14 @@ class UserProjectResourceImpl @Autowired constructor(
     }
 
     override fun getContainEmpty(userId: String, projectId: String): Result<ProjectVO?> {
-        return Result(projectService.getByEnglishName(userId, projectId))
+        return Result(
+            try {
+                projectService.getByEnglishName(userId, projectId)
+            } catch (ex: Exception) {
+                logger.warn("Failed to get project by english name: $projectId for user: $userId", ex)
+                null
+            }
+        )
     }
 
     @AuditEntry(actionId = PROJECT_CREATE)
@@ -311,5 +319,9 @@ class UserProjectResourceImpl @Autowired constructor(
             ),
             data = success
         )
+    }
+
+    companion object {
+        private val logger = LoggerFactory.getLogger(UserProjectResourceImpl::class.java)
     }
 }

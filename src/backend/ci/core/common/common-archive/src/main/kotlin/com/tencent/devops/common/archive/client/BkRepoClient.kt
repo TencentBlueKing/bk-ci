@@ -942,7 +942,15 @@ class BkRepoClient constructor(
         }
         val rule = Rule.NestedRule(ruleList, Rule.NestedRule.RelationType.AND)
 
-        return query(userId, projectId, rule, page, pageSize)
+        return query(
+            userId = userId,
+            projectId = projectId,
+            rule = rule,
+            page = page,
+            pageSize = pageSize,
+            sortBy = "lastModifiedDate",
+            direction = Sort.Direction.DESC
+        )
     }
 
     fun queryByPathEqOrNameMatchOrMetadataEqAnd(
@@ -953,7 +961,9 @@ class BkRepoClient constructor(
         fileNames: List<String>, // match or
         metadata: Map<String, String>, // eq and
         page: Int,
-        pageSize: Int
+        pageSize: Int,
+        sortBy: String? = null,
+        direction: Sort.Direction? = null
     ): QueryData {
         logger.info(
             "queryByPathEqOrNameMatchOrMetadataEqAnd, userId: $userId, projectId: $projectId," +
@@ -983,7 +993,7 @@ class BkRepoClient constructor(
         }
         val rule = Rule.NestedRule(ruleList, Rule.NestedRule.RelationType.AND)
 
-        return query(userId, projectId, rule, page, pageSize)
+        return query(userId, projectId, rule, page, pageSize, sortBy, direction)
     }
 
     private fun getPathNameAndRule(path: String, name: String): Rule.NestedRule {
@@ -1113,6 +1123,37 @@ class BkRepoClient constructor(
             )
             .build()
         doRequest(request)
+    }
+
+    @SuppressWarnings("ReturnCount")
+    fun allowDownload(
+        userId: String,
+        projectId: String,
+        repoName: String,
+        path: String,
+        ip: String
+    ): Pair<Boolean/*是否可以下载*/, String/*错误信息*/> {
+        logger.info("allowDownload, userId: $userId, projectId: $projectId, repoName: $repoName, path: $path, ip: $ip")
+        val url = "${getGatewayUrl()}/bkrepo/api/service/generic/allow/download/" +
+                "$projectId/$repoName/$path?ip=$ip&fromApp=true"
+        val request = Request.Builder()
+            .url(url)
+            .headers(getCommonHeaders(userId, projectId).toHeaders())
+            .get()
+            .build()
+
+        try {
+            return doRequest(request).resolveResponse<Response<Any>>()?.let {
+                return if (it.isOk()) {
+                    Pair(true, "")
+                } else {
+                    Pair(false, it.message ?: "Unknown Error")
+                }
+            } ?: Pair(false, "Unknown Error")
+        } catch (e: Exception) {
+            logger.warn("allowDownload error: ${e.message}")
+            return Pair(false, e.message ?: "Unknown Error")
+        }
     }
 
     fun getPackageVersionInfo(

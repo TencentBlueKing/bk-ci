@@ -175,6 +175,12 @@ class CommonConfig {
     @Value("\${bkrepo.projectPrefix:}")
     val bkrepoProjectPrefix: String = ""
 
+    /**
+     * 当前集群是否为创作流集群
+     */
+    @Value("\${bkci.creativeStreamCluster:false}")
+    val creativeStreamCluster: Boolean = false
+
     fun bkrepoProjectPrefixValue(): String = bkrepoProjectPrefix.trim().trim('.')
 
     fun putBkrepoProjectPrefix(env: MutableMap<String, String>) {

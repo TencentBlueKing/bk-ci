@@ -21,7 +21,9 @@ export function getIframeSyncBasePath (pathname: string): string {
             return matched[1]
         }
     }
-    return pathname.replace(/^\/(\w+)\/(\w+)\/([\w.-]+)\/(\S+)$/, '/$1/$2')
+    const prefix = window.PUBLIC_URL_PREFIX || ''
+    const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return pathname.replace(new RegExp(`^${escapedPrefix}/([\\w\\-]+)/([\\w\\-]+)(?:/.*)?$`), `${prefix}/$1/$2`)
 }
 
 function normalizeSyncUrl (url: string): string {
