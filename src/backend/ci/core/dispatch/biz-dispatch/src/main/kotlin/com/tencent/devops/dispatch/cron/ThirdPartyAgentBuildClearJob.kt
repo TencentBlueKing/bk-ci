@@ -48,7 +48,7 @@ import java.util.concurrent.TimeUnit
  * 以下记录即使超出数量也不删除：
  * - 最近 [keepDays] 天内创建的记录，留出时间给数据同步到其他平台；
  * - 排队中/运行中的记录，参与调度的并发计数。
- * 每次最多运行 [maxMinutes] 分钟，到时停止，第二天从头继续，已清理过的构建机很快跳过。
+ * 每次最多运行 [maxMinutes] 分钟，到时记下下一台构建机；轮完所有构建机后，下次再从头开始。
  */
 @Component
 class ThirdPartyAgentBuildClearJob @Autowired constructor(
@@ -85,41 +85,47 @@ class ThirdPartyAgentBuildClearJob @Autowired constructor(
         }
     }
 
-    internal fun clearAll(): Long {
-        val start = System.currentTimeMillis()
+    internal fun clearAll(currentTimeMillis: () -> Long = System::currentTimeMillis): Long {
+        if (maxMinutes <= 0) return 0L
+        val start = currentTimeMillis()
         val deadline = start + TimeUnit.MINUTES.toMillis(maxMinutes)
+        val hasTime = { currentTimeMillis() < deadline }
         var deleted = 0L
         var agents = 0
-        var afterAgentId = ""
-        while (System.currentTimeMillis() < deadline) {
-            val agentId = thirdPartyAgentBuildDao.getNextAgentId(dslContext, afterAgentId) ?: break
-            // 单个构建机失败不影响其他构建机，下次定时任务会重试
+        var agentId = redisOperation.get(NEXT_AGENT_KEY) ?: thirdPartyAgentBuildDao.getNextAgentId(dslContext, "")
+        while (agentId != null && hasTime()) {
+            // 单台失败或超时，本轮继续向后，下一轮再处理这台剩余的记录。
             deleted += try {
-                clearAgent(agentId, deadline)
+                clearAgent(agentId, hasTime)
             } catch (e: Exception) {
                 logger.warn("clear third party agent builds failed|$agentId", e)
                 0L
             }
-            afterAgentId = agentId
+            agentId = thirdPartyAgentBuildDao.getNextAgentId(dslContext, agentId)
             // 每台构建机都要沿索引找保留的边界，构建机多时分散读取压力
             if (++agents % AGENT_PAUSE_EVERY == 0) {
                 Thread.sleep(intervalMills)
             }
         }
+        if (agentId == null) {
+            redisOperation.delete(NEXT_AGENT_KEY)
+        } else {
+            redisOperation.set(NEXT_AGENT_KEY, agentId, expired = false)
+        }
+        val end = currentTimeMillis()
         logger.info(
             "clear third party agent builds finished|keepNum=$keepNum|keepDays=$keepDays|agents=$agents|" +
-                "deleted=$deleted|timeout=${System.currentTimeMillis() >= deadline}|" +
-                "cost=${System.currentTimeMillis() - start}ms"
+                "deleted=$deleted|timeout=${end >= deadline}|nextAgentId=$agentId|cost=${end - start}ms"
         )
         return deleted
     }
 
-    internal fun clearAgent(agentId: String, deadline: Long = Long.MAX_VALUE): Long {
+    internal fun clearAgent(agentId: String, hasTime: () -> Boolean = { true }): Long {
         val maxId = thirdPartyAgentBuildDao.getClearBoundaryId(dslContext, agentId, keepNum) ?: return 0L
         val createdBefore = LocalDateTime.now().minusDays(keepDays)
         var deleted = 0L
         var afterId = 0L
-        while (System.currentTimeMillis() < deadline) {
+        while (hasTime()) {
             val rows = thirdPartyAgentBuildDao.listClearCandidates(dslContext, agentId, afterId, maxId, batchSize)
             deleted += thirdPartyAgentBuildDao.deleteByIds(
                 dslContext = dslContext,
@@ -142,6 +148,7 @@ class ThirdPartyAgentBuildClearJob @Autowired constructor(
     companion object {
         private val logger = LoggerFactory.getLogger(ThirdPartyAgentBuildClearJob::class.java)
         private const val LOCK_KEY_PREFIX = "dispatch:thirdPartyAgent:buildClearLock"
+        private const val NEXT_AGENT_KEY = "dispatch:thirdPartyAgent:buildClearNextAgent"
 
         // 锁的有效期不超过一天，执行的节点异常退出时不影响第二天执行
         private const val LOCK_SECONDS = 23 * 3600L
