@@ -584,7 +584,7 @@ object ProcessMessageCode {
     const val ERROR_RUNTIME_RESOURCE_NODE_UNRESOLVED = "2101509" // 运行资源[{0}]未找到可用的执行机器，请检查该资源是否已释放
     // 运行节点[{0}]已不在运行资源环境[{1}]内，无法执行，请确认该节点是否已被移除
     const val ERROR_RUNTIME_RESOURCE_NODE_NOT_IN_ENV = "2101510"
-    // 绑定的运行环境已更换，无法重新执行
+    // 绑定的运行资源已更换，无法重跑原构建
     const val ERROR_RUNTIME_RESOURCE_ENV_CHANGED = "2101511"
     // 运行资源环境[{0}]下没有可用的运行节点，请确认环境配置后再发布
     const val ERROR_RUNTIME_RESOURCE_ENV_NO_NODE = "2101512"
@@ -592,6 +592,8 @@ object ProcessMessageCode {
     const val ERROR_TIMER_TRIGGER_NODE_NOT_IN_ENV = "2101513"
     // 暂时无法确认运行节点是否仍在运行资源环境内，请稍后重试
     const val ERROR_RUNTIME_RESOURCE_NODE_ENV_UNKNOWN = "2101514"
+    // 原构建运行的{0}[{1}]不在当前绑定的{2}[{3}]内，无法重跑原构建，请直接执行流水线
+    const val ERROR_RUNTIME_RESOURCE_ORIGIN_NODE_NOT_IN_ENV = "2101515"
 
     // 批量任务
     const val ERROR_PIPELINE_BATCH_TASK_NOT_EXISTS = "2101650" // 流水线批量任务{0}不存在
@@ -1011,6 +1013,13 @@ object ProcessMessageCode {
 
     // 定时触发失败通知内容：流水线[{0}]的定时触发未能执行，原因：{1}
     const val BK_TIMER_TRIGGER_FAILED_NOTIFY_BODY = "bkTimerTriggerFailedNotifyBody"
+    // 运行资源类型名，用于拼接重跑校验的报错文案
+    const val BK_RUNTIME_RESOURCE_AVATAR = "bkRuntimeResourceAvatar" // 数字分身
+    const val BK_RUNTIME_RESOURCE_DESKTOP = "bkRuntimeResourceDesktop" // 云桌面
+    const val BK_RUNTIME_RESOURCE_AVATAR_GROUP = "bkRuntimeResourceAvatarGroup" // 数字分身环境
+    const val BK_RUNTIME_RESOURCE_DESKTOP_GROUP = "bkRuntimeResourceDesktopGroup" // 云桌面环境
+    const val BK_RUNTIME_RESOURCE_NODE = "bkRuntimeResourceNode" // 运行节点
+    const val BK_RUNTIME_RESOURCE_ENV = "bkRuntimeResourceEnv" // 运行环境
     // 构建机容器发生重启，构建进程已中断
     const val BK_BUILD_CONTAINER_RESTARTED = "bkBuildContainerRestarted"
 

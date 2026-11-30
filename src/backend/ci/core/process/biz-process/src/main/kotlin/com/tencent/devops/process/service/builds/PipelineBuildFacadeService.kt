@@ -174,6 +174,7 @@ import com.tencent.devops.process.utils.FIXVERSION
 import com.tencent.devops.process.utils.MAJORVERSION
 import com.tencent.devops.process.utils.MINORVERSION
 import com.tencent.devops.process.utils.NODE_AGENT_ID
+import com.tencent.devops.process.utils.NODE_ENV_HASH_ID
 import com.tencent.devops.process.utils.PIPELINE_BUILD_MSG
 import com.tencent.devops.process.utils.PIPELINE_NAME
 import com.tencent.devops.process.utils.PIPELINE_REPLAY_ORIGIN_BUILD_ID
@@ -3269,19 +3270,16 @@ class PipelineBuildFacadeService(
                 EmptyElement()
             }
         }
-        // 环境被换成另一个时直接拒绝，二次确认放不过去。
+        // 运行资源衔接不上时直接拒绝，二次确认放不过去。
         // forceTrigger 只表示用户接受「触发器已经不在或被关掉」，不能用来绕过运行资源。
-        // 和重新执行同一条规则、同一个错误码，前端不会把它当成可确认的触发条件不满足。
-        if (!runtimeResourceStillMatch(
-                userId = userId,
-                projectId = projectId,
-                pipelineId = pipelineId,
-                channelCode = buildInfo.channelCode,
-                startParameters = startParameters
-            )
-        ) {
-            throw ErrorCodeException(errorCode = ProcessMessageCode.ERROR_RUNTIME_RESOURCE_ENV_CHANGED)
-        }
+        // 和重新执行同一条规则、同一组错误码，前端不会把它当成可确认的触发条件不满足。
+        checkRerunRuntimeResource(
+            userId = userId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            buildInfo = buildInfo,
+            startParameters = startParameters
+        )
         val checkTriggerResult = forceTrigger || matchedTrigger?.takeIf { it.elementEnabled() } != null
         if (!checkTriggerResult) {
             throw ErrorCodeException(
@@ -3326,23 +3324,37 @@ class PipelineBuildFacadeService(
     }
 
     /**
-     * 判断流水线绑定的运行资源是否仍是原构建跑的那个，判定口径见
-     * [RuntimeResourceResolver.stillMatchRuntimeResource]。只有创作流由设置指定运行资源，其它渠道不参与。
+     * 校验原构建的运行资源与流水线当前绑定的是否还能衔接，判定口径见
+     * [RuntimeResourceResolver.checkRerunRuntimeResource]。只有创作流由设置指定运行资源，其它渠道不参与。
+     *
+     * 启动参数里缺的节点、环境从构建变量补回，与重新执行同口径，重放随后按它们在原机器上启动。
+     * 原构建跑在单台机器上时去掉记下的环境：那不是原构建认定的环境，留着会让启动流程拿它去校验节点归属。
      */
-    private fun runtimeResourceStillMatch(
+    private fun checkRerunRuntimeResource(
         userId: String,
         projectId: String,
         pipelineId: String,
-        channelCode: ChannelCode,
-        startParameters: Map<String, String>
-    ): Boolean {
-        if (channelCode != ChannelCode.CREATIVE_STREAM) return true
-        return runtimeResourceResolver.stillMatchRuntimeResource(
+        buildInfo: BuildInfo,
+        startParameters: MutableMap<String, String>
+    ) {
+        if (buildInfo.channelCode != ChannelCode.CREATIVE_STREAM) return
+        listOf(NODE_AGENT_ID, NODE_ENV_HASH_ID).forEach { key ->
+            if (!startParameters[key].isNullOrBlank()) return@forEach
+            buildVariableService.getVariable(projectId, pipelineId, buildInfo.buildId, key)
+                ?.takeIf { it.isNotBlank() }?.let { startParameters[key] = it }
+        }
+        val originGroup = runtimeResourceResolver.checkRerunRuntimeResource(
             projectId = projectId,
             userId = pipelineRepositoryService.getPipelineOauthUser(projectId, pipelineId) ?: userId,
-            setting = pipelineRepositoryService.getSetting(projectId, pipelineId),
+            originResource = pipelineRepositoryService.getRuntimeResourceByPipelineVersion(
+                projectId = projectId,
+                pipelineId = pipelineId,
+                pipelineVersion = buildInfo.version
+            ),
+            currentSetting = pipelineRepositoryService.getSetting(projectId, pipelineId),
             startParameters = startParameters
         )
+        if (originGroup == false) startParameters.remove(NODE_ENV_HASH_ID)
     }
 
     fun getByTaskId(

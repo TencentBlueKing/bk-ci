@@ -32,10 +32,14 @@ import com.tencent.devops.common.api.exception.RemoteServiceException
 import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
 import com.tencent.devops.common.pipeline.pojo.setting.RuntimeResource
+import com.tencent.devops.common.pipeline.pojo.setting.RuntimeResourceType
+import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.environment.api.ServiceEnvironmentResource
 import com.tencent.devops.environment.api.ServiceNodeResource
 import com.tencent.devops.environment.api.thirdpartyagent.ServiceThirdPartyAgentResource
 import com.tencent.devops.environment.constant.EnvironmentMessageCode
+import com.tencent.devops.process.constant.ProcessMessageCode
+import com.tencent.devops.process.utils.NODE_AGENT_ID
 import com.tencent.devops.process.utils.NODE_ENV_HASH_ID
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -237,30 +241,100 @@ class RuntimeResourceResolver(
     }
 
     /**
-     * 判断一次历史构建记录的运行资源，是否仍是流水线当前绑定的那个。
+     * 重新执行、重放历史构建前，校验原构建的运行资源与流水线当前绑定的运行资源是否还能衔接，不能衔接直接抛错。
+     * 两条路径共用这一个判定，调用方不能用触发条件的二次确认放行。
      *
-     * 只拦环境被换掉这一种：环境资源的节点是从环境里选出来的，换了环境之后原来那台机器
-     * 就不再属于这条流水线该跑的范围，重跑没有意义。调用方直接拒绝，不能用触发条件的二次确认放行。
+     * 按「原构建是什么类型 → 现在是什么类型」判定：
+     * - 单台 → 同一台：放行，原机器没了由启动流程报 2101509
+     * - 单台 → 另一台：拒绝。原机器已不是流水线绑定的执行对象
+     * - 单台 → 环境：原机器在当前环境内放行，不在则拒绝。只有新环境恰好包含它时，在原机器上重跑才仍在流水线该跑的范围内
+     * - 环境 → 单台：拒绝。原机器是从环境里选出来的，流水线不再绑定环境，原来那台已不属于该跑的范围
+     * - 环境 → 另一个环境：拒绝，理由同上
+     * - 环境 → 同一个环境：放行，节点被移出环境由启动流程报 2101510
      *
-     * 单体资源不拦。绑的是哪台机器是那一次构建的既成事实，流水线后来改绑了别的机器，
-     * 不影响把原来那次在原机器上重跑一遍（见 PipelineBuildService.initNodeAgentParams）；
-     * 原机器确实没了的情况由启动流程报「找不到可用的执行机器」，比笼统的「触发条件不满足」准确。
+     * 原构建的类型看 [originResource]，即原构建版本自己保存的运行资源，调用方不能用当前设置兜底；
+     * 那个版本没有运行资源（本功能上线前的存量版本、没有设置快照）时，按启动参数里有没有记下环境推断。
+     * 没绑运行资源、原构建没有可判定的节点或环境时放行：没有证据不做判定。
      *
-     * 同理，机器还在原环境里、只是被移出环境或被删除，这里也放行，交给启动流程报「不在环境内」。
-     * 没绑运行资源、启动参数里没有环境时同样放行：没有证据不做判定。
+     * 返回原构建是否跑在环境资源上，未绑运行资源时返回 null。
      */
-    fun stillMatchRuntimeResource(
+    fun checkRerunRuntimeResource(
         projectId: String,
         userId: String,
-        setting: PipelineSetting?,
+        originResource: RuntimeResource?,
+        currentSetting: PipelineSetting?,
+        startParameters: Map<String, String>
+    ): Boolean? {
+        val resource = currentSetting?.runtimeResource() ?: return null
+        val originEnvHashId = startParameters[NODE_ENV_HASH_ID]?.takeIf { it.isNotBlank() }
+        val originGroup = originResource?.group ?: (originEnvHashId != null)
+        if (originGroup) {
+            val originEnv = originEnvHashId ?: originResource?.envHashId
+            if (!resource.group || (originEnv != null && originEnv != resource.envHashId)) {
+                throw ErrorCodeException(errorCode = ProcessMessageCode.ERROR_RUNTIME_RESOURCE_ENV_CHANGED)
+            }
+            return true
+        }
+        if (!resource.group) {
+            if (!sameSingleResource(projectId, userId, originResource, resource, startParameters)) {
+                throw ErrorCodeException(errorCode = ProcessMessageCode.ERROR_RUNTIME_RESOURCE_ENV_CHANGED)
+            }
+            return false
+        }
+        val envHashId = resource.envHashId ?: return false
+        val agentId = startParameters[NODE_AGENT_ID]?.takeIf { it.isNotBlank() } ?: return false
+        val inEnv = agentStillInEnvOrNull(
+            projectId = projectId,
+            userId = userId,
+            envHashId = envHashId,
+            agentHashId = agentId
+        ) ?: throw ErrorCodeException(errorCode = ProcessMessageCode.ERROR_RUNTIME_RESOURCE_NODE_ENV_UNKNOWN)
+        if (inEnv) return false
+        throw ErrorCodeException(
+            errorCode = ProcessMessageCode.ERROR_RUNTIME_RESOURCE_ORIGIN_NODE_NOT_IN_ENV,
+            params = arrayOf(
+                typeLabel(originResource?.type?.takeIf { !it.group }, ProcessMessageCode.BK_RUNTIME_RESOURCE_NODE),
+                getNodeName(projectId, userId, agentId) ?: agentId,
+                typeLabel(resource.type, ProcessMessageCode.BK_RUNTIME_RESOURCE_ENV),
+                resource.resourceName ?: getEnvName(projectId, userId, envHashId) ?: envHashId
+            )
+        )
+    }
+
+    /**
+     * 原构建与当前是否绑的同一台机器。两边版本的设置都有单体标识时直接比标识；
+     * 原版本没有（存量数据）时按当前设置换算出机器，与原构建记下的节点比较。
+     * 换算不出来（当前机器已释放、查询失败）或原构建没记节点时不在这里下结论，交给启动流程。
+     */
+    private fun sameSingleResource(
+        projectId: String,
+        userId: String,
+        originResource: RuntimeResource?,
+        resource: RuntimeResource,
         startParameters: Map<String, String>
     ): Boolean {
-        val resource = setting?.runtimeResource() ?: return true
-        if (!resource.group) return true
-        // 环境类资源只比环境：原构建记下的环境和当前绑定的环境是不是同一个
-        val originEnvHashId = startParameters[NODE_ENV_HASH_ID]?.takeIf { it.isNotBlank() } ?: return true
-        return originEnvHashId == resource.envHashId
+        val originWorkspace = originResource?.workspaceName
+        if (originWorkspace != null) return originWorkspace == resource.workspaceName
+        val originAgentId = startParameters[NODE_AGENT_ID]?.takeIf { it.isNotBlank() } ?: return true
+        val currentAgentId = try {
+            resolveAgentHashId(projectId, userId, resource)
+        } catch (ignored: Exception) {
+            logger.warn("resolve current agent failed|$projectId|${resource.resourceId}", ignored)
+            null
+        } ?: return true
+        return currentAgentId == originAgentId
     }
+
+    private fun typeLabel(type: RuntimeResourceType?, fallback: String): String =
+        I18nUtil.getCodeLanMessage(
+            messageCode = when (type) {
+                RuntimeResourceType.AVATAR -> ProcessMessageCode.BK_RUNTIME_RESOURCE_AVATAR
+                RuntimeResourceType.DESKTOP -> ProcessMessageCode.BK_RUNTIME_RESOURCE_DESKTOP
+                RuntimeResourceType.AVATAR_GROUP -> ProcessMessageCode.BK_RUNTIME_RESOURCE_AVATAR_GROUP
+                RuntimeResourceType.DESKTOP_GROUP -> ProcessMessageCode.BK_RUNTIME_RESOURCE_DESKTOP_GROUP
+                null -> fallback
+            }
+        )
 
     /**
      * 取节点名用于报错展示。节点由 agentHashId 认定，先换出它所属的节点再取别名，别名为空时退回节点名。

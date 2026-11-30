@@ -68,6 +68,7 @@ import com.tencent.devops.common.pipeline.pojo.element.trigger.ManualTriggerElem
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineRunLockType
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSubscriptionType
+import com.tencent.devops.common.pipeline.pojo.setting.RuntimeResource
 import com.tencent.devops.common.pipeline.pojo.setting.Subscription
 import com.tencent.devops.common.pipeline.pojo.transfer.TransferActionType
 import com.tencent.devops.common.pipeline.pojo.transfer.TransferBody
@@ -2150,6 +2151,26 @@ class PipelineRepositoryService constructor(
                 version = it
             )
         } ?: pipelineSettingDao.getSetting(dslContext, projectId, pipelineId)
+    }
+
+    /**
+     * 取某个流水线版本自己保存的运行资源。
+     * 与 [getSettingByPipelineVersion] 不同，版本没有设置快照时返回 null，不回落到当前设置：
+     * 重跑校验比的就是「原版本 vs 当前」，回落会把两者当成同一个，改绑就被放过去了。
+     */
+    fun getRuntimeResourceByPipelineVersion(
+        projectId: String,
+        pipelineId: String,
+        pipelineVersion: Int?
+    ): RuntimeResource? {
+        val settingVersion = pipelineVersion?.let {
+            pipelineResourceVersionDao.getPipelineVersionSimple(dslContext, projectId, pipelineId, it)
+        }?.settingVersion?.takeIf { it > 0 } ?: return null
+        return pipelineSettingVersionService.getPipelineSettingVersion(
+            projectId = projectId,
+            pipelineId = pipelineId,
+            version = settingVersion
+        )?.runtimeResource()
     }
 
     fun saveSetting(
