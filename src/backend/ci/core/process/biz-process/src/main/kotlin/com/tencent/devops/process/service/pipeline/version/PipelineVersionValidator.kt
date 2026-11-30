@@ -101,7 +101,10 @@ class PipelineVersionValidator @Autowired constructor(
             if (resolved.agentHashId.isNullOrBlank()) {
                 throw ErrorCodeException(
                     errorCode = ProcessMessageCode.ERROR_RUNTIME_RESOURCE_NODE_UNRESOLVED,
-                    params = arrayOf(resource.resourceName ?: resource.resourceId ?: "")
+                    params = arrayOf(
+                        runtimeResourceResolver.singleTypeLabel(resource.type),
+                        resource.resourceName ?: resource.resourceId ?: ""
+                    )
                 )
             }
             return

@@ -562,7 +562,10 @@ class PipelineBuildService(
                 )?.takeIf(String::isNotBlank)
                 ?: throw ErrorCodeException(
                     errorCode = ProcessMessageCode.ERROR_RUNTIME_RESOURCE_NODE_UNRESOLVED,
-                    params = arrayOf(resource.resourceName ?: resource.resourceId ?: "")
+                    params = arrayOf(
+                        runtimeResourceResolver.singleTypeLabel(resource.type),
+                        resource.resourceName ?: resource.resourceId ?: ""
+                    )
                 )
         }
         // 节点可能在上次构建之后被移出环境，重新执行、重放事件都会带着它启动。
@@ -633,6 +636,7 @@ class PipelineBuildService(
         throw ErrorCodeException(
             errorCode = ProcessMessageCode.ERROR_RUNTIME_RESOURCE_NODE_UNRESOLVED,
             params = arrayOf(
+                runtimeResourceResolver.singleTypeLabel(runtimeResource?.type),
                 runtimeResourceResolver.getNodeName(pipeline.projectId, pipelineAuthorizer ?: userId, agentId)
                     ?: agentId
             )
@@ -684,9 +688,16 @@ class PipelineBuildService(
             userId = authUserId,
             agentHashId = agentId
         )
+        // 类型名只在校验的就是设置里那个环境时可信，历史构建带来的另一个环境类型未知，退回通用叫法
+        val envType = ctx.runtimeResource?.takeIf { it.group && it.envHashId == targetEnvHashId }?.type
         throw ErrorCodeException(
             errorCode = ProcessMessageCode.ERROR_RUNTIME_RESOURCE_NODE_NOT_IN_ENV,
-            params = arrayOf(nodeName ?: agentId, envName ?: targetEnvHashId)
+            params = arrayOf(
+                runtimeResourceResolver.envNodeTypeLabel(envType),
+                nodeName ?: agentId,
+                runtimeResourceResolver.envTypeLabel(envType),
+                envName ?: targetEnvHashId
+            )
         )
     }
 

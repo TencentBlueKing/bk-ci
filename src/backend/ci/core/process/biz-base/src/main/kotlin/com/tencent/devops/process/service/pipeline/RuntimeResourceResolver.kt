@@ -293,9 +293,9 @@ class RuntimeResourceResolver(
         throw ErrorCodeException(
             errorCode = ProcessMessageCode.ERROR_RUNTIME_RESOURCE_ORIGIN_NODE_NOT_IN_ENV,
             params = arrayOf(
-                typeLabel(originResource?.type?.takeIf { !it.group }, ProcessMessageCode.BK_RUNTIME_RESOURCE_NODE),
+                singleTypeLabel(originResource?.type),
                 getNodeName(projectId, userId, agentId) ?: agentId,
-                typeLabel(resource.type, ProcessMessageCode.BK_RUNTIME_RESOURCE_ENV),
+                envTypeLabel(resource.type),
                 resource.resourceName ?: getEnvName(projectId, userId, envHashId) ?: envHashId
             )
         )
@@ -324,6 +324,26 @@ class RuntimeResourceResolver(
         } ?: return true
         return currentAgentId == originAgentId
     }
+
+    /** 单台资源的类型名，类型未知时为「运行节点」 */
+    fun singleTypeLabel(type: RuntimeResourceType?): String =
+        typeLabel(type?.takeIf { !it.group }, ProcessMessageCode.BK_RUNTIME_RESOURCE_NODE)
+
+    /** 环境的类型名，类型未知（如校验的是历史构建带来的另一个环境）时为「运行环境」 */
+    fun envTypeLabel(type: RuntimeResourceType?): String =
+        typeLabel(type?.takeIf { it.group }, ProcessMessageCode.BK_RUNTIME_RESOURCE_ENV)
+
+    /**
+     * 环境内节点的类型名。节点归属判定要求节点类型与环境类型相符，环境内的节点必然与环境同类，
+     * 按环境类型换算；环境类型未知时为「运行节点」
+     */
+    fun envNodeTypeLabel(envType: RuntimeResourceType?): String = singleTypeLabel(
+        when (envType) {
+            RuntimeResourceType.AVATAR_GROUP -> RuntimeResourceType.AVATAR
+            RuntimeResourceType.DESKTOP_GROUP -> RuntimeResourceType.DESKTOP
+            else -> null
+        }
+    )
 
     private fun typeLabel(type: RuntimeResourceType?, fallback: String): String =
         I18nUtil.getCodeLanMessage(
