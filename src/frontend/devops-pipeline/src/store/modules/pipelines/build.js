@@ -21,7 +21,7 @@ import {
     PROCESS_API_URL_PREFIX
 } from '@/store/constants'
 import ajax from '@/utils/request'
-import { flatSearchKey, isEmptyObj } from '@/utils/util'
+import { flatSearchKey, isEmptyObj, isServiceEnabled } from '@/utils/util'
 
 const prefix = `/${PROCESS_API_URL_PREFIX}/user/builds/`
 const pluginPrefix = 'plugin/api'
@@ -260,8 +260,14 @@ const actions = {
      * @return {Promise} promise 对象
      */
     requestTurboIofo ({ commit, state, dispatch }, { bsPipelineId, bsContainerId, bsElementId }) {
+        if (!bsPipelineId || !bsElementId || !isServiceEnabled('turbo')) {
+            return Promise.resolve(null)
+        }
         return ajax.get(`turbo/api/user/turbo/task/pipeline/${bsPipelineId}/${bsElementId}`).then(response => {
             return response
+        }).catch(e => {
+            console.warn('[turbo] requestTurboIofo failed, degraded silently:', e)
+            return null
         })
     },
     /**

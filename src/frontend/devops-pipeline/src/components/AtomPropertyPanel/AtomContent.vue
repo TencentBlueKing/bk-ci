@@ -245,7 +245,7 @@
     import Selector from '@/components/atomFormField/Selector'
     import VuexInput from '@/components/atomFormField/VuexInput'
     import { bus } from '@/utils/bus'
-    import { isObject } from '@/utils/util'
+    import { isObject, isServiceEnabled } from '@/utils/util'
     import { mapActions, mapGetters, mapState } from 'vuex'
     import AtomOption from './AtomOption'
     import BuildArchiveGet from './BuildArchiveGet'
@@ -676,6 +676,11 @@
                 })
             },
             async requestAtomVersionMatch (version) {
+                if (!isServiceEnabled('quality')) {
+                    this.isSupportVersion = false
+                    this.curVersionRelativeRules = []
+                    return
+                }
                 try {
                     let res
                     if (this.isTemplatePanel) {
@@ -697,12 +702,14 @@
                         this.isSupportVersion = res.controlPoint
                         this.curVersionRelativeRules = []
                         if (res.ruleList && res.controlPoint) this.curVersionRelativeRules = res.ruleList
+                    } else {
+                        this.isSupportVersion = false
+                        this.curVersionRelativeRules = []
                     }
                 } catch (err) {
-                    this.$showTips({
-                        theme: 'error',
-                        message: err.message || err
-                    })
+                    console.warn('[quality] requestAtomVersionMatch failed, degraded silently:', err)
+                    this.isSupportVersion = false
+                    this.curVersionRelativeRules = []
                 }
             },
             updateAtomModal (atomCode, version) {

@@ -1027,3 +1027,25 @@ export function getTimestamp () {
 }
 
 export const COMMON_PARAM_PREFIX = 'COMMON_PARAM_'
+
+/**
+ * 判断外部可选服务在当前环境是否已启用
+ * 未配置、已删除或 status 为 planning 时返回 false；脱离 devops-nav 无 serviceMap 时放行
+ * @param {String} serviceKey 服务标识，如 quality / experience / turbo
+ * @returns {Boolean}
+ */
+export function isServiceEnabled (serviceKey) {
+    if (!serviceKey) return false
+    try {
+        const serviceObject = window.serviceObject
+            || (window.parent && window.parent !== window && window.parent.serviceObject)
+        const serviceMap = serviceObject && serviceObject.serviceMap
+        if (!serviceMap) {
+            return true
+        }
+        const service = serviceMap[serviceKey]
+        return Boolean(service) && service.status !== 'planning' && service.deleted !== true
+    } catch (e) {
+        return true
+    }
+}

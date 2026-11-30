@@ -25,6 +25,7 @@ import {
     STORE_API_URL_PREFIX
 } from '@/store/constants'
 import ajax from '@/utils/request'
+import { isServiceEnabled } from '@/utils/util'
 
 // import axios from 'axios'
 // const CancelToken = axios.CancelToken
@@ -124,13 +125,15 @@ const actions = {
         return ajax.get(`/${STORE_API_URL_PREFIX}/user/market/image/jobMarketImages?projectCode=${projectCode}&agentType=${agentType}&recommendFlag=${recommendFlag}&page=${page}&pageSize=${pageSize}`)
     },
     requestProjectGroupAndUsers: async ({ commit }, { projectId }) => {
+        if (!projectId || !isServiceEnabled('experience')) {
+            return []
+        }
         try {
             const response = await ajax.get(`/experience/api/user/groups/${projectId}/projectGroupAndUsers`)
-            return response.data
+            return response.data || []
         } catch (e) {
-            if (e.code === 403) {
-                e.message = ''
-            }
+            console.warn('[experience] requestProjectGroupAndUsers failed, degraded silently:', e)
+            return []
         }
     },
     requestTemplateSetting: async ({ commit }, { projectId, templateId }) => {

@@ -279,7 +279,7 @@
             }
         },
         async created () {
-            this.projectGroupAndUsers = await this.requestProjectGroupAndUsers(this.$route.params)
+            this.projectGroupAndUsers = (await this.requestProjectGroupAndUsers(this.$route.params)) || []
         },
         methods: {
             ...mapActions('pipelines', [
