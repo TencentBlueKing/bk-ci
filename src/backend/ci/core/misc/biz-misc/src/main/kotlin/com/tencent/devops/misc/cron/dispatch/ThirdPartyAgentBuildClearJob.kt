@@ -25,12 +25,12 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package com.tencent.devops.dispatch.cron
+package com.tencent.devops.misc.cron.dispatch
 
 import com.tencent.devops.common.redis.RedisLock
 import com.tencent.devops.common.redis.RedisOperation
-import com.tencent.devops.dispatch.dao.ThirdPartyAgentBuildDao
 import com.tencent.devops.dispatch.pojo.enums.PipelineTaskStatus
+import com.tencent.devops.misc.dao.dispatch.DispatchDataClearDao
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
@@ -54,7 +54,7 @@ import java.util.concurrent.TimeUnit
 class ThirdPartyAgentBuildClearJob @Autowired constructor(
     private val dslContext: DSLContext,
     private val redisOperation: RedisOperation,
-    private val thirdPartyAgentBuildDao: ThirdPartyAgentBuildDao,
+    private val dispatchDataClearDao: DispatchDataClearDao,
     @Value("\${dispatch.thirdPartyAgent.buildKeepNum:100000}")
     private val keepNum: Int,
     @Value("\${dispatch.thirdPartyAgent.buildKeepDays:14}")
@@ -92,7 +92,7 @@ class ThirdPartyAgentBuildClearJob @Autowired constructor(
         val hasTime = { currentTimeMillis() < deadline }
         var deleted = 0L
         var agents = 0
-        var agentId = redisOperation.get(NEXT_AGENT_KEY) ?: thirdPartyAgentBuildDao.getNextAgentId(dslContext, "")
+        var agentId = redisOperation.get(NEXT_AGENT_KEY) ?: dispatchDataClearDao.getNextAgentId(dslContext, "")
         while (agentId != null && hasTime()) {
             // 单台失败或超时，本轮继续向后，下一轮再处理这台剩余的记录。
             deleted += try {
@@ -101,7 +101,7 @@ class ThirdPartyAgentBuildClearJob @Autowired constructor(
                 logger.warn("clear third party agent builds failed|$agentId", e)
                 0L
             }
-            agentId = thirdPartyAgentBuildDao.getNextAgentId(dslContext, agentId)
+            agentId = dispatchDataClearDao.getNextAgentId(dslContext, agentId)
             // 每台构建机都要沿索引找保留的边界，构建机多时分散读取压力
             if (++agents % AGENT_PAUSE_EVERY == 0) {
                 Thread.sleep(intervalMills)
@@ -121,13 +121,13 @@ class ThirdPartyAgentBuildClearJob @Autowired constructor(
     }
 
     internal fun clearAgent(agentId: String, hasTime: () -> Boolean = { true }): Long {
-        val maxId = thirdPartyAgentBuildDao.getClearBoundaryId(dslContext, agentId, keepNum) ?: return 0L
+        val maxId = dispatchDataClearDao.getClearBoundaryId(dslContext, agentId, keepNum) ?: return 0L
         val createdBefore = LocalDateTime.now().minusDays(keepDays)
         var deleted = 0L
         var afterId = 0L
         while (hasTime()) {
-            val rows = thirdPartyAgentBuildDao.listClearCandidates(dslContext, agentId, afterId, maxId, batchSize)
-            deleted += thirdPartyAgentBuildDao.deleteByIds(
+            val rows = dispatchDataClearDao.listClearCandidates(dslContext, agentId, afterId, maxId, batchSize)
+            deleted += dispatchDataClearDao.deleteAgentBuildsByIds(
                 dslContext = dslContext,
                 ids = rows.filter { it.createdTime.isBefore(createdBefore) && it.status in FINISHED_STATUS }
                     .map { it.id }

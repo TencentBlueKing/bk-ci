@@ -1,19 +1,23 @@
-package com.tencent.devops.dispatch
+package com.tencent.devops.misc.cron.dispatch
 
 import com.tencent.devops.common.redis.RedisOperation
-import com.tencent.devops.dispatch.cron.ThirdPartyAgentBuildClearJob
-import com.tencent.devops.dispatch.dao.ThirdPartyAgentBuildDao
 import com.tencent.devops.dispatch.pojo.enums.PipelineTaskStatus
+import com.tencent.devops.misc.config.JooqConfiguration
+import com.tencent.devops.misc.dao.dispatch.DispatchDataClearDao
 import com.tencent.devops.model.dispatch.tables.records.TDispatchThirdpartyAgentBuildRecord
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import org.jooq.impl.DefaultConfiguration
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.InjectionPoint
+import org.springframework.core.MethodParameter
 import java.time.LocalDateTime
 
 class ThirdPartyAgentBuildClearJobTest {
-    private val dao = mockk<ThirdPartyAgentBuildDao>()
+    private val dao = mockk<DispatchDataClearDao>()
     private val redis = mockk<RedisOperation>(relaxUnitFun = true)
     private val nextAgentKey = "dispatch:thirdPartyAgent:buildClearNextAgent"
     private val job = job()
@@ -27,12 +31,26 @@ class ThirdPartyAgentBuildClearJobTest {
     }
 
     @Test
+    fun cleanupUsesTheDispatchDatabaseInMisc() {
+        val dispatchConfig = DefaultConfiguration()
+        val constructor = ThirdPartyAgentBuildClearJob::class.java.constructors.single()
+        val context = JooqConfiguration().dslContext(
+            configurationMap = mapOf(
+                "dispatchJooqConfiguration" to dispatchConfig,
+                "defaultJooqConfiguration" to DefaultConfiguration()
+            ),
+            injectionPoint = InjectionPoint(MethodParameter(constructor, 0))
+        )
+        assertSame(dispatchConfig, context?.configuration())
+    }
+
+    @Test
     fun agentsWithinTheLimitAreSkipped() {
         every { dao.getClearBoundaryId(any(), "small", 100000) } returns null
 
         assertEquals(0L, job.clearAgent("small"))
         verify(exactly = 0) { dao.listClearCandidates(any(), any(), any(), any(), any()) }
-        verify(exactly = 0) { dao.deleteByIds(any(), any()) }
+        verify(exactly = 0) { dao.deleteAgentBuildsByIds(any(), any()) }
     }
 
     @Test
@@ -42,12 +60,12 @@ class ThirdPartyAgentBuildClearJobTest {
             (1L..500L).map { row(it, done, old) }
         every { dao.listClearCandidates(any(), "big", 500L, 5000L, 500) } returns
             (501L..700L).map { row(it, done, old) }
-        every { dao.deleteByIds(any(), any()) } answers { secondArg<Collection<Long>>().size }
+        every { dao.deleteAgentBuildsByIds(any(), any()) } answers { secondArg<Collection<Long>>().size }
 
         assertEquals(700L, job.clearAgent("big"))
         // 每批从上一批的最大 ID 之后继续，不满一批即结束
-        verify(exactly = 1) { dao.deleteByIds(any(), (1L..500L).toList()) }
-        verify(exactly = 1) { dao.deleteByIds(any(), (501L..700L).toList()) }
+        verify(exactly = 1) { dao.deleteAgentBuildsByIds(any(), (1L..500L).toList()) }
+        verify(exactly = 1) { dao.deleteAgentBuildsByIds(any(), (501L..700L).toList()) }
         verify(exactly = 2) { dao.listClearCandidates(any(), any(), any(), any(), any()) }
     }
 
@@ -61,7 +79,7 @@ class ThirdPartyAgentBuildClearJobTest {
             row(3, PipelineTaskStatus.FAILURE.status, old)
         ) + (4L..500L).map { row(it, done, recent) }
         every { dao.listClearCandidates(any(), "big", 0L, 5000L, 500) } returns rows
-        every { dao.deleteByIds(any(), listOf(1L, 3L)) } returns 2
+        every { dao.deleteAgentBuildsByIds(any(), listOf(1L, 3L)) } returns 2
 
         assertEquals(2L, job.clearAgent("big"))
         verify(exactly = 1) { dao.listClearCandidates(any(), any(), any(), any(), any()) }
@@ -74,10 +92,10 @@ class ThirdPartyAgentBuildClearJobTest {
         val first = listOf(row(1, done, old), row(2, done, recent)) + (3L..500L).map { row(it, done, old) }
         every { dao.listClearCandidates(any(), "big", 0L, 5000L, 500) } returns first
         every { dao.listClearCandidates(any(), "big", 500L, 5000L, 500) } returns listOf(row(501, done, old))
-        every { dao.deleteByIds(any(), any()) } answers { secondArg<Collection<Long>>().size }
+        every { dao.deleteAgentBuildsByIds(any(), any()) } answers { secondArg<Collection<Long>>().size }
 
         assertEquals(500L, job.clearAgent("big"))
-        verify(exactly = 1) { dao.deleteByIds(any(), listOf(1L) + (3L..500L).toList()) }
+        verify(exactly = 1) { dao.deleteAgentBuildsByIds(any(), listOf(1L) + (3L..500L).toList()) }
     }
 
     @Test
@@ -90,7 +108,7 @@ class ThirdPartyAgentBuildClearJobTest {
         every { dao.getClearBoundaryId(any(), "b", 100000) } returns null
         every { dao.getClearBoundaryId(any(), "c", 100000) } returns 10L
         every { dao.listClearCandidates(any(), "c", 0L, 10L, 500) } returns listOf(row(3, done, old), row(7, done, old))
-        every { dao.deleteByIds(any(), listOf(3L, 7L)) } returns 2
+        every { dao.deleteAgentBuildsByIds(any(), listOf(3L, 7L)) } returns 2
 
         assertEquals(2L, job.clearAll())
         verify(exactly = 4) { dao.getNextAgentId(any(), any()) }
@@ -114,7 +132,7 @@ class ThirdPartyAgentBuildClearJobTest {
             now += 60_000
             (1L..500L).map { row(it, done, old) }
         }
-        every { dao.deleteByIds(any(), any()) } returns 500
+        every { dao.deleteAgentBuildsByIds(any(), any()) } returns 500
         every { dao.getNextAgentId(any(), "a") } returns "b"
 
         assertEquals(500L, job.clearAll { now })
@@ -142,7 +160,7 @@ class ThirdPartyAgentBuildClearJobTest {
     private fun job(keepNum: Int = 100000, maxMinutes: Long = 240) = ThirdPartyAgentBuildClearJob(
         dslContext = mockk(),
         redisOperation = redis,
-        thirdPartyAgentBuildDao = dao,
+        dispatchDataClearDao = dao,
         keepNum = keepNum,
         keepDays = 14,
         batchSize = 500,
