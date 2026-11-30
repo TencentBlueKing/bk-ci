@@ -289,10 +289,9 @@ class PipelineBuildRetryService @Autowired constructor(
     }
 
     /**
-     * 环境被换成另一个时，原来那台机器已不属于该跑的范围，重新执行直接拒绝。
-     * 单体资源换绑不在这里拦，启动时仍用原构建那台机器。
-     * 节点只是被移出环境或机器被删除也放行，由启动流程报更具体的原因。
-     * 判定见 [RuntimeResourceResolver.stillMatchRuntimeResource]。
+     * 原构建的运行资源与流水线当前绑定的运行资源衔接不上时，重新执行直接拒绝，判定见
+     * [RuntimeResourceResolver.checkRerunRuntimeResource]，与重放同一条规则。
+     * 重新执行读的是原构建版本的设置，必须在这里按当前设置校验一次，否则当前设置的变更在重新执行时看不见。
      *
      * 只拦已结束构建的重跑。构建还在跑时的局部重试是在补完这一次执行，机器已经占住了，
      * 不能因为流水线期间改绑了别的环境就把它拦死，那会让正在跑的构建再也无法继续。
@@ -306,16 +305,24 @@ class PipelineBuildRetryService @Autowired constructor(
         if (buildInfo.channelCode != ChannelCode.CREATIVE_STREAM) return
         if (!buildInfo.isFinish()) return
         val startParameters = buildInfo.buildParameters
-            ?.associate { it.key to it.value.toString() } ?: return
-        val stillMatch = runtimeResourceResolver.stillMatchRuntimeResource(
+            ?.associate { it.key to it.value.toString() }?.toMutableMap() ?: mutableMapOf()
+        // 启动参数里没有节点、环境时以构建变量为准，与 reusePreviousRuntimeNode 同口径
+        listOf(NODE_AGENT_ID, NODE_ENV_HASH_ID).forEach { key ->
+            if (!startParameters[key].isNullOrBlank()) return@forEach
+            buildVariableService.getVariable(projectId, pipelineId, buildInfo.buildId, key)
+                ?.takeIf { it.isNotBlank() }?.let { startParameters[key] = it }
+        }
+        runtimeResourceResolver.checkRerunRuntimeResource(
             projectId = projectId,
             userId = pipelineRepositoryService.getPipelineOauthUser(projectId, pipelineId) ?: userId,
-            setting = pipelineRepositoryService.getSetting(projectId, pipelineId),
+            originResource = pipelineRepositoryService.getRuntimeResourceByPipelineVersion(
+                projectId = projectId,
+                pipelineId = pipelineId,
+                pipelineVersion = buildInfo.version
+            ),
+            currentSetting = pipelineRepositoryService.getSetting(projectId, pipelineId),
             startParameters = startParameters
         )
-        if (!stillMatch) {
-            throw ErrorCodeException(errorCode = ProcessMessageCode.ERROR_RUNTIME_RESOURCE_ENV_CHANGED)
-        }
     }
 
     /**
