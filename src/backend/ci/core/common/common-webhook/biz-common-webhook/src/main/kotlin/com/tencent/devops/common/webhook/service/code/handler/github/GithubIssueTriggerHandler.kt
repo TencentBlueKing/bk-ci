@@ -62,6 +62,7 @@ import com.tencent.devops.common.webhook.service.code.filter.EventTypeFilter
 import com.tencent.devops.common.webhook.service.code.filter.GitUrlFilter
 import com.tencent.devops.common.webhook.service.code.filter.NotContainsFilter
 import com.tencent.devops.common.webhook.service.code.filter.UserFilter
+import com.tencent.devops.common.webhook.service.code.filter.UsersFilter
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
 import com.tencent.devops.common.webhook.service.code.handler.CodeWebhookTriggerHandler
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
@@ -190,20 +191,27 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
                 filters.add(labelFilter)
                 filters.add(excludeLabelFilter)
             }
-            if (event.assignee != null) {
-                val assigneeFilter = UserFilter(
+            val includedAssignees = WebhookUtils.convert(includeAssignees)
+            val excludedAssignees = WebhookUtils.convert(excludeAssignees)
+            if (includedAssignees.isNotEmpty() || excludedAssignees.isNotEmpty()) {
+                // GitHub 仅在 assigned/unassigned 下发顶层 assignee，其他动作需以 issue 当前受理人列表判定
+                val assigneeFilter = UsersFilter(
                     pipelineId = pipelineId,
-                    triggerOnUser = event.assignee!!.login,
-                    includedUsers = WebhookUtils.convert(includeAssignees),
-                    excludedUsers = WebhookUtils.convert(excludeAssignees),
-                    includedFailedReason = I18Variable(
-                        code = WebhookI18nConstants.OWNER_NOT_MATCH,
-                        params = listOf(event.assignee!!.login)
-                    ).toJsonStr(),
-                    excludedFailedReason = I18Variable(
-                        code = WebhookI18nConstants.OWNER_IGNORED,
-                        params = listOf(event.assignee!!.login)
-                    ).toJsonStr(),
+                    triggerOnUsers = event.issue.assignees.orEmpty().map { it.login },
+                    includedUsers = includedAssignees,
+                    excludedUsers = excludedAssignees,
+                    includedFailedReason = { currentAssignees ->
+                        I18Variable(
+                            code = WebhookI18nConstants.OWNER_NOT_MATCH,
+                            params = listOf(currentAssignees)
+                        ).toJsonStr()
+                    },
+                    excludedFailedReason = { excludedAssignee ->
+                        I18Variable(
+                            code = WebhookI18nConstants.OWNER_IGNORED,
+                            params = listOf(excludedAssignee)
+                        ).toJsonStr()
+                    },
                     filterName = "issueAssignee"
                 )
                 filters.add(assigneeFilter)

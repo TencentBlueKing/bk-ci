@@ -32,6 +32,7 @@ import com.tencent.devops.common.api.enums.RepositoryType
 import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.pipeline.pojo.element.trigger.enums.CodeEventType
 import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_ACTION
+import com.tencent.devops.common.webhook.enums.WebhookI18nConstants
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_ISSUE_ASSIGNEES
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_ISSUE_ASSIGNEE_LOGINS
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_ISSUE_LABEL
@@ -134,23 +135,101 @@ class GithubIssueTriggerHandlerTest {
     }
 
     @Test
-    fun `should filter assignee events by the changed assignee`() {
+    fun `should filter assigned events by the current assignees`() {
+        val assigned = event("assigned", changedAssignee = bob, currentAssignees = listOf(alice, bob))
         assertTrue(
             isMatch(
-                event = event("assigned", changedAssignee = alice),
+                event = assigned,
                 params = webHookParams("assigned", includeAssignees = "alice")
             )
         )
-        assertFalse(
+        assertTrue(
             isMatch(
-                event = event("assigned", changedAssignee = alice),
+                event = assigned,
                 params = webHookParams("assigned", includeAssignees = "bob")
             )
         )
         assertFalse(
             isMatch(
-                event = event("assigned", changedAssignee = alice),
+                event = assigned,
+                params = webHookParams("assigned", includeAssignees = "carol")
+            )
+        )
+        assertFalse(
+            isMatch(
+                event = assigned,
                 params = webHookParams("assigned", excludeAssignees = "alice")
+            )
+        )
+        // 顶层 assignee 仅用于事件描述，不再参与过滤
+        assertFalse(
+            isMatch(
+                event = event("assigned", changedAssignee = bob, currentAssignees = listOf(alice)),
+                params = webHookParams("assigned", includeAssignees = "bob")
+            )
+        )
+    }
+
+    @Test
+    fun `should filter edited events without a changed assignee`() {
+        // issue #13942 复现：配置 includeAssignees=alice，编辑受理人为 bob 的 issue 不应触发
+        assertFalse(
+            isMatch(
+                event = event("edited", currentAssignees = listOf(bob)),
+                params = webHookParams("update", includeAssignees = "alice")
+            )
+        )
+        assertTrue(
+            isMatch(
+                event = event("edited", currentAssignees = listOf(alice)),
+                params = webHookParams("update", includeAssignees = "alice")
+            )
+        )
+    }
+
+    @Test
+    fun `should not match when issue has no assignee but include is configured`() {
+        val result = handler.isMatch(
+            event = event("edited", currentAssignees = emptyList()),
+            projectId = "project",
+            pipelineId = "pipeline",
+            repository = pipelineRepository,
+            webHookParams = webHookParams("update", includeAssignees = "alice")
+        )
+
+        assertFalse(result.isMatch)
+        assertTrue(result.reason.orEmpty().contains(WebhookI18nConstants.OWNER_NOT_MATCH))
+        assertFalse(result.reason.orEmpty().contains("[]"))
+    }
+
+    @Test
+    fun `should let excluded assignee override included assignee`() {
+        assertFalse(
+            isMatch(
+                event = event("edited", currentAssignees = listOf(alice, bob)),
+                params = webHookParams("update", includeAssignees = "alice", excludeAssignees = "bob")
+            )
+        )
+        assertTrue(
+            isMatch(
+                event = event("edited", currentAssignees = listOf(alice)),
+                params = webHookParams("update", includeAssignees = "alice", excludeAssignees = "bob")
+            )
+        )
+    }
+
+    @Test
+    fun `should not restrict events when no assignee condition configured`() {
+        assertTrue(
+            isMatch(
+                event = event("edited", currentAssignees = emptyList()),
+                params = webHookParams("update")
+            )
+        )
+        assertTrue(
+            isMatch(
+                event = event("assigned", changedAssignee = bob, currentAssignees = emptyList()),
+                params = webHookParams("assigned")
             )
         )
     }
@@ -215,25 +294,40 @@ class GithubIssueTriggerHandlerTest {
     }
 
     @Test
-    fun `should apply state filters to all issue actions`() {
-        assertTrue(
-            isMatch(
-                event = event("assigned"),
-                params = webHookParams(
-                    includeIssueAction = "assigned,labeled",
-                    includeAssignees = "alice",
-                    includeLabels = "urgent"
-                )
+    fun `should apply assignee filters to all issue actions`() {
+        mapOf(
+            "open" to "opened",
+            "update" to "edited",
+            "close" to "closed",
+            "reopen" to "reopened",
+            "labeled" to "labeled",
+            "unlabeled" to "unlabeled",
+            "assigned" to "assigned",
+            "unassigned" to "unassigned"
+        ).forEach { (configuredAction, githubAction) ->
+            assertTrue(
+                isMatch(
+                    event = event(githubAction, currentAssignees = listOf(alice)),
+                    params = webHookParams(configuredAction, includeAssignees = "alice")
+                ),
+                "$githubAction with alice should match"
             )
-        )
+            assertFalse(
+                isMatch(
+                    event = event(githubAction, currentAssignees = listOf(bob)),
+                    params = webHookParams(configuredAction, includeAssignees = "alice")
+                ),
+                "$githubAction without alice should not match"
+            )
+        }
+    }
+
+    @Test
+    fun `should pass when only exclude is configured and issue has no assignee`() {
         assertTrue(
             isMatch(
-                event = event("labeled", changedLabel = urgent),
-                params = webHookParams(
-                    includeIssueAction = "assigned,labeled",
-                    includeAssignees = "alice",
-                    includeLabels = "urgent"
-                )
+                event = event("edited", currentAssignees = emptyList()),
+                params = webHookParams("update", excludeAssignees = "alice")
             )
         )
     }
@@ -317,6 +411,54 @@ class GithubIssueTriggerHandlerTest {
         assertEquals("urgent", parsed.label?.name)
         assertEquals(11L, parsed.label?.id)
         assertEquals(listOf("bug", "urgent"), parsed.issue.labels.map { it.name })
+    }
+
+    @Test
+    fun `should filter real assigned payload by current assignees`() {
+        val parsed = githubEvent("GithubIssueAssignedEvent.json")
+        // 顶层 assignee=bob，而 issue.assignees=[alice, bob]
+        assertTrue(
+            isMatch(
+                event = parsed,
+                params = webHookParams("assigned", includeAssignees = "alice")
+            )
+        )
+        assertFalse(
+            isMatch(
+                event = parsed,
+                params = webHookParams("assigned", includeAssignees = "carol")
+            )
+        )
+        assertFalse(
+            isMatch(
+                event = parsed,
+                params = webHookParams("assigned", excludeAssignees = "bob")
+            )
+        )
+    }
+
+    @Test
+    fun `should reject real labeled payload with empty current assignees`() {
+        val parsed = githubEvent("GithubIssueLabeledEvent.json")
+        // 无顶层 assignee 且 issue.assignees=[]，旧逻辑会完全跳过受理人过滤
+        val result = handler.isMatch(
+            event = parsed,
+            projectId = "project",
+            pipelineId = "pipeline",
+            repository = pipelineRepository,
+            webHookParams = webHookParams("labeled", includeAssignees = "alice")
+        )
+
+        assertFalse(result.isMatch)
+        assertTrue(result.reason.orEmpty().contains(WebhookI18nConstants.OWNER_NOT_MATCH))
+    }
+
+    @Test
+    fun `should still expose changed assignee in event description`() {
+        val description = handler.getEventDesc(event("assigned", changedAssignee = bob))
+
+        assertTrue(description.contains("bob"))
+        assertFalse(description.contains("alice"))
     }
 
     private fun event(
