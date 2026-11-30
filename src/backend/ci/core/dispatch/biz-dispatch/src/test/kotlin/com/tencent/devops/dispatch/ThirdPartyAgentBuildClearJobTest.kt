@@ -1,5 +1,6 @@
 package com.tencent.devops.dispatch
 
+import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.dispatch.cron.ThirdPartyAgentBuildClearJob
 import com.tencent.devops.dispatch.dao.ThirdPartyAgentBuildDao
 import com.tencent.devops.dispatch.pojo.enums.PipelineTaskStatus
@@ -13,10 +14,17 @@ import java.time.LocalDateTime
 
 class ThirdPartyAgentBuildClearJobTest {
     private val dao = mockk<ThirdPartyAgentBuildDao>()
+    private val redis = mockk<RedisOperation>(relaxUnitFun = true)
+    private val nextAgentKey = "dispatch:thirdPartyAgent:buildClearNextAgent"
     private val job = job()
     private val old = LocalDateTime.now().minusDays(60)
     private val recent = LocalDateTime.now().minusDays(10)
     private val done = PipelineTaskStatus.DONE.status
+
+    init {
+        every { redis.get(nextAgentKey) } returns null
+        every { redis.delete(nextAgentKey) } returns true
+    }
 
     @Test
     fun agentsWithinTheLimitAreSkipped() {
@@ -96,6 +104,36 @@ class ThirdPartyAgentBuildClearJobTest {
     }
 
     @Test
+    fun timeoutDuringOneAgentResumesAtTheNextAgentAndFinishesTheRound() {
+        var now = 0L
+        val job = job(maxMinutes = 1)
+        every { redis.get(nextAgentKey) } returnsMany listOf(null, "b")
+        every { dao.getNextAgentId(any(), "") } returns "a"
+        every { dao.getClearBoundaryId(any(), "a", 100000) } returns 1000L
+        every { dao.listClearCandidates(any(), "a", 0L, 1000L, 500) } answers {
+            now += 60_000
+            (1L..500L).map { row(it, done, old) }
+        }
+        every { dao.deleteByIds(any(), any()) } returns 500
+        every { dao.getNextAgentId(any(), "a") } returns "b"
+
+        assertEquals(500L, job.clearAll { now })
+        verify(exactly = 1) { redis.set(nextAgentKey, "b", expired = false) }
+        verify(exactly = 0) { dao.getClearBoundaryId(any(), "b", any()) }
+
+        // 即使断点指向的构建机已没有记录，仍能走到它后面的构建机。
+        every { dao.getClearBoundaryId(any(), "b", 100000) } returns null
+        every { dao.getNextAgentId(any(), "b") } returns "c"
+        every { dao.getClearBoundaryId(any(), "c", 100000) } returns null
+        every { dao.getNextAgentId(any(), "c") } returns null
+
+        assertEquals(0L, job.clearAll { now })
+        verify(exactly = 1) { dao.getNextAgentId(any(), "") }
+        verify(exactly = 1) { dao.getClearBoundaryId(any(), "c", 100000) }
+        verify(exactly = 1) { redis.delete(nextAgentKey) }
+    }
+
+    @Test
     fun nonPositiveKeepNumDisablesTheJob() {
         job(keepNum = 0).clear()
         verify(exactly = 0) { dao.getNextAgentId(any(), any()) }
@@ -103,7 +141,7 @@ class ThirdPartyAgentBuildClearJobTest {
 
     private fun job(keepNum: Int = 100000, maxMinutes: Long = 240) = ThirdPartyAgentBuildClearJob(
         dslContext = mockk(),
-        redisOperation = mockk(),
+        redisOperation = redis,
         thirdPartyAgentBuildDao = dao,
         keepNum = keepNum,
         keepDays = 14,
