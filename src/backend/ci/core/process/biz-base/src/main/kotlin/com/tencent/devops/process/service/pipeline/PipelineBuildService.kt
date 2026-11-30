@@ -633,13 +633,15 @@ class PipelineBuildService(
             throw ignored
         }
         if (stillThere) return agentId
+        val (nodeTypeLabel, nodeName) = runtimeResourceResolver.describeNode(
+            projectId = pipeline.projectId,
+            userId = pipelineAuthorizer ?: userId,
+            agentHashId = agentId,
+            fallbackType = runtimeResource?.type
+        )
         throw ErrorCodeException(
             errorCode = ProcessMessageCode.ERROR_RUNTIME_RESOURCE_NODE_UNRESOLVED,
-            params = arrayOf(
-                runtimeResourceResolver.singleTypeLabel(runtimeResource?.type),
-                runtimeResourceResolver.getNodeName(pipeline.projectId, pipelineAuthorizer ?: userId, agentId)
-                    ?: agentId
-            )
+            params = arrayOf(nodeTypeLabel, nodeName)
         )
     }
 
@@ -682,19 +684,21 @@ class PipelineBuildService(
             userId = authUserId,
             envHashId = targetEnvHashId
         )
-        // 同一个环境里可能有多台机器，只报环境名看不出是哪台出了问题，必须带上节点名
-        val nodeName = runtimeResourceResolver.getNodeName(
+        // 环境类型名只在校验的就是设置里那个环境时可信，历史构建带来的另一个环境类型未知，退回通用叫法
+        val envType = ctx.runtimeResource?.takeIf { it.group && it.envHashId == targetEnvHashId }?.type
+        // 同一个环境里可能有多台机器，只报环境名看不出是哪台出了问题，必须带上节点名。
+        // 节点类型按节点自己的来源取，节点不在环境内时它和环境往往不同类，不能由环境类型推断
+        val (nodeTypeLabel, nodeName) = runtimeResourceResolver.describeNode(
             projectId = ctx.pipeline.projectId,
             userId = authUserId,
-            agentHashId = agentId
+            agentHashId = agentId,
+            fallbackType = null
         )
-        // 类型名只在校验的就是设置里那个环境时可信，历史构建带来的另一个环境类型未知，退回通用叫法
-        val envType = ctx.runtimeResource?.takeIf { it.group && it.envHashId == targetEnvHashId }?.type
         throw ErrorCodeException(
             errorCode = ProcessMessageCode.ERROR_RUNTIME_RESOURCE_NODE_NOT_IN_ENV,
             params = arrayOf(
-                runtimeResourceResolver.envNodeTypeLabel(envType),
-                nodeName ?: agentId,
+                nodeTypeLabel,
+                nodeName,
                 runtimeResourceResolver.envTypeLabel(envType),
                 envName ?: targetEnvHashId
             )

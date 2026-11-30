@@ -38,6 +38,8 @@ import com.tencent.devops.environment.api.ServiceEnvironmentResource
 import com.tencent.devops.environment.api.ServiceNodeResource
 import com.tencent.devops.environment.api.thirdpartyagent.ServiceThirdPartyAgentResource
 import com.tencent.devops.environment.constant.EnvironmentMessageCode
+import com.tencent.devops.environment.pojo.NodeWithPermission
+import com.tencent.devops.environment.pojo.enums.CreateEnvType
 import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.utils.NODE_AGENT_ID
 import com.tencent.devops.process.utils.NODE_ENV_HASH_ID
@@ -290,11 +292,12 @@ class RuntimeResourceResolver(
             agentHashId = agentId
         ) ?: throw ErrorCodeException(errorCode = ProcessMessageCode.ERROR_RUNTIME_RESOURCE_NODE_ENV_UNKNOWN)
         if (inEnv) return false
+        val (nodeTypeLabel, nodeName) = describeNode(projectId, userId, agentId, originResource?.type)
         throw ErrorCodeException(
             errorCode = ProcessMessageCode.ERROR_RUNTIME_RESOURCE_ORIGIN_NODE_NOT_IN_ENV,
             params = arrayOf(
-                singleTypeLabel(originResource?.type),
-                getNodeName(projectId, userId, agentId) ?: agentId,
+                nodeTypeLabel,
+                nodeName,
                 envTypeLabel(resource.type),
                 resource.resourceName ?: getEnvName(projectId, userId, envHashId) ?: envHashId
             )
@@ -333,18 +336,6 @@ class RuntimeResourceResolver(
     fun envTypeLabel(type: RuntimeResourceType?): String =
         typeLabel(type?.takeIf { it.group }, ProcessMessageCode.BK_RUNTIME_RESOURCE_ENV)
 
-    /**
-     * 环境内节点的类型名。节点归属判定要求节点类型与环境类型相符，环境内的节点必然与环境同类，
-     * 按环境类型换算；环境类型未知时为「运行节点」
-     */
-    fun envNodeTypeLabel(envType: RuntimeResourceType?): String = singleTypeLabel(
-        when (envType) {
-            RuntimeResourceType.AVATAR_GROUP -> RuntimeResourceType.AVATAR
-            RuntimeResourceType.DESKTOP_GROUP -> RuntimeResourceType.DESKTOP
-            else -> null
-        }
-    )
-
     private fun typeLabel(type: RuntimeResourceType?, fallback: String): String =
         I18nUtil.getCodeLanMessage(
             messageCode = when (type) {
@@ -364,7 +355,35 @@ class RuntimeResourceResolver(
         projectId: String,
         userId: String,
         agentHashId: String
-    ): String? = try {
+    ): String? = getNode(projectId, userId, agentHashId)?.displayLabel()
+
+    /**
+     * 节点的报错展示：类型名与节点名。
+     *
+     * 类型按节点自己的来源判定，不能由环境或流水线设置推断：报「节点不在环境内」时节点和环境往往不同类，
+     * 例如运行资源从云桌面环境改成数字分身环境后，带着原来的云桌面节点触发。
+     * 节点查不到或来源不属于数字分身 / 云桌面时，类型退回 [fallbackType]；节点名查不到时为 agentHashId。
+     */
+    fun describeNode(
+        projectId: String,
+        userId: String,
+        agentHashId: String,
+        fallbackType: RuntimeResourceType?
+    ): Pair<String, String> {
+        val node = getNode(projectId, userId, agentHashId)
+        val type = when (node?.createWorkspaceSource?.toEnvType()) {
+            CreateEnvType.IEG_IMATE -> RuntimeResourceType.AVATAR
+            CreateEnvType.CLOUD_DESKTOP_NODE -> RuntimeResourceType.DESKTOP
+            null -> fallbackType
+        }
+        return singleTypeLabel(type) to (node?.displayLabel() ?: agentHashId)
+    }
+
+    private fun getNode(
+        projectId: String,
+        userId: String,
+        agentHashId: String
+    ): NodeWithPermission? = try {
         client.get(ServiceThirdPartyAgentResource::class)
             .getAgentById(projectId, agentHashId).data
             ?.nodeId?.takeIf(String::isNotBlank)
@@ -376,11 +395,13 @@ class RuntimeResourceResolver(
                     checkPermission = false
                 ).data?.firstOrNull()
             }
-            ?.let { it.displayName?.takeIf(String::isNotBlank) ?: it.name.takeIf(String::isNotBlank) }
     } catch (ignored: Exception) {
-        logger.warn("get node name failed|$projectId|$agentHashId", ignored)
+        logger.warn("get node failed|$projectId|$agentHashId", ignored)
         null
     }
+
+    private fun NodeWithPermission.displayLabel(): String? =
+        displayName?.takeIf(String::isNotBlank) ?: name.takeIf(String::isNotBlank)
 
     /**
      * 环境已被删除时按「环境里没有这台机器」处理（空列表），其余错误按查询失败处理（null）。
