@@ -581,8 +581,8 @@ object ProcessMessageCode {
     // 平台未配置制品到达触发的回调地址或密钥，插件[{0}]无法生效
     const val ERROR_ARTIFACT_TRIGGER_NOT_CONFIGURED = "2101506"
     const val ERROR_RUNTIME_RESOURCE_NODE_REQUIRED = "2101508" // 运行资源为环境[{0}]，启动时必须指定运行节点
-    const val ERROR_RUNTIME_RESOURCE_NODE_UNRESOLVED = "2101509" // 运行资源[{0}]未找到可用的执行机器，请检查该资源是否已释放
-    // 运行节点[{0}]已不在运行资源环境[{1}]内，无法执行，请确认该节点是否已被移除
+    const val ERROR_RUNTIME_RESOURCE_NODE_UNRESOLVED = "2101509" // {0}[{1}]未找到可用的执行机器，请检查该资源是否已释放
+    // {0}[{1}]已不在{2}[{3}]内，无法执行，请确认该节点是否已被移除
     const val ERROR_RUNTIME_RESOURCE_NODE_NOT_IN_ENV = "2101510"
     // 绑定的运行资源已更换，无法重跑原构建
     const val ERROR_RUNTIME_RESOURCE_ENV_CHANGED = "2101511"
