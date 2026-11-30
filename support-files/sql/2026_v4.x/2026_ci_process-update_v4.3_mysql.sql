@@ -168,6 +168,15 @@ BEGIN
     IF NOT EXISTS(SELECT 1
                   FROM information_schema.COLUMNS
                   WHERE TABLE_SCHEMA = db
+                    AND TABLE_NAME = 'T_PIPELINE_VIEW'
+                    AND COLUMN_NAME = 'DISPLAY_NAME') THEN
+        ALTER TABLE `T_PIPELINE_VIEW`
+            ADD COLUMN `DISPLAY_NAME` varchar(255) DEFAULT NULL COMMENT '展示名称,为空时展示NAME';
+    END IF;
+
+    IF NOT EXISTS(SELECT 1
+                  FROM information_schema.COLUMNS
+                  WHERE TABLE_SCHEMA = db
                     AND TABLE_NAME = 'T_PIPELINE_SETTING'
                     AND COLUMN_NAME = 'PUBLISH_SUBSCRIPTION') THEN
         ALTER TABLE T_PIPELINE_SETTING
@@ -280,6 +289,15 @@ BEGIN
                     AND COLUMN_NAME = 'PUBLISH_SUBSCRIPTION') THEN
         ALTER TABLE T_PIPELINE_TEMPLATE_SETTING_DRAFT_VERSION
             ADD COLUMN `PUBLISH_SUBSCRIPTION` text COMMENT '发布新版本订阅设置';
+    END IF;
+
+    IF NOT EXISTS(SELECT 1
+                  FROM information_schema.COLUMNS
+                  WHERE TABLE_SCHEMA = db
+                    AND TABLE_NAME = 'T_PIPELINE_YAML_VIEW'
+                    AND COLUMN_NAME = 'DISPLAY_NAME') THEN
+        ALTER TABLE `T_PIPELINE_YAML_VIEW`
+            ADD COLUMN `DISPLAY_NAME` varchar(255) DEFAULT NULL COMMENT '流水线组展示名';
     END IF;
 
     COMMIT;

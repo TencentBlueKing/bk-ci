@@ -73,6 +73,8 @@ data class PipelineYamlDiff(
     val commitTime: LocalDateTime? = null,
     @get:Schema(title = "提交者", required = true)
     val committer: String? = null,
+    @get:Schema(title = "YAML提交人,push为推送人,mr为合并请求作者,开启PAC为开启人", required = false)
+    val author: String? = null,
 
     @get:Schema(title = "文件来源于fork仓库", required = false)
     val fork: Boolean = false,

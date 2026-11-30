@@ -82,6 +82,7 @@ import com.tencent.devops.model.process.tables.TPipelineWebhook
 import com.tencent.devops.model.process.tables.TPipelineWebhookBuildParameter
 import com.tencent.devops.model.process.tables.TPipelineWebhookVersion
 import com.tencent.devops.model.process.tables.TPipelineYamlBranchFile
+import com.tencent.devops.model.process.tables.TPipelineYamlConfig
 import com.tencent.devops.model.process.tables.TPipelineYamlInfo
 import com.tencent.devops.model.process.tables.TPipelineYamlSync
 import com.tencent.devops.model.process.tables.TPipelineYamlVersion
@@ -703,6 +704,14 @@ class ProcessDataDeleteDao {
 
     fun deletePipelineYamlView(dslContext: DSLContext, projectId: String) {
         with(TPipelineYamlView.T_PIPELINE_YAML_VIEW) {
+            dslContext.deleteFrom(this)
+                .where(PROJECT_ID.eq(projectId))
+                .execute()
+        }
+    }
+
+    fun deletePipelineYamlConfig(dslContext: DSLContext, projectId: String) {
+        with(TPipelineYamlConfig.T_PIPELINE_YAML_CONFIG) {
             dslContext.deleteFrom(this)
                 .where(PROJECT_ID.eq(projectId))
                 .execute()

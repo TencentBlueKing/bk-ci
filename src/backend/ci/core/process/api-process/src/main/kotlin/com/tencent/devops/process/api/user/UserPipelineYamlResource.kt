@@ -32,6 +32,7 @@ import com.tencent.devops.common.api.auth.AUTH_HEADER_USER_ID
 import com.tencent.devops.common.api.auth.AUTH_HEADER_USER_ID_DEFAULT_VALUE
 import com.tencent.devops.common.api.model.SQLPage
 import com.tencent.devops.common.api.pojo.Result
+import com.tencent.devops.process.pojo.pac.PipelineYamlConfigVo
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlSyncInfo
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlVo
 import com.tencent.devops.repository.pojo.RepoPipelineRefVo
@@ -121,4 +122,19 @@ interface UserPipelineYamlResource {
         @PathParam("version")
         version: Int
     ): Result<PipelineYamlVo?>
+
+    @Operation(summary = "获取代码库PAC配置")
+    @GET
+    @Path("/{projectId}/{repoHashId}/config")
+    fun getConfig(
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_USER_ID)
+        userId: String,
+        @Parameter(description = "项目ID", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @Parameter(description = "代码库hashId", required = true)
+        @PathParam("repoHashId")
+        repoHashId: String
+    ): Result<PipelineYamlConfigVo>
 }

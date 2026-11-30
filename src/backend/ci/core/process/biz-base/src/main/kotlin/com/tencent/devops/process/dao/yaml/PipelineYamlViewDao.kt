@@ -42,7 +42,8 @@ class PipelineYamlViewDao {
         projectId: String,
         repoHashId: String,
         directory: String,
-        viewId: Long
+        viewId: Long,
+        displayName: String?
     ) {
         with(TPipelineYamlView.T_PIPELINE_YAML_VIEW) {
             dslContext.insertInto(
@@ -50,13 +51,32 @@ class PipelineYamlViewDao {
                 PROJECT_ID,
                 REPO_HASH_ID,
                 DIRECTORY,
-                VIEW_ID
+                VIEW_ID,
+                DISPLAY_NAME
             ).values(
                 projectId,
                 repoHashId,
                 directory,
-                viewId
+                viewId,
+                displayName
             ).execute()
+        }
+    }
+
+    fun updateDisplayName(
+        dslContext: DSLContext,
+        projectId: String,
+        repoHashId: String,
+        directory: String,
+        displayName: String?
+    ) {
+        with(TPipelineYamlView.T_PIPELINE_YAML_VIEW) {
+            dslContext.update(this)
+                .set(DISPLAY_NAME, displayName)
+                .where(PROJECT_ID.eq(projectId))
+                .and(REPO_HASH_ID.eq(repoHashId))
+                .and(DIRECTORY.eq(directory))
+                .execute()
         }
     }
 
@@ -101,6 +121,17 @@ class PipelineYamlViewDao {
         }
     }
 
+    fun listViewIdDirectory(
+        dslContext: DSLContext,
+        projectId: String
+    ): Map<Long, String> {
+        with(TPipelineYamlView.T_PIPELINE_YAML_VIEW) {
+            return dslContext.select(VIEW_ID, DIRECTORY).from(this)
+                .where(PROJECT_ID.eq(projectId))
+                .fetch().associate { it.value1() to it.value2() }
+        }
+    }
+
     fun listRepoYamlView(
         dslContext: DSLContext,
         projectId: String,
@@ -135,7 +166,8 @@ class PipelineYamlViewDao {
                 projectId = projectId,
                 repoHashId = repoHashId,
                 directory = directory,
-                viewId = viewId
+                viewId = viewId,
+                displayName = displayName
             )
         }
     }

@@ -1,6 +1,7 @@
 package com.tencent.devops.process.trigger.pac.listener
 
 import com.tencent.devops.common.api.util.JsonUtil
+import com.tencent.devops.process.constant.PacMessageCode
 import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_CLOSE_FAILED
 import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_CREATE_FAILED
 import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_CREATE_SUCCESS
@@ -153,6 +154,27 @@ class PipelineYamlChangeEventListener(
                     params = listOf(pipelineName ?: "", pipelineId ?: "")
                 )
             }
+
+            YamlPipelineActionType.CONFIG_CREATE -> {
+                PipelineTriggerDetailMessageCode(
+                    messageCode = PacMessageCode.BK_PAC_CONFIG_CREATE_SUCCESS,
+                    params = listOf(filePath)
+                )
+            }
+
+            YamlPipelineActionType.CONFIG_UPDATE -> {
+                PipelineTriggerDetailMessageCode(
+                    messageCode = PacMessageCode.BK_PAC_CONFIG_UPDATE_SUCCESS,
+                    params = listOf(filePath)
+                )
+            }
+
+            YamlPipelineActionType.CONFIG_DELETE -> {
+                PipelineTriggerDetailMessageCode(
+                    messageCode = PacMessageCode.BK_PAC_CONFIG_DELETE_SUCCESS,
+                    params = listOf(filePath)
+                )
+            }
             else -> null
         }
     }
@@ -209,6 +231,27 @@ class PipelineYamlChangeEventListener(
                 PipelineTriggerDetailMessageCode(
                     messageCode = BK_YAML_PIPELINE_CLOSE_FAILED,
                     params = listOf(linkUrl, pipelineName ?: pipelineId ?: "")
+                )
+            }
+
+            YamlPipelineActionType.CONFIG_CREATE -> {
+                PipelineTriggerDetailMessageCode(
+                    messageCode = PacMessageCode.BK_PAC_CONFIG_CREATE_FAILED,
+                    params = listOf(filePath)
+                )
+            }
+
+            YamlPipelineActionType.CONFIG_UPDATE -> {
+                PipelineTriggerDetailMessageCode(
+                    messageCode = PacMessageCode.BK_PAC_CONFIG_UPDATE_FAILED,
+                    params = listOf(filePath)
+                )
+            }
+
+            YamlPipelineActionType.CONFIG_DELETE -> {
+                PipelineTriggerDetailMessageCode(
+                    messageCode = PacMessageCode.BK_PAC_CONFIG_DELETE_FAILED,
+                    params = listOf(filePath)
                 )
             }
             else -> null

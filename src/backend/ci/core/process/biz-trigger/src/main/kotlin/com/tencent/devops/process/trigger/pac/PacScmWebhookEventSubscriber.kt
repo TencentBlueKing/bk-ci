@@ -31,6 +31,7 @@ import com.tencent.devops.common.event.dispatcher.SampleEventDispatcher
 import com.tencent.devops.process.engine.utils.PipelineUtils
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlDiff
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileActionType.CREATE
+import com.tencent.devops.process.pojo.pipeline.enums.YamlFileActionType.DELETE
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileActionType.RENAME
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileActionType.UPDATE
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileType
@@ -55,6 +56,7 @@ import java.time.LocalDateTime
 class PacScmWebhookEventSubscriber(
     private val pipelineYamlViewResourceClient: PipelineYamlViewResourceClient,
     private val pipelineYamlService: PipelineYamlService,
+    private val pipelineYamlConfigManager: PipelineYamlConfigManager,
     private val webhookTriggerManager: WebhookTriggerManager,
     private val webhookYamlDiffConverterManager: WebhookYamlDiffConverterManager,
     private val sampleEventDispatcher: SampleEventDispatcher,
@@ -79,11 +81,19 @@ class PacScmWebhookEventSubscriber(
             eventId = eventId
         )
         try {
-            val yamlDiffs = webhookYamlDiffConverterManager.convert(
+            val (configDiffs, yamlDiffs) = webhookYamlDiffConverterManager.convert(
                 eventId = eventId,
                 repository = repository,
                 webhook = webhook
-            )
+            ).partition { it.fileType == YamlFileType.CONFIG }
+            // 配置文件需在同步YAML之前处理,保证新配置对本次同步生效
+            if (replayPipelineId == null) {
+                configDiffs.forEach {
+                    handleConfig(
+                        PipelineYamlFileEvent(repository = repository, yamlDiff = it, eventTime = eventTime)
+                    )
+                }
+            }
             val finalYamlDiffs = filterReplayYamlFile(
                 projectId = projectId,
                 repository = repository,
@@ -111,6 +121,14 @@ class PacScmWebhookEventSubscriber(
                 ignored
             )
             webhookTriggerManager.fireError(context = context, exception = ignored)
+        }
+    }
+
+    private fun handleConfig(event: PipelineYamlFileEvent) {
+        when (event.actionType) {
+            CREATE, UPDATE -> pipelineYamlConfigManager.createOrUpdateConfig(event)
+            DELETE -> pipelineYamlConfigManager.deleteConfig(event)
+            else -> Unit
         }
     }
 

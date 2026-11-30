@@ -38,6 +38,7 @@ import com.tencent.devops.misc.strategy.impl.project.PipelineViewUserLastViewMig
 import com.tencent.devops.misc.strategy.impl.project.PipelineViewUserSettingsMigrationStrategy
 import com.tencent.devops.misc.strategy.impl.project.ProjectPipelineCallbackMigrationStrategy
 import com.tencent.devops.misc.strategy.impl.project.ProjectPipelineYamlBranchFileMigrationStrategy
+import com.tencent.devops.misc.strategy.impl.project.ProjectPipelineYamlConfigMigrationStrategy
 import com.tencent.devops.misc.strategy.impl.project.ProjectPipelineYamlSyncMigrationStrategy
 import com.tencent.devops.misc.strategy.impl.project.ProjectPipelineYamlVersionFailureMigrationStrategy
 import com.tencent.devops.misc.strategy.impl.project.ProjectPipelineYamlViewMigrationStrategy
@@ -61,6 +62,7 @@ class MigrationStrategyFactory(private val processDataMigrateDao: ProcessDataMig
         ProjectPipelineYamlSyncMigrationStrategy(processDataMigrateDao),
         ProjectPipelineYamlVersionFailureMigrationStrategy(processDataMigrateDao),
         ProjectPipelineYamlViewMigrationStrategy(processDataMigrateDao),
+        ProjectPipelineYamlConfigMigrationStrategy(processDataMigrateDao),
         TemplateMigrationStrategy(processDataMigrateDao),
         TemplateSettingMigrationStrategy(processDataMigrateDao),
         TemplateSettingVersionMigrationStrategy(processDataMigrateDao)

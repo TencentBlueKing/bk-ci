@@ -16,7 +16,9 @@ data class PipelineViewDict(
         @get:Schema(title = "流水线组名")
         val viewName: String,
         @get:Schema(title = "流水线列表")
-        val pipelineList: List<PipelineInfo>
+        val pipelineList: List<PipelineInfo>,
+        @get:Schema(title = "流水线组展示名,为空时展示viewName")
+        val displayName: String? = null
     ) {
         @Schema(title = "流水线信息")
         data class PipelineInfo(

@@ -14,7 +14,15 @@ object YamlFileUtils {
                 fileName.endsWith(Constansts.ciFileExtensionYaml)
             ) &&
             // 加以限制：最多仅限一级子目录
-            (fileName.count { it == '/' } <= 1)
+            (fileName.count { it == '/' } <= 1) &&
+            !isHiddenFile(fileName)
+
+    /**
+     * 以.开头的文件为隐藏文件,不作为流水线/模板文件处理,如配置文件.ci/.bkci-pac.yml
+     */
+    fun isHiddenFile(filePath: String): Boolean = filePath.substringAfterLast("/").startsWith(".")
+
+    fun isPacConfigFile(filePath: String): Boolean = filePath == Constansts.ciConfigFilePath
 
     fun checkYamlTemplateFile(fileName: String): Boolean = fileName.startsWith("templates/")
 
@@ -65,7 +73,8 @@ object YamlFileUtils {
             return true
         }
         return name.startsWith(Constansts.ciFileDirectoryName) &&
-            (name.endsWith(Constansts.ciFileExtensionYml) || name.endsWith(Constansts.ciFileExtensionYaml))
+            (name.endsWith(Constansts.ciFileExtensionYml) || name.endsWith(Constansts.ciFileExtensionYaml)) &&
+            !isHiddenFile(name)
     }
 
     fun getCiDirectory(filePath: String): String {

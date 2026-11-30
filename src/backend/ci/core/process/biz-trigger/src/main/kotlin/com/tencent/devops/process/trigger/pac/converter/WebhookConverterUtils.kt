@@ -29,6 +29,7 @@ package com.tencent.devops.process.trigger.pac.converter
 
 import com.tencent.devops.process.pojo.trigger.WebhookChangeFiles
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileActionType
+import com.tencent.devops.process.trigger.pac.common.Constansts
 import com.tencent.devops.process.trigger.pac.common.YamlFileUtils
 import com.tencent.devops.scm.api.pojo.Change
 
@@ -92,6 +93,30 @@ object WebhookConverterUtils {
                 renamedFiles.contains(filePath) -> YamlFileActionType.RENAME
                 YamlFileUtils.isTemplateFile(filePath) -> YamlFileActionType.CHECK
                 else -> YamlFileActionType.TRIGGER
+            }
+        }
+    }
+
+    /**
+     * 配置文件的变更类型,未变更为null
+     *
+     * - 新增为CREATE
+     * - 修改或其他文件重命名为配置文件为UPDATE
+     * - 删除或配置文件重命名为其他文件为DELETE
+     */
+    fun getConfigActionType(changeFiles: WebhookChangeFiles): YamlFileActionType? {
+        val configPath = Constansts.ciConfigFilePath
+        return with(changeFiles) {
+            when {
+                deletedFiles.contains(configPath) || renamedOldFiles.containsKey(configPath) ->
+                    YamlFileActionType.DELETE
+
+                addedFiles.contains(configPath) -> YamlFileActionType.CREATE
+
+                updatedFiles.contains(configPath) || renamedFiles.containsKey(configPath) ->
+                    YamlFileActionType.UPDATE
+
+                else -> null
             }
         }
     }

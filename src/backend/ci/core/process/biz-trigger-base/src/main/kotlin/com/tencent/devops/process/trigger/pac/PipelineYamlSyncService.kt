@@ -62,6 +62,20 @@ class PipelineYamlSyncService @Autowired constructor(
     }
 
     /**
+     * 开启PAC时没有需要同步的yaml文件
+     */
+    fun enablePacWithoutYaml(
+        projectId: String,
+        repoHashId: String
+    ) {
+        client.get(ServiceRepositoryPacResource::class).updateYamlSyncStatus(
+            projectId = projectId,
+            repoHashId = repoHashId,
+            syncStatus = RepoYamlSyncStatusEnum.SUCCEED.name
+        )
+    }
+
+    /**
      * 同步成功
      */
     fun syncSuccess(projectId: String, repoHashId: String, filePath: String) {

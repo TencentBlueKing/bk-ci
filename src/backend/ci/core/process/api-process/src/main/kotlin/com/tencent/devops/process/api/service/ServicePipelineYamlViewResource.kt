@@ -6,6 +6,7 @@ import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlViewCleanupReq
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlViewCreateReq
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlViewGroupUpdateReq
+import com.tencent.devops.process.pojo.pipeline.PipelineYamlViewUpdateReq
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.tags.Tag
@@ -63,5 +64,19 @@ interface ServicePipelineYamlViewResource {
         projectId: String,
         @Parameter(description = "刷新请求", required = true)
         request: PipelineYamlViewGroupUpdateReq
+    ): Result<Boolean>
+
+    @Operation(summary = "PAC 配置变更后刷新代码库流水线组展示名")
+    @POST
+    @Path("/projects/{projectId}/updateYamlView")
+    fun updateYamlView(
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_USER_ID)
+        userId: String,
+        @Parameter(description = "项目ID", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @Parameter(description = "刷新请求", required = true)
+        request: PipelineYamlViewUpdateReq
     ): Result<Boolean>
 }

@@ -2,8 +2,10 @@ package com.tencent.devops.process.pac
 
 import com.tencent.devops.common.api.constant.coerceAtMaxLength
 import com.tencent.devops.common.api.util.HashUtil
+import com.tencent.devops.common.pipeline.pojo.pac.PipelineYamlGroupNaming
 import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.process.constant.PipelineViewType
+import com.tencent.devops.process.dao.label.PipelineViewDao
 import com.tencent.devops.process.dao.label.PipelineViewGroupDao
 import com.tencent.devops.process.dao.yaml.PipelineYamlInfoDao
 import com.tencent.devops.process.dao.yaml.PipelineYamlViewDao
@@ -14,6 +16,7 @@ import com.tencent.devops.process.pojo.classify.enums.Logic
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlView
 import com.tencent.devops.process.service.view.PipelineViewGroupService
 import com.tencent.devops.process.service.view.PipelineViewService
+import com.tencent.devops.process.trigger.pac.PipelineYamlConfigService
 import com.tencent.devops.process.trigger.pac.common.Constansts
 import com.tencent.devops.process.pac.pojo.PipelineYamlViewLock
 import org.jooq.DSLContext
@@ -29,6 +32,8 @@ class PipelineYamlViewService(
     private val pipelineViewService: PipelineViewService,
     private val pipelineViewGroupService: PipelineViewGroupService,
     private val pipelineViewGroupDao: PipelineViewGroupDao,
+    private val pipelineViewDao: PipelineViewDao,
+    private val pipelineYamlConfigService: PipelineYamlConfigService,
     private val redisOperation: RedisOperation
 ) {
 
@@ -58,13 +63,21 @@ class PipelineYamlViewService(
                 projected = true,
                 addCount = addYamlViews.size
             )
+            if (addYamlViews.isEmpty()) {
+                return
+            }
+            val groupNaming = pipelineYamlConfigService.getConfig(
+                projectId = projectId,
+                repoHashId = repoHashId
+            ).groupNaming
             addYamlViews.forEach { directory ->
                 createYamlView(
                     userId = userId,
                     projectId = projectId,
                     repoHashId = repoHashId,
                     aliasName = aliasName,
-                    directory = directory
+                    directory = directory,
+                    groupNaming = groupNaming
                 )
             }
         }
@@ -75,7 +88,8 @@ class PipelineYamlViewService(
         projectId: String,
         repoHashId: String,
         aliasName: String,
-        directory: String
+        directory: String,
+        groupNaming: PipelineYamlGroupNaming?
     ) {
         val name = if (directory == Constansts.ciFileDirectoryName) {
             aliasName
@@ -95,21 +109,80 @@ class PipelineYamlViewService(
                 )
             )
         )
+        val displayName = PipelineYamlConfigService.getGroupDisplayName(
+            groupNaming = groupNaming,
+            aliasName = aliasName,
+            directory = directory
+        )
         dslContext.transaction { configuration ->
             val transactionContext = DSL.using(configuration)
             val viewId = pipelineViewService.addView(
                 userId = userId,
                 projectId = projectId,
                 pipelineView = pipelineView,
-                context = transactionContext
+                context = transactionContext,
+                displayName = displayName
             )
             pipelineYamlViewDao.save(
                 dslContext = transactionContext,
                 projectId = projectId,
                 repoHashId = repoHashId,
                 directory = directory,
-                viewId = viewId
+                viewId = viewId,
+                displayName = displayName
             )
+        }
+    }
+
+    /**
+     * PAC配置变更后,按配置重新计算代码库下所有流水线组的展示名,流水线组名称NAME保持不变,展示名未变化的流水线组不更新
+     */
+    fun updateYamlView(
+        projectId: String,
+        repoHashId: String,
+        aliasName: String
+    ) {
+        val yamlViews = pipelineYamlViewDao.listRepoYamlView(
+            dslContext = dslContext,
+            projectId = projectId,
+            repoHashId = repoHashId
+        )
+        if (yamlViews.isEmpty()) {
+            return
+        }
+        val groupNaming = pipelineYamlConfigService.getConfig(
+            projectId = projectId,
+            repoHashId = repoHashId
+        ).groupNaming
+        yamlViews.forEach { yamlView ->
+            val displayName = PipelineYamlConfigService.getGroupDisplayName(
+                groupNaming = groupNaming,
+                aliasName = aliasName,
+                directory = yamlView.directory
+            )
+            if (displayName == yamlView.displayName) {
+                return@forEach
+            }
+            logger.info(
+                "refresh pipeline yaml view display name|$projectId|$repoHashId|${yamlView.directory}|" +
+                    "${yamlView.displayName}|$displayName"
+            )
+            dslContext.transaction { configuration ->
+                val transactionContext = DSL.using(configuration)
+                pipelineYamlViewDao.updateDisplayName(
+                    dslContext = transactionContext,
+                    projectId = projectId,
+                    repoHashId = repoHashId,
+                    directory = yamlView.directory,
+                    displayName = displayName
+                )
+                pipelineViewDao.updateDisplayName(
+                    dslContext = transactionContext,
+                    projectId = projectId,
+                    viewId = yamlView.viewId,
+                    displayName = displayName
+                )
+            }
         }
     }
 

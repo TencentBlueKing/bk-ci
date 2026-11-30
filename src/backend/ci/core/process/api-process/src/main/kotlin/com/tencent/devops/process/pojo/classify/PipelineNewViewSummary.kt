@@ -52,5 +52,9 @@ data class PipelineNewViewSummary(
     @get:Schema(title = "流水线个数", required = true)
     val pipelineCount: Int,
     @get:Schema(title = "是否是PAC流水线组", required = true)
-    val pac: Boolean? = false
+    val pac: Boolean? = false,
+    @get:Schema(title = "视图展示名,为空时展示name", required = false)
+    val displayName: String? = null,
+    @get:Schema(title = "上级分组名称,用于层级展示,为空时不分组", required = false)
+    val parentName: String? = null
 )

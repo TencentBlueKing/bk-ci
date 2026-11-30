@@ -39,5 +39,7 @@ data class PipelineYamlView(
     @get:Schema(title = "ci文件路径")
     val directory: String,
     @get:Schema(title = "流水线组ID")
-    val viewId: Long
+    val viewId: Long,
+    @get:Schema(title = "流水线组展示名")
+    val displayName: String? = null
 )

@@ -109,7 +109,8 @@ class PipelineViewGroupServiceTest : BkCiAbstractTest() {
         /*isProject*/true,
         /*logic*/"AND",
         /*filters*/"",
-        /*viewType*/PipelineViewType.DYNAMIC
+        /*viewType*/PipelineViewType.DYNAMIC,
+        /*displayName*/null
     )
 
     private val pi = TPipelineInfoRecord().apply {
@@ -916,7 +917,7 @@ class PipelineViewGroupServiceTest : BkCiAbstractTest() {
         fun test_1() {
             every { pipelineViewDao.list(anyDslContext(), any(), any(), any(), any()) } returns emptyList()
             every { pipelineViewGroupDao.countByViewId(anyDslContext(), any(), any(), any()) } returns emptyMap()
-            every { pipelineYamlViewDao.listViewIds(anyDslContext(), any()) } returns emptyList()
+            every { pipelineYamlViewDao.listViewIdDirectory(anyDslContext(), any()) } returns emptyMap()
             every { pipelinePermissionService.getResourceByPermission(any(), any(), any()) } returns emptyList()
             every { pipelinePermissionService.isControlPipelineListPermission(any()) } returns true
 
@@ -926,7 +927,7 @@ class PipelineViewGroupServiceTest : BkCiAbstractTest() {
                     any() as String,
                     any() as List<TPipelineViewRecord>,
                     any() as Map<Long, Int>,
-                    any() as List<Long>
+                    any() as Map<Long, String>
                 )
             } returns mutableListOf<PipelineNewViewSummary>()
             self.listView("test", "test", false, PipelineViewType.DYNAMIC).let {
@@ -939,7 +940,7 @@ class PipelineViewGroupServiceTest : BkCiAbstractTest() {
         fun test_2() {
             every { pipelineViewDao.list(anyDslContext(), any(), any(), any(), any()) } returns emptyList()
             every { pipelineViewGroupDao.countByViewId(anyDslContext(), any(), any(), any()) } returns emptyMap()
-            every { pipelineYamlViewDao.listViewIds(anyDslContext(), any()) } returns emptyList()
+            every { pipelineYamlViewDao.listViewIdDirectory(anyDslContext(), any()) } returns emptyMap()
             every { pipelinePermissionService.getResourceByPermission(any(), any(), any()) } returns emptyList()
             every { pipelinePermissionService.isControlPipelineListPermission(any()) } returns true
             every {
@@ -948,7 +949,7 @@ class PipelineViewGroupServiceTest : BkCiAbstractTest() {
                     any() as String,
                     any() as List<TPipelineViewRecord>,
                     any() as Map<Long, Int>,
-                    any() as List<Long>
+                    any() as Map<Long, String>
                 )
             } returns mutableListOf<PipelineNewViewSummary>()
             every { self["getClassifiedPipelineIds"](any() as String) } returns emptyList<String>()
@@ -992,7 +993,7 @@ class PipelineViewGroupServiceTest : BkCiAbstractTest() {
                 "test",
                 listOf(pvCopy1, pvCopy2),
                 emptyMap<Long, Int>(),
-                emptyList<Long>()
+                emptyMap<Long, String>()
             ).let {
                 Assertions.assertEquals(it!!.size, 2)
                 Assertions.assertEquals(it[0].name, pvCopy2.name)

@@ -38,8 +38,10 @@ import com.tencent.devops.common.web.RestResource
 import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.process.api.user.UserPipelineYamlResource
 import com.tencent.devops.process.permission.PipelinePermissionService
+import com.tencent.devops.process.pojo.pac.PipelineYamlConfigVo
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlSyncInfo
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlVo
+import com.tencent.devops.process.trigger.pac.PipelineYamlConfigService
 import com.tencent.devops.process.trigger.pac.PipelineYamlFacadeService
 import com.tencent.devops.process.trigger.pac.PipelineYamlService
 import com.tencent.devops.process.trigger.pac.PipelineYamlSyncService
@@ -50,7 +52,8 @@ class UserPipelineYamlResourceImpl(
     private val pipelineYamlSyncService: PipelineYamlSyncService,
     private val pipelineYamlService: PipelineYamlService,
     private val pipelineYamlFacadeService: PipelineYamlFacadeService,
-    private val pipelinePermissionService: PipelinePermissionService
+    private val pipelinePermissionService: PipelinePermissionService,
+    private val pipelineYamlConfigService: PipelineYamlConfigService
 ) : UserPipelineYamlResource {
 
     override fun countYamlPipeline(userId: String, projectId: String, repoHashId: String): Result<Long> {
@@ -123,6 +126,19 @@ class UserPipelineYamlResourceImpl(
                 projectId = projectId,
                 pipelineId = pipelineId,
                 version = version
+            )
+        )
+    }
+
+    override fun getConfig(
+        userId: String,
+        projectId: String,
+        repoHashId: String
+    ): Result<PipelineYamlConfigVo> {
+        return Result(
+            pipelineYamlConfigService.getYamlConfigVo(
+                projectId = projectId,
+                repoHashId = repoHashId
             )
         )
     }

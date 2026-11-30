@@ -1,0 +1,185 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PAC 代码库配置 .ci/.bkci-pac.yml",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "string",
+      "enum": ["v1.0"]
+    },
+    "notices": {
+      "type": ["array", "null"],
+      "items": {
+        "$ref": "#/definitions/notice"
+      }
+    },
+    "permission": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["fallback", "committer", "authorizer"]
+        }
+      }
+    },
+    "group-naming": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "root-group": {
+          "type": ["string", "null"]
+        },
+        "sub-groups": {
+          "type": ["object", "null"],
+          "propertyNames": {
+            "pattern": "^[^/]+$"
+          },
+          "additionalProperties": {
+            "type": ["string", "null"]
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "pacVariableText": {
+      "type": "string",
+      "pattern": "^(?:[^$]|\\$(?!\\{\\{)|\\$\\{\\{\\s*pac\\.(?:repo|repo_url|branch|committer|authorizer|project|project_url|failed_files|fail_reason|commit_id)\\s*\\}\\})*$"
+    },
+    "noticeType": {
+      "type": "string",
+      "enum": ["wework-message", "wework-chat"]
+    },
+    "notice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["if", "type"],
+      "properties": {
+        "if": {
+          "type": "string",
+          "enum": ["FAILURE", "SUCCESS"]
+        },
+        "type": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/noticeType"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/definitions/noticeType"
+              }
+            }
+          ]
+        },
+        "receivers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/pacVariableText"
+          }
+        },
+        "content": {
+          "$ref": "#/definitions/pacVariableText"
+        },
+        "chat-id": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "include-failure-types": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["YAML_PARSE_ERROR", "PIPELINE_CREATE_FAILED", "PIPELINE_UPDATE_FAILED", "PERMISSION_DENIED"]
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["type"],
+            "properties": {
+              "type": {
+                "not": {
+                  "$ref": "#/definitions/containsWeworkMessage"
+                }
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": ["receivers"]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": ["type"],
+            "properties": {
+              "type": {
+                "not": {
+                  "$ref": "#/definitions/containsWeworkChat"
+                }
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": ["chat-id"],
+              "properties": {
+                "chat-id": {
+                  "minItems": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": ["if"],
+            "properties": {
+              "if": {
+                "const": "SUCCESS"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": ["include-failure-types"]
+            }
+          }
+        }
+      ]
+    },
+    "containsWeworkMessage": {
+      "anyOf": [
+        {
+          "const": "wework-message"
+        },
+        {
+          "type": "array",
+          "contains": {
+            "const": "wework-message"
+          }
+        }
+      ]
+    },
+    "containsWeworkChat": {
+      "anyOf": [
+        {
+          "const": "wework-chat"
+        },
+        {
+          "type": "array",
+          "contains": {
+            "const": "wework-chat"
+          }
+        }
+      ]
+    }
+  }
+}

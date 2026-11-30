@@ -333,6 +333,9 @@ spring:
       - index: 90
         name: T_PIPELINE_YAML_VERSION_FAILURE
         databaseShardingStrategy: SHARDING
+      - index: 91
+        name: T_PIPELINE_YAML_CONFIG
+        databaseShardingStrategy: SHARDING
 
 endpoints:
   metrics:
