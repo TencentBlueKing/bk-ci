@@ -351,7 +351,8 @@ class ApigwPipelineResourceV4Impl @Autowired constructor(
                 )
             )
         } else {
-            request
+            // Feign 不允许 body 为 null，启用流水线时请求体可以省略
+            request ?: PipelineLockRequest()
         }
         return client.get(ServicePipelineResource::class).lockPipeline(
             userId = userId,
