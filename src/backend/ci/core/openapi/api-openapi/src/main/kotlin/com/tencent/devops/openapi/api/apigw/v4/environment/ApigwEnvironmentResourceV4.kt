@@ -69,7 +69,7 @@ import jakarta.ws.rs.core.MediaType
 @BkApigwApi(version = "v4")
 interface ApigwEnvironmentResourceV4 {
 
-    @Operation(summary = "获取环境列表", tags = ["v4_app_env_list", "v4_user_env_list"])
+    @Operation(summary = "获取环境列表", tags = ["v4_app_env_list", "v4_user_env_list", "ai_user_env_list"])
     @GET
     @Path("/envs/list")
     fun listEnvs(
@@ -101,7 +101,11 @@ interface ApigwEnvironmentResourceV4 {
 
     @Operation(
         summary = "获取用户有权限使用的CMDB服务器列表",
-        tags = ["v4_user_env_list_usable_nodes", "v4_app_env_list_usable_nodes"]
+        tags = [
+            "v4_user_env_list_usable_nodes",
+            "v4_app_env_list_usable_nodes",
+            "ai_user_env_list_usable_nodes"
+        ]
     )
     @GET
     @Path("/usable_server_nodes")
@@ -120,7 +124,7 @@ interface ApigwEnvironmentResourceV4 {
         projectId: String
     ): Result<List<NodeWithPermission>>
 
-    @Operation(summary = "创建环境", tags = ["v4_app_env_create", "v4_user_env_create"])
+    @Operation(summary = "创建环境", tags = ["v4_app_env_create", "v4_user_env_create", "ai_user_env_create"])
     @POST
     @Path("/envs")
     fun createEnv(
@@ -140,7 +144,7 @@ interface ApigwEnvironmentResourceV4 {
         environment: EnvCreateInfo
     ): Result<EnvironmentId>
 
-    @Operation(summary = "删除环境", tags = ["v4_app_env_delete", "v4_user_env_delete"])
+    @Operation(summary = "删除环境", tags = ["v4_app_env_delete", "v4_user_env_delete", "ai_user_env_delete"])
     @DELETE
     @Path("/envs")
     fun deleteEnv(
@@ -181,7 +185,7 @@ interface ApigwEnvironmentResourceV4 {
         nodeHashIds: List<String>
     ): Result<Boolean>
 
-    @Operation(summary = "添加节点到环境", tags = ["v4_app_env_add_node", "v4_user_env_add_node"])
+    @Operation(summary = "添加节点到环境", tags = ["v4_app_env_add_node", "v4_user_env_add_node", "ai_user_env_add_node"])
     @POST
     @Path("/env_add_nodes")
     fun envAddNodes(
@@ -204,7 +208,10 @@ interface ApigwEnvironmentResourceV4 {
         nodeHashIds: List<String>
     ): Result<Boolean>
 
-    @Operation(summary = "从环境删除节点", tags = ["v4_app_env_delete_node", "v4_user_env_delete_node"])
+    @Operation(
+        summary = "从环境删除节点",
+        tags = ["v4_app_env_delete_node", "v4_user_env_delete_node", "ai_user_env_delete_node"]
+    )
     @POST
     @Path("/env_delete_nodes")
     fun envDeleteNodes(
@@ -229,7 +236,7 @@ interface ApigwEnvironmentResourceV4 {
 
     @Operation(
         summary = "获取环境的节点列表",
-        tags = ["v4_app_env_list_nodes_new", "v4_user_env_list_nodes_new"]
+        tags = ["v4_app_env_list_nodes_new", "v4_user_env_list_nodes_new", "ai_user_env_list_nodes_new"]
     )
     @GET
     @Path("/envs/{envHashId}/nodes_list")
@@ -271,7 +278,11 @@ interface ApigwEnvironmentResourceV4 {
 
     @Operation(
         summary = "获取用户有权限使用的CMDB环境列表",
-        tags = ["v4_app_env_list_usable_envs", "v4_user_env_list_usable_envs"]
+        tags = [
+            "v4_app_env_list_usable_envs",
+            "v4_user_env_list_usable_envs",
+            "ai_user_env_list_usable_envs"
+        ]
     )
     @GET
     @Path("/usable_server_envs")
@@ -473,7 +484,7 @@ interface ApigwEnvironmentResourceV4 {
 
     @Operation(
         summary = "获取项目节点列表",
-        tags = ["v4_user_env_nodes", "v4_app_env_nodes"]
+        tags = ["v4_user_env_nodes", "v4_app_env_nodes", "ai_user_env_nodes"]
     )
     @POST
     @Path("/fetch_nodes")

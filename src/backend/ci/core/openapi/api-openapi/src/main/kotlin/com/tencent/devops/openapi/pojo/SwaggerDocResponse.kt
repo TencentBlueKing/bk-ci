@@ -38,5 +38,9 @@ data class SwaggerDocResponse(
     @get:Schema(title = "markdown文档")
     val markdown: String?,
     @get:Schema(title = "原始数据")
-    val metaData: List<MarkdownElement>?
+    val metaData: List<MarkdownElement>?,
+    @get:Schema(title = "蓝鲸网关路径尾部覆盖(来自@BkApigwApi.apigwPathTail)")
+    val apigwPathTail: String? = null,
+    @get:Schema(title = "OpenAPI 3.0 请求/响应参数Schema(供蓝鲸网关/MCP解析)")
+    val openapiSchema: Map<String, Any>? = null
 )

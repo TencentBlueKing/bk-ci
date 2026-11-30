@@ -116,7 +116,10 @@ interface ApigwPipelineVersionResourceV4 {
         version: Int
     ): Result<PrefetchReleaseResult>
 
-    @Operation(summary = "将当前模板发布为正式版本", tags = ["v4_app_pipeline_release", "v4_user_pipeline_release"])
+    @Operation(
+        summary = "将当前模板发布为正式版本",
+        tags = ["v4_app_pipeline_release", "v4_user_pipeline_release", "ai_user_pipeline_release"]
+    )
     @POST
     @Path("/release_version")
     fun releaseDraftVersion(
@@ -144,7 +147,11 @@ interface ApigwPipelineVersionResourceV4 {
 
     @Operation(
         summary = "通过指定模板创建流水线",
-        tags = ["v4_app_pipeline_create_with_template", "v4_user_pipeline_create_with_template"]
+        tags = [
+            "v4_app_pipeline_create_with_template",
+            "v4_user_pipeline_create_with_template",
+            "ai_user_pipeline_create_with_template"
+        ]
     )
     @POST
     @Path("/create_with_template")
@@ -167,7 +174,11 @@ interface ApigwPipelineVersionResourceV4 {
 
     @Operation(
         summary = "获取流水线指定版本的两种编排",
-        tags = ["v4_app_pipeline_get_version", "v4_user_pipeline_get_version"]
+        tags = [
+            "v4_app_pipeline_get_version",
+            "v4_user_pipeline_get_version",
+            "ai_user_pipeline_get_version"
+        ]
     )
     @GET
     @Path("/get_version")
@@ -218,7 +229,7 @@ interface ApigwPipelineVersionResourceV4 {
 
     @Operation(
         summary = "保存或创建流水线编排草稿",
-        tags = ["v4_app_pipeline_save_draft", "v4_user_pipeline_save_draft"]
+        tags = ["v4_app_pipeline_save_draft", "v4_user_pipeline_save_draft", "ai_user_pipeline_save_draft"]
     )
     @POST
     @Path("/save_draft")
@@ -272,7 +283,11 @@ interface ApigwPipelineVersionResourceV4 {
 
     @Operation(
         summary = "流水线编排版本列表（搜索、分页）",
-        tags = ["v4_app_pipeline_version_list", "v4_user_pipeline_version_list"]
+        tags = [
+            "v4_app_pipeline_version_list",
+            "v4_user_pipeline_version_list",
+            "ai_user_pipeline_version_list"
+        ]
     )
     @GET
     @Path("/version_list")
@@ -314,7 +329,11 @@ interface ApigwPipelineVersionResourceV4 {
 
     @Operation(
         summary = "获取流水线操作日志列表（分页）",
-        tags = ["v4_app_pipeline_operation_log", "v4_user_pipeline_operation_log"]
+        tags = [
+            "v4_app_pipeline_operation_log",
+            "v4_user_pipeline_operation_log",
+            "ai_user_pipeline_operation_log"
+        ]
     )
     @GET
     @Path("/operation_log")
@@ -371,7 +390,11 @@ interface ApigwPipelineVersionResourceV4 {
 
     @Operation(
         summary = "回滚到指定的历史版本并覆盖草稿",
-        tags = ["v4_app_pipeline_rollback_draft", "v4_user_pipeline_rollback_draft"]
+        tags = [
+            "v4_app_pipeline_rollback_draft",
+            "v4_user_pipeline_rollback_draft",
+            "ai_user_pipeline_rollback_draft"
+        ]
     )
     @POST
     @Path("/rollback_draft")
