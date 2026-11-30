@@ -46,11 +46,30 @@ const val REPO_NAME_STATIC = "static"
 const val REPO_NAME_CREATIVE = "creative_stream_repo"
 
 private const val BKREPO_DEVOPS_PROJECT_ID = "devops"
-private const val BKREPO_STORE_PROJECT_ID = "bk-store"
+const val BKREPO_STORE_PROJECT_ID = "bk-store"
 private const val BKREPO_STATIC_PROJECT_ID = "bkcdn"
+
+private val BKREPO_PLATFORM_PROJECT_IDS = setOf(
+    BKREPO_DEVOPS_PROJECT_ID,
+    BKREPO_STORE_PROJECT_ID,
+    BKREPO_STATIC_PROJECT_ID
+)
 
 fun bkRepoDevopsProjectId() = TenantUtils.bkrepoPlatformProjectId(BKREPO_DEVOPS_PROJECT_ID)
 
 fun bkRepoStoreProjectId() = TenantUtils.bkrepoPlatformProjectId(BKREPO_STORE_PROJECT_ID)
 
 fun bkRepoStaticProjectId() = TenantUtils.bkrepoPlatformProjectId(BKREPO_STATIC_PROJECT_ID)
+
+/**
+ * 兜底规范化平台内置制品库项目名（devops / bk-store / bkcdn）。
+ * 第三方构建机或旧版客户端未注入 BK_CI_BKREPO_PROJECT_PREFIX 时，可能传入无前缀的平台项目名；
+ * 单租户前缀为空、普通业务项目或已带前缀（含 '.'）时原样返回。
+ */
+fun normalizeBkRepoPlatformProjectId(projectId: String): String {
+    return if (projectId in BKREPO_PLATFORM_PROJECT_IDS) {
+        TenantUtils.bkrepoPlatformProjectId(projectId)
+    } else {
+        projectId
+    }
+}

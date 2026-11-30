@@ -267,7 +267,9 @@ class AtomArchiveResourceApi : AbstractBuildResourceApi(), AtomArchiveSDKApi {
                 val request = buildGet(path, useFileDevnetGateway = true)
                 return download(request, file)
             } catch (e: Exception) {
-                logger.info("download with fileGateway error: ${e.message}")
+                logger.info(
+                    "download with fileGateway error, fallback to artifactory: filePath=$filePath, error=${e.message}"
+                )
             }
         }
         val path = "/ms/artifactory/api/build/artifactories/file/download?filePath=${

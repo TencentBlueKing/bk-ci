@@ -29,10 +29,12 @@ package com.tencent.devops.artifactory.service.impl
 
 import com.tencent.bkrepo.common.api.constant.StringPool
 import com.tencent.devops.artifactory.constant.BKREPO_DEFAULT_USER
+import com.tencent.devops.artifactory.constant.BKREPO_STORE_PROJECT_ID
 import com.tencent.devops.artifactory.constant.BK_CI_PLUGIN_FE_DIR
 import com.tencent.devops.artifactory.constant.bkRepoDevopsProjectId
 import com.tencent.devops.artifactory.constant.bkRepoStaticProjectId
 import com.tencent.devops.artifactory.constant.bkRepoStoreProjectId
+import com.tencent.devops.artifactory.constant.normalizeBkRepoPlatformProjectId
 import com.tencent.devops.artifactory.constant.REPO_NAME_CUSTOM
 import com.tencent.devops.artifactory.constant.REPO_NAME_IMAGE
 import com.tencent.devops.artifactory.constant.REPO_NAME_PIPELINE
@@ -194,11 +196,14 @@ class BkRepoArchiveFileServiceImpl @Autowired constructor(
     }
 
     override fun downloadFile(userId: String, filePath: String, outputStream: OutputStream) {
-        logger.info("downloadFile, filePath: $filePath")
         if (filePath.contains("..")) {
             throw ErrorCodeException(errorCode = CommonMessageCode.PARAMETER_IS_INVALID, params = arrayOf("filePath"))
         }
         val artifactInfo = BkRepoUtils.parseArtifactoryInfo(filePath)
+        logger.info(
+            "downloadFile, filePath: $filePath, projectId: ${artifactInfo.projectId}, " +
+                "repoName: ${artifactInfo.repoName}"
+        )
         with(artifactInfo) {
             bkRepoClient.downloadFile(userId, projectId, repoName, artifactUri, outputStream)
         }
@@ -237,8 +242,11 @@ class BkRepoArchiveFileServiceImpl @Autowired constructor(
     }
 
     override fun downloadFileToLocal(userId: String, filePath: String, response: HttpServletResponse) {
-        logger.info("downloadFile, filePath: $filePath")
         val artifactInfo = BkRepoUtils.parseArtifactoryInfo(filePath)
+        logger.info(
+            "downloadFileToLocal, filePath: $filePath, projectId: ${artifactInfo.projectId}, " +
+                "repoName: ${artifactInfo.repoName}"
+        )
         val fileName = URLEncoder.encode(artifactInfo.fileName, "UTF-8")
 
         response.setHeader("Content-Type", MimeUtil.mediaType(artifactInfo.fileName))
@@ -663,12 +671,13 @@ class BkRepoArchiveFileServiceImpl @Autowired constructor(
     }
 
     private fun storeStaticRelativePath(destPath: String): String? {
-        val prefix = "${bkRepoStoreProjectId()}/$REPO_NAME_STATIC/"
         val normalized = destPath.removePrefix("/")
-        if (!normalized.startsWith(prefix)) {
-            return null
-        }
-        val relative = normalized.removePrefix(prefix)
+        val prefixes = listOf(
+            "${bkRepoStoreProjectId()}/$REPO_NAME_STATIC/",
+            "$BKREPO_STORE_PROJECT_ID/$REPO_NAME_STATIC/"
+        ).distinct()
+        val matchedPrefix = prefixes.firstOrNull { normalized.startsWith(it) } ?: return null
+        val relative = normalized.removePrefix(matchedPrefix)
         if (!isSafeLogoPath(relative)) {
             return null
         }
@@ -735,21 +744,22 @@ class BkRepoArchiveFileServiceImpl @Autowired constructor(
         repoName: String,
         filePath: String
     ): String {
+        val realProjectId = normalizeBkRepoPlatformProjectId(projectId)
         val tmpFile = DefaultPathUtils.randomFile()
         return try {
             bkRepoClient.downloadFile(
                 userId = BKREPO_DEFAULT_USER,
-                projectId = projectId,
+                projectId = realProjectId,
                 repoName = repoName,
                 fullPath = filePath,
                 destFile = tmpFile
             )
             tmpFile.readText(Charsets.UTF_8)
         } catch (ignore: NotFoundException) {
-            logger.warn("file[$filePath] not exists")
+            logger.warn("file[$realProjectId/$repoName/$filePath] not exists")
             ""
         } catch (e: RemoteServiceException) {
-            logger.warn("download file[$filePath] error: $e")
+            logger.warn("download file[$realProjectId/$repoName/$filePath] error: $e")
             ""
         } finally {
             tmpFile.delete()
@@ -761,12 +771,13 @@ class BkRepoArchiveFileServiceImpl @Autowired constructor(
         repoName: String,
         filePath: String
     ): List<String> {
+        val realProjectId = normalizeBkRepoPlatformProjectId(projectId)
         var page = 1
         val fileNames = mutableListOf<String>()
         do {
             val nodeInfos = bkRepoClient.listFilePage(
                 userId = BKREPO_DEFAULT_USER,
-                projectId = projectId,
+                projectId = realProjectId,
                 repoName = repoName,
                 path = filePath,
                 page = page,
