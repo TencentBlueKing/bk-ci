@@ -582,13 +582,13 @@ object ProcessMessageCode {
     const val ERROR_ARTIFACT_TRIGGER_NOT_CONFIGURED = "2101506"
     const val ERROR_RUNTIME_RESOURCE_NODE_REQUIRED = "2101508" // 运行资源为环境[{0}]，启动时必须指定运行节点
     const val ERROR_RUNTIME_RESOURCE_NODE_UNRESOLVED = "2101509" // {0}[{1}]未找到可用的执行机器，请检查该资源是否已释放
-    // {0}[{1}]已不在{2}[{3}]内，无法执行，请确认该节点是否已被移除
+    // {0}[{1}]不属于{2}[{3}]，无法执行，请确认运行节点与运行资源是否匹配
     const val ERROR_RUNTIME_RESOURCE_NODE_NOT_IN_ENV = "2101510"
     // 绑定的运行资源已更换，无法重跑原构建
     const val ERROR_RUNTIME_RESOURCE_ENV_CHANGED = "2101511"
     // 运行资源环境[{0}]下没有可用的运行节点，请确认环境配置后再发布
     const val ERROR_RUNTIME_RESOURCE_ENV_NO_NODE = "2101512"
-    // 定时触发选择的运行节点[{0}]已不在运行资源环境[{1}]内，请重新选择运行节点后再发布
+    // 定时触发选择的运行节点[{0}]不属于运行资源环境[{1}]，请重新选择运行节点后再发布
     const val ERROR_TIMER_TRIGGER_NODE_NOT_IN_ENV = "2101513"
     // 暂时无法确认运行节点是否仍在运行资源环境内，请稍后重试
     const val ERROR_RUNTIME_RESOURCE_NODE_ENV_UNKNOWN = "2101514"
