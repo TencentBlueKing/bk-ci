@@ -132,6 +132,7 @@
                     :authorizer-label="viewTable?.isAuthorizations ? authorizerLabel : ''"
                     :decisions="decisions"
                     :batch-decision="batchDecision"
+                    :decision-locks="decisionLocks"
                     @page-limit-change="detailPageLimitChange"
                     @page-value-change="detailPageValueChange"
                     @decision-change="handleDecisionChange"
@@ -362,6 +363,10 @@
    */
   const handleDecisionChange = (key: string, val: string) => {
     decisions.value[key] = val;
+    // 用户组决策变化时联动查询受影响授权
+    if (linkageEnabled.value && key.startsWith('GROUP:')) {
+      refreshAffectedAuth();
+    }
   }
   /**
    * 全部同意/全部驳回
@@ -380,7 +385,104 @@
         }
       });
     });
+    if (section?.type === 'AUTHORIZATION') {
+      // 授权块批量（尤其全部驳回）时，受影响授权保持同意
+      enforceAffectedDecisions();
+    } else if (linkageEnabled.value) {
+      // 用户组批量决策变化，重新查询受影响授权
+      refreshAffectedAuth();
+    }
   }
+  /**
+   * 用户组与受影响授权联动：仅个人单且同时含用户组和授权资源时启用
+   * （管理员重置单不含用户组，不受此限制）
+   */
+  const linkageEnabled = computed(() => showDecision.value
+    && !isManagerApply.value
+    && !!props.data?.groupCount
+    && !!props.data?.authorizationCount)
+  const affectedAuthMap = ref<Record<string, any>>({});
+  const groupDetailCache = ref<Record<string, any[]>>({});
+  /**
+   * 强制受影响授权为「同意」（覆盖用户已选的驳回；授权块批量驳回后保持同意）
+   */
+  const enforceAffectedDecisions = () => {
+    Object.keys(affectedAuthMap.value).forEach((key) => {
+      decisions.value[key] = 'AGREE';
+    });
+  }
+  /**
+   * 拉取全部用户组明细并缓存（仅启用联动时，供跨分页收集 groupId）
+   */
+  const fetchAllGroupDetails = async () => {
+    const groupSources = detailSourceList.value.filter((source: any) => source.type === 'GROUP' && (source.count ?? 0) > 0);
+    await Promise.all(groupSources.map(async (source: any) => {
+      const batchKey = `GROUP:${source.resourceType}`;
+      if (groupDetailCache.value[batchKey]?.length) return;
+      try {
+        const res = await http.listGroupsOfHandover({
+          ...defaultFetchParams,
+          resourceType: source.resourceType,
+          page: 1,
+          pageSize: source.count,
+        });
+        groupDetailCache.value[batchKey] = res?.records || [];
+      } catch (e) {
+        console.error(e);
+      }
+    }));
+  }
+  /**
+   * 收集当前勾选「同意」的用户组 ID：逐条决策优先，批量同意用全量缓存补齐
+   */
+  const collectAgreedGroupIds = () => {
+    const ids = new Set<number>();
+    Object.keys(decisions.value).forEach((key) => {
+      if (key.startsWith('GROUP:') && decisions.value[key] === 'AGREE') {
+        const id = Number(key.split(':')[2]);
+        if (Number.isSafeInteger(id)) ids.add(id);
+      }
+    });
+    Object.keys(batchDecision.value).forEach((batchKey) => {
+      if (!batchKey.startsWith('GROUP:') || batchDecision.value[batchKey] !== 'AGREE') return;
+      (groupDetailCache.value[batchKey] || []).forEach((row: any) => {
+        // 批量同意中被逐条改回驳回的行除外
+        if (decisions.value[`${batchKey}:${row.iamGroupId}`] === 'REJECT') return;
+        const id = Number(row.groupId ?? row.iamGroupId);
+        if (Number.isSafeInteger(id)) ids.add(id);
+      });
+    });
+    return Array.from(ids);
+  }
+  /**
+   * 查询受影响授权并锁定：这些授权由被同意的用户组代持，移交后必然失效，不可驳回
+   */
+  const refreshAffectedAuth = async () => {
+    if (!linkageEnabled.value) return;
+    try {
+      const res = await http.listAffectedAuthorizations({
+        projectCode: props.data?.projectCode,
+        flowNo: props.data?.flowNo,
+        agreedGroupIds: collectAgreedGroupIds(),
+      });
+      const map: Record<string, any> = {};
+      (res || []).forEach((item: any) => {
+        map[`AUTHORIZATION:${item.resourceType}:${item.itemId}`] = item;
+      });
+      affectedAuthMap.value = map;
+      enforceAffectedDecisions();
+    } catch (e) {
+      console.error(e);
+    }
+  }
+  // 受影响授权的驳回禁用提示
+  const decisionLocks = computed(() => {
+    const locks: Record<string, string> = {};
+    Object.keys(affectedAuthMap.value).forEach((key) => {
+      locks[key] = t('同意移交关联用户组后该授权将失效，不可驳回');
+    });
+    return locks;
+  })
   /**
    * 区块明细总数
    */
@@ -415,12 +517,12 @@
         const batchKey = `${source.type}:${source.resourceType}`;
         if (batchDecision.value[batchKey]) {
           decisionValues.add(batchDecision.value[batchKey]);
-        } else {
-          const prefix = `${batchKey}:`;
-          Object.keys(decisions.value).forEach((key) => {
-            if (key.startsWith(prefix)) decisionValues.add(decisions.value[key]);
-          });
         }
+        // 逐条覆盖一并纳入，避免整单提交时丢失批量之外的例外项（含受影响授权的强制同意）
+        const prefix = `${batchKey}:`;
+        Object.keys(decisions.value).forEach((key) => {
+          if (key.startsWith(prefix)) decisionValues.add(decisions.value[key]);
+        });
       });
       const payload: any = {
         projectCode: props.data?.projectCode,
@@ -482,10 +584,16 @@
         emit('success', true)
       }
     } catch (e: any) {
-      console.log(e);
+      console.error(e);
       handleRaceError(e);
       if (e?.code === 2121104) {
         remarkRef.value?.focus?.();
+      } else if (e?.code === 2121108) {
+        // 受影响授权被驳回，后端兜底拦截
+        Message({
+          theme: 'error',
+          message: e.message || t('同意移交用户组将导致关联授权失效，受影响的授权不可驳回'),
+        });
       }
     } finally {
       approvalLoading.value = false
@@ -524,14 +632,20 @@
       },
     })
   }
-  watch(() => props.isShow, (val) => {
+  watch(() => props.isShow, async (val) => {
     if (val) {
       // 重新打开单据时重置决策状态
       isSubmitted.value = false;
       decisions.value = {};
       batchDecision.value = {};
+      affectedAuthMap.value = {};
       remark.value = '';
-      fetchDetailList(defaultFetchParams);
+      await fetchDetailList(defaultFetchParams);
+      // 用户组与受影响授权联动：预取全量用户组明细并初始化受影响授权
+      if (linkageEnabled.value) {
+        await fetchAllGroupDetails();
+        refreshAffectedAuth();
+      }
     }
   }, {
     immediate: true,

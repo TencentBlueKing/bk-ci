@@ -246,6 +246,8 @@
     "复制成功": "Copy successful",
     "复制审批链接": "Copy approval link",
     "无权查看该交接单或单据不存在": "You are not authorized to view this handover record, or it does not exist",
+    "同意移交关联用户组后该授权将失效，不可驳回": "This authorization will become invalid once the associated user group is transferred, so it cannot be rejected",
+    "同意移交用户组将导致关联授权失效，受影响的授权不可驳回": "Approving the user group transfer will invalidate the associated authorizations. Affected authorizations cannot be rejected",
     "X的申请：": "{0}'s application:",
     "移交X个用户组权限，同时移交X个授权资源": "Transfer {0} user group permissions, while transferring {1} authorized resources",
     "移交X个用户组权限": "Transfer {0} user group permissions",

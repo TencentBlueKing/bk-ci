@@ -50,7 +50,11 @@
             @change="(val) => emit('decision-change', getRowKey(row), val)"
           >
             <bk-radio label="AGREE">{{ t('同意') }}</bk-radio>
-            <bk-radio label="REJECT">{{ t('驳回') }}</bk-radio>
+            <bk-radio
+              label="REJECT"
+              :disabled="isRowLocked(row)"
+              v-bk-tooltips="{ content: decisionLocks[getRowKey(row)], disabled: !isRowLocked(row) }"
+            >{{ t('驳回') }}</bk-radio>
           </bk-radio-group>
         </template>
       </bk-table-column>
@@ -102,6 +106,11 @@ const props = defineProps({
     type: Object,
     default: () => ({}),
   },
+  // 决策锁定 { `${handoverType}:${resourceType}:${itemId}`: 锁定原因 }：锁定行驳回禁用
+  decisionLocks: {
+    type: Object,
+    default: () => ({}),
+  },
 });
 const emit = defineEmits([
   'pageLimitChange',
@@ -123,6 +132,12 @@ function getDecision (row) {
   return props.decisions[getRowKey(row)]
     || props.batchDecision[`${props.type}:${props.resourceType}`]
     || '';
+}
+/**
+ * 该行决策是否被锁定（受影响授权：同意移交关联用户组后失效，不可驳回）
+ */
+function isRowLocked (row) {
+  return !!props.decisionLocks[getRowKey(row)];
 }
 /**
  * 明细结果状态归一化（兼容后端返回的不同取值）
