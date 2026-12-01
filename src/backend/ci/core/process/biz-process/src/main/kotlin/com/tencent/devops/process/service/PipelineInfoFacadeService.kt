@@ -79,6 +79,7 @@ import com.tencent.devops.common.service.utils.CommonUtils
 import com.tencent.devops.common.service.utils.LogUtils
 import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.process.audit.service.AuditService
+import com.tencent.devops.process.constant.PacMessageCode
 import com.tencent.devops.process.constant.PipelineViewType
 import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_MAX_PIPELINE_COUNT_PER_PROJECT
@@ -1825,7 +1826,7 @@ class PipelineInfoFacadeService @Autowired constructor(
                     )
                     if (yamlExist) {
                         throw ErrorCodeException(
-                            errorCode = ProcessMessageCode.ERROR_DELETE_YAML_PIPELINE_IN_DEFAULT_BRANCH
+                            errorCode = PacMessageCode.ERROR_DELETE_YAML_PIPELINE_IN_DEFAULT_BRANCH
                         )
                     }
                     pipelineSettingFacadeService.saveSetting(

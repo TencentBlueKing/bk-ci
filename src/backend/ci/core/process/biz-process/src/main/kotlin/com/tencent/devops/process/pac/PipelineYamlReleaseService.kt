@@ -12,6 +12,7 @@ import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.pipeline.enums.CodeTargetAction
 import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.common.web.utils.I18nUtil
+import com.tencent.devops.process.constant.PacMessageCode
 import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.pojo.pipeline.PipelineResourceOnlyVersion
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlFileReleaseReq
@@ -125,7 +126,7 @@ class PipelineYamlReleaseService(
                     )
 
                     HTTP_401, HTTP_403 -> ErrorCodeException(
-                        errorCode = ProcessMessageCode.ERROR_USER_NO_PUSH_PERMISSION,
+                        errorCode = PacMessageCode.ERROR_USER_NO_PUSH_PERMISSION,
                         params = arrayOf(userId, repository.projectName)
                     )
 
@@ -136,7 +137,7 @@ class PipelineYamlReleaseService(
             }
             if (serverRepository !is GitScmServerRepository) {
                 throw ErrorCodeException(
-                    errorCode = ProcessMessageCode.ERROR_NOT_SUPPORT_REPOSITORY_TYPE_ENABLE_PAC
+                    errorCode = PacMessageCode.ERROR_NOT_SUPPORT_REPOSITORY_TYPE_ENABLE_PAC
                 )
             }
             val perm = client.get(ServiceScmRepositoryApiResource::class).findPerm(
@@ -146,7 +147,7 @@ class PipelineYamlReleaseService(
             ).data!!
             if (!perm.push) {
                 throw ErrorCodeException(
-                    errorCode = ProcessMessageCode.ERROR_NOT_REPOSITORY_PUSH_PERMISSION,
+                    errorCode = PacMessageCode.ERROR_NOT_REPOSITORY_PUSH_PERMISSION,
                     params = arrayOf(userId, serverRepository.fullName)
                 )
             }
@@ -213,7 +214,7 @@ class PipelineYamlReleaseService(
     ) {
         if (content.isBlank()) {
             throw ErrorCodeException(
-                errorCode = ProcessMessageCode.ERROR_YAML_CONTENT_IS_EMPTY,
+                errorCode = PacMessageCode.ERROR_YAML_CONTENT_IS_EMPTY,
                 params = arrayOf(repoHashId)
             )
         }
@@ -221,7 +222,7 @@ class PipelineYamlReleaseService(
             !YamlFileUtils.checkYamlPipelineFile(filePath.substringAfter(".ci/"))
         ) {
             throw ErrorCodeException(
-                errorCode = ProcessMessageCode.ERROR_YAML_FILE_NAME_FORMAT
+                errorCode = PacMessageCode.ERROR_YAML_FILE_NAME_FORMAT
             )
         }
         if (
@@ -245,7 +246,7 @@ class PipelineYamlReleaseService(
         )?.let {
             if (it.pipelineId != pipelineId) {
                 throw ErrorCodeException(
-                    errorCode = ProcessMessageCode.ERROR_YAML_BOUND_PIPELINE,
+                    errorCode = PacMessageCode.ERROR_YAML_BOUND_PIPELINE,
                     params = arrayOf(filePath, it.pipelineId)
                 )
             }
@@ -253,13 +254,13 @@ class PipelineYamlReleaseService(
         pipelineYamlService.getPipelineYamlInfo(projectId = projectId, pipelineId = pipelineId)?.let {
             if (it.repoHashId != repoHashId) {
                 throw ErrorCodeException(
-                    errorCode = ProcessMessageCode.ERROR_PIPELINE_BOUND_REPO,
+                    errorCode = PacMessageCode.ERROR_PIPELINE_BOUND_REPO,
                     params = arrayOf(it.repoHashId)
                 )
             }
             if (it.filePath != filePath) {
                 throw ErrorCodeException(
-                    errorCode = ProcessMessageCode.ERROR_PIPELINE_BOUND_YAML,
+                    errorCode = PacMessageCode.ERROR_PIPELINE_BOUND_YAML,
                     params = arrayOf(it.filePath)
                 )
             }
@@ -350,7 +351,7 @@ class PipelineYamlReleaseService(
                 ).data
                 if (serverRepository !is GitScmServerRepository) {
                     throw ErrorCodeException(
-                        errorCode = ProcessMessageCode.ERROR_NOT_SUPPORT_REPOSITORY_TYPE_ENABLE_PAC
+                        errorCode = PacMessageCode.ERROR_NOT_SUPPORT_REPOSITORY_TYPE_ENABLE_PAC
                     )
                 }
                 if (!YamlFileUtils.isTemplateFile(filePath)) {
@@ -425,7 +426,7 @@ class PipelineYamlReleaseService(
                     )
 
                     HTTP_401, HTTP_403 -> ErrorCodeException(
-                        errorCode = ProcessMessageCode.ERROR_USER_NO_PUSH_PERMISSION,
+                        errorCode = PacMessageCode.ERROR_USER_NO_PUSH_PERMISSION,
                         params = arrayOf(userId, repository.projectName)
                     )
 
@@ -558,7 +559,7 @@ class PipelineYamlReleaseService(
             when (source) {
                 PipelineYamlFileReleaseReqSource.PIPELINE -> {
                     I18nUtil.getCodeLanMessage(
-                        messageCode = ProcessMessageCode.BK_MERGE_PIPELINE_YAML_UPDATE_TITLE,
+                        messageCode = PacMessageCode.BK_MERGE_PIPELINE_YAML_UPDATE_TITLE,
                         params = arrayOf(dateStr, pipelineName),
                         language = I18nUtil.getDefaultLocaleLanguage()
                     )
@@ -566,7 +567,7 @@ class PipelineYamlReleaseService(
 
                 PipelineYamlFileReleaseReqSource.TEMPLATE -> {
                     I18nUtil.getCodeLanMessage(
-                        messageCode = ProcessMessageCode.BK_MERGE_TEMPLATE_YAML_CREATE_TITLE,
+                        messageCode = PacMessageCode.BK_MERGE_TEMPLATE_YAML_CREATE_TITLE,
                         params = arrayOf(dateStr, pipelineName),
                         language = I18nUtil.getDefaultLocaleLanguage()
                     )
@@ -574,7 +575,7 @@ class PipelineYamlReleaseService(
 
                 PipelineYamlFileReleaseReqSource.TEMPLATE_INSTANCE -> {
                     I18nUtil.getCodeLanMessage(
-                        messageCode = ProcessMessageCode.BK_MERGE_TEMPLATE_INSTANCE_YAML_TITLE,
+                        messageCode = PacMessageCode.BK_MERGE_TEMPLATE_INSTANCE_YAML_TITLE,
                         params = arrayOf(dateStr, templateName ?: ""),
                         language = I18nUtil.getDefaultLocaleLanguage()
                     )
@@ -584,7 +585,7 @@ class PipelineYamlReleaseService(
             when (source) {
                 PipelineYamlFileReleaseReqSource.PIPELINE -> {
                     I18nUtil.getCodeLanMessage(
-                        messageCode = ProcessMessageCode.BK_MERGE_PIPELINE_YAML_UPDATE_TITLE,
+                        messageCode = PacMessageCode.BK_MERGE_PIPELINE_YAML_UPDATE_TITLE,
                         params = arrayOf(dateStr, pipelineName),
                         language = I18nUtil.getDefaultLocaleLanguage()
                     )
@@ -592,7 +593,7 @@ class PipelineYamlReleaseService(
 
                 PipelineYamlFileReleaseReqSource.TEMPLATE -> {
                     I18nUtil.getCodeLanMessage(
-                        messageCode = ProcessMessageCode.BK_MERGE_TEMPLATE_YAML_UPDATE_TITLE,
+                        messageCode = PacMessageCode.BK_MERGE_TEMPLATE_YAML_UPDATE_TITLE,
                         params = arrayOf(dateStr, pipelineName),
                         language = I18nUtil.getDefaultLocaleLanguage()
                     )
@@ -600,7 +601,7 @@ class PipelineYamlReleaseService(
 
                 PipelineYamlFileReleaseReqSource.TEMPLATE_INSTANCE -> {
                     I18nUtil.getCodeLanMessage(
-                        messageCode = ProcessMessageCode.BK_MERGE_TEMPLATE_INSTANCE_YAML_TITLE,
+                        messageCode = PacMessageCode.BK_MERGE_TEMPLATE_INSTANCE_YAML_TITLE,
                         params = arrayOf(dateStr, templateName ?: ""),
                         language = I18nUtil.getDefaultLocaleLanguage()
                     )
