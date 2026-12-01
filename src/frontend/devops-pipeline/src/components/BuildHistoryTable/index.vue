@@ -983,9 +983,15 @@
             },
             archiveFlag () {
                 return this.$route.query.archiveFlag
+            },
+            historyTopic () {
+                return this.projectId && this.pipelineId ? `ph:${this.projectId}:${this.pipelineId}` : ''
             }
         },
         watch: {
+            historyTopic () {
+                this.startRealtimeHistory()
+            },
             'activePipelineVersion.version' (newVersion) {
                 if ((newVersion !== this.routePipelineVersion)) {
                     this.handlePageChange(1)
@@ -1013,11 +1019,7 @@
             }
         },
         mounted () {
-            this.realtimeHistory = watchRealtime({
-                topics: [`ph:${this.projectId}:${this.pipelineId}`],
-                interval: 3000,
-                load: () => this.requestHistory()
-            })
+            this.startRealtimeHistory()
             webSocketMessage.installWsMessage(() => this.realtimeHistory?.refresh())
             webSocketMessage.registeOnReconnect(() => this.realtimeHistory?.refresh())
             window.addEventListener('resize', this.updateTableHeight)
@@ -1031,6 +1033,16 @@
         },
 
         methods: {
+            startRealtimeHistory () {
+                this.realtimeHistory?.dispose()
+                if (!this.historyTopic) return
+                this.realtimeHistory = watchRealtime({
+                    topics: [this.historyTopic],
+                    interval: 3000,
+                    immediate: false,
+                    load: () => this.requestHistory(true)
+                })
+            },
             ...mapActions('pipelines', [
                 'updateBuildRemark',
                 'requestPipelinesHistory',
@@ -1064,15 +1076,17 @@
                 localStorage.setItem(LS_COLUMN_VERSION_KEY, COLUMN_CONFIG_VERSION)
                 this.$refs.tableSetting.$parent.instance?.hide()
             },
-            async requestHistory () {
+            async requestHistory (silent = false) {
                 const requestVersion = (this.historyRequestVersion || 0) + 1
                 this.historyRequestVersion = requestVersion
                 const routeKey = this.$route.fullPath
                 try {
                     const version = this.routePipelineVersion
                     if (!version) return
-                    this.isLoading = true
-                    this.resetRemark()
+                    if (!silent) {
+                        this.isLoading = true
+                        this.resetRemark()
+                    }
                     const {
                         projectId,
                         pipelineId
@@ -1103,7 +1117,9 @@
                         }
                     }
                 } finally {
-                    this.isLoading = false
+                    if (!silent && requestVersion === this.historyRequestVersion) {
+                        this.isLoading = false
+                    }
                 }
             },
             handlePageChange (page) {

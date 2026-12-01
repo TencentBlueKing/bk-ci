@@ -131,9 +131,38 @@ export const FlowTable = defineComponent({
       WS_ID,
     )
     websocketRegister.registerOnReconnect(() => loadContentDataWithGroupId(props.groupId), WS_ID)
+    websocketRegister.registerRealtimeRefresh((dirtyTopics) => {
+      const currentProjectId = projectId.value
+      const allIds = flowTableList.value
+        .filter((item) => !item.delete)
+        .slice(0, 128)
+        .map((item) => item.pipelineId)
+      const targetIds = dirtyTopics?.length
+        ? dirtyTopics
+            .map((topic) => topic.split(':')[2])
+            .filter((id): id is string => Boolean(id) && allIds.includes(id))
+        : allIds
+      if (!currentProjectId || !targetIds.length) return
+      return contentStore.silentRefreshPipelineStatus(currentProjectId, targetIds)
+    }, WS_ID)
     watch(
-      () => [projectId.value, ...flowTableList.value.map(item => item.pipelineId)].join(':'),
-      () => websocketRegister.setTopics(WS_ID, flowTableList.value.slice(0, 128).map(item => `ps:${projectId.value}:${item.pipelineId}`)),
+      () => [
+        projectId.value,
+        isRecycleBin.value ? 'recycle' : 'list',
+        ...flowTableList.value
+          .filter((item) => !item.delete)
+          .map((item) => item.pipelineId)
+          .sort(),
+      ].join(':'),
+      () => {
+        const topics = isRecycleBin.value
+          ? []
+          : flowTableList.value
+              .filter((item) => !item.delete)
+              .slice(0, 128)
+              .map((item) => `ps:${projectId.value}:${item.pipelineId}`)
+        websocketRegister.setTopics(WS_ID, topics)
+      },
       { immediate: true },
     )
     onUnmounted(() => websocketRegister.unInstallWsMessage(WS_ID))

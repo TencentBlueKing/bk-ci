@@ -1,17 +1,19 @@
 export interface RealtimeHandle {
-    refresh(type?: string): void
+    refresh(type?: string, topic?: string): void
     dispose(): void
 }
 
 export interface WatchRealtimeOptions {
     topics?: string[]
-    load?: () => unknown
-    apply?: (data: unknown) => void
+    load?: (dirtyTopics?: string[] | null) => unknown
+    apply?: (data: unknown, dirtyTopics?: string[] | null) => void
     onError?: (error: unknown) => void
     onForbidden?: (topic: string) => void
     interval?: number
     liveInterval?: number
     pollingInterval?: number
+    immediate?: boolean
+    maxRetries?: number
 }
 
 export function subscribeRealtime(

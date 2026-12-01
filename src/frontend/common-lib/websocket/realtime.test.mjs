@@ -38,8 +38,9 @@ function browser (t) {
 
 const flush = () => new Promise(resolve => setImmediate(resolve))
 
-test('shared topics bind once and only unsubscribe after last callback', t => {
+test('shared topics bind once, skip initial sync, resync after reconnect, and unsub in batches', t => {
     const { Socket } = browser(t)
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 100000 })
     const connection = new RealtimeConnection()
     t.cleanup(() => connection.dispose())
     const events = []
@@ -51,25 +52,62 @@ test('shared topics bind once and only unsubscribe after last callback', t => {
     assert.equal(socket.sent.length, 1)
     const request = socket.sent[0]
     socket.receive({ op: 'sub_ack', requestId: request.requestId, generation: request.generation, accepted: ['ps:p:a'] })
-    assert.deepEqual(events, ['sync'])
+    // 首次订阅成功不主动触发 sync，避免首屏重复刷新
+    assert.deepEqual(events, [])
     socket.receive({ op: 'invalidate', topic: 'ps:p:a', generation: 'stale' })
-    assert.equal(events.length, 1)
+    assert.equal(events.length, 0)
     socket.receive({ op: 'invalidate', topic: 'ps:p:a', generation: request.generation })
-    assert.deepEqual(events, ['sync', 'invalidate'])
+    assert.deepEqual(events, ['invalidate'])
+    // 模拟异常断线重连：重连 sub_ack 应触发一次 sync 补偿
+    socket.onclose()
+    assert.deepEqual(events, ['invalidate', 'polling'])
+    t.mock.timers.tick(5000)
+    assert.equal(Socket.instances.length, 2)
+    const reconnected = Socket.instances[1]
+    reconnected.receive({ op: 'hello', heartbeatInterval: 30000 })
+    const resub = reconnected.sent[0]
+    reconnected.receive({ op: 'sub_ack', requestId: resub.requestId, generation: resub.generation, accepted: ['ps:p:a'] })
+    assert.deepEqual(events, ['invalidate', 'polling', 'sync'])
     first()
-    assert.equal(socket.sent.length, 1)
+    assert.equal(reconnected.sent.length, 1)
     second()
-    assert.equal(socket.sent[1].op, 'unsub')
+    assert.equal(reconnected.sent[1].op, 'unsub')
 })
 
-test('128 list topics are sent in four bounded batches', t => {
+test('128 list topics subscribe and unsubscribe in four bounded batches', t => {
     const { Socket } = browser(t)
     const connection = new RealtimeConnection()
     t.cleanup(() => connection.dispose())
-    connection.subscribe(Array.from({ length: 128 }, (_, index) => `ps:p:p${index}`), () => {})
+    const unsub = connection.subscribe(Array.from({ length: 128 }, (_, index) => `ps:p:p${index}`), () => {})
     Socket.instances[0].receive({ op: 'hello' })
     assert.equal(Socket.instances[0].sent.length, 4)
-    assert.ok(Socket.instances[0].sent.every(frame => frame.topics.length === 32))
+    assert.ok(Socket.instances[0].sent.every(frame => frame.op === 'sub' && frame.topics.length === 32))
+    unsub()
+    const unsubFrames = Socket.instances[0].sent.slice(4)
+    assert.equal(unsubFrames.length, 4)
+    assert.ok(unsubFrames.every(frame => frame.op === 'unsub' && frame.topics.length === 32))
+})
+
+test('returning from background reconnects silently without forcing a sync reload', t => {
+    const { Socket, document } = browser(t)
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 100000 })
+    const connection = new RealtimeConnection()
+    t.cleanup(() => connection.dispose())
+    const events = []
+    connection.subscribe(['ps:p:a'], type => events.push(type))
+    const first = Socket.instances[0]
+    first.receive({ op: 'hello', heartbeatInterval: 30000 })
+    first.receive({ op: 'sub_ack', requestId: first.sent[0].requestId, generation: first.sent[0].generation, accepted: ['ps:p:a'] })
+    document.hidden = true
+    document.dispatchEvent(new Event('visibilitychange'))
+    t.mock.timers.tick(61000)
+    document.hidden = false
+    document.dispatchEvent(new Event('visibilitychange'))
+    assert.equal(Socket.instances.length, 2)
+    const second = Socket.instances[1]
+    second.receive({ op: 'hello', heartbeatInterval: 30000 })
+    second.receive({ op: 'sub_ack', requestId: second.sent[0].requestId, generation: second.sent[0].generation, accepted: ['ps:p:a'] })
+    assert.deepEqual(events, ['polling'])
 })
 
 test('dirty during a snapshot triggers one trailing query, never concurrent queries', async t => {
@@ -81,7 +119,8 @@ test('dirty during a snapshot triggers one trailing query, never concurrent quer
     const task = createRefreshTask({
         load: () => { calls++; return new Promise(resolve => { complete = resolve }) },
         apply: value => applied.push(value),
-        interval: 1000
+        interval: 1000,
+        immediate: true
     })
     t.cleanup(() => task.dispose())
     t.mock.timers.tick(0)
@@ -100,30 +139,62 @@ test('dirty during a snapshot triggers one trailing query, never concurrent quer
     assert.deepEqual(applied, ['first'])
 })
 
-test('idle task does not query again until another push arrives', async t => {
+test('idle task does not query on mount when immediate is false and passes dirty topics', async t => {
+    browser(t)
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 100000 })
+    const batches = []
+    const task = createRefreshTask({
+        load: async topics => { batches.push(topics); return batches.length },
+        pollingInterval: 5000
+    })
+    t.cleanup(() => task.dispose())
+    t.mock.timers.tick(120000)
+    await flush()
+    assert.equal(batches.length, 0)
+    task.refresh('invalidate', 'ps:p:p1')
+    task.refresh('invalidate', 'ps:p:p2')
+    t.mock.timers.tick(0)
+    await flush()
+    assert.deepEqual(batches, [['ps:p:p1', 'ps:p:p2']])
+    t.mock.timers.tick(120000)
+    await flush()
+    assert.equal(batches.length, 1)
+    task.refresh('sync')
+    t.mock.timers.tick(1000)
+    await flush()
+    assert.deepEqual(batches, [['ps:p:p1', 'ps:p:p2'], null])
+})
+
+test('transient errors stop after maxRetries instead of polling forever', async t => {
     browser(t)
     t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 100000 })
     let calls = 0
-    const task = createRefreshTask({ load: async () => ++calls, pollingInterval: 5000 })
+    const task = createRefreshTask({
+        load: async () => { calls++; throw new Error('boom') },
+        pollingInterval: 1000,
+        maxRetries: 2,
+        immediate: true
+    })
     t.cleanup(() => task.dispose())
-    task.refresh('sync')
     t.mock.timers.tick(0)
     await flush()
     assert.equal(calls, 1)
-    t.mock.timers.tick(120000)
-    await flush()
-    assert.equal(calls, 1)
-    task.refresh('invalidate')
-    t.mock.timers.tick(0)
+    t.mock.timers.tick(5000)
     await flush()
     assert.equal(calls, 2)
+    t.mock.timers.tick(10000)
+    await flush()
+    assert.equal(calls, 3)
+    t.mock.timers.tick(600000)
+    await flush()
+    assert.equal(calls, 3)
 })
 
 test('permission errors stop polling for all supported request wrappers', async t => {
     browser(t)
     t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 100000 })
     let calls = 0
-    const task = createRefreshTask({ load: async () => { calls++; throw { code: 403 } } })
+    const task = createRefreshTask({ load: async () => { calls++; throw { code: 403 } }, immediate: true })
     t.cleanup(() => task.dispose())
     t.mock.timers.tick(0)
     await flush()
@@ -133,19 +204,20 @@ test('permission errors stop polling for all supported request wrappers', async 
     assert.equal(calls, 1)
 })
 
-test('offline and hidden pages do not poll', async t => {
+test('offline and hidden pages defer pending refresh until visible', async t => {
     const { document } = browser(t)
     t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 100000 })
-    let calls = 0
+    const batches = []
     document.hidden = true
-    const task = createRefreshTask({ load: async () => ++calls })
+    const task = createRefreshTask({ load: async topics => { batches.push(topics) } })
     t.cleanup(() => task.dispose())
+    task.refresh('invalidate', 'ps:p:p1')
     t.mock.timers.tick(30000)
     await flush()
-    assert.equal(calls, 0)
+    assert.equal(batches.length, 0)
     document.hidden = false
     document.dispatchEvent(new Event('visibilitychange'))
     t.mock.timers.tick(0)
     await flush()
-    assert.equal(calls, 1)
+    assert.deepEqual(batches, [['ps:p:p1']])
 })

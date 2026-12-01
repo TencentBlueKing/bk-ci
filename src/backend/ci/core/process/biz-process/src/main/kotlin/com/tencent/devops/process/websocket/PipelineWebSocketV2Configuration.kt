@@ -1,12 +1,14 @@
 package com.tencent.devops.process.websocket
 
 import com.tencent.devops.common.event.annotation.EventConsumer
+import com.tencent.devops.common.pipeline.enums.ChannelCode
 import com.tencent.devops.common.stream.ScsConsumerBuilder
 import com.tencent.devops.common.websocket.v2.WsInvalidation
 import com.tencent.devops.common.websocket.v2.WsInvalidationPublisher
 import com.tencent.devops.common.websocket.v2.WsTopic
 import com.tencent.devops.common.websocket.v2.WsV2RabbitConfiguration
 import com.tencent.devops.process.engine.pojo.event.PipelineBuildWebSocketPushEvent
+import com.tencent.devops.process.service.PipelineInfoFacadeService
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Import
 
@@ -14,10 +16,14 @@ import org.springframework.context.annotation.Import
 @Import(WsV2RabbitConfiguration::class)
 class PipelineWebSocketV2Configuration {
     @EventConsumer(defaultConcurrency = 10)
-    fun pipelineWebsocketV2InvalidationConsumer(publisher: WsInvalidationPublisher) =
-        ScsConsumerBuilder.build<PipelineBuildWebSocketPushEvent> { event ->
-            topics(event).forEach { publisher.publish(WsInvalidation(it)) }
-        }
+    fun pipelineWebsocketV2InvalidationConsumer(
+        publisher: WsInvalidationPublisher,
+        pipelineInfoFacadeService: PipelineInfoFacadeService
+    ) = ScsConsumerBuilder.build<PipelineBuildWebSocketPushEvent> { event ->
+        val channelCode = pipelineInfoFacadeService.getPipelineChannel(event.projectId, event.pipelineId)
+        if (channelCode != null && !ChannelCode.webChannel(channelCode)) return@build
+        topics(event).forEach { publisher.publish(WsInvalidation(it)) }
+    }
 
     companion object {
         fun topics(event: PipelineBuildWebSocketPushEvent): Set<String> {

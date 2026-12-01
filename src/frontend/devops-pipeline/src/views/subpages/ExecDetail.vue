@@ -609,6 +609,7 @@
                 this.hasNoPermission = false
                 this.realtimeDetail = watchRealtime({
                     topics: [`pr:${projectId}:${pipelineId}:${buildNo}:${attempt}`],
+                    immediate: true,
                     load: () => this.$store.dispatch('atom/fetchPipelineExecDetail', params),
                     apply: data => this.setPipelineDetail(data),
                     onError: error => {

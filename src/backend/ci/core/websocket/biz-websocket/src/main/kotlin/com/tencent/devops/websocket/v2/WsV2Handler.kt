@@ -1,5 +1,6 @@
 package com.tencent.devops.websocket.v2
 
+import com.fasterxml.jackson.core.JsonProcessingException
 import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.websocket.v2.WsInvalidation
 import com.tencent.devops.common.websocket.v2.WsTopic
@@ -17,6 +18,7 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -29,7 +31,7 @@ class WsV2Handler(
 ) : TextWebSocketHandler() {
     private data class Subscription(val topic: WsTopic, val generation: String)
     private data class Target(val connectionId: String, val topic: String)
-    private class Connection(val userId: String, val socket: WebSocketSession) {
+    private class Connection(val userId: String, val socket: WebSocketSession, nextAuthAt: Long) {
         val subscriptions = linkedMapOf<String, Subscription>()
         val dirty = linkedMapOf<String, WsInvalidation>()
         val input = ArrayDeque<() -> Unit>()
@@ -42,7 +44,8 @@ class WsV2Handler(
         @Volatile var writeStarted = 0L
         @Volatile var lastSeen = System.currentTimeMillis()
         @Volatile var lastPing = lastSeen
-        @Volatile var lastAuthorization = lastSeen
+        @Volatile var nextAuthorizationAt = nextAuthAt
+        var authorizationFailures = 0
         var rateWindow = lastSeen
         var operationCount = 0
     }
@@ -80,7 +83,9 @@ class WsV2Handler(
     override fun afterConnectionEstablished(session: WebSocketSession) {
         val userId = session.attributes[USER_ATTRIBUTE] as? String
         val state = if (userId != null) Connection(
-            userId, ConcurrentWebSocketSessionDecorator(session, properties.sendTimeoutMs, properties.maxPendingBytes)
+            userId,
+            ConcurrentWebSocketSessionDecorator(session, properties.sendTimeoutMs, properties.maxPendingBytes),
+            nextAuthorizationDeadline(System.currentTimeMillis())
         ) else null
         synchronized(connections) {
             val reason = when {
@@ -134,7 +139,11 @@ class WsV2Handler(
     }
 
     private fun process(state: Connection, payload: String) {
-        val frame = mapper.readTree(payload)
+        val frame = try {
+            mapper.readTree(payload)
+        } catch (exception: JsonProcessingException) {
+            throw IllegalArgumentException("INVALID_FRAME", exception)
+        }
         require(frame != null && frame.isObject && frame.path("v").asInt() == 2) { "INVALID_FRAME" }
         when (frame.path("op").asText()) {
             "ping" -> send(state, mapOf("op" to "pong", "nonce" to frame.path("nonce").asText().take(128)))
@@ -148,11 +157,15 @@ class WsV2Handler(
                 require(values.all { it.isTextual && it.asText().length <= 600 }) { "INVALID_TOPICS" }
                 val topics = values.map { it.asText() }.toSet()
                 if (frame.path("op").asText() == "unsub") {
+                    val removedKeys = linkedMapOf<String, Int>()
                     synchronized(state) {
                         topics.forEach { value ->
-                            if (state.subscriptions[value]?.generation == generation) removeSubscription(state, value)
+                            if (state.subscriptions[value]?.generation == generation) {
+                                removeSubscriptionLocked(state, value, removedKeys)
+                            }
                         }
                     }
+                    unbindQuietly(removedKeys)
                     send(state, mapOf("op" to "unsub_ack", "requestId" to requestId, "generation" to generation))
                 } else {
                     subscribe(state, topics, requestId, generation)
@@ -167,39 +180,82 @@ class WsV2Handler(
         val permitted = authorizer.authorize(state.userId, parsed.values)
         val accepted = mutableListOf<String>()
         val rejected = linkedMapOf<String, String>()
+        val pendingBind = mutableListOf<Pair<String, WsTopic>>()
+        val removedKeys = linkedMapOf<String, Int>()
         synchronized(state) {
             if (state.closed.get()) return
+            var projectedCount = state.subscriptions.size
             values.forEach { value ->
                 val topic = parsed[value]
                 when {
                     topic == null -> rejected[value] = "INVALID_TOPIC"
                     value !in permitted -> {
-                        removeSubscription(state, value)
+                        if (removeSubscriptionLocked(state, value, removedKeys)) {
+                            projectedCount = state.subscriptions.size + pendingBind.size
+                        }
                         rejected[value] = "FORBIDDEN"
                     }
-                    value !in state.subscriptions && state.subscriptions.size >= properties.maxTopics ->
+                    value in state.subscriptions -> {
+                        state.subscriptions[value] = Subscription(topic, generation)
+                        accepted.add(value)
+                    }
+                    projectedCount >= properties.maxTopics ->
                         rejected[value] = "TOPIC_LIMIT"
                     else -> {
-                        if (value !in state.subscriptions) {
-                            try {
-                                broker.bind(topic.routingKeys())
-                            } catch (exception: IllegalArgumentException) {
-                                metrics.overload("binding_limit")
-                                rejected[value] = "UNAVAILABLE"
-                                return@forEach
-                            } catch (exception: Exception) {
-                                metrics.overload("broker_down")
-                                rejected[value] = "UNAVAILABLE"
-                                return@forEach
-                            }
+                        pendingBind.add(value to topic)
+                        projectedCount++
+                    }
+                }
+            }
+        }
+        unbindQuietly(removedKeys)
+        if (pendingBind.isNotEmpty()) {
+            val boundTopics = mutableListOf<Pair<String, WsTopic>>()
+            val keyCounts = countRoutingKeys(pendingBind.map { it.second })
+            val batchBound = try {
+                broker.bindBatch(keyCounts)
+                boundTopics.addAll(pendingBind)
+                true
+            } catch (exception: IllegalArgumentException) {
+                false
+            } catch (exception: Exception) {
+                metrics.overload("broker_down")
+                pendingBind.forEach { (value, _) -> rejected[value] = "UNAVAILABLE" }
+                true
+            }
+            if (!batchBound) {
+                pendingBind.forEach { (value, topic) ->
+                    try {
+                        broker.bind(topic.routingKeys())
+                        boundTopics.add(value to topic)
+                    } catch (exception: IllegalArgumentException) {
+                        metrics.overload("binding_limit")
+                        rejected[value] = "UNAVAILABLE"
+                    } catch (exception: Exception) {
+                        metrics.overload("broker_down")
+                        rejected[value] = "UNAVAILABLE"
+                    }
+                }
+            }
+            if (boundTopics.isNotEmpty()) {
+                val rollbackKeys = linkedMapOf<String, Int>()
+                synchronized(state) {
+                    if (state.closed.get()) {
+                        accumulateRoutingKeys(boundTopics.map { it.second }, rollbackKeys)
+                    } else {
+                        boundTopics.forEach { (value, topic) ->
                             topic.routingKeys().forEach { key ->
                                 routes.computeIfAbsent(key) { ConcurrentHashMap.newKeySet() }
                                     .add(Target(state.socket.id, value))
                             }
+                            state.subscriptions[value] = Subscription(topic, generation)
+                            accepted.add(value)
                         }
-                        state.subscriptions[value] = Subscription(topic, generation)
-                        accepted.add(value)
                     }
+                }
+                if (rollbackKeys.isNotEmpty()) {
+                    unbindQuietly(rollbackKeys)
+                    return
                 }
             }
         }
@@ -209,16 +265,50 @@ class WsV2Handler(
         ))
     }
 
-    private fun removeSubscription(state: Connection, value: String) {
-        val removed = state.subscriptions.remove(value) ?: return
+    private fun removeSubscriptionLocked(
+        state: Connection,
+        value: String,
+        removedKeys: MutableMap<String, Int>
+    ): Boolean {
+        val removed = state.subscriptions.remove(value) ?: return false
         state.dirty.remove(value)
         removed.topic.routingKeys().forEach { key ->
             routes.computeIfPresent(key) { _, targets ->
                 targets.remove(Target(state.socket.id, value))
                 targets.takeIf { it.isNotEmpty() }
             }
+            removedKeys[key] = (removedKeys[key] ?: 0) + 1
         }
-        broker.unbind(removed.topic.routingKeys())
+        return true
+    }
+
+    private fun countRoutingKeys(topics: Collection<WsTopic>): Map<String, Int> {
+        val counts = linkedMapOf<String, Int>()
+        accumulateRoutingKeys(topics, counts)
+        return counts
+    }
+
+    private fun accumulateRoutingKeys(topics: Collection<WsTopic>, target: MutableMap<String, Int>) {
+        topics.forEach { topic ->
+            topic.routingKeys().forEach { key ->
+                target[key] = (target[key] ?: 0) + 1
+            }
+        }
+    }
+
+    private fun unbindQuietly(keyCounts: Map<String, Int>) {
+        if (keyCounts.isEmpty()) return
+        try {
+            broker.unbindAsync(keyCounts)
+        } catch (exception: Exception) {
+            logger.debug("Websocket v2 unbind failed", exception)
+        }
+    }
+
+    private fun nextAuthorizationDeadline(now: Long): Long {
+        val ttl = properties.authorizationTtlMs
+        val jitterBound = (ttl / 5).coerceAtLeast(1L)
+        return now + ttl + ThreadLocalRandom.current().nextLong(jitterBound)
     }
 
     private fun invalidate(key: String, event: WsInvalidation) {
@@ -249,7 +339,7 @@ class WsV2Handler(
     private fun maintain(state: Connection, now: Long) {
         if (closeIfStale(state, now) || ping(state, now)) return
         pendingFrames(state).forEach { send(state, it) }
-        if (now - state.lastAuthorization >= properties.authorizationTtlMs &&
+        if (now >= state.nextAuthorizationAt &&
             state.authorizing.compareAndSet(false, true)
         ) {
             submitInput(state) { reauthorize(state) }
@@ -297,14 +387,42 @@ class WsV2Handler(
     private fun reauthorize(state: Connection) {
         try {
             val topics = synchronized(state) { state.subscriptions.values.map { it.topic } }
-            val allowed = authorizer.authorize(state.userId, topics)
+            if (topics.isEmpty()) {
+                state.authorizationFailures = 0
+                state.nextAuthorizationAt = nextAuthorizationDeadline(System.currentTimeMillis())
+                return
+            }
+            val allowed = try {
+                authorizer.authorize(state.userId, topics)
+            } catch (exception: Exception) {
+                state.authorizationFailures++
+                if (state.authorizationFailures >= MAX_REAUTH_FAILURES) {
+                    throw exception
+                }
+                logger.warn(
+                    "Websocket v2 reauthorization transient failure " +
+                        "(${state.authorizationFailures}/$MAX_REAUTH_FAILURES) for user=${state.userId}",
+                    exception
+                )
+                state.nextAuthorizationAt = System.currentTimeMillis() +
+                    properties.authorizationTtlMs.coerceAtMost(REAUTH_RETRY_DELAY_MS)
+                return
+            }
+            state.authorizationFailures = 0
+            val removedKeys = linkedMapOf<String, Int>()
+            val revoked = mutableListOf<String>()
             synchronized(state) {
                 topics.filter { it.value !in allowed }.forEach {
-                    removeSubscription(state, it.value)
-                    send(state, mapOf("op" to "error", "code" to "FORBIDDEN", "topic" to it.value))
+                    if (removeSubscriptionLocked(state, it.value, removedKeys)) {
+                        revoked.add(it.value)
+                    }
                 }
             }
-            state.lastAuthorization = System.currentTimeMillis()
+            unbindQuietly(removedKeys)
+            revoked.forEach { topic ->
+                send(state, mapOf("op" to "error", "code" to "FORBIDDEN", "topic" to topic))
+            }
+            state.nextAuthorizationAt = nextAuthorizationDeadline(System.currentTimeMillis())
         } finally {
             state.authorizing.set(false)
         }
@@ -392,12 +510,14 @@ class WsV2Handler(
         if (!state.closed.compareAndSet(false, true)) return
         metrics.connectionClosed(reason)
         connections.remove(state.socket.id, state)
+        val removedKeys = linkedMapOf<String, Int>()
         synchronized(state) {
-            state.subscriptions.keys.toList().forEach { removeSubscription(state, it) }
+            state.subscriptions.keys.toList().forEach { removeSubscriptionLocked(state, it, removedKeys) }
             state.input.clear()
             state.output.clear()
             state.dirty.clear()
         }
+        unbindQuietly(removedKeys)
         try {
             if (state.socket.isOpen) state.socket.close(status)
         } catch (exception: Exception) {
@@ -436,6 +556,8 @@ class WsV2Handler(
 
     companion object {
         const val USER_ATTRIBUTE = "bk.websocket.v2.user"
+        private const val MAX_REAUTH_FAILURES = 3
+        private const val REAUTH_RETRY_DELAY_MS = 10_000L
         private val logger = LoggerFactory.getLogger(WsV2Handler::class.java)
     }
 }

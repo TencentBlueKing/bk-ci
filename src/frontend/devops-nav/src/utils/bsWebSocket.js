@@ -26,12 +26,19 @@ class BlueShieldWebSocket {
             getFrame: () => document.getElementById('iframe-box'),
             onActive: () => {
                 this.useV2 = true
+                this.hasConnect = false
                 clearTimeout(this.retryTimer)
                 this.connectCallBack = []
                 this.isConnecting = false
                 this.stompClient?.disconnect?.()
             },
-            onIdle: () => { this.useV2 = false }
+            onIdle: () => {
+                this.useV2 = false
+                const currentRoute = window.devops?.$router?.currentRoute
+                if (currentRoute && this.detectHasWebsocket(currentRoute)) {
+                    this.changeRoute(currentRoute)
+                }
+            }
         })
         this.retryTimer = setTimeout(() => this.connect(), 500)
         this.closePageDisConnect()
@@ -206,6 +213,7 @@ class BlueShieldWebSocket {
             // a标签也会触发这个事件，需要屏蔽
             if (tagName === 'A') return
             navigator.sendBeacon(`/websocket/api/user/websocket/sessions/${this.uuid}/userIds/${this.userName}/clear`)
+            this.realtimeHost?.dispose?.()
             this.stompClient?.disconnect?.()
             this.hasConnect = false
         })

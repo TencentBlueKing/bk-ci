@@ -118,9 +118,13 @@ class LegacySessionRegistry(private val redisOperation: RedisOperation) {
     fun expireConnections() {
         val now = System.currentTimeMillis().toDouble()
         try {
-            redisOperation.zrange(EXPIRY_KEY, 0, 255)?.forEach { sessionId ->
-                val score = redisOperation.zscore(EXPIRY_KEY, sessionId) ?: return@forEach
-                if (score > now) return@forEach
+            val expired = redisOperation.execute(
+                EXPIRE_QUERY_SCRIPT,
+                listOf(EXPIRY_KEY),
+                now.toString(),
+                EXPIRE_BATCH_SIZE.toString()
+            )?.mapNotNull { it?.toString() }.orEmpty()
+            expired.forEach { sessionId ->
                 withSessionLock(sessionId) {
                     val deadline = redisOperation.zscore(EXPIRY_KEY, sessionId) ?: return@withSessionLock
                     if (deadline <= now && !isManaged(sessionId)) {
@@ -166,11 +170,16 @@ class LegacySessionRegistry(private val redisOperation: RedisOperation) {
         const val SESSION_ATTRIBUTE = "bk.websocket.session"
         const val USER_ATTRIBUTE = "bk.websocket.user"
         private const val LEASE_SECONDS = 180L
+        private const val EXPIRE_BATCH_SIZE = 256
         private const val EXPIRY_KEY = "WebSocket:legacy:expiry:v2"
         private val RENEW_SCRIPT = DefaultRedisScript(
             "if redis.call('GET', KEYS[1]) == ARGV[1] then " +
                 "return redis.call('EXPIRE', KEYS[1], ARGV[2]) else return 0 end",
             Long::class.java
+        )
+        private val EXPIRE_QUERY_SCRIPT = DefaultRedisScript(
+            "return redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, tonumber(ARGV[2]))",
+            List::class.java
         )
         private val logger = LoggerFactory.getLogger(LegacySessionRegistry::class.java)
         fun ownerKey(sessionId: String) = "WebSocket:legacy:owner:v2:$sessionId"

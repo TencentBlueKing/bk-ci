@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 class WsV2Properties {
     var namespace: String = KubernetesUtils.getNamespace().ifBlank { "default" }
         set(value) {
-            field = KubernetesUtils.getNamespace().ifBlank { value.ifBlank { "default" } }
+            field = value.ifBlank { KubernetesUtils.getNamespace().ifBlank { "default" } }
         }
     var allowedOrigins: List<String> = emptyList()
     var maxConnections: Int = 10000

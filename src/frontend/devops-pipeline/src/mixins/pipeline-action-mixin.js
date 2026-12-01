@@ -84,8 +84,12 @@ export default {
             if (!pipelineIds.length) return
             this.realtimeStatus = watchRealtime({
                 topics: pipelineIds.map(id => `ps:${projectId}:${id}`),
-                load: () => {
-                    const ids = pipelineIds.filter(id => !denied.has(id))
+                immediate: false,
+                load: dirtyTopics => {
+                    const candidates = dirtyTopics?.length
+                        ? dirtyTopics.map(topic => topic.split(':')[2]).filter(id => id && pipelineIds.includes(id))
+                        : pipelineIds
+                    const ids = candidates.filter(id => !denied.has(id))
                     return ids.length ? this.$store.dispatch('pipelines/requestPipelineRuntimeStatus', { projectId, pipelineIds: ids }) : Promise.resolve({})
                 },
                 apply: data => {

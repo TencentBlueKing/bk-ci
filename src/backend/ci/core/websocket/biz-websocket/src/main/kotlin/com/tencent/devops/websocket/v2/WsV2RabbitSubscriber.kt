@@ -45,21 +45,44 @@ class WsV2RabbitSubscriber(
     override fun bindingCount(): Int = synchronized(monitor) { references.size }
 
     override fun bind(keys: Set<String>) {
-        onBroker { bindOnBroker(keys) }
+        bindBatch(keys.associateWith { 1 })
     }
 
     override fun unbind(keys: Set<String>) {
-        onBroker { unbindOnBroker(keys) }
+        if (keys.isEmpty()) return
+        onBroker { unbindOnBroker(keys.associateWith { 1 }) }
     }
 
-    private fun bindOnBroker(keys: Set<String>) {
+    override fun bindBatch(keyCounts: Map<String, Int>) {
+        val positive = keyCounts.filterValues { it > 0 }
+        if (positive.isEmpty()) return
+        onBroker { bindOnBroker(positive) }
+    }
+
+    override fun unbindAsync(keyCounts: Map<String, Int>) {
+        val positive = keyCounts.filterValues { it > 0 }
+        if (positive.isEmpty()) return
+        if (Thread.currentThread().name == BROKER_THREAD) {
+            unbindOnBroker(positive)
+            return
+        }
+        try {
+            timer.execute { unbindOnBroker(positive) }
+        } catch (ignored: Exception) {
+            logger.debug("Async websocket v2 unbind skipped while broker thread is stopping")
+        }
+    }
+
+    private fun bindOnBroker(keyCounts: Map<String, Int>) {
         val activeChannel: Channel
         val missing: List<String>
         synchronized(monitor) {
             check(ready) { "Websocket broker is unavailable" }
-            require(references.size + keys.count { it !in references } <= properties.maxBindings) { "Binding limit" }
+            require(references.size + keyCounts.keys.count { it !in references } <= properties.maxBindings) {
+                "Binding limit"
+            }
             activeChannel = requireNotNull(channel)
-            missing = keys.filter { it !in references }
+            missing = keyCounts.keys.filter { it !in references }
         }
         try {
             missing.forEach { key ->
@@ -78,17 +101,17 @@ class WsV2RabbitSubscriber(
         }
         synchronized(monitor) {
             if (channel !== activeChannel || !ready) throw IllegalStateException("Websocket broker is unavailable")
-            keys.forEach { references[it] = (references[it] ?: 0) + 1 }
+            keyCounts.forEach { (key, delta) -> references[key] = (references[key] ?: 0) + delta }
         }
     }
 
-    private fun unbindOnBroker(keys: Set<String>) {
+    private fun unbindOnBroker(keyCounts: Map<String, Int>) {
         val activeChannel = channel
-        keys.forEach { key -> releaseBinding(activeChannel, key) }
+        keyCounts.forEach { (key, delta) -> releaseBinding(activeChannel, key, delta) }
     }
 
-    private fun releaseBinding(activeChannel: Channel?, key: String) {
-        if (!dropReference(key) || activeChannel == null) return
+    private fun releaseBinding(activeChannel: Channel?, key: String, delta: Int) {
+        if (!dropReference(key, delta) || activeChannel == null) return
         try {
             activeChannel.queueUnbind(queueName, properties.exchangeName(), key)
         } catch (ignored: Exception) {
@@ -96,11 +119,11 @@ class WsV2RabbitSubscriber(
         }
     }
 
-    private fun dropReference(key: String): Boolean {
+    private fun dropReference(key: String, delta: Int): Boolean {
         synchronized(monitor) {
             val count = references[key] ?: return false
-            if (count > 1) {
-                references[key] = count - 1
+            if (count > delta) {
+                references[key] = count - delta
                 return false
             }
             references.remove(key)

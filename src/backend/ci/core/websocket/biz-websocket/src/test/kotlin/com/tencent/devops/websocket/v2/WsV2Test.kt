@@ -184,6 +184,118 @@ class WsV2Test {
         assertEquals(0.0, registry.get("websocket_v2_publish_inflight").gauge().value())
     }
 
+    @Test
+    fun `malformed json closes with policy violation instead of server error`() {
+        val closedReasons = CopyOnWriteArrayList<String>()
+        val metrics = object : WsV2Instrumentation {
+            override fun connectionClosed(reason: String) {
+                closedReasons += reason
+            }
+        }
+        val handler = WsV2Handler(
+            WsV2Properties().apply { mergeWindowMs = 60_000 },
+            FakeBroker(),
+            WsTopicAuthorizer { _, _ -> emptySet() },
+            metrics
+        )
+        val socket = session("bad-json")
+        val messages = CopyOnWriteArrayList<String>()
+        every { socket.sendMessage(any()) } answers {
+            messages.add((firstArg<WebSocketMessage<*>>() as TextMessage).payload)
+            Unit
+        }
+        try {
+            handler.afterConnectionEstablished(socket)
+            handler.handleMessage(socket, TextMessage("{not-valid-json"))
+            await { closedReasons.isNotEmpty() }
+            assertEquals(listOf("policy"), closedReasons)
+            assertEquals(0, handler.connectionCount())
+        } finally {
+            handler.shutdown()
+        }
+    }
+
+    @Test
+    fun `batch subscribe binds once and preserves shared routing key reference counts`() {
+        val broker = FakeBroker()
+        val handler = WsV2Handler(
+            WsV2Properties().apply { mergeWindowMs = 10 },
+            broker,
+            WsTopicAuthorizer { _, topics -> topics.map { it.value }.toSet() }
+        )
+        val socket = session("batch-sub")
+        val messages = CopyOnWriteArrayList<String>()
+        every { socket.sendMessage(any()) } answers {
+            messages.add((firstArg<WebSocketMessage<*>>() as TextMessage).payload)
+            Unit
+        }
+        try {
+            handler.afterConnectionEstablished(socket)
+            handler.handleMessage(socket, TextMessage(
+                """{"v":2,"op":"sub","requestId":"r1","generation":"g1",""" +
+                    """"topics":["pr:p:p1:b1:latest","pr:p:p1:b1:attempt:1"]}"""
+            ))
+            await { messages.any { it.contains("sub_ack") } }
+            assertEquals(1, broker.batchBindCalls)
+            val sharedScopeKey = WsTopic.parse("pr:p:p1:b1:latest")!!.routingKeys()
+                .intersect(WsTopic.parse("pr:p:p1:b1:attempt:1")!!.routingKeys())
+                .single()
+            assertEquals(2, broker.refCounts[sharedScopeKey])
+            handler.handleMessage(socket, TextMessage(
+                """{"v":2,"op":"unsub","requestId":"r2","generation":"g1","topics":["pr:p:p1:b1:attempt:1"]}"""
+            ))
+            await { messages.any { it.contains("unsub_ack") } }
+            assertEquals(1, broker.refCounts[sharedScopeKey])
+            handler.afterConnectionClosed(socket, CloseStatus.NORMAL)
+            assertTrue(broker.keys.isEmpty())
+        } finally {
+            handler.shutdown()
+        }
+    }
+
+    @Test
+    fun `transient reauthorization error does not immediately drop connection`() {
+        val broker = FakeBroker()
+        val calls = java.util.concurrent.atomic.AtomicInteger(0)
+        val handler = WsV2Handler(
+            WsV2Properties().apply {
+                mergeWindowMs = 10
+                authorizationTtlMs = 1000
+            },
+            broker,
+            WsTopicAuthorizer { _, topics ->
+                val count = calls.incrementAndGet()
+                if (count == 2) throw IllegalStateException("transient rpc error")
+                topics.map { it.value }.toSet()
+            }
+        )
+        val socket = session("reauth-retry")
+        val messages = CopyOnWriteArrayList<String>()
+        every { socket.sendMessage(any()) } answers {
+            messages.add((firstArg<WebSocketMessage<*>>() as TextMessage).payload)
+            Unit
+        }
+        try {
+            handler.afterConnectionEstablished(socket)
+            handler.handleMessage(socket, TextMessage(
+                """{"v":2,"op":"sub","requestId":"r1","generation":"g1","topics":["ps:p:p1"]}"""
+            ))
+            await { messages.any { it.contains("sub_ack") } }
+            await(5_000_000_000) { calls.get() >= 3 }
+            assertEquals(1, handler.connectionCount())
+        } finally {
+            handler.shutdown()
+        }
+    }
+
+    @Test
+    fun `explicit namespace overrides fallback`() {
+        val properties = WsV2Properties()
+        properties.namespace = "custom-ci"
+        assertEquals("custom-ci", properties.namespace)
+        assertEquals("custom-ci.websocket.v2.invalidate", properties.exchangeName())
+    }
+
     private fun session(id: String): WebSocketSession {
         val socket = mockk<WebSocketSession>(relaxed = true)
         every { socket.id } returns id
@@ -192,18 +304,37 @@ class WsV2Test {
         return socket
     }
 
-    private fun await(condition: () -> Boolean) {
-        val deadline = System.nanoTime() + 3_000_000_000
+    private fun await(timeoutNanos: Long = 3_000_000_000, condition: () -> Boolean) {
+        val deadline = System.nanoTime() + timeoutNanos
         while (!condition() && System.nanoTime() < deadline) Thread.sleep(5)
         assertTrue(condition(), "Timed out waiting for websocket state")
     }
 
     private class FakeBroker : WsSubscriptionBroker {
         override val ready = true
-        val keys = mutableSetOf<String>()
+        val refCounts = mutableMapOf<String, Int>()
+        val keys: Set<String> get() = refCounts.keys
+        var batchBindCalls = 0
         var message: (String, WsInvalidation) -> Unit = { _, _ -> }
-        override fun bind(keys: Set<String>) { this.keys.addAll(keys) }
-        override fun unbind(keys: Set<String>) { this.keys.removeAll(keys) }
+        override fun bind(keys: Set<String>) {
+            keys.forEach { refCounts[it] = (refCounts[it] ?: 0) + 1 }
+        }
+        override fun unbind(keys: Set<String>) {
+            keys.forEach { key ->
+                val remaining = (refCounts[key] ?: 0) - 1
+                if (remaining > 0) refCounts[key] = remaining else refCounts.remove(key)
+            }
+        }
+        override fun bindBatch(keyCounts: Map<String, Int>) {
+            batchBindCalls++
+            keyCounts.forEach { (key, delta) -> refCounts[key] = (refCounts[key] ?: 0) + delta }
+        }
+        override fun unbindAsync(keyCounts: Map<String, Int>) {
+            keyCounts.forEach { (key, delta) ->
+                val remaining = (refCounts[key] ?: 0) - delta
+                if (remaining > 0) refCounts[key] = remaining else refCounts.remove(key)
+            }
+        }
         override fun listen(onMessage: (String, WsInvalidation) -> Unit, onReset: () -> Unit) { message = onMessage }
     }
 }

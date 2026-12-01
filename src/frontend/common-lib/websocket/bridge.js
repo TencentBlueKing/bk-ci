@@ -24,6 +24,7 @@ class ParentConnection {
             } else if (message.op === 'event' && message.epoch === this.epoch) {
                 this.entries.get(message.id)?.callback(message.type, message.topic)
             } else if (message.op === 'reset') {
+                clearTimeout(this.idleTimer)
                 this.ready = false
                 this.suspended = true
                 this.entries.forEach(entry => entry.callback('polling'))
@@ -32,13 +33,17 @@ class ParentConnection {
         }
         window.addEventListener('message', this.listener)
         this.helloTimer = setInterval(() => { if (!this.ready && !this.suspended && this.entries.size) this.hello() }, 10000)
-        window.addEventListener('pagehide', () => this.post({ op: 'dispose' }))
+        window.addEventListener('pagehide', () => {
+            clearTimeout(this.idleTimer)
+            this.post({ op: 'dispose' })
+        })
     }
 
     post (message) { window.parent.postMessage({ namespace: BRIDGE, clientId: this.id, epoch: this.epoch, ...message }, this.origin) }
     hello () { this.post({ op: 'hello' }) }
 
     subscribe (topics, callback) {
+        clearTimeout(this.idleTimer)
         if (this.suspended) { this.id = makeId(); this.suspended = false; this.epoch = null }
         const owner = this.id
         const id = makeId()
@@ -49,7 +54,14 @@ class ParentConnection {
             if (owner !== this.id) return
             this.entries.delete(id)
             this.post({ op: 'unsubscribe', id })
-            if (!this.entries.size) { this.post({ op: 'idle' }); this.ready = false }
+            if (!this.entries.size) {
+                clearTimeout(this.idleTimer)
+                this.idleTimer = setTimeout(() => {
+                    if (owner !== this.id || this.entries.size) return
+                    this.post({ op: 'idle' })
+                    this.ready = false
+                }, 1000)
+            }
         }
     }
 }
@@ -66,7 +78,7 @@ export function watchRealtime (options) {
     const topics = options.topics || []
     const unsubscribe = subscribeRealtime(topics, (type, topic) => {
         if (type === 'forbidden' && options.onForbidden) options.onForbidden(topic)
-        else task.refresh(type)
+        else task.refresh(type, topic)
     })
     return {
         refresh: task.refresh,

@@ -65,6 +65,7 @@ class UserPipelineRealtimeResourceImpl(
                 latestBuildEndTime = pipeline.latestBuildEndTime,
                 latestBuildStatus = pipeline.latestBuildStatus,
                 latestBuildNum = pipeline.latestBuildNum,
+                latestBuildTaskName = pipeline.latestBuildTaskName,
                 latestBuildEstimatedExecutionSeconds = pipeline.latestBuildEstimatedExecutionSeconds,
                 latestBuildId = pipeline.latestBuildId,
                 currentTimestamp = now,

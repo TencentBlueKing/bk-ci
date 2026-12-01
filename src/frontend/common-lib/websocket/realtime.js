@@ -31,11 +31,11 @@ export class RealtimeConnection {
         window.addEventListener('online', this.onOnline)
         window.addEventListener('offline', this.onOffline)
         this.watchdog = setInterval(() => {
-            if (this.socket && Date.now() - this.lastSeen > this.heartbeat * 2) this.disconnect(true)
+            if (this.socket && Date.now() - this.lastSeen > this.heartbeat * 2) this.disconnect(!document.hidden)
             for (const [id, request] of this.pending) {
                 if (Date.now() - request.time > 15000) {
                     this.pending.delete(id)
-                    this.disconnect(true)
+                    this.disconnect(!document.hidden)
                     break
                 }
             }
@@ -49,26 +49,25 @@ export class RealtimeConnection {
         unique.forEach(topic => {
             let entry = this.topics.get(topic)
             if (!entry) {
-                entry = { callbacks: new Set(), generation: makeId(), accepted: false }
+                entry = { callbacks: new Set(), generation: makeId(), accepted: false, needsResync: false }
                 this.topics.set(topic, entry)
                 added.push(topic)
             }
             entry.callbacks.add(callback)
-            if (entry.accepted) callback('sync', topic)
         })
         clearTimeout(this.idleTimer)
-        if (this.ready) this.sendTopics('sub', added)
+        if (this.ready && added.length) this.sendTopics('sub', added)
         this.connect()
         return () => {
+            const removed = []
             unique.forEach(topic => {
                 const entry = this.topics.get(topic)
                 if (!entry) return
                 entry.callbacks.delete(callback)
-                if (!entry.callbacks.size) {
-                    if (this.ready) this.sendTopics('unsub', [topic])
-                    this.topics.delete(topic)
-                }
+                if (!entry.callbacks.size) removed.push(topic)
             })
+            if (removed.length && this.ready) this.sendTopics('unsub', removed)
+            removed.forEach(topic => this.topics.delete(topic))
             if (!this.topics.size) this.idleTimer = setTimeout(() => this.disconnect(), 1000)
         }
     }
@@ -95,7 +94,10 @@ export class RealtimeConnection {
             this.socket = null
             this.ready = false
             this.pending.clear()
-            this.topics.forEach(entry => { entry.accepted = false })
+            this.topics.forEach(entry => {
+                if (entry.accepted) entry.needsResync = true
+                entry.accepted = false
+            })
             this.notifyAll('polling')
             this.scheduleRetry()
         }
@@ -119,7 +121,10 @@ export class RealtimeConnection {
                 const entry = this.topics.get(topic)
                 if (entry?.generation === frame.generation) {
                     entry.accepted = true
-                    this.notify(topic, 'sync')
+                    if (entry.needsResync) {
+                        entry.needsResync = false
+                        this.notify(topic, 'sync')
+                    }
                 }
             }
             Object.entries(frame.rejected || {}).forEach(([topic, code]) => {
@@ -179,10 +184,14 @@ export class RealtimeConnection {
     disconnect (retry = false) {
         clearTimeout(this.retryTimer)
         const socket = this.socket
+        if (!socket && !retry) return
         this.socket = null
         this.ready = false
         this.pending.clear()
-        this.topics.forEach(entry => { entry.accepted = false })
+        this.topics.forEach(entry => {
+            if (retry && entry.accepted) entry.needsResync = true
+            entry.accepted = false
+        })
         if (socket) { socket.onclose = null; socket.onerror = null; socket.close() }
         this.notifyAll('polling')
         if (retry) this.scheduleRetry()
@@ -201,7 +210,15 @@ export class RealtimeConnection {
     }
 }
 
-export function createRefreshTask ({ load, apply = () => {}, onError = () => {}, interval = 1000, pollingInterval = 15000 }) {
+export function createRefreshTask ({
+    load,
+    apply = () => {},
+    onError = () => {},
+    interval = 1000,
+    pollingInterval = 15000,
+    immediate = false,
+    maxRetries = 3
+}) {
     let disposed = false
     let dirty = 0
     let running = false
@@ -210,6 +227,8 @@ export function createRefreshTask ({ load, apply = () => {}, onError = () => {},
     let failureCount = 0
     let forbidden = false
     let deferred = false
+    let fullRefresh = false
+    const dirtyTopics = new Set()
     const schedule = (delay) => {
         if (disposed || forbidden || timer) return
         timer = setTimeout(run, Math.max(0, delay))
@@ -223,13 +242,19 @@ export function createRefreshTask ({ load, apply = () => {}, onError = () => {},
         }
         deferred = false
         const version = dirty
+        const isFull = fullRefresh || !dirtyTopics.size
+        const batchTopics = isFull ? null : [...dirtyTopics]
+        fullRefresh = false
+        dirtyTopics.clear()
         running = true
         lastStarted = Date.now()
         try {
-            const result = await load()
-            if (!disposed && !forbidden) apply(result)
+            const result = await load(batchTopics)
+            if (!disposed && !forbidden) apply(result, batchTopics)
             failureCount = 0
         } catch (error) {
+            if (isFull) fullRefresh = true
+            else batchTopics.forEach(topic => dirtyTopics.add(topic))
             failureCount++
             const status = error?.status || error?.httpStatus || error?.response?.status || error?.code
             if (Number(status) === 401 || Number(status) === 403) forbidden = true
@@ -238,12 +263,14 @@ export function createRefreshTask ({ load, apply = () => {}, onError = () => {},
         running = false
         if (disposed || forbidden) return
         if (failureCount) {
-            schedule(jitter(Math.min(60000, pollingInterval * 2 ** Math.min(failureCount - 1, 3))))
+            if (failureCount <= maxRetries) {
+                schedule(jitter(Math.min(60000, pollingInterval * 2 ** Math.min(failureCount - 1, 3))))
+            }
         } else if (version !== dirty) {
             schedule(Math.max(0, interval - (Date.now() - lastStarted)))
         }
     }
-    const refresh = (type = 'invalidate') => {
+    const refresh = (type = 'invalidate', topic) => {
         if (disposed || type === 'polling') return
         if (type === 'forbidden') {
             forbidden = true
@@ -252,6 +279,9 @@ export function createRefreshTask ({ load, apply = () => {}, onError = () => {},
             onError(Object.assign(new Error('Forbidden'), { status: 403 }))
             return
         }
+        if (type === 'sync' || !topic) fullRefresh = true
+        else dirtyTopics.add(topic)
+        failureCount = 0
         dirty++
         clearTimeout(timer)
         timer = null
@@ -259,11 +289,12 @@ export function createRefreshTask ({ load, apply = () => {}, onError = () => {},
     }
     const visible = () => {
         if (document.hidden || !deferred) return
-        refresh('invalidate')
+        deferred = false
+        schedule(Math.max(0, interval - (Date.now() - lastStarted)))
     }
     document.addEventListener('visibilitychange', visible)
     window.addEventListener('online', visible)
-    schedule(0)
+    if (immediate) schedule(0)
     return {
         refresh,
         dispose () {
