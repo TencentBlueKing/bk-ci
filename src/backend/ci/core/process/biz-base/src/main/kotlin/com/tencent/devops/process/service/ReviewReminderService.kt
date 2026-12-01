@@ -115,6 +115,7 @@ class ReviewReminderService @Autowired constructor(
             null
         }
 
+        val triggerUser = buildInfo?.triggerUser?.takeIf { it.isNotBlank() }.orEmpty()
         val notifyType = NotifyUtils.checkNotifyType(param.notifyType)
         // 与人工审核插件一致：勾选企业微信群消息时，催审群通知 @审核人
         val mentionReceivers = notifyType.contains(NotifyType.WEWORK_GROUP.name)
@@ -135,7 +136,7 @@ class ReviewReminderService @Autowired constructor(
                     "hasRequiredParams" to (param.params.any { it.required }).toString(),
                     "suggestRequired" to (param.suggestRequired == true).toString(),
                     "reviewParams" to JsonUtil.toJson(param.params, false),
-                    "triggerUser" to buildTask.starter,
+                    "triggerUser" to triggerUser,
                     "reviewStage" to "[${buildTask.taskSeq}]${param.name.ifBlank { "人工审核" }}",
                     "reviewUrl" to pipelineUrlBean.genBuildDetailUrl(
                         projectCode = projectId,
