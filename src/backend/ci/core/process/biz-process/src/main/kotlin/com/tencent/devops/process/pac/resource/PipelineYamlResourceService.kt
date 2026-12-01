@@ -32,7 +32,7 @@ import com.tencent.devops.common.pipeline.enums.BranchVersionAction
 import com.tencent.devops.common.pipeline.enums.ChannelCode
 import com.tencent.devops.common.pipeline.pojo.element.atom.PipelineCheckFailedMsg
 import com.tencent.devops.common.web.utils.I18nUtil
-import com.tencent.devops.process.constant.ProcessMessageCode
+import com.tencent.devops.process.constant.PacMessageCode
 import com.tencent.devops.process.engine.service.PipelineRepositoryService
 import com.tencent.devops.process.pojo.pipeline.DeployPipelineResult
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlDeployReq
@@ -167,7 +167,7 @@ class PipelineYamlResourceService @Autowired constructor(
             // 合并请求关闭未合并
             else -> {
                 val message = I18nUtil.getCodeLanMessage(
-                    messageCode = ProcessMessageCode.BK_YAML_INSTANCE_PULL_REQUEST_CLOSED,
+                    messageCode = PacMessageCode.BK_YAML_INSTANCE_PULL_REQUEST_CLOSED,
                     params = arrayOf(pullRequestUrl, pullRequestNumber.toString())
                 )
                 Pair(TemplatePipelineStatus.FAILED, JsonUtil.toJson(PipelineCheckFailedMsg(message), false))

@@ -31,7 +31,7 @@ import com.tencent.devops.common.api.constant.HTTP_401
 import com.tencent.devops.common.api.constant.HTTP_403
 import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.api.exception.RemoteServiceException
-import com.tencent.devops.process.constant.ProcessMessageCode
+import com.tencent.devops.process.constant.PacMessageCode
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlDiff
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileActionType
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileType
@@ -578,7 +578,7 @@ class PullRequestHookYamlDiffConverter @Autowired constructor(
         } catch (ignored: Exception) {
             if (fork && isForkYamlAuthError(ignored)) {
                 throw ErrorCodeException(
-                    errorCode = ProcessMessageCode.ERROR_PAC_FORK_YAML_OAUTH,
+                    errorCode = PacMessageCode.ERROR_PAC_FORK_YAML_OAUTH,
                     params = arrayOf(hook.userName, sourceRepo.httpUrl)
                 )
             }

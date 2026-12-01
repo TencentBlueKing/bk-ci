@@ -29,19 +29,23 @@ package com.tencent.devops.process.trigger.pac
 
 import com.tencent.devops.common.api.constant.CommonMessageCode
 import com.tencent.devops.common.api.exception.ErrorCodeException
+import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.pipeline.enums.BranchVersionAction
 import com.tencent.devops.common.pipeline.enums.ChannelCode
 import com.tencent.devops.common.redis.RedisOperation
+import com.tencent.devops.process.constant.PacMessageCode
+import com.tencent.devops.process.constant.PacMessageCode.ERROR_PAC_DEFAULT_BRANCH_FILE_DELETED
+import com.tencent.devops.process.constant.PacMessageCode.ERROR_PIPELINE_REF_YAML_FILE_NOT_FOUND
 import com.tencent.devops.process.constant.ProcessMessageCode
-import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_PAC_DEFAULT_BRANCH_FILE_DELETED
 import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_PIPELINE_NOT_EXISTS
-import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_PIPELINE_REF_YAML_FILE_NOT_FOUND
 import com.tencent.devops.process.pojo.pipeline.DeployPipelineResult
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlInfo
+import com.tencent.devops.process.pojo.pipeline.PipelineYamlVersionFailure
 import com.tencent.devops.process.pojo.pipeline.enums.PipelineYamlStatus
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileActionType
 import com.tencent.devops.process.trigger.event.PipelineYamlFileEvent
 import com.tencent.devops.process.trigger.timer.PipelineYamlBranchTimerService
+import com.tencent.devops.process.trigger.pac.common.YamlExceptionUtil
 import com.tencent.devops.process.trigger.pac.common.YamlFileUtils
 import com.tencent.devops.process.trigger.pac.listener.PipelineYamlChangeContext
 import com.tencent.devops.process.trigger.pac.listener.PipelineYamlChangeManager
@@ -67,13 +71,17 @@ class PipelineYamlFileManager @Autowired constructor(
     private val pipelineYamlChangeManager: PipelineYamlChangeManager,
     private val pipelineYamlFileService: PipelineYamlFileService,
     private val pipelineYamlResourceManager: PipelineYamlResourceManager,
-    private val pipelineYamlBranchTimerService: PipelineYamlBranchTimerService
+    private val pipelineYamlBranchTimerService: PipelineYamlBranchTimerService,
+    private val pipelineYamlVersionFailureService: PipelineYamlVersionFailureService
 ) {
     companion object {
         private val logger = LoggerFactory.getLogger(PipelineYamlFileManager::class.java)
     }
 
-    fun createOrUpdateYamlFile(event: PipelineYamlFileEvent): Boolean {
+    /**
+     * @param retry yaml文件无变更,因当前内容未生成版本而重新生成
+     */
+    fun createOrUpdateYamlFile(event: PipelineYamlFileEvent, retry: Boolean = false): Boolean {
         with(event) {
             val lock = PipelineYamlTriggerLock(
                 redisOperation = redisOperation,
@@ -83,7 +91,7 @@ class PipelineYamlFileManager @Autowired constructor(
             )
             return try {
                 lock.lock()
-                doCreateOrUpdateYamlFile()
+                doCreateOrUpdateYamlFile(retry = retry)
             } finally {
                 lock.unlock()
             }
@@ -93,31 +101,87 @@ class PipelineYamlFileManager @Autowired constructor(
     /**
      * 创建或更新yaml流水线,调用方必须已持有[filePath]对应的文件锁,锁不可重入,重复加锁会等待到锁过期
      */
-    private fun PipelineYamlFileEvent.doCreateOrUpdateYamlFile(): Boolean {
+    private fun PipelineYamlFileEvent.doCreateOrUpdateYamlFile(retry: Boolean = false): Boolean {
         logger.info(
             "[PAC_PIPELINE]|create or update yaml pipeline|$eventId|" +
-                "$projectId|$repoHashId|$filePath|$ref|${commit?.commitId}|$blobId"
+                "$projectId|$repoHashId|$filePath|$ref|${commit?.commitId}|$blobId|retry:$retry"
         )
         val context = PipelineYamlChangeContext(
             projectId = projectId,
             filePath = filePath,
             eventId = eventId,
-            actionType = YamlPipelineActionType.CREATE
+            actionType = YamlPipelineActionType.CREATE,
+            retry = retry
         )
         return try {
             checkParam()
             createOrUpdateYamlPipeline(context = context)
+            deleteVersionFailure()
             pipelineYamlChangeManager.fireChangeSuccess(context = context)
             true
         } catch (ignored: Exception) {
             logger.error(
                 "[PAC_PIPELINE]|Failed to create or update yaml pipeline|$eventId|" +
-                        "$projectId$repoHashId|$filePath|$ref|${commit?.commitId}|$blobId",
+                        "$projectId$repoHashId|$filePath|$ref|${commit?.commitId}|$blobId|retry:$retry",
                 ignored
             )
+            saveVersionFailure(exception = ignored)
             handlePullRequestOnFailed(context = context, exception = ignored)
             pipelineYamlChangeManager.fireChangeError(context = context, exception = ignored)
             false
+        }
+    }
+
+    /**
+     * 记录当前yaml内容生成版本失败
+     *
+     * 流水线在yaml文件无变更触发时据此判断是否重新生成,模版在被动态引用找不到版本时据此展示失败原因
+     *
+     * @param oldFilePath 重命名失败时的旧文件路径,重试时需要重新执行重命名,否则会按新文件创建出重复的流水线
+     */
+    private fun PipelineYamlFileEvent.saveVersionFailure(exception: Exception, oldFilePath: String? = null) {
+        if (blobId.isNullOrBlank()) {
+            return
+        }
+        runCatching {
+            pipelineYamlVersionFailureService.save(
+                PipelineYamlVersionFailure(
+                    projectId = projectId,
+                    repoHashId = repoHashId,
+                    filePath = filePath,
+                    blobId = blobId!!,
+                    oldFilePath = oldFilePath,
+                    ref = ref,
+                    commitId = commit?.commitId,
+                    errorType = YamlExceptionUtil.getVersionFailureType(exception),
+                    reasonDetail = JsonUtil.toJson(YamlExceptionUtil.getChangeFailedReasonDetail(exception))
+                )
+            )
+        }.onFailure {
+            logger.warn("[PAC_PIPELINE]|save yaml version failure error|$projectId|$repoHashId|$filePath|$blobId", it)
+        }
+    }
+
+    private fun PipelineYamlFileEvent.deleteVersionFailure() {
+        if (blobId.isNullOrBlank()) {
+            return
+        }
+        runCatching {
+            // 绝大多数成功之前没有失败记录,先查询避免每次都对主库执行删除
+            pipelineYamlVersionFailureService.get(
+                projectId = projectId,
+                repoHashId = repoHashId,
+                filePath = filePath,
+                blobId = blobId!!
+            ) ?: return
+            pipelineYamlVersionFailureService.delete(
+                projectId = projectId,
+                repoHashId = repoHashId,
+                filePath = filePath,
+                blobId = blobId!!
+            )
+        }.onFailure {
+            logger.warn("[PAC_PIPELINE]|delete yaml version failure error|$projectId|$repoHashId|$filePath|$blobId", it)
         }
     }
 
@@ -166,10 +230,14 @@ class PipelineYamlFileManager @Autowired constructor(
         }
     }
 
-    fun renameYamlFile(event: PipelineYamlFileEvent): Boolean {
+    /**
+     * @param retry yaml文件无变更,因上次重命名未生成版本而重新重命名
+     */
+    fun renameYamlFile(event: PipelineYamlFileEvent, retry: Boolean = false): Boolean {
         with(event) {
             logger.info(
-                "[PAC_PIPELINE]|rename pipeline yaml|$eventId|$projectId|$repoHashId|$filePath|$oldFilePath|$ref"
+                "[PAC_PIPELINE]|rename pipeline yaml|$eventId|$projectId|$repoHashId|$filePath|$oldFilePath|$ref" +
+                    "|retry:$retry"
             )
             if (oldFilePath.isNullOrBlank()) {
                 logger.error("old file path cannot be empty")
@@ -195,7 +263,8 @@ class PipelineYamlFileManager @Autowired constructor(
                 filePath = filePath,
                 oldFilePath = oldFilePath,
                 eventId = eventId,
-                actionType = YamlPipelineActionType.RENAME
+                actionType = YamlPipelineActionType.RENAME,
+                retry = retry
             )
             return try {
                 lock1.lock()
@@ -211,9 +280,10 @@ class PipelineYamlFileManager @Autowired constructor(
             } catch (ignored: Exception) {
                 logger.error(
                     "[PAC_PIPELINE]|Failed to rename yaml" +
-                        "|$eventId|$projectId|$repoHashId|$oldFilePath->$filePath|$ref",
+                        "|$eventId|$projectId|$repoHashId|$oldFilePath->$filePath|$ref|retry:$retry",
                     ignored
                 )
+                saveVersionFailure(exception = ignored, oldFilePath = oldFilePath)
                 handlePullRequestOnFailed(context = context, exception = ignored)
                 pipelineYamlChangeManager.fireChangeError(
                     context = context, exception = ignored
@@ -261,6 +331,78 @@ class PipelineYamlFileManager @Autowired constructor(
                 isTemplate = isTemplate
             )
         }
+    }
+
+    /**
+     * yaml文件无变更触发,当前yaml内容未找到流水线版本时,尝试重新生成版本
+     *
+     * 1. 上次失败不可重试,不重新生成,直接展示上次失败原因,不触发
+     * 2. 上次失败可重试,重新生成版本,成功后触发;上次是重命名失败则重新重命名
+     * 3. 没有失败记录,文件已绑定流水线才重新生成版本,
+     *    未绑定可能是功能上线前重命名失败的文件,按新文件创建会产生重复的流水线
+     *
+     * 只有分支推送事件才重新生成,tag、mr等事件的ref或commit不能用于生成分支版本
+     *
+     * @return 是否继续触发
+     */
+    fun fixYamlVersion(event: PipelineYamlFileEvent): Boolean {
+        with(event) {
+            if (isTemplate || blobId.isNullOrBlank()) {
+                return true
+            }
+            val failure = pipelineYamlVersionFailureService.get(
+                projectId = projectId,
+                repoHashId = repoHashId,
+                filePath = filePath,
+                blobId = blobId!!
+            )
+            if (failure != null && !failure.errorType.retryable) {
+                logger.info(
+                    "[PAC_PIPELINE]|yaml version failure not retryable, skip trigger|$eventId|" +
+                        "$projectId|$repoHashId|$filePath|$ref|$blobId|${failure.commitId}|${failure.errorType}"
+                )
+                fireVersionFailure(failure)
+                return false
+            }
+            if (commitId.isNullOrBlank() || pullRequestId != null) {
+                return true
+            }
+            if (failure == null && pipelineYamlService.getPipelineYamlInfo(
+                    projectId = projectId,
+                    repoHashId = repoHashId,
+                    filePath = filePath
+                ) == null
+            ) {
+                return true
+            }
+            val failedOldFilePath = failure?.oldFilePath
+            logger.info(
+                "[PAC_PIPELINE]|yaml version not found, retry to create or update|$eventId|" +
+                    "$projectId|$repoHashId|$filePath|$failedOldFilePath|$ref|$blobId|${failure?.errorType}"
+            )
+            if (!failedOldFilePath.isNullOrBlank()) {
+                return renameYamlFile(
+                    event = copy(actionType = YamlFileActionType.RENAME, oldFilePath = failedOldFilePath),
+                    retry = true
+                )
+            }
+            return createOrUpdateYamlFile(event = this, retry = true)
+        }
+    }
+
+    private fun PipelineYamlFileEvent.fireVersionFailure(failure: PipelineYamlVersionFailure) {
+        val context = PipelineYamlChangeContext(
+            projectId = projectId,
+            filePath = filePath,
+            eventId = eventId,
+            actionType = YamlPipelineActionType.NO_CHANGE,
+            pipelineId = pipelineYamlService.getPipelineYamlInfo(
+                projectId = projectId,
+                repoHashId = repoHashId,
+                filePath = filePath
+            )?.pipelineId
+        )
+        pipelineYamlChangeManager.fireVersionFailure(context = context, failure = failure)
     }
 
     /**
@@ -960,13 +1102,13 @@ class PipelineYamlFileManager @Autowired constructor(
             // 变更事件已由doCreateOrUpdateYamlFile自行上报,重置为NO_CHANGE避免重复记录重命名结果
             context.actionType = YamlPipelineActionType.NO_CHANGE
             // 重命名已持有新旧文件路径的锁,这里不能再走加锁的createOrUpdateYamlFile
-            return doCreateOrUpdateYamlFile()
+            return doCreateOrUpdateYamlFile(retry = context.retry)
         }
         if (newYamlInfo != null && oldYamlInfo != null &&
             newYamlInfo.pipelineId != oldYamlInfo.pipelineId
         ) {
             throw ErrorCodeException(
-                errorCode = ProcessMessageCode.ERROR_PAC_YAML_FILE_BINDTO_OTHER_PIPELINE,
+                errorCode = PacMessageCode.ERROR_PAC_YAML_FILE_BINDTO_OTHER_PIPELINE,
                 params = arrayOf(filePath, newYamlInfo.pipelineId)
             )
         }
@@ -998,6 +1140,7 @@ class PipelineYamlFileManager @Autowired constructor(
             pipelineId = pipelineId,
             needDeleteOldInfo = needDeleteOldInfo
         )
+        deleteVersionFailure()
         handlePullRequestOnSuccess(pipelineId = pipelineId)
         return true
     }

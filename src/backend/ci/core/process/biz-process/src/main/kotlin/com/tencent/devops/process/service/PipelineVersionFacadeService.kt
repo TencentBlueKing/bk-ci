@@ -53,8 +53,9 @@ import com.tencent.devops.common.pipeline.pojo.TemplateInstanceCreateRequest
 import com.tencent.devops.common.pipeline.pojo.transfer.PreviewResponse
 import com.tencent.devops.common.service.utils.CommonUtils
 import com.tencent.devops.common.web.utils.I18nUtil
+import com.tencent.devops.process.constant.PacMessageCode
+import com.tencent.devops.process.constant.PacMessageCode.ERROR_PIPELINE_IS_NOT_PAC
 import com.tencent.devops.process.constant.ProcessMessageCode
-import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_PIPELINE_IS_NOT_PAC
 import com.tencent.devops.process.engine.pojo.PipelineVersionWithInfo
 import com.tencent.devops.process.engine.service.PipelineRepositoryService
 import com.tencent.devops.process.engine.service.PipelineRepositoryVersionService
@@ -382,7 +383,7 @@ class PipelineVersionFacadeService @Autowired constructor(
                 }
                 if (repoHashId.isNullOrEmpty()) {
                     throw ErrorCodeException(
-                        errorCode = ProcessMessageCode.ERROR_REPO_HASH_ID_IS_NOT_EMPTY
+                        errorCode = PacMessageCode.ERROR_REPO_HASH_ID_IS_NOT_EMPTY
                     )
                 }
                 val repositoryConfig = RepositoryConfig(
@@ -1046,7 +1047,7 @@ class PipelineVersionFacadeService @Autowired constructor(
         ).let {
             if (it !is GitScmServerRepository) {
                 throw ErrorCodeException(
-                    errorCode = ProcessMessageCode.ERROR_NOT_SUPPORT_REPOSITORY_TYPE_ENABLE_PAC
+                    errorCode = PacMessageCode.ERROR_NOT_SUPPORT_REPOSITORY_TYPE_ENABLE_PAC
                 )
             }
             it.defaultBranch
