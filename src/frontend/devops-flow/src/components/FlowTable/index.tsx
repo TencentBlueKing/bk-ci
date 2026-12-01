@@ -140,7 +140,7 @@ export const FlowTable = defineComponent({
       const targetIds = dirtyTopics?.length
         ? dirtyTopics
             .map((topic) => topic.split(':')[2])
-            .filter((id): id is string => Boolean(id) && allIds.includes(id))
+            .filter((id): id is string => typeof id === 'string' && allIds.includes(id))
         : allIds
       if (!currentProjectId || !targetIds.length) return
       return contentStore.silentRefreshPipelineStatus(currentProjectId, targetIds)

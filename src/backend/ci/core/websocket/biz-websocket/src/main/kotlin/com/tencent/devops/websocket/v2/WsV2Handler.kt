@@ -175,94 +175,154 @@ class WsV2Handler(
         }
     }
 
-    private fun subscribe(state: Connection, values: Set<String>, requestId: String, generation: String) {
-        val parsed = values.mapNotNull(WsTopic::parse).associateBy { it.value }
-        val permitted = authorizer.authorize(state.userId, parsed.values)
+    private class SubscribePlan {
         val accepted = mutableListOf<String>()
         val rejected = linkedMapOf<String, String>()
         val pendingBind = mutableListOf<Pair<String, WsTopic>>()
         val removedKeys = linkedMapOf<String, Int>()
+    }
+
+    private fun subscribe(state: Connection, values: Set<String>, requestId: String, generation: String) {
+        val parsed = values.mapNotNull(WsTopic::parse).associateBy { it.value }
+        val permitted = authorizer.authorize(state.userId, parsed.values)
+        val plan = SubscribePlan()
         synchronized(state) {
             if (state.closed.get()) return
-            var projectedCount = state.subscriptions.size
-            values.forEach { value ->
-                val topic = parsed[value]
-                when {
-                    topic == null -> rejected[value] = "INVALID_TOPIC"
-                    value !in permitted -> {
-                        if (removeSubscriptionLocked(state, value, removedKeys)) {
-                            projectedCount = state.subscriptions.size + pendingBind.size
-                        }
-                        rejected[value] = "FORBIDDEN"
-                    }
-                    value in state.subscriptions -> {
-                        state.subscriptions[value] = Subscription(topic, generation)
-                        accepted.add(value)
-                    }
-                    projectedCount >= properties.maxTopics ->
-                        rejected[value] = "TOPIC_LIMIT"
-                    else -> {
-                        pendingBind.add(value to topic)
-                        projectedCount++
-                    }
-                }
+            classifySubscriptions(state, values, parsed, permitted, generation, plan)
+        }
+        unbindQuietly(plan.removedKeys)
+        if (plan.pendingBind.isNotEmpty() && !bindAndCommit(state, plan, generation)) return
+        send(
+            state,
+            mapOf(
+                "op" to "sub_ack", "requestId" to requestId, "generation" to generation,
+                "accepted" to plan.accepted, "rejected" to plan.rejected, "epoch" to epoch
+            )
+        )
+    }
+
+    private fun classifySubscriptions(
+        state: Connection,
+        values: Set<String>,
+        parsed: Map<String, WsTopic>,
+        permitted: Set<String>,
+        generation: String,
+        plan: SubscribePlan
+    ) {
+        var projectedCount = state.subscriptions.size
+        values.forEach { value ->
+            projectedCount = classifySubscription(
+                state, value, parsed[value], permitted, generation, projectedCount, plan
+            )
+        }
+    }
+
+    private fun classifySubscription(
+        state: Connection,
+        value: String,
+        topic: WsTopic?,
+        permitted: Set<String>,
+        generation: String,
+        projectedCount: Int,
+        plan: SubscribePlan
+    ): Int {
+        if (topic == null) {
+            plan.rejected[value] = "INVALID_TOPIC"
+            return projectedCount
+        }
+        if (value !in permitted) {
+            plan.rejected[value] = "FORBIDDEN"
+            if (removeSubscriptionLocked(state, value, plan.removedKeys)) {
+                return state.subscriptions.size + plan.pendingBind.size
+            }
+            return projectedCount
+        }
+        if (value in state.subscriptions) {
+            state.subscriptions[value] = Subscription(topic, generation)
+            plan.accepted.add(value)
+            return projectedCount
+        }
+        if (projectedCount >= properties.maxTopics) {
+            plan.rejected[value] = "TOPIC_LIMIT"
+            return projectedCount
+        }
+        plan.pendingBind.add(value to topic)
+        return projectedCount + 1
+    }
+
+    private fun bindAndCommit(state: Connection, plan: SubscribePlan, generation: String): Boolean {
+        val boundTopics = bindPending(plan)
+        if (boundTopics.isEmpty()) return true
+        val rollbackKeys = linkedMapOf<String, Int>()
+        synchronized(state) {
+            if (state.closed.get()) {
+                accumulateRoutingKeys(boundTopics.map { it.second }, rollbackKeys)
+            } else {
+                commitBoundTopics(state, boundTopics, generation, plan.accepted)
             }
         }
-        unbindQuietly(removedKeys)
-        if (pendingBind.isNotEmpty()) {
-            val boundTopics = mutableListOf<Pair<String, WsTopic>>()
-            val keyCounts = countRoutingKeys(pendingBind.map { it.second })
-            val batchBound = try {
-                broker.bindBatch(keyCounts)
-                boundTopics.addAll(pendingBind)
-                true
-            } catch (exception: IllegalArgumentException) {
-                false
-            } catch (exception: Exception) {
-                metrics.overload("broker_down")
-                pendingBind.forEach { (value, _) -> rejected[value] = "UNAVAILABLE" }
-                true
-            }
-            if (!batchBound) {
-                pendingBind.forEach { (value, topic) ->
-                    try {
-                        broker.bind(topic.routingKeys())
-                        boundTopics.add(value to topic)
-                    } catch (exception: IllegalArgumentException) {
-                        metrics.overload("binding_limit")
-                        rejected[value] = "UNAVAILABLE"
-                    } catch (exception: Exception) {
-                        metrics.overload("broker_down")
-                        rejected[value] = "UNAVAILABLE"
-                    }
-                }
-            }
-            if (boundTopics.isNotEmpty()) {
-                val rollbackKeys = linkedMapOf<String, Int>()
-                synchronized(state) {
-                    if (state.closed.get()) {
-                        accumulateRoutingKeys(boundTopics.map { it.second }, rollbackKeys)
-                    } else {
-                        boundTopics.forEach { (value, topic) ->
-                            topic.routingKeys().forEach { key ->
-                                routes.computeIfAbsent(key) { ConcurrentHashMap.newKeySet() }
-                                    .add(Target(state.socket.id, value))
-                            }
-                            state.subscriptions[value] = Subscription(topic, generation)
-                            accepted.add(value)
-                        }
-                    }
-                }
-                if (rollbackKeys.isNotEmpty()) {
-                    unbindQuietly(rollbackKeys)
-                    return
-                }
-            }
+        if (rollbackKeys.isEmpty()) return true
+        unbindQuietly(rollbackKeys)
+        return false
+    }
+
+    private fun bindPending(plan: SubscribePlan): List<Pair<String, WsTopic>> {
+        val boundTopics = mutableListOf<Pair<String, WsTopic>>()
+        if (bindBatch(plan, boundTopics)) return boundTopics
+        plan.pendingBind.forEach { (value, topic) -> bindOne(plan, boundTopics, value, topic) }
+        return boundTopics
+    }
+
+    private fun bindBatch(plan: SubscribePlan, boundTopics: MutableList<Pair<String, WsTopic>>): Boolean {
+        val keyCounts = countRoutingKeys(plan.pendingBind.map { it.second })
+        return try {
+            broker.bindBatch(keyCounts)
+            boundTopics.addAll(plan.pendingBind)
+            true
+        } catch (exception: IllegalArgumentException) {
+            false
+        } catch (exception: Exception) {
+            metrics.overload("broker_down")
+            plan.pendingBind.forEach { (value, _) -> plan.rejected[value] = "UNAVAILABLE" }
+            true
         }
-        send(state, mapOf(
-            "op" to "sub_ack", "requestId" to requestId, "generation" to generation,
-            "accepted" to accepted, "rejected" to rejected, "epoch" to epoch
-        ))
+    }
+
+    private fun bindOne(
+        plan: SubscribePlan,
+        boundTopics: MutableList<Pair<String, WsTopic>>,
+        value: String,
+        topic: WsTopic
+    ) {
+        try {
+            broker.bind(topic.routingKeys())
+            boundTopics.add(value to topic)
+        } catch (exception: IllegalArgumentException) {
+            metrics.overload("binding_limit")
+            plan.rejected[value] = "UNAVAILABLE"
+        } catch (exception: Exception) {
+            metrics.overload("broker_down")
+            plan.rejected[value] = "UNAVAILABLE"
+        }
+    }
+
+    private fun commitBoundTopics(
+        state: Connection,
+        boundTopics: List<Pair<String, WsTopic>>,
+        generation: String,
+        accepted: MutableList<String>
+    ) {
+        boundTopics.forEach { (value, topic) ->
+            registerTopicRoutes(state, value, topic)
+            state.subscriptions[value] = Subscription(topic, generation)
+            accepted.add(value)
+        }
+    }
+
+    private fun registerTopicRoutes(state: Connection, value: String, topic: WsTopic) {
+        topic.routingKeys().forEach { key ->
+            routes.computeIfAbsent(key) { ConcurrentHashMap.newKeySet() }.add(Target(state.socket.id, value))
+        }
     }
 
     private fun removeSubscriptionLocked(
