@@ -18,7 +18,10 @@
                         <bk-radio-button value="BUILD">{{ $t('environment.viewBuild') }}</bk-radio-button>
                     </template>
                 </bk-radio-group>
-                <span class="stats-text">
+                <span
+                    class="stats-text"
+                    v-if="!isLoading.values"
+                >
                     <i18n :path="statsConfig.path">
                         <span
                             v-for="(value, idx) in statsConfig.values"
@@ -98,7 +101,10 @@
                                         @click.stop
                                     >{{ task.pipelineName }}</a>
                                 </span>
-                                <span class="task-sub">
+                                <span
+                                    v-if="task.buildCount"
+                                    class="task-sub"
+                                >
                                     <i18n :path="isCreateResType ? 'environment.creationTaskUsedCount' : 'environment.pipelineBuildUsedCount'">
                                         <span>{{ task.buildCount || 0 }}</span>
                                     </i18n>
