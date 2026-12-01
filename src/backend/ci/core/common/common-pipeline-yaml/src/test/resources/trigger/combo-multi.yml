@@ -14,6 +14,10 @@ on:
       id: trigger_story
       action:
         - create
+      statuses:
+        - 实现中
+      statuses-ignore:
+        - 已拒绝
   - type: artifact
     arrived:
       name: MSI 归档触发

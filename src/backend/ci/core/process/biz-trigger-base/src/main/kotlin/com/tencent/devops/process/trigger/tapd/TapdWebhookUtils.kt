@@ -44,16 +44,20 @@ import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_WORKSPA
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_BUG_URL_PATTERN
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_BUG_ID
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_CHANGE_FIELDS
+import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_CURRENT_STATUS
+import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_CURRENT_STATUS_NAME
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_DESCRIPTION
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_EVENT_FROM
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_EVENT_ID
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_NAME
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_NEW_PREFIX
+import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_NEW_STATUS
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_OBJECT_ID
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_OBJECT_URL
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_PARENT_ID
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_PRIORITY_LABEL
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_STATUS
+import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_STATUS_MAPPING_FAILED
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_TARGET_ID
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_TITLE
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_WORKSPACE_NAME
@@ -129,6 +133,33 @@ object TapdWebhookUtils {
         return this[preferredKey]?.toString()?.takeIf { it.isNotBlank() }
             ?: this[fallbackKey]?.toString()?.takeIf { it.isNotBlank() }
             ?: ""
+    }
+
+    /**
+     * 读取单据当前状态（变更后状态优先）
+     *
+     * 优先使用请求阶段归一化的 current_status；兼容历史事件中直接带的 new_status；
+     * 创建等事件使用 status 兜底。不会读取 old_status。
+     */
+    fun Map<String, Any?>.getCurrentStatus(): String {
+        return this[TAPD_KEY_CURRENT_STATUS]?.toString()?.takeIf { it.isNotBlank() }
+            ?: this[TAPD_KEY_NEW_STATUS]?.toString()?.takeIf { it.isNotBlank() }
+            ?: this[TAPD_KEY_STATUS]?.toString()?.takeIf { it.isNotBlank() }
+            ?: ""
+    }
+
+    /**
+     * 读取实时映射后的中文状态名
+     */
+    fun Map<String, Any?>.getCurrentStatusName(): String {
+        return this[TAPD_KEY_CURRENT_STATUS_NAME]?.toString()?.takeIf { it.isNotBlank() } ?: ""
+    }
+
+    /**
+     * 判断 TAPD 状态中英文映射是否失败
+     */
+    fun Map<String, Any?>.isStatusMappingFailed(): Boolean {
+        return this[TAPD_KEY_STATUS_MAPPING_FAILED]?.toString().equals("true", ignoreCase = true)
     }
 
     /**
