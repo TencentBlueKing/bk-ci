@@ -123,9 +123,13 @@ class TriggerTransferTest {
         assertEquals(listOf("u1"), tapd.story?.users)
         assertEquals(listOf("o1"), tapd.story?.owners)
         assertEquals(listOf("label1", "label2"), tapd.story?.labels)
+        assertEquals(listOf("实现中", "已实现"), tapd.story?.statuses)
+        assertEquals(listOf("已拒绝"), tapd.story?.statusesIgnore)
         assertEquals(listOf("high"), tapd.story?.priorities)
         assertEquals("trigger_bug", tapd.bug?.id)
         assertEquals(listOf("create"), tapd.bug?.action)
+        assertEquals(listOf("新"), tapd.bug?.statuses)
+        assertEquals(listOf("已关闭"), tapd.bug?.statusesIgnore)
     }
 
     @Test
@@ -225,6 +229,8 @@ class TriggerTransferTest {
         val tapd = triggers.single { it.first == TriggerType.TAPD }.second
         assertEquals("12345", tapd.workspaceId)
         assertEquals(listOf("create"), tapd.story?.action)
+        assertEquals(listOf("实现中"), tapd.story?.statuses)
+        assertEquals(listOf("已拒绝"), tapd.story?.statusesIgnore)
 
         val artifacts = triggers
             .filter { it.second.type == ArtifactTriggerConverter.TYPE }
