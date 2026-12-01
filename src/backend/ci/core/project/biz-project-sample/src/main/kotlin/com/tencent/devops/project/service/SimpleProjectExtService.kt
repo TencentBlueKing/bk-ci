@@ -30,6 +30,7 @@ package com.tencent.devops.project.service
 
 import com.tencent.devops.artifactory.api.service.ServiceBkRepoResource
 import com.tencent.devops.common.client.Client
+import com.tencent.devops.common.service.tenant.TenantUtils
 import com.tencent.devops.project.pojo.ProjectCreateExtInfo
 import com.tencent.devops.project.pojo.ProjectCreateInfo
 import com.tencent.devops.project.service.impl.AbsProjectExtServiceImpl
@@ -53,8 +54,9 @@ class SimpleProjectExtService @Autowired constructor(
             projectId = projectCreateInfo.englishName
         )
         // 同步共享制品开关配置到 BkRepo，默认为 true
+        val finalProjectId = TenantUtils.parseEnglishName(projectCreateInfo.tenantId, projectCreateInfo.englishName)
         val enableShareArtifact = projectCreateInfo.properties?.enableShareArtifact ?: true
-        updateShareArtifact(userId, projectCreateInfo.englishName, enableShareArtifact)
+        updateShareArtifact(userId, finalProjectId, enableShareArtifact)
     }
 
     override fun createOldAuthProject(
