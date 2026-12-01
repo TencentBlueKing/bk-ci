@@ -20,7 +20,7 @@
                 </bk-radio-group>
                 <span
                     class="stats-text"
-                    v-if="!isLoading.values"
+                    v-if="!isLoading.value"
                 >
                     <i18n :path="statsConfig.path">
                         <span
