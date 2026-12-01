@@ -66,7 +66,6 @@ import com.tencent.devops.dispatch.pojo.thirdpartyagent.ThirdPartyBuildDockerInf
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.ThirdPartyBuildInfo
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.ThirdPartyBuildWithStatus
 import com.tencent.devops.dispatch.utils.TPACommonUtil
-import com.tencent.devops.dispatch.utils.ThirdPartyAgentLock
 import com.tencent.devops.dispatch.utils.ThirdPartyAgentUtils
 import com.tencent.devops.dispatch.utils.redis.ThirdPartyAgentBuildRedisUtils
 import com.tencent.devops.environment.api.thirdpartyagent.ServiceThirdPartyAgentResource
@@ -198,9 +197,34 @@ class ThirdPartyAgentService @Autowired constructor(
         agentId: String,
         secretKey: String,
         buildType: BuildJobType
+    ): AgentResult<ThirdPartyBuildInfo?> =
+        claimBuild(projectId, agentId, secretKey, buildType, lookupBeforeAuth = false)
+
+    /**
+     * 领取不加 agent 锁：入队只新增 QUEUE，领取只把 QUEUE 改为 RUNNING，调度侧按 RUNNING+QUEUE 算的并发数不变；
+     * 并发领取、取消、改派由 [ThirdPartyAgentBuildDao.claimQueueBuild] 的条件更新处理，抢输的留给下次 ask。
+     *
+     * @param lookupBeforeAuth 聚合 ask 的心跳已校验密钥并返回节点状态，可以先查队列，队列为空时不再查 agent；
+     * 独立的领取接口要靠本接口返回节点删除等状态，必须先校验 agent
+     */
+    private fun claimBuild(
+        projectId: String,
+        agentId: String,
+        secretKey: String,
+        buildType: BuildJobType,
+        lookupBeforeAuth: Boolean
     ): AgentResult<ThirdPartyBuildInfo?> {
         // Get the queue status build by buildId and agentId
         try {
+            val queued = if (lookupBeforeAuth) {
+                thirdPartyAgentBuildDao.fetchOneQueueBuild(dslContext, agentId, buildType) ?: run {
+                    logger.debug("There is not build by agent($agentId) in queue")
+                    return AgentResult(AgentStatus.IMPORT_OK, null)
+                }
+            } else {
+                null
+            }
+
             val agentResult = try {
                 client.get(ServiceThirdPartyAgentResource::class).getAgentById(projectId, agentId)
             } catch (e: RemoteServiceException) {
@@ -235,110 +259,107 @@ class ThirdPartyAgentService @Autowired constructor(
                 throw NotFoundException("Fail to get the agent")
             }
 
-            val redisLock = ThirdPartyAgentLock(redisOperation, projectId, agentId)
-            try {
-                redisLock.lock()
-                val build = thirdPartyAgentBuildDao.fetchOneQueueBuild(dslContext, agentId, buildType) ?: run {
-                    logger.debug("There is not build by agent($agentId) in queue")
-                    return AgentResult(AgentStatus.IMPORT_OK, null)
-                }
-
-                logger.info("Start the build(${build.buildId}) of agent($agentId) and seq(${build.vmSeqId})")
-                thirdPartyAgentBuildDao.updateStatus(dslContext, build.id, PipelineTaskStatus.RUNNING, null)
-
-                try {
-                    client.get(ServiceThirdPartyAgentResource::class)
-                        .agentTaskStarted(
-                            build.projectId,
-                            build.pipelineId,
-                            build.buildId,
-                            build.vmSeqId,
-                            build.agentId
-                        )
-                } catch (e: RemoteServiceException) {
-                    logger.warn(
-                        "notify agent task[$build.projectId|${build.buildId}|${build.vmSeqId}|$agentId]" +
-                                " claim failed, cause: ${e.message} agent project($projectId)"
-                    )
-                }
-                pipelineEventDispatcher.dispatch(
-                    // 第三方构建机启动
-                    PipelineBuildStatusBroadCastEvent(
-                        source = "third-party-agent-start-$agentId", projectId = build.projectId,
-                        pipelineId = build.pipelineId, userId = "",
-                        buildId = build.buildId, taskId = null, actionType = ActionType.START,
-                        containerHashId = build.containerHashId, jobId = build.jobId, stageId = null,
-                        stepId = null, atomCode = null, executeCount = build.executeCount,
-                        buildStatus = BuildStatus.RUNNING.name,
-                        type = PipelineBuildStatusBroadCastEventType.BUILD_AGENT_START,
-                        labels = mapOf(
-                            PipelineBuildStatusBroadCastEvent.Labels::nodeType.name to
-                                    "SELF_HOST",
-                            PipelineBuildStatusBroadCastEvent.Labels::agentId.name to
-                                    build.agentId,
-                            PipelineBuildStatusBroadCastEvent.Labels::envHashId.name to
-                                    (build.envId?.let { HashUtil.encodeLongId(it) } ?: ""),
-                            PipelineBuildStatusBroadCastEvent.Labels::nodeHashId.name to
-                                    (build.nodeId?.let { HashUtil.encodeLongId(it) } ?: ""),
-                            PipelineBuildStatusBroadCastEvent.Labels::hostIp.name to
-                                    build.agentIp
-                        )
-                    )
-                )
-
-                // 第三方构建机docker启动获取镜像凭据
-                val dockerInfo = if (build.dockerInfo == null) {
-                    null
-                } else {
-                    JsonUtil.getObjectMapper().readValue(
-                        build.dockerInfo.data(),
-                        object : TypeReference<ThirdPartyAgentDockerInfoDispatch>() {}
-                    )
-                }
-                var errMsg: String? = null
-                var buildDockerInfo: ThirdPartyBuildDockerInfo? = null
-                // 只有凭据ID的参与计算
-                if (dockerInfo != null) {
-                    if ((
-                                dockerInfo.credential?.user.isNullOrBlank() &&
-                                        dockerInfo.credential?.password.isNullOrBlank()
-                                ) &&
-                        !(dockerInfo.credential?.credentialId.isNullOrBlank())
-                    ) {
-                        val (userName, password) = try {
-                            ThirdPartyAgentUtils.getTicket(
-                                client = client,
-                                projectId = projectId,
-                                credInfo = dockerInfo.credential!!
-                            )
-                        } catch (e: Exception) {
-                            logger.error("$projectId agent docker build get ticket ${dockerInfo.credential} error", e)
-                            errMsg = e.message
-                            Pair(null, null)
-                        }
-                        dockerInfo.credential?.user = userName
-                        dockerInfo.credential?.password = password
-                    }
-                    buildDockerInfo = ThirdPartyBuildDockerInfo(dockerInfo)
-                    buildDockerInfo.credential?.errMsg = errMsg
-                }
-
-                return AgentResult(
-                    AgentStatus.IMPORT_OK,
-                    ThirdPartyBuildInfo(
-                        projectId = build.projectId,
-                        buildId = build.buildId,
-                        vmSeqId = build.vmSeqId,
-                        workspace = build.workspace,
-                        pipelineId = build.pipelineId,
-                        dockerBuildInfo = buildDockerInfo,
-                        executeCount = build.executeCount,
-                        containerHashId = build.containerHashId
-                    )
-                )
-            } finally {
-                redisLock.unlock()
+            val build = queued ?: thirdPartyAgentBuildDao.fetchOneQueueBuild(dslContext, agentId, buildType) ?: run {
+                logger.debug("There is not build by agent($agentId) in queue")
+                return AgentResult(AgentStatus.IMPORT_OK, null)
             }
+            if (!thirdPartyAgentBuildDao.claimQueueBuild(dslContext, build.id, agentId)) {
+                logger.info("The build(${build.buildId}) of agent($agentId) was claimed, finished or reassigned")
+                return AgentResult(AgentStatus.IMPORT_OK, null)
+            }
+
+            logger.info("Start the build(${build.buildId}) of agent($agentId) and seq(${build.vmSeqId})")
+
+            try {
+                client.get(ServiceThirdPartyAgentResource::class)
+                    .agentTaskStarted(
+                        build.projectId,
+                        build.pipelineId,
+                        build.buildId,
+                        build.vmSeqId,
+                        build.agentId
+                    )
+            } catch (e: RemoteServiceException) {
+                logger.warn(
+                    "notify agent task[$build.projectId|${build.buildId}|${build.vmSeqId}|$agentId]" +
+                            " claim failed, cause: ${e.message} agent project($projectId)"
+                )
+            }
+            pipelineEventDispatcher.dispatch(
+                // 第三方构建机启动
+                PipelineBuildStatusBroadCastEvent(
+                    source = "third-party-agent-start-$agentId", projectId = build.projectId,
+                    pipelineId = build.pipelineId, userId = "",
+                    buildId = build.buildId, taskId = null, actionType = ActionType.START,
+                    containerHashId = build.containerHashId, jobId = build.jobId, stageId = null,
+                    stepId = null, atomCode = null, executeCount = build.executeCount,
+                    buildStatus = BuildStatus.RUNNING.name,
+                    type = PipelineBuildStatusBroadCastEventType.BUILD_AGENT_START,
+                    labels = mapOf(
+                        PipelineBuildStatusBroadCastEvent.Labels::nodeType.name to
+                                "SELF_HOST",
+                        PipelineBuildStatusBroadCastEvent.Labels::agentId.name to
+                                build.agentId,
+                        PipelineBuildStatusBroadCastEvent.Labels::envHashId.name to
+                                (build.envId?.let { HashUtil.encodeLongId(it) } ?: ""),
+                        PipelineBuildStatusBroadCastEvent.Labels::nodeHashId.name to
+                                (build.nodeId?.let { HashUtil.encodeLongId(it) } ?: ""),
+                        PipelineBuildStatusBroadCastEvent.Labels::hostIp.name to
+                                build.agentIp
+                    )
+                )
+            )
+
+            // 第三方构建机docker启动获取镜像凭据
+            val dockerInfo = if (build.dockerInfo == null) {
+                null
+            } else {
+                JsonUtil.getObjectMapper().readValue(
+                    build.dockerInfo.data(),
+                    object : TypeReference<ThirdPartyAgentDockerInfoDispatch>() {}
+                )
+            }
+            var errMsg: String? = null
+            var buildDockerInfo: ThirdPartyBuildDockerInfo? = null
+            // 只有凭据ID的参与计算
+            if (dockerInfo != null) {
+                if ((
+                            dockerInfo.credential?.user.isNullOrBlank() &&
+                                    dockerInfo.credential?.password.isNullOrBlank()
+                            ) &&
+                    !(dockerInfo.credential?.credentialId.isNullOrBlank())
+                ) {
+                    val (userName, password) = try {
+                        ThirdPartyAgentUtils.getTicket(
+                            client = client,
+                            projectId = projectId,
+                            credInfo = dockerInfo.credential!!
+                        )
+                    } catch (e: Exception) {
+                        logger.error("$projectId agent docker build get ticket ${dockerInfo.credential} error", e)
+                        errMsg = e.message
+                        Pair(null, null)
+                    }
+                    dockerInfo.credential?.user = userName
+                    dockerInfo.credential?.password = password
+                }
+                buildDockerInfo = ThirdPartyBuildDockerInfo(dockerInfo)
+                buildDockerInfo.credential?.errMsg = errMsg
+            }
+
+            return AgentResult(
+                AgentStatus.IMPORT_OK,
+                ThirdPartyBuildInfo(
+                    projectId = build.projectId,
+                    buildId = build.buildId,
+                    vmSeqId = build.vmSeqId,
+                    workspace = build.workspace,
+                    pipelineId = build.pipelineId,
+                    dockerBuildInfo = buildDockerInfo,
+                    executeCount = build.executeCount,
+                    containerHashId = build.containerHashId
+                )
+            )
         } catch (ignored: Throwable) {
             logger.warn("Fail to start build for agent($agentId)", ignored)
             throw ignored
@@ -491,24 +512,28 @@ class ThirdPartyAgentService @Autowired constructor(
         val offset = sqlLimit.offset
         val limit = sqlLimit.limit
 
-        // 这个方法在有executeCount前就是按build维度的，需要聚合下
-        val agentBuildCount = thirdPartyAgentBuildDao.countAgentBuilds(
-            dslContext = dslContext,
-            agentId = agentId,
-            status = status,
-            pipelineId = pipelineId,
-            jobId = null
-        )
-        // 这个方法在有executeCount前就是按build维度的，需要聚合下
-        val agentBuilds = thirdPartyAgentBuildDao.listAgentBuilds(
-            dslContext = dslContext,
-            agentId = agentId,
-            status = status,
-            pipelineId = pipelineId,
-            jobId = null,
-            offset = offset,
-            limit = limit
-        ).map {
+        val taskStatus = status?.let { PipelineTaskStatus.parse(it) }
+        val active = taskStatus == PipelineTaskStatus.QUEUE || taskStatus == PipelineTaskStatus.RUNNING
+        // 排队中/运行中的行很少，多取一条一次取出全部，在内存分页和计数；超过上限时退回数据库分页和计数
+        // 其余状态多取一行判断是否还有下一页：首页不满一页或非空的末页时总数可直接算出，其余情况才计数
+        val fetchOffset = if (active) 0 else offset
+        val fetchLimit = if (active) ACTIVE_BUILDS_MAX + 1 else limit + 1
+        val rows = listAgentBuildRecords(agentId, status, pipelineId, fetchOffset, fetchLimit, active)
+        val (agentBuildCount, records) = when {
+            active && rows.size <= ACTIVE_BUILDS_MAX -> Pair(rows.size.toLong(), rows.drop(offset).take(limit))
+            // 已取出的前 1000 条覆盖了这一页时直接用，只需另外计数
+            active -> Pair(
+                countAgentBuilds(agentId, status, pipelineId),
+                if (offset + limit <= ACTIVE_BUILDS_MAX) {
+                    rows.drop(offset).take(limit)
+                } else {
+                    listAgentBuildRecords(agentId, status, pipelineId, offset, limit, active)
+                }
+            )
+            rows.size <= limit && (offset == 0 || rows.isNotEmpty()) -> Pair(offset.toLong() + rows.size, rows)
+            else -> Pair(countAgentBuilds(agentId, status, pipelineId), rows.take(limit))
+        }
+        val agentBuilds = records.map {
             AgentBuildInfo(
                 projectId = it.projectId,
                 agentId = it.agentId,
@@ -526,6 +551,35 @@ class ThirdPartyAgentService @Autowired constructor(
         }
         return Page(pageNotNull, pageSizeNotNull, agentBuildCount, agentBuilds)
     }
+
+    // 这个方法在有executeCount前就是按build维度的，需要聚合下
+    private fun listAgentBuildRecords(
+        agentId: String,
+        status: String?,
+        pipelineId: String?,
+        offset: Int,
+        limit: Int,
+        forceStatusIndex: Boolean
+    ) = thirdPartyAgentBuildDao.listAgentBuilds(
+        dslContext = dslContext,
+        agentId = agentId,
+        status = status,
+        pipelineId = pipelineId,
+        jobId = null,
+        offset = offset,
+        limit = limit,
+        forceStatusIndex = forceStatusIndex
+    )
+
+    // 这个方法在有executeCount前就是按build维度的，需要聚合下
+    private fun countAgentBuilds(agentId: String, status: String?, pipelineId: String?) =
+        thirdPartyAgentBuildDao.countAgentBuilds(
+            dslContext = dslContext,
+            agentId = agentId,
+            status = status,
+            pipelineId = pipelineId,
+            jobId = null
+        )
 
     fun listLatestBuildPipelines(agentIds: List<String>): List<AgentBuildInfo> {
         return thirdPartyAgentBuildDao.listLatestBuildPipelines(
@@ -739,7 +793,7 @@ class ThirdPartyAgentService @Autowired constructor(
         val buildType = BuildJobType.toEnum(info.askEnable.build)
         val buildF = if (buildType != BuildJobType.NONE) {
             CompletableFuture.supplyAsync({
-                startBuild(projectId = projectId, agentId = agentId, secretKey = secretKey, buildType = buildType)
+                claimBuild(projectId, agentId, secretKey, buildType, lookupBeforeAuth = true)
             }, askExecutor)
         } else {
             null
@@ -963,6 +1017,9 @@ class ThirdPartyAgentService @Autowired constructor(
 
     companion object {
         private val logger = LoggerFactory.getLogger(ThirdPartyAgentService::class.java)
+
+        // 排队中/运行中的任务一次取出的上限，线上单个构建机的活跃任务最多几百条
+        private const val ACTIVE_BUILDS_MAX = 1000
 
         private const val QUEUE_RETRY_COUNT = 3
 
