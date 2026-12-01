@@ -479,7 +479,7 @@
   const decisionLocks = computed(() => {
     const locks: Record<string, string> = {};
     Object.keys(affectedAuthMap.value).forEach((key) => {
-      locks[key] = t('同意移交关联用户组后该授权将失效，不可驳回');
+      locks[key] = t('此授权须与已同意的用户组一并同意');
     });
     return locks;
   })
@@ -592,7 +592,7 @@
         // 受影响授权被驳回，后端兜底拦截
         Message({
           theme: 'error',
-          message: e.message || t('同意移交用户组将导致关联授权失效，受影响的授权不可驳回'),
+          message: e.message || t('此授权须与已同意的用户组一并同意'),
         });
       }
     } finally {
