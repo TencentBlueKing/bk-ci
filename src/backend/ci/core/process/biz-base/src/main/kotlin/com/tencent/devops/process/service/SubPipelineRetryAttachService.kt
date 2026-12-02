@@ -33,7 +33,6 @@ import com.tencent.devops.process.engine.pojo.PipelineBuildTask
 import com.tencent.devops.process.utils.SUB_PIPELINE_ENABLE_RETRY_SYNC_PARAM
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.data.redis.core.script.DefaultRedisScript
 import org.springframework.stereotype.Service
 
 /**
@@ -42,8 +41,8 @@ import org.springframework.stereotype.Service
  * 核心设计思路：
  * 1. 当同步模式子流水线被点击重试并联动触发父流水线单步重试时，在父构建分布式锁 BuildIdLock 内写入一条
  *    绑定到 (parentProjectId, parentBuildId, parentTaskId, expectedParentExecuteCount, subBuildId) 的一次性凭证；
- * 2. 父步骤拉起调用 callOtherProjectPipelineStartup / callPipelineStartup 时，先经四维强校验并原子消费
- *    （Lua Compare-And-Delete）该凭证，跳过新建子构建，直接返回正在重试的原 subBuildId 供插件轮询，
+ * 2. 父步骤拉起调用 callOtherProjectPipelineStartup / callPipelineStartup 时，经校验后通过
+ *    redisOperation.delete(attachKey) 消费该凭证，跳过新建子构建，直接返回正在重试的原 subBuildId 供插件轮询，
  *    从而确保 100% 复用原插件轮询/变量回写逻辑且绝不会轮询错对象；
  * 3. 父构建手动重试或取消时主动清理残留凭证，彻底杜绝手动重试误复用旧子构建。
  */
@@ -73,11 +72,6 @@ class SubPipelineRetryAttachService @Autowired constructor(
 
         // 凭证保留 7 天，远大于父构建可能经历的排队等待时长，避免排队较久时凭证过早过期
         private const val ATTACH_EXPIRED_SECONDS = 604800L
-
-        private val COMPARE_AND_DELETE_SCRIPT = DefaultRedisScript<Long>(
-            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
-            Long::class.java
-        )
 
         /**
          * 解析「子流水线调用」插件级开关 enableRetrySync：
@@ -118,11 +112,11 @@ class SubPipelineRetryAttachService @Autowired constructor(
     }
 
     /**
-     * 四维强校验 + Lua 原子消费一次性凭证，防止轮询错对象或二次复用：
+     * 校验并一次性消费绑定凭证，防止轮询错对象或二次复用：
      * 1. actualExecuteCount == expectedParentExecuteCount
      * 2. callProjectId/callPipelineId == attach.subProjectId/subPipelineId
      * 3. parentTask.subBuildId/subProjectId == attach.subBuildId/subProjectId（双保险防中间被改写）
-     * 4. Lua Compare-And-Delete 确保并发下仅消费一次
+     * 4. 通过 redisOperation.delete(attachKey) 返回值确保并发下仅消费一次
      */
     fun consumeAttachInfo(
         parentProjectId: String,
@@ -164,8 +158,7 @@ class SubPipelineRetryAttachService @Autowired constructor(
             return null
         }
 
-        val deleted = compareAndDelete(attachKey, raw)
-        if (!deleted) {
+        if (!redisOperation.delete(attachKey)) {
             logger.info("SUB_PIPELINE_RETRY_ATTACH|already consumed|$parentBuildId|$parentTaskId")
             return null
         }
@@ -192,11 +185,6 @@ class SubPipelineRetryAttachService @Autowired constructor(
             redisOperation.delete(keys)
         }
         redisOperation.delete(tasksIndexKey)
-    }
-
-    private fun compareAndDelete(key: String, expectedRaw: String): Boolean {
-        val result = redisOperation.execute(COMPARE_AND_DELETE_SCRIPT, listOf(key), expectedRaw)
-        return (result ?: 0L) > 0L
     }
 
     private fun getAttachKey(parentProjectId: String, parentBuildId: String, parentTaskId: String): String {

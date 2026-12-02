@@ -97,13 +97,13 @@ class SubPipelineRetryAttachServiceTest {
     }
 
     @Test
-    @DisplayName("四维强校验通过且 Lua 原子删除成功时消费凭证")
+    @DisplayName("校验通过且删除凭证成功时消费凭证")
     fun testConsumeAttachInfoSuccess() {
         val info = sampleAttachInfo()
         val raw = JsonUtil.toJson(info, formatted = false)
         val key = "subpipeline:retry:attach:p1:b-parent:e-task1"
         every { redisOperation.get(key) } returns raw
-        every { redisOperation.execute<Long>(any(), listOf(key), raw) } returns 1L
+        every { redisOperation.delete(key) } returns true
 
         val consumed = service.consumeAttachInfo(
             parentProjectId = "p1",
@@ -117,7 +117,7 @@ class SubPipelineRetryAttachServiceTest {
         )
 
         assertNotNull(consumed)
-        assertEquals("b-sub-1", consumed!!.subBuildId)
+        assertEquals("b-sub-1", consumed?.subBuildId)
         verify(exactly = 1) { redisOperation.sremove("subpipeline:retry:attach:tasks:p1:b-parent", "e-task1") }
     }
 
@@ -171,17 +171,17 @@ class SubPipelineRetryAttachServiceTest {
             )
         )
 
-        verify(exactly = 0) { redisOperation.execute<Long>(any(), any(), any()) }
+        verify(exactly = 0) { redisOperation.delete(key) }
     }
 
     @Test
-    @DisplayName("并发消费：Lua Compare-And-Delete 返回 0 时拒绝重复复用")
+    @DisplayName("并发消费：delete 返回 false 时拒绝重复复用")
     fun testConsumeAttachInfoAlreadyConsumed() {
         val info = sampleAttachInfo()
         val raw = JsonUtil.toJson(info, formatted = false)
         val key = "subpipeline:retry:attach:p1:b-parent:e-task1"
         every { redisOperation.get(key) } returns raw
-        every { redisOperation.execute<Long>(any(), listOf(key), raw) } returns 0L
+        every { redisOperation.delete(key) } returns false
 
         assertNull(
             service.consumeAttachInfo(
