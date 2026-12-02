@@ -105,6 +105,8 @@ class EnvReplaceRulesTest {
         assertFalse(bat.contains("a&b"))
         assertTrue(bat.contains("%${EnvReplaceBatScriptUtil.FLAG_FILE_ENV}%"))
         assertFalse(bat.contains("set file_save_dir=\"$"))
+        assertTrue(bat.contains(":ciTaskSetFlag\r\n    setlocal DisableDelayedExpansion"))
+        assertTrue(bat.contains("echo %~1 >>\"%file_save_dir%\"\r\n    endlocal\r\n    goto:eof"))
         workspace.deleteRecursively()
     }
 
