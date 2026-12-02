@@ -178,8 +178,10 @@ object EnvReplaceBatScriptUtil {
     internal const val FLAG_FILE_ENV = "BK_CI_FLAG_FILE"
 
     private const val setFlag = ":ciTaskSetFlag\r\n" +
+        "    setlocal DisableDelayedExpansion\r\n" +
         "    set \"file_save_dir=%$FLAG_FILE_ENV%\"\r\n" +
         "    echo %~1 >>\"%file_save_dir%\"\r\n" +
+        "    endlocal\r\n" +
         "    goto:eof\r\n"
 
     private val formatMultipleLines = ":format_multiple_lines\r\n" +

@@ -25,7 +25,7 @@
 
 这里的变量是构建已经准备好的运行时变量，不是脚本里的 `setEnv`。公共变量会先并进来，名字过不了过滤的整条丢掉，值里的引号、换行和 `&` 保留。
 
-- Linux 运行时变量不写进包装脚本的 `export`，直接并进子 shell 进程环境；Bash 保留名（如 `RANDOM`）也不写入脚本 export
+- Linux 普通运行时变量不写进包装脚本的 `export`，直接并进子 shell 进程环境；Bash 保留名（如 `RANDOM`）整条丢弃，不进进程环境也不写 export
 - 仍写在脚本里的只有构建机工具的 `export`（名字须合法且不在保留名列表），以及带单引号的 `PATH` 前缀
 - Windows 不把这些变量写进 bat。过滤后的值并进 cmd 进程环境，进程一开始就已存在。bat 里的 `call :taskEnvSet` 是空调用，不再做赋值
 - Windows 只丢掉空名字、带 `=`、带换行的名字，以及 `variables.`、`settings.`、`envs.`、`ci.`、`job.`、`jobs.`、`steps.`、`matrix.` 这些上下文键。值可以带换行和 `&`
@@ -66,4 +66,5 @@
 - 用保留名黑名单拦住 `PATH`；改 `PATH` 是合法用法，旧实现也允许
 - 把 Linux 的运行时变量或 Bash 保留名写进 `export`；应走进程环境或保留名过滤
 - 把 Windows flag 路径字面嵌进 bat 的 `set`；应只通过 `BK_CI_FLAG_FILE` 进程变量引用
+- 在平台 `ciTaskSetFlag` 里不设局部 `DisableDelayedExpansion`；延迟展开开启时路径里的 `!变量!` 可能污染下一条平台命令
 - 把 Linux 的工具路径不加引号写进 `export`
