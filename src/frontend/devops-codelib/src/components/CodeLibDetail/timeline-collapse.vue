@@ -370,6 +370,7 @@
             },
             handleToggleTab (tab) {
                 this.filterTab = tab.id
+                this.pagination.current = 1
                 this.getEventDetail()
             },
 
