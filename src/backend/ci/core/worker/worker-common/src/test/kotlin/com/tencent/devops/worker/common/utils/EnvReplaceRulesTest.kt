@@ -1,0 +1,123 @@
+package com.tencent.devops.worker.common.utils
+
+import com.tencent.devops.worker.common.task.script.ScriptEnvUtils
+import java.io.File
+import java.util.concurrent.TimeUnit
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class EnvReplaceRulesTest {
+
+    @Test
+    fun bashSingleQuoteKeepsSymbols() {
+        assertEquals("'it'\\''s'", EnvReplaceRules.bashSingleQuote("it's"))
+        assertEquals("'a&b\"c'", EnvReplaceRules.bashSingleQuote("a&b\"c"))
+        assertEquals("'line1\nline2'", EnvReplaceRules.bashSingleQuote("line1\nline2"))
+    }
+
+    @Test
+    fun shellNameSkipsContextKeysAndKeepsPlainNames() {
+        assertTrue(EnvReplaceRules.acceptShellName("BK_CI_PIPELINE_ID"))
+        assertFalse(EnvReplaceRules.acceptShellName("variables.foo"))
+        assertFalse(EnvReplaceRules.acceptShellName("FOO-BAR"))
+        assertFalse(EnvReplaceRules.acceptShellName("中文"))
+    }
+
+    @Test
+    fun batNameKeepsValuesWithSymbolsAndSkipsContextKeys() {
+        val env = EnvReplaceRules.batRuntimeEnv(
+            mapOf(
+                "GREETING" to "a&b\n\"c\"",
+                "variables.foo" to "hidden",
+                "job.id" to "1"
+            )
+        )
+        assertEquals("a&b\n\"c\"", env["GREETING"])
+        assertFalse(env.containsKey("variables.foo"))
+        assertFalse(env.containsKey("job.id"))
+    }
+
+    @Test
+    fun pipelineVariableTrueOverridesProjectSetting() {
+        val previous = EnvReplaceRuntime.projectEnabled
+        try {
+            EnvReplaceRuntime.projectEnabled = false
+            assertFalse(EnvReplaceRuntime.enabled(emptyMap()))
+            assertTrue(EnvReplaceRuntime.enabled(mapOf(EnvReplaceRuntime.PIPELINE_VARIABLE to "true")))
+            assertTrue(EnvReplaceRuntime.enabled(mapOf(EnvReplaceRuntime.PIPELINE_VARIABLE to "TRUE")))
+            assertFalse(EnvReplaceRuntime.enabled(mapOf(EnvReplaceRuntime.PIPELINE_VARIABLE to "false")))
+
+            EnvReplaceRuntime.projectEnabled = true
+            assertTrue(EnvReplaceRuntime.enabled(emptyMap()))
+            assertFalse(EnvReplaceRuntime.enabled(mapOf(EnvReplaceRuntime.PIPELINE_VARIABLE to "false")))
+        } finally {
+            EnvReplaceRuntime.projectEnabled = previous
+        }
+    }
+
+    @Test
+    fun decodeKeepsLegacyTrimAndRestoresEncodedSymbols() {
+        assertEquals("hello", ScriptEnvUtils.decodeScriptEnvValue("  hello  "))
+        val encoded = "\u0001it%27s%0Aline%2525"
+        assertEquals("it%27s\nline%25", ScriptEnvUtils.decodeScriptEnvValue(encoded))
+    }
+
+    @Test
+    fun windowsSetEnvDoesNotEchoValuesBackToCmd() {
+        val workspace = File(System.getProperty("java.io.tmpdir"), "env_replace_bat_safe")
+        workspace.deleteRecursively()
+        workspace.mkdirs()
+        val bat = EnvReplaceBatScriptUtil.getCommandFile(
+            buildId = "bat_safe",
+            script = "echo hi",
+            runtimeVariables = mapOf("GREETING" to "a&b\n\"c\""),
+            dir = workspace,
+            workspace = workspace
+        ).readText()
+        assertFalse(bat.contains("echo !bk_val!"))
+        assertFalse(bat.contains("echo !bk_key!"))
+        assertFalse(bat.contains("%~1=%~2"))
+        assertFalse(bat.contains("BK_ENV_VAL"))
+        assertFalse(bat.contains("setlocal EnableDelayedExpansion"))
+        assertFalse(bat.contains("BK_CI_LF"))
+        assertTrue(bat.contains(":setEnvFromFile"))
+        assertTrue(bat.contains("-FromEnvVar"))
+        assertTrue(bat.contains("-Value"))
+        assertTrue(bat.contains("""literal "%~2""""))
+        assertTrue(bat.contains("""if "%~3"=="" """))
+        assertTrue(bat.contains("bk_commit_env_"))
+        assertTrue(bat.contains("setter.bat"))
+        assertTrue(bat.contains("powershell -NoProfile -ExecutionPolicy Bypass -File"))
+        workspace.deleteRecursively()
+    }
+
+    @Test
+    fun windowsCommitScriptKeepsMultilineInResultFileOnly() {
+        val script = checkNotNull(
+            EnvReplaceRulesTest::class.java.getResourceAsStream("/script/bk-commit-script-env.ps1")
+        ).bufferedReader().readText()
+        assertTrue(script.contains("if (${'$'}hasBreak) { exit 0 }"))
+        assertTrue(script.contains(""".Replace('"', '""')"""))
+        assertTrue(script.contains("DisableDelayedExpansion"))
+        assertFalse(script.contains("BK_CI_ML"))
+        assertFalse(script.contains("BK_ENV_VAL"))
+    }
+
+    @Test
+    fun bashQuoteRoundTrip() {
+        val value = "it's \"a&b\"\nline2%"
+        val script = "export GREETING=${EnvReplaceRules.bashSingleQuote(value)}\nprintf '%s' \"\$GREETING\"\n"
+        val file = File.createTempFile("env-replace", ".sh")
+        file.writeText(script)
+        file.deleteOnExit()
+        val process = ProcessBuilder("bash", file.absolutePath)
+            .redirectErrorStream(true)
+            .start()
+        val output = process.inputStream.readBytes().toString(Charsets.UTF_8)
+        assertTrue(process.waitFor(20, TimeUnit.SECONDS))
+        assertEquals(0, process.exitValue(), output)
+        assertEquals(value, output)
+    }
+}

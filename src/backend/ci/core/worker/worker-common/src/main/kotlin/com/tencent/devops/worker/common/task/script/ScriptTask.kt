@@ -303,17 +303,17 @@ open class ScriptTask : ITask() {
             val gatewayFile = File(workspace, ScriptEnvUtils.getQualityGatewayEnvFile())
             if (!gatewayFile.exists()) return
             val data = gatewayFile.readLines().map {
-                val key = it.split("=").getOrNull(0) ?: throw TaskExecuteException(
-                    errorMsg = "Illegal gateway key set: $it",
-                    errorType = ErrorType.USER,
-                    errorCode = ErrorCode.USER_INPUT_INVAILD
-                )
-                val value = it.split("=").getOrNull(1) ?: throw TaskExecuteException(
-                    errorMsg = "Illegal gateway key set: $it",
-                    errorType = ErrorType.USER,
-                    errorCode = ErrorCode.USER_INPUT_INVAILD
-                )
-                key to value.trim()
+                val separator = it.indexOf('=')
+                if (separator < 0) {
+                    throw TaskExecuteException(
+                        errorMsg = "Illegal gateway key set: $it",
+                        errorType = ErrorType.USER,
+                        errorCode = ErrorCode.USER_INPUT_INVAILD
+                    )
+                }
+                val key = it.substring(0, separator).trim()
+                val value = ScriptEnvUtils.decodeScriptEnvValue(it.substring(separator + 1))
+                key to value
             }.toMap()
             val elementType = if (this is WindowsScriptTask) {
                 WindowsScriptElement.classType

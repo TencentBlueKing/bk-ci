@@ -70,8 +70,12 @@ data class ProjectProperties(
     @get:Schema(title = "是否启用观察员模式", required = false)
     val remotedevObserver: Boolean? = null,
     @get:Schema(title = "是否允许共享制品", required = false)
-    var enableShareArtifact: Boolean? = true
+    var enableShareArtifact: Boolean? = true,
+    @get:Schema(title = "是否开启环境变量替换（新建项目为 true；null 为存量未设置并继承部署默认；仅 OP 可修改）", required = false)
+    var enableEnvReplace: Boolean? = null
 ) {
+    /** 新建项目写入数据库前强制启用新逻辑，忽略前端传入值 */
+    fun withNewProjectDefaults(): ProjectProperties = copy(enableEnvReplace = true)
     /**
      * 接受前端请求时,只复制前端展示修改的值,由op控制的值不能修改
      */

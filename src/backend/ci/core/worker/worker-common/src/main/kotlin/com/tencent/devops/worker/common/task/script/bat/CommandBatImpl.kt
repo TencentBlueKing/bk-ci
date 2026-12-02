@@ -29,7 +29,7 @@ package com.tencent.devops.worker.common.task.script.bat
 
 import com.tencent.devops.store.pojo.app.BuildEnv
 import com.tencent.devops.worker.common.task.script.ICommand
-import com.tencent.devops.worker.common.utils.BatScriptUtil
+import com.tencent.devops.worker.common.utils.ScriptEnvCommand
 import java.io.File
 
 class CommandBatImpl : ICommand {
@@ -50,7 +50,7 @@ class CommandBatImpl : ICommand {
         taskId: String?
     ) {
         val realCommand = parseTemplate(buildId, script, taskParam.plus(runtimeVariables), dir, taskId)
-        BatScriptUtil.execute(
+        ScriptEnvCommand.executeBat(
             buildId = buildId,
             script = realCommand,
             runtimeVariables = runtimeVariables,

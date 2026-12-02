@@ -402,11 +402,10 @@ abstract class AbsProjectServiceImpl @Autowired constructor(
         }
     }
 
-    private fun buildProjectProperties(properties: ProjectProperties?): ProjectProperties? {
-        var finalProperties = properties
+    private fun buildProjectProperties(properties: ProjectProperties?): ProjectProperties {
+        val finalProperties = (properties ?: ProjectProperties()).withNewProjectDefaults()
         if (profile.isRbac()) {
             // rbac新建项目默认开启流水线模板管理权限
-            finalProperties = properties ?: ProjectProperties()
             finalProperties.enableTemplatePermissionManage = true
         }
         return finalProperties
@@ -440,8 +439,9 @@ abstract class AbsProjectServiceImpl @Autowired constructor(
         updateProjectProperties(
             userId = userId,
             projectCode = projectCode,
-            properties = projectCreateInfo.properties
-                ?: ProjectProperties(PipelineAsCodeSettings(true))
+            properties = buildProjectProperties(
+                projectCreateInfo.properties ?: ProjectProperties(PipelineAsCodeSettings(true))
+            )
         )
         return getByEnglishName(projectCode)
     }
@@ -1740,6 +1740,14 @@ abstract class AbsProjectServiceImpl @Autowired constructor(
     ): Boolean {
         logger.info("[$projectCode]|updateProjectProperties|userId=$userId|properties=$properties")
         return projectDao.updatePropertiesByCode(dslContext, projectCode, properties) == 1
+    }
+
+    override fun setEnvReplace(userId: String, projectCode: String, enabled: Boolean): Boolean {
+        val projectInfo = getByEnglishName(englishName = projectCode)
+            ?: throw OperationException("project $projectCode not found")
+        val properties = (projectInfo.properties ?: ProjectProperties()).copy(enableEnvReplace = enabled)
+        logger.info("[$projectCode]|setEnvReplace|userId=$userId|enabled=$enabled")
+        return updateProjectProperties(userId, projectCode, properties)
     }
 
     override fun updateProjectSubjectScopes(

@@ -254,6 +254,8 @@ interface ProjectService {
 
     fun updateProjectProperties(userId: String? = null, projectCode: String, properties: ProjectProperties): Boolean
 
+    fun setEnvReplace(userId: String, projectCode: String, enabled: Boolean): Boolean
+
     fun setDisableWhenInactiveFlag(projectCodes: List<String>): Boolean
 
     fun cancelCreateProject(userId: String, projectId: String): Boolean
