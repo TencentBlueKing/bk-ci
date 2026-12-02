@@ -39,6 +39,32 @@ object EnvReplaceRules {
 
     private val shellName = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
 
+    /**
+     * Bash 赋值本身会触发整型/数组语义的名字。不能写进包装脚本的 export，应走进程环境。
+     * 本列表覆盖已验证探针，不是全版本 Bash 的完备集合。
+     */
+    val shellReservedNames: Set<String> = setOf(
+        "RANDOM",
+        "SRANDOM",
+        "OPTIND",
+        "HISTCMD",
+        "EPOCHSECONDS",
+        "EPOCHREALTIME",
+        "LINENO",
+        "BASHPID",
+        "SECONDS",
+        "UID",
+        "EUID",
+        "PPID",
+        "BASHOPTS",
+        "SHELLOPTS",
+        "BASH_SUBSHELL",
+        "BASH_COMMAND",
+        "BASH_ARGV0",
+        "BASH_ARGC",
+        "BASH_XTRACEFD"
+    )
+
     /** 与旧 BatScriptUtil 相同的上下文键前缀，这些不是业务环境变量 */
     private val batContextPrefixes = listOf(
         "variables.",
@@ -51,7 +77,8 @@ object EnvReplaceRules {
         "matrix."
     )
 
-    fun acceptShellName(key: String): Boolean = shellName.matches(key)
+    fun acceptShellName(key: String): Boolean =
+        shellName.matches(key) && !shellReservedNames.contains(key)
 
     /**
      * bash 单引号包裹。单引号本身写成 `'\''`，换行、`&`、`"`、`$` 都按字面保留。

@@ -40,7 +40,62 @@ class EnvReplaceShellUtilTest {
 
         assertTrue(legacy.contains("export GREETING='itsline'"))
         assertFalse(replaced.contains("export GREETING='itsline'"))
-        assertTrue(replaced.contains("export GREETING='it'\\''s\nline'"))
+        assertFalse(replaced.contains("export GREETING="))
+        workspace.deleteRecursively()
+    }
+
+    @Test
+    fun wrapperDoesNotExportBashReservedOrRuntimeVariables() {
+        val workspace = newWorkspace("env_replace_no_export")
+        val wrapper = EnvReplaceShellUtil.getCommandFile(
+            buildId = "no_export",
+            script = "printf done\n",
+            dir = workspace,
+            buildEnvs = emptyList(),
+            runtimeVariables = mapOf(
+                "GREETING" to "a&b",
+                "RANDOM" to "a[${'$'}(echo evil >&2)0]"
+            ),
+            workspace = workspace
+        ).readText()
+        assertFalse(wrapper.contains("export GREETING="))
+        assertFalse(wrapper.contains("export RANDOM="))
+        assertFalse(wrapper.contains("export WORKSPACE="))
+        workspace.deleteRecursively()
+    }
+
+    @Test
+    fun startupShellEnvDropsBashReservedNamesBeforeWrapperRuns() {
+        val workspace = newWorkspace("env_replace_probe")
+        val wrapperFile = EnvReplaceShellUtil.getCommandFile(
+            buildId = "probe",
+            script = "printf 'USER_SCRIPT_START\\n'",
+            dir = workspace,
+            buildEnvs = emptyList(),
+            runtimeVariables = emptyMap(),
+            workspace = workspace
+        )
+        val payload = "a[${'$'}(echo ASSIGNMENT_EXECUTED >&2)0]"
+        val env = EnvReplaceShellUtil.startupShellEnv(
+            runtimeVariables = mapOf(
+                "RANDOM" to payload,
+                "GREETING" to "hello"
+            ),
+            workspace = workspace,
+            wrapperFile = wrapperFile
+        )
+        assertFalse(env.containsKey("RANDOM"))
+        assertEquals("hello", env["GREETING"])
+        val process = ProcessBuilder("bash", wrapperFile.absolutePath)
+            .directory(workspace)
+            .also { it.environment().putAll(env) }
+            .redirectErrorStream(true)
+            .start()
+        val output = process.inputStream.readBytes().toString(Charsets.UTF_8)
+        assertTrue(process.waitFor(20, TimeUnit.SECONDS))
+        assertEquals(0, process.exitValue(), output)
+        assertFalse(output.contains("ASSIGNMENT_EXECUTED"), output)
+        assertTrue(output.contains("USER_SCRIPT_START"), output)
         workspace.deleteRecursively()
     }
 
@@ -59,6 +114,15 @@ class EnvReplaceShellUtilTest {
         )
         val process = ProcessBuilder("bash", file.absolutePath)
             .directory(workspace)
+            .also {
+                it.environment().putAll(
+                    EnvReplaceShellUtil.startupShellEnv(
+                        runtimeVariables = mapOf("GREETING" to value),
+                        workspace = workspace,
+                        wrapperFile = file
+                    )
+                )
+            }
             .redirectErrorStream(true)
             .start()
         val output = process.inputStream.readBytes().toString(Charsets.UTF_8)
