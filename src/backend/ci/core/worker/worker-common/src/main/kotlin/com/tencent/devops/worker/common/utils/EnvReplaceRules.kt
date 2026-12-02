@@ -65,8 +65,8 @@ object EnvReplaceRules {
     /**
      * 值原样进入 cmd 进程环境，包装脚本不再拼接它们。
      * Windows 单行 setEnv 可写回当前进程；含换行只进结果文件（跨步骤由引擎下发）。
-     * Windows：`call :setEnv KEY "literal"`、`call :setEnv KEY @VAR`、`call :setEnvFromFile KEY path`；
-     * 含 `"` 的字面量请用 `@VAR` 或文件。
+     * Windows：`call :setEnv KEY "literal"`、`call :setEnv KEY @VAR`、`call :setEnvFromFile KEY path`。
+     * `@VAR` 从进程环境读取；含 `"` 的值不要走字面量。同脚本 `%KEY%` 仍会按 cmd 展开元字符。
      * cmd 展开 `%NAME%` 时，换行会拆成下一条命令；未加引号的 `& | < >` 和 `"` 也会断开命令。
      * 脚本引用不可信变量时不能依赖裸的 `%NAME%`。
      */

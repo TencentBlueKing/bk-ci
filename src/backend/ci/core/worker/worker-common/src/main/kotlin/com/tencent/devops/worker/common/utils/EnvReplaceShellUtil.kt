@@ -198,8 +198,8 @@ object EnvReplaceShellUtil {
             command.append(bashStr).append("\n")
         }
 
-        command.append("export $WORKSPACE_ENV=${workspace.absolutePath}\n")
-            .append("export DEVOPS_BUILD_SCRIPT_FILE=${file.absolutePath}\n")
+        command.append("export $WORKSPACE_ENV=${EnvReplaceRules.bashSingleQuote(workspace.absolutePath)}\n")
+            .append("export DEVOPS_BUILD_SCRIPT_FILE=${EnvReplaceRules.bashSingleQuote(file.absolutePath)}\n")
 
         val commonEnv = EnvReplaceRules.shellRuntimeEnv(runtimeVariables)
         commonEnv.forEach { (name, value) ->
@@ -237,14 +237,16 @@ object EnvReplaceShellUtil {
                 }
                 if (buildEnv.env.isNotEmpty()) {
                     buildEnv.env.forEach { (name, path) ->
+                        if (!EnvReplaceRules.acceptShellName(name)) {
+                            return@forEach
+                        }
                         val p = File(home, path)
-                        command.append("export $name=${p.absolutePath}\n")
+                        command.append("export $name=${EnvReplaceRules.bashSingleQuote(p.absolutePath)}\n")
                     }
                 }
             }
             if (path.isNotEmpty()) {
-                path = "$path:\$PATH"
-                command.append("export PATH=$path\n")
+                command.append("export PATH=${EnvReplaceRules.bashSingleQuote(path)}:\"\$PATH\"\n")
             }
         }
 
