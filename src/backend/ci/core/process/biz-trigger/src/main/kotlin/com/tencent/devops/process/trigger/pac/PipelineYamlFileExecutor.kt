@@ -81,11 +81,17 @@ class PipelineYamlFileExecutor @Autowired constructor(
 
             YamlFileActionType.TRIGGER -> {
                 pipelineYamlFileManager.triggerYamlFile(this)
-                val pipelineYamlVersion = getTriggerVersion()
+                val pipelineYamlVersion = getYamlVersion()
                 if (pipelineYamlVersion != null) {
                     scmWebhookTriggerBuildService.yamlTrigger(event = this, pipelineYamlVersion = pipelineYamlVersion)
-                } else if (pipelineYamlFileManager.fixYamlVersion(this)) {
+                } else if (pipelineYamlFileManager.fixYamlFile(this)) {
                     scmWebhookTriggerBuildService.yamlTrigger(this)
+                }
+            }
+
+            YamlFileActionType.CHECK -> {
+                if (getYamlVersion() == null) {
+                    pipelineYamlFileManager.fixYamlFile(this)
                 }
             }
 
@@ -98,10 +104,10 @@ class PipelineYamlFileExecutor @Autowired constructor(
     }
 
     /**
-     * yaml文件无变更触发时,当前yaml内容对应的流水线版本
+     * yaml文件无变更时,当前yaml内容对应的版本
      */
-    private fun PipelineYamlFileEvent.getTriggerVersion(): PipelineYamlVersion? {
-        if (isTemplate || blobId.isNullOrBlank()) {
+    private fun PipelineYamlFileEvent.getYamlVersion(): PipelineYamlVersion? {
+        if (blobId.isNullOrBlank()) {
             return null
         }
         return pipelineYamlVersionResolver.getPipelineYamlVersion(
