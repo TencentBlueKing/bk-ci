@@ -172,9 +172,14 @@ object EnvReplaceBatScriptUtil {
         "    endlocal & call :bkApplySetter \"%BK_COMMIT_SETTER%\" \"%BK_COMMIT_DIR%\"\r\n" +
         "    exit /b 0\r\n"
 
+    private const val RETRY_COUNT = 1
+    private const val FLAG_INIT = "init"
+    private const val FLAG_SCRIPT = "script"
+    internal const val FLAG_FILE_ENV = "BK_CI_FLAG_FILE"
+
     private const val setFlag = ":ciTaskSetFlag\r\n" +
-        "    set file_save_dir=\"##flagFile##\"\r\n" +
-        "    echo %~1 >>%file_save_dir%\r\n" +
+        "    set \"file_save_dir=%$FLAG_FILE_ENV%\"\r\n" +
+        "    echo %~1 >>\"%file_save_dir%\"\r\n" +
         "    goto:eof\r\n"
 
     private val formatMultipleLines = ":format_multiple_lines\r\n" +
@@ -198,10 +203,6 @@ object EnvReplaceBatScriptUtil {
         "    goto:eof\r\n"
 
     private val logger = LoggerFactory.getLogger(EnvReplaceBatScriptUtil::class.java)
-
-    private const val RETRY_COUNT = 1
-    private const val FLAG_INIT = "init"
-    private const val FLAG_SCRIPT = "script"
 
     /**
      * 内联多行块语法错误（确定性用户输入错误）。
@@ -268,7 +269,13 @@ object EnvReplaceBatScriptUtil {
                 stepId = stepId,
                 charsetType = charsetType,
                 taskId = taskId,
-                extraEnv = startupEnv(runtimeVariables, workspace, file)
+                extraEnv = startupEnv(
+                    runtimeVariables = runtimeVariables,
+                    workspace = workspace,
+                    scriptFile = file,
+                    dir = dir,
+                    buildId = buildId
+                )
             )
         } catch (ignore: Throwable) {
             // 仅内联块语法错误（确定性用户输入错误）直接抛出，不做无意义重试；
@@ -304,11 +311,14 @@ object EnvReplaceBatScriptUtil {
     internal fun startupEnv(
         runtimeVariables: Map<String, String>,
         workspace: File,
-        scriptFile: File
+        scriptFile: File,
+        dir: File,
+        buildId: String
     ): Map<String, String> {
         val env = EnvReplaceRules.batRuntimeEnv(runtimeVariables).toMutableMap()
         env[WORKSPACE_ENV] = workspace.absolutePath
         env["DEVOPS_BUILD_SCRIPT_FILE"] = scriptFile.absolutePath
+        env[FLAG_FILE_ENV] = File(dir, ScriptEnvUtils.getFlagFile(buildId)).absolutePath
         return env
     }
 
@@ -497,12 +507,7 @@ object EnvReplaceBatScriptUtil {
                     newValue = File(dir, ScriptEnvUtils.getEnvFile(buildId)).absolutePath
                 )
             )
-            .append(
-                setFlag.replace(
-                    oldValue = "##flagFile##",
-                    newValue = File(dir, ScriptEnvUtils.getFlagFile(buildId)).absolutePath
-                )
-            )
+            .append(setFlag)
             .append(
                 setGateValueSub.replace(
                     oldValue = "##gateValueFile##",

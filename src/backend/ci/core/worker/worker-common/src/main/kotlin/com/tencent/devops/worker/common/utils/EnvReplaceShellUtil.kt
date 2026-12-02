@@ -155,16 +155,17 @@ object EnvReplaceShellUtil {
         stepId: String? = null,
         taskId: String? = null
     ): String {
+        val wrapper = getCommandFile(
+            buildId = buildId,
+            script = script,
+            dir = dir,
+            workspace = workspace,
+            buildEnvs = buildEnvs,
+            runtimeVariables = runtimeVariables,
+            continueNoneZero = continueNoneZero
+        )
         return executeUnixCommand(
-            command = getCommandFile(
-                buildId = buildId,
-                script = script,
-                dir = dir,
-                workspace = workspace,
-                buildEnvs = buildEnvs,
-                runtimeVariables = runtimeVariables,
-                continueNoneZero = continueNoneZero
-            ).canonicalPath,
+            command = wrapper.canonicalPath,
             sourceDir = dir,
             prefix = prefix,
             errorMessage = errorMessage,
@@ -173,8 +174,23 @@ object EnvReplaceShellUtil {
             jobId = jobId,
             buildId = buildId,
             stepId = stepId,
-            taskId = taskId
+            taskId = taskId,
+            extraEnv = startupShellEnv(runtimeVariables, workspace, wrapper)
         )
+    }
+
+    /**
+     * 脚本开始前交给子 shell 进程的环境。运行时变量不写 export，避免 Bash 特殊名字在赋值时执行命令。
+     */
+    internal fun startupShellEnv(
+        runtimeVariables: Map<String, String>,
+        workspace: File,
+        wrapperFile: File
+    ): Map<String, String> {
+        val env = EnvReplaceRules.shellRuntimeEnv(runtimeVariables).toMutableMap()
+        env[WORKSPACE_ENV] = workspace.absolutePath
+        env["DEVOPS_BUILD_SCRIPT_FILE"] = wrapperFile.absolutePath
+        return env
     }
 
     /* internal：仅为同模块的 ShellUtilTest 可见 */
@@ -198,13 +214,7 @@ object EnvReplaceShellUtil {
             command.append(bashStr).append("\n")
         }
 
-        command.append("export $WORKSPACE_ENV=${EnvReplaceRules.bashSingleQuote(workspace.absolutePath)}\n")
-            .append("export DEVOPS_BUILD_SCRIPT_FILE=${EnvReplaceRules.bashSingleQuote(file.absolutePath)}\n")
-
-        val commonEnv = EnvReplaceRules.shellRuntimeEnv(runtimeVariables)
-        commonEnv.forEach { (name, value) ->
-            command.append("export $name=${EnvReplaceRules.bashSingleQuote(value)}\n")
-        }
+        // 工作区、脚本路径和运行时变量由 execute() 经进程环境传入，避免 export 触发 Bash 特殊变量语义。
         if (buildEnvs.isNotEmpty()) {
             var path = ""
             buildEnvs.forEach { buildEnv ->
@@ -303,7 +313,8 @@ object EnvReplaceShellUtil {
         buildId: String? = null,
         jobId: String? = null,
         stepId: String? = null,
-        taskId: String? = null
+        taskId: String? = null,
+        extraEnv: Map<String, String>? = null
     ): String {
         try {
             return CommandLineUtils.execute(
@@ -315,7 +326,8 @@ object EnvReplaceShellUtil {
                 buildId = buildId,
                 jobId = jobId,
                 stepId = stepId,
-                taskId = taskId
+                taskId = taskId,
+                extraEnv = extraEnv
             )
         } catch (ignored: Throwable) {
             val errorInfo = errorMessage ?: "Fail to run the command $command"

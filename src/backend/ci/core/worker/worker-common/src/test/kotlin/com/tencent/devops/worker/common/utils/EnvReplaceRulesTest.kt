@@ -26,6 +26,14 @@ class EnvReplaceRulesTest {
     }
 
     @Test
+    fun shellNameRejectsBashReservedNames() {
+        assertFalse(EnvReplaceRules.acceptShellName("RANDOM"))
+        assertFalse(EnvReplaceRules.acceptShellName("OPTIND"))
+        assertFalse(EnvReplaceRules.acceptShellName("HISTCMD"))
+        assertFalse(EnvReplaceRules.shellRuntimeEnv(mapOf("RANDOM" to "a[evil]0")).containsKey("RANDOM"))
+    }
+
+    @Test
     fun batNameKeepsValuesWithSymbolsAndSkipsContextKeys() {
         val env = EnvReplaceRules.batRuntimeEnv(
             mapOf(
@@ -95,6 +103,8 @@ class EnvReplaceRulesTest {
         assertFalse(bat.contains("set WORKSPACE="))
         assertFalse(bat.contains("set DEVOPS_BUILD_SCRIPT_FILE="))
         assertFalse(bat.contains("a&b"))
+        assertTrue(bat.contains("%${EnvReplaceBatScriptUtil.FLAG_FILE_ENV}%"))
+        assertFalse(bat.contains("set file_save_dir=\"$"))
         workspace.deleteRecursively()
     }
 
@@ -102,17 +112,24 @@ class EnvReplaceRulesTest {
     fun windowsStartupEnvKeepsSymbolsOutOfTheScript() {
         val scriptFile = File.createTempFile("startup-env", ".bat")
         scriptFile.deleteOnExit()
+        val workspace = File("/data/ws/a&b")
         val env = EnvReplaceBatScriptUtil.startupEnv(
             runtimeVariables = mapOf(
                 "GREETING" to "a&b\n\"c\"",
                 "WORKSPACE" to "from-runtime"
             ),
-            workspace = File("/data/ws/a&b"),
-            scriptFile = scriptFile
+            workspace = workspace,
+            scriptFile = scriptFile,
+            dir = workspace,
+            buildId = "startup_env"
         )
         assertEquals("a&b\n\"c\"", env["GREETING"])
-        assertEquals(File("/data/ws/a&b").absolutePath, env["WORKSPACE"])
+        assertEquals(workspace.absolutePath, env["WORKSPACE"])
         assertEquals(scriptFile.absolutePath, env["DEVOPS_BUILD_SCRIPT_FILE"])
+        assertEquals(
+            File(workspace, ScriptEnvUtils.getFlagFile("startup_env")).absolutePath,
+            env[EnvReplaceBatScriptUtil.FLAG_FILE_ENV]
+        )
     }
 
     @Test
