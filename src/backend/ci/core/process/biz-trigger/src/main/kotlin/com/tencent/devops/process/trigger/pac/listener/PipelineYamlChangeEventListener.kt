@@ -11,11 +11,9 @@ import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_DELET
 import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_DEPENDENCY_UPGRADE_FAILED
 import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_RENAME_FAILED
 import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_RENAME_SUCCESS
-import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_RETRY_FAILED
 import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_RETRY_SUCCESS
 import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_UPDATE_FAILED
 import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_UPDATE_SUCCESS
-import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_VERSION_FAILURE_NEED_FIX
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlVersionFailure
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileType
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerDetail
@@ -59,13 +57,18 @@ class PipelineYamlChangeEventListener(
         val exceptionReasonDetail = YamlExceptionUtil.getChangeFailedReasonDetail(exception)
 
         val triggerDetail = with(context) {
-            val msgReasonDetail = getChangeFailedMsg() ?: return
-            val reasonDetail = PipelineTriggerDetailCombination(
-                details = listOf(
-                    msgReasonDetail,
-                    exceptionReasonDetail
+            // 自动修复时yaml文件没有修改,只展示失败原因
+            val reasonDetail = if (retry) {
+                exceptionReasonDetail
+            } else {
+                val msgReasonDetail = getChangeFailedMsg() ?: return
+                PipelineTriggerDetailCombination(
+                    details = listOf(
+                        msgReasonDetail,
+                        exceptionReasonDetail
+                    )
                 )
-            )
+            }
             PipelineTriggerDetail(
                 detailId = pipelineTriggerEventService.getDetailId(),
                 projectId = projectId,
@@ -81,22 +84,13 @@ class PipelineYamlChangeEventListener(
     }
 
     override fun onVersionFailure(context: PipelineYamlChangeContext, failure: PipelineYamlVersionFailure) {
-        val failureReasonDetail = failure.reasonDetail?.let {
+        val reasonDetail = failure.reasonDetail?.let {
             try {
                 JsonUtil.to(it, PipelineTriggerReasonDetail::class.java)
             } catch (ignored: Exception) {
                 PipelineTriggerFailedMsg(it)
             }
-        }
-        val reasonDetail = PipelineTriggerDetailCombination(
-            details = listOfNotNull(
-                PipelineTriggerDetailMessageCode(
-                    messageCode = BK_YAML_VERSION_FAILURE_NEED_FIX,
-                    params = listOf(failure.commitId ?: "")
-                ),
-                failureReasonDetail
-            )
-        )
+        } ?: return
         val triggerDetail = with(context) {
             PipelineTriggerDetail(
                 detailId = pipelineTriggerEventService.getDetailId(),
@@ -170,12 +164,6 @@ class PipelineYamlChangeEventListener(
     private fun PipelineYamlChangeContext.getChangeFailedMsg(): PipelineTriggerReasonDetail? {
         val fileType = YamlFileType.getFileType(filePath)
         val linkUrl = getPipelineUrl(fileType = fileType, projectId = projectId, pipelineId = pipelineId)
-        if (retry) {
-            return PipelineTriggerDetailMessageCode(
-                messageCode = BK_YAML_PIPELINE_RETRY_FAILED,
-                params = listOf(linkUrl, pipelineName ?: pipelineId ?: filePath)
-            )
-        }
         return when (actionType) {
             YamlPipelineActionType.CREATE -> {
                 PipelineTriggerDetailMessageCode(

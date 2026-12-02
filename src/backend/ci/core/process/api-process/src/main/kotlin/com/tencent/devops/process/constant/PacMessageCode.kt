@@ -100,12 +100,6 @@ object PacMessageCode {
     // MR [<a href={0}>{1}</a>]已关闭，变更未发布到默认分支
     const val BK_YAML_INSTANCE_PULL_REQUEST_CLOSED = "bkYamlInstancePullRequestClosed"
 
-    // 流水线[<a href={0}>{1}</a>|{2}]当前yaml内容此前未成功生成版本,已重新生成
+    // 流水线[<a href={0}>{1}</a>|{2}]自动修复版本成功
     const val BK_YAML_PIPELINE_RETRY_SUCCESS = "bkYamlPipelineRetrySuccess"
-
-    // 流水线[<a href={0}>{1}</a>]当前yaml内容重新生成版本失败
-    const val BK_YAML_PIPELINE_RETRY_FAILED = "bkYamlPipelineRetryFailed"
-
-    // 当前yaml内容在提交[{0}]生成流水线版本失败,请修正后重新提交
-    const val BK_YAML_VERSION_FAILURE_NEED_FIX = "bkYamlVersionFailureNeedFix"
 }
