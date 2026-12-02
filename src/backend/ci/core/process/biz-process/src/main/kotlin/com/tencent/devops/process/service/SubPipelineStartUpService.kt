@@ -290,7 +290,7 @@ class SubPipelineStartUpService @Autowired constructor(
 
     /**
      * #8609 尝试复用由「子流水线重试联动」绑定的原重试子构建：
-     * 仅在同步模式且通过四维强校验 + Lua 原子消费凭证后生效；命中后不启动新子构建，
+     * 仅在同步模式且校验并一次性消费绑定凭证后生效；命中后不启动新子构建，
      * 仅刷新本次执行记录的 subPipelineBuildInfo 并打印可追溯日志，直接返回原 ProjectBuildId 供插件轮询。
      */
     fun tryAttachExistingSubBuild(
