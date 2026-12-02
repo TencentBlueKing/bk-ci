@@ -100,6 +100,6 @@ object PacMessageCode {
     // MR [<a href={0}>{1}</a>]已关闭，变更未发布到默认分支
     const val BK_YAML_INSTANCE_PULL_REQUEST_CLOSED = "bkYamlInstancePullRequestClosed"
 
-    // 流水线[<a href={0}>{1}</a>|{2}]自动修复版本成功
+    // 流水线[<a href={0}>{1}</a>|{2}]已补写此前未能写入的版本
     const val BK_YAML_PIPELINE_RETRY_SUCCESS = "bkYamlPipelineRetrySuccess"
 }

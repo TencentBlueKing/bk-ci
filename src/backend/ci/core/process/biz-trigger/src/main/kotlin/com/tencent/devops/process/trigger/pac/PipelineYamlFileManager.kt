@@ -154,7 +154,7 @@ class PipelineYamlFileManager @Autowired constructor(
                     ref = ref,
                     commitId = commit?.commitId,
                     errorType = YamlExceptionUtil.getVersionFailureType(exception),
-                    reasonDetail = JsonUtil.toJson(YamlExceptionUtil.getChangeFailedReasonDetail(exception))
+                    reasonDetail = JsonUtil.toJson(YamlExceptionUtil.getChangeFailedReasonDetail(exception), false)
                 )
             )
         }.onFailure {
