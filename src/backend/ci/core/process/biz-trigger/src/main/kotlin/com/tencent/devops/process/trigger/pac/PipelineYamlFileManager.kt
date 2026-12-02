@@ -334,9 +334,9 @@ class PipelineYamlFileManager @Autowired constructor(
     }
 
     /**
-     * yaml文件无变更触发,当前yaml内容未找到流水线版本时,尝试重新生成版本
+     * yaml文件无变更,当前yaml内容未找到版本时,尝试重新生成版本
      *
-     * 1. 上次失败不可重试,不重新生成,直接展示上次失败原因,不触发
+     * 1. 上次失败不可重试,不重新生成,触发时直接展示上次失败原因,不触发;检查时不需要展示
      * 2. 上次失败可重试,重新生成版本,成功后触发;上次是重命名失败则重新重命名
      * 3. 没有失败记录,文件已绑定流水线才重新生成版本,
      *    未绑定可能是功能上线前重命名失败的文件,按新文件创建会产生重复的流水线
@@ -345,9 +345,9 @@ class PipelineYamlFileManager @Autowired constructor(
      *
      * @return 是否继续触发
      */
-    fun fixYamlVersion(event: PipelineYamlFileEvent): Boolean {
+    fun fixYamlFile(event: PipelineYamlFileEvent): Boolean {
         with(event) {
-            if (isTemplate || blobId.isNullOrBlank()) {
+            if (blobId.isNullOrBlank()) {
                 return true
             }
             val failure = pipelineYamlVersionFailureService.get(
@@ -358,10 +358,13 @@ class PipelineYamlFileManager @Autowired constructor(
             )
             if (failure != null && !failure.errorType.retryable) {
                 logger.info(
-                    "[PAC_PIPELINE]|yaml version failure not retryable, skip trigger|$eventId|" +
+                    "[PAC_PIPELINE]|yaml version failure not retryable, skip fix|$eventId|$actionType|" +
                         "$projectId|$repoHashId|$filePath|$ref|$blobId|${failure.commitId}|${failure.errorType}"
                 )
-                fireVersionFailure(failure)
+                // 检查时每次推送都会执行,重复展示同一个失败原因没有意义
+                if (actionType != YamlFileActionType.CHECK) {
+                    fireVersionFailure(failure)
+                }
                 return false
             }
             if (commitId.isNullOrBlank() || pullRequestId != null) {
