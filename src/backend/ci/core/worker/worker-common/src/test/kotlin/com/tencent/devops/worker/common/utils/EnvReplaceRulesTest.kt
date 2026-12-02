@@ -84,13 +84,35 @@ class EnvReplaceRulesTest {
         assertFalse(bat.contains("BK_CI_LF"))
         assertTrue(bat.contains(":setEnvFromFile"))
         assertTrue(bat.contains("-FromEnvVar"))
-        assertTrue(bat.contains("-Value"))
-        assertTrue(bat.contains("""literal "%~2""""))
-        assertTrue(bat.contains("""if "%~3"=="" """))
+        assertTrue(bat.contains("-ValueFile"))
+        assertFalse(bat.contains("-Value \"%"))
+        assertTrue(bat.contains("BK_ARG2:~0,1"))
+        assertFalse(bat.contains("%~2:~0,1"))
+        assertTrue(bat.contains("fromenv BK_ARG2"))
         assertTrue(bat.contains("bk_commit_env_"))
         assertTrue(bat.contains("setter.bat"))
         assertTrue(bat.contains("powershell -NoProfile -ExecutionPolicy Bypass -File"))
+        assertFalse(bat.contains("set WORKSPACE="))
+        assertFalse(bat.contains("set DEVOPS_BUILD_SCRIPT_FILE="))
+        assertFalse(bat.contains("a&b"))
         workspace.deleteRecursively()
+    }
+
+    @Test
+    fun windowsStartupEnvKeepsSymbolsOutOfTheScript() {
+        val scriptFile = File.createTempFile("startup-env", ".bat")
+        scriptFile.deleteOnExit()
+        val env = EnvReplaceBatScriptUtil.startupEnv(
+            runtimeVariables = mapOf(
+                "GREETING" to "a&b\n\"c\"",
+                "WORKSPACE" to "from-runtime"
+            ),
+            workspace = File("/data/ws/a&b"),
+            scriptFile = scriptFile
+        )
+        assertEquals("a&b\n\"c\"", env["GREETING"])
+        assertEquals(File("/data/ws/a&b").absolutePath, env["WORKSPACE"])
+        assertEquals(scriptFile.absolutePath, env["DEVOPS_BUILD_SCRIPT_FILE"])
     }
 
     @Test

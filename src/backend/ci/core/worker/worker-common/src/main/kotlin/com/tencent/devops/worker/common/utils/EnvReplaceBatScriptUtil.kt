@@ -47,9 +47,10 @@ import java.nio.charset.Charset
  * 不改 [BatScriptUtil]，避免影响仍使用旧过滤逻辑的存量流水线。
  * 运行时变量通过进程环境传入，避免在 bat 文本里转义而改写引号、& 和换行。
  * setEnv 经 PowerShell 写结果文件并生成 setter；不再 echo 值，也不再 `set "%~1=%~2"`。
- * 值通过 PS 参数传入：`call :setEnv KEY "literal"`、`call :setEnv KEY @VAR`、
- * `call :setEnvFromFile KEY path`；避免 `set "BK_ENV_VAL=%~2"` 在引号 / `&` 处断裂。
- * 含 CR/LF 的值只写入结果文件供后续步骤读取；单行无换行时才写回当前 cmd。
+ * 两参数字面量先落入 `BK_ARG2`，再只把变量名交给 PowerShell，值不出现在 powershell 命令行。
+ * `call :setEnv KEY @VAR` 先把参数抄进环境变量再取首字符；`%~2:~0,1%` 对函数参数无效。
+ * 含 `"` 的字面量仍会打断 `set "BK_ARG2=%~2"`，这种值用 `@VAR` 或 `call :setEnvFromFile`。
+ * 含 CR/LF 的值只写入结果文件；单行才回写当前 cmd。回写后的 `%KEY%` 仍按 cmd 规则二次展开。
  */
 @Suppress("ALL")
 object EnvReplaceBatScriptUtil {
@@ -79,38 +80,38 @@ object EnvReplaceBatScriptUtil {
         "    call :bkEnvCommit \"%BK_ENV_FILE%\" \"%~1\" __file__ \"%~2\"\r\n" +
         "    goto :bkEnvPostCommit\r\n"
 
-    private fun buildSetEnvSub(resultPlaceholder: String): String =
-        ":setEnv\r\n".let { head ->
+    private fun buildSetEnvSub(resultPlaceholder: String): String {
+        val multiArgLabel = if (resultPlaceholder == "##resultFile##") {
+            "bkEnvMultiArg"
+        } else {
+            "bkGateMultiArg"
+        }
+        return ":setEnv\r\n".let { head ->
             if (resultPlaceholder != "##resultFile##") {
                 head.replace(":setEnv", ":setGateValue")
             } else head
         } +
         "    setlocal DisableDelayedExpansion\r\n" +
         "    set \"BK_ENV_FILE=$resultPlaceholder\"\r\n" +
-        "    if /i \"%~2\"==\"__file__\" (\r\n" +
-        "        call :bkEnvCommit \"%BK_ENV_FILE%\" \"%~1\" __file__ \"%~3\"\r\n" +
+        "    set \"BK_ARG2=%~2\"\r\n" +
+        "    set \"BK_FROMNAME=%BK_ARG2:~1%\"\r\n" +
+        "    if not \"%~3\"==\"\" goto :$multiArgLabel\r\n" +
+        "    if \"%BK_ARG2:~0,1%\"==\"@\" (\r\n" +
+        "        call :bkEnvCommit \"%BK_ENV_FILE%\" \"%~1\" fromenv \"%BK_FROMNAME%\"\r\n" +
         "        goto :bkEnvPostCommit\r\n" +
         "    )\r\n" +
-        "    if not \"%~2\"==\"\" if \"%~2:~0,1%\"==\"@\" (\r\n" +
-        "        call :bkEnvCommit \"%BK_ENV_FILE%\" \"%~1\" fromenv \"%~2:~1%\"\r\n" +
-        "        goto :bkEnvPostCommit\r\n" +
-        "    )\r\n" +
-        "    if \"%~2\"==\"\" (\r\n" +
-        "        call :bkEnvCommit \"%BK_ENV_FILE%\" \"%~1\" literal \"\"\r\n" +
-        "        goto :bkEnvPostCommit\r\n" +
-        "    )\r\n" +
-        "    if \"%~3\"==\"\" (\r\n" +
-        "        call :bkEnvCommit \"%BK_ENV_FILE%\" \"%~1\" literal \"%~2\"\r\n" +
-        "        goto :bkEnvPostCommit\r\n" +
-        "    )\r\n" +
+        "    call :bkEnvCommit \"%BK_ENV_FILE%\" \"%~1\" fromenv BK_ARG2\r\n" +
+        "    goto :bkEnvPostCommit\r\n" +
+        ":$multiArgLabel\r\n" +
         "    set \"BK_CAPTURE_KEY=%~1\"\r\n" +
         "    shift /1\r\n" +
         "    call :bkEnvCommitLiteral \"%BK_ENV_FILE%\" \"%BK_CAPTURE_KEY%\" \"%*\"\r\n" +
         "    goto :bkEnvPostCommit\r\n"
+    }
 
     /**
-     * PowerShell 写结果文件并生成 setter；值不经 `set BK_ENV_VAL=%~2`。
-     * @fromenv：读进程环境变量；__file__：读 UTF-8 文件；literal：-Value 传入。
+     * PowerShell 写结果文件并生成 setter。值通过环境变量名或文件路径传入，不拼进 `-Value`。
+     * fromenv：读进程环境变量；__file__：读 UTF-8 文件。
      */
     private const val commitScriptEnv = ":bkEnvCommit\r\n" +
         "    setlocal DisableDelayedExpansion\r\n" +
@@ -131,7 +132,7 @@ object EnvReplaceBatScriptUtil {
         "    ) else (\r\n" +
         "        powershell -NoProfile -ExecutionPolicy Bypass -File \"##commitEnvPs1##\" " +
         "-Key \"%BK_ENV_KEY%\" -ResultFile \"%BK_RESULT_FILE%\" -WorkDir \"%BK_ENV_DIR%\" " +
-        "-Assign -Value \"%BK_VALUE_REF%\"\r\n" +
+        "-Assign -FromEnvVar BK_ARG2\r\n" +
         "    )\r\n" +
         "    if errorlevel 1 goto bkEnvCommitFail\r\n" +
         "    set \"BK_COMMIT_DIR=%BK_ENV_DIR%\"\r\n" +
@@ -142,11 +143,12 @@ object EnvReplaceBatScriptUtil {
         "    setlocal DisableDelayedExpansion\r\n" +
         "    set \"BK_RESULT_FILE=%~1\"\r\n" +
         "    set \"BK_ENV_KEY=%~2\"\r\n" +
+        "    set \"BK_ARG2=%~3\"\r\n" +
         "    set \"BK_ENV_DIR=%TEMP%\\bkenv_%RANDOM%%RANDOM%\"\r\n" +
         "    mkdir \"%BK_ENV_DIR%\" 2>nul\r\n" +
         "    powershell -NoProfile -ExecutionPolicy Bypass -File \"##commitEnvPs1##\" " +
         "-Key \"%BK_ENV_KEY%\" -ResultFile \"%BK_RESULT_FILE%\" -WorkDir \"%BK_ENV_DIR%\" " +
-        "-Assign -Value \"%~3\"\r\n" +
+        "-Assign -FromEnvVar BK_ARG2\r\n" +
         "    if errorlevel 1 goto bkEnvCommitFail\r\n" +
         "    set \"BK_COMMIT_DIR=%BK_ENV_DIR%\"\r\n" +
         "    set \"BK_COMMIT_SETTER=%BK_ENV_DIR%\\setter.bat\"\r\n" +
@@ -266,7 +268,7 @@ object EnvReplaceBatScriptUtil {
                 stepId = stepId,
                 charsetType = charsetType,
                 taskId = taskId,
-                extraEnv = EnvReplaceRules.batRuntimeEnv(runtimeVariables)
+                extraEnv = startupEnv(runtimeVariables, workspace, file)
             )
         } catch (ignore: Throwable) {
             // 仅内联块语法错误（确定性用户输入错误）直接抛出，不做无意义重试；
@@ -292,6 +294,22 @@ object EnvReplaceBatScriptUtil {
         } finally {
             fileLock?.release()
         }
+    }
+
+    /**
+     * 脚本开始前交给 cmd 进程的环境。
+     * 值留在进程环境里，不写 set 行，因此不会被 cmd 解析成命令。
+     * 工作区和脚本路径放在最后，覆盖同名的运行时变量。
+     */
+    internal fun startupEnv(
+        runtimeVariables: Map<String, String>,
+        workspace: File,
+        scriptFile: File
+    ): Map<String, String> {
+        val env = EnvReplaceRules.batRuntimeEnv(runtimeVariables).toMutableMap()
+        env[WORKSPACE_ENV] = workspace.absolutePath
+        env["DEVOPS_BUILD_SCRIPT_FILE"] = scriptFile.absolutePath
+        return env
     }
 
     private fun checkFlag(
@@ -450,15 +468,14 @@ object EnvReplaceBatScriptUtil {
         }
         file.deleteOnExit()
 
-        // runtimeVariables 由 execute() 放进进程环境，避免写进 bat 文本后被转义改写
+        // 运行时变量、工作区和脚本路径都由进程环境传入。
+        // 脚本开始前不写 set 行，避免路径或值里的 &、换行被 cmd 解析成命令。
         val command = StringBuilder()
 
         if (echoOff) {
             command.append("@echo off\r\n")
         }
         command.append("call:ciTaskSetFlag $FLAG_INIT\r\n")
-            .append("set $WORKSPACE_ENV=${workspace.absolutePath}\r\n")
-            .append("set DEVOPS_BUILD_SCRIPT_FILE=${file.absolutePath}\r\n")
             .append("call:taskEnvSet\r\n")
             .append("call:ciTaskSetFlag $FLAG_SCRIPT\r\n")
             .append("\r\n")

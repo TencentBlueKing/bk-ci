@@ -28,6 +28,7 @@ description: 处理 BK-CI Worker 执行器时使用，例如任务领取与执�
    - 生命周期与执行主链路：`reference/1-runtime-flow.md`
    - 插件执行、日志与制品：`reference/2-task-plugin-log-artifact.md`
    - 环境变量、API 与排查：`reference/3-env-api-debug.md`
+   - 脚本 setEnv 替换：`reference/4-script-env-replace.md`
 4. 如果现象是“插件定义不对”，切到 `pipeline-plugin-development`。
 5. 如果现象是“根本没被派到这台机器执行”，切到 `dispatch-module-architecture` 或 `agent-module-architecture`。
 
@@ -37,6 +38,7 @@ description: 处理 BK-CI Worker 执行器时使用，例如任务领取与执�
 - 任务执行、日志、变量、归档是同一条运行链上的不同环节
 - 插件问题和 Worker 问题经常混淆，先判断契约层还是执行层
 - 执行链路改动要优先考虑幂等、失败恢复和日志可诊断性
+- 脚本开始前的环境赋值不能被 shell 解析成命令。脚本开始后的用户代码，以及 PATH 被替换，不在这条边界里。细节见 `reference/4-script-env-replace.md`
 
 ## 关键陷阱
 
@@ -50,6 +52,7 @@ description: 处理 BK-CI Worker 执行器时使用，例如任务领取与执�
 - 生命周期与执行主链路：`reference/1-runtime-flow.md`
 - 插件执行、日志与制品：`reference/2-task-plugin-log-artifact.md`
 - 环境变量、API 与排查：`reference/3-env-api-debug.md`
+- 脚本 setEnv 替换：`reference/4-script-env-replace.md`
 - 如果你在开发插件：再看 `pipeline-plugin-development`
 - 如果你在改 Agent 守护或升级：再看 `agent-module-architecture`
 - 如果你在改调度：再看 `dispatch-module-architecture`
