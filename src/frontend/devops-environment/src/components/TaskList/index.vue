@@ -20,7 +20,7 @@
                 </bk-radio-group>
                 <span
                     class="stats-text"
-                    v-if="!isLoading.value"
+                    v-if="statsLoaded && !isLoading"
                 >
                     <i18n :path="statsConfig.path">
                         <span
@@ -587,6 +587,8 @@
             const jobCount = ref(0)
             const buildCount = ref(0)
             const isLoading = ref(false)
+            // 统计数据是否已加载过，避免加载完成前展示默认的 0
+            const statsLoaded = ref(false)
             const isLoadingMore = ref(false)
             const taskList = ref([])
             const dateRange = ref([])
@@ -1033,6 +1035,7 @@
                     pipelineCount.value = res.pipelineCount
                     jobCount.value = res.jobCount
                     buildCount.value = res.buildCount
+                    statsLoaded.value = true
                     const newTasks = (res.result.records || []).map((task, idx) => mapListRecord(currentView.value, task, idx))
                     
                     if (isLoadMore) {
@@ -1150,6 +1153,7 @@
                 isCreateResType,
                 isEnvDetail,
                 statsConfig,
+                statsLoaded,
                 currentView,
                 isLoading,
                 isLoadingMore,
