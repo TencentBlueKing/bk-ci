@@ -29,7 +29,7 @@ package com.tencent.devops.worker.common.task.script.shell
 
 import com.tencent.devops.store.pojo.app.BuildEnv
 import com.tencent.devops.worker.common.task.script.ICommand
-import com.tencent.devops.worker.common.utils.ShellUtil
+import com.tencent.devops.worker.common.utils.ScriptEnvCommand
 import java.io.File
 
 class CommandShellImpl : ICommand {
@@ -56,7 +56,7 @@ class CommandShellImpl : ICommand {
             dir = dir,
             taskId = taskId
         )
-        ShellUtil.execute(
+        ScriptEnvCommand.executeShell(
             buildId = buildId,
             script = realCommand,
             dir = dir,
