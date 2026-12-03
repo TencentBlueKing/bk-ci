@@ -1,0 +1,343 @@
+/*
+ * Tencent is pleased to support the open source community by making BK-CI 蓝鲸持续集成平台 available.
+ *
+ * Copyright (C) 2019 Tencent.  All rights reserved.
+ *
+ * BK-CI 蓝鲸持续集成平台 is licensed under the MIT license.
+ *
+ * A copy of the MIT License is included in this file.
+ *
+ *
+ * Terms of the MIT License:
+ * ---------------------------------------------------
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+ * documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+ * rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all copies or substantial portions of
+ * the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+ * LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
+ * NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+ * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+ * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+
+package com.tencent.devops.worker.common.utils
+
+import com.tencent.devops.common.api.enums.OSType
+import com.tencent.devops.common.api.exception.TaskExecuteException
+import com.tencent.devops.common.api.pojo.ErrorCode
+import com.tencent.devops.common.api.pojo.ErrorType
+import com.tencent.devops.common.api.util.MessageUtil
+import com.tencent.devops.store.pojo.app.BuildEnv
+import com.tencent.devops.worker.common.WORKSPACE_ENV
+import com.tencent.devops.worker.common.constants.WorkerMessageCode
+import com.tencent.devops.worker.common.env.AgentEnv
+import com.tencent.devops.worker.common.logger.LoggerService
+import com.tencent.devops.worker.common.task.script.ScriptEnvUtils
+import java.io.File
+import java.nio.file.Files
+
+/**
+ * 环境变量替换开启后的 shell 实现。
+ * 不改 [ShellUtil]，避免影响仍使用旧过滤逻辑的存量流水线。
+ */
+@Suppress("ALL")
+object EnvReplaceShellUtil {
+
+    private val setEnv = """
+        setEnv() {
+            local key="${'$'}1"
+            local val="${'$'}2"
+            if [[ -z "${'$'}key" ]]; then
+                return 0
+            fi
+            # 整串匹配。grep 按行成功，名字里夹换行时会漏过并多写一条结果。
+            local key_re='^[A-Za-z_][A-Za-z0-9_]*$'
+            if [[ ! "${'$'}key" =~ ${'$'}key_re ]]; then
+                printf '%s\n' "[${'$'}key] is invalid" >&2
+                return 1
+            fi
+            local encoded="${'$'}val"
+            encoded="${'$'}{encoded//%/%25}"
+            encoded="${'$'}{encoded//${'$'}'\r'/%0D}"
+            encoded="${'$'}{encoded//${'$'}'\n'/%0A}"
+            printf '%s=\001%s\n' "${'$'}key" "${'$'}encoded" >> ##resultFile##
+            export "${'$'}key=${'$'}val"
+        }
+    """.trimIndent() + "\n"
+
+    private val setGateValue = """
+        setGateValue() {
+            local key="${'$'}1"
+            local val="${'$'}2"
+            if [[ -z "${'$'}key" ]]; then
+                return 0
+            fi
+            local key_re='^[A-Za-z_][A-Za-z0-9_]*$'
+            if [[ ! "${'$'}key" =~ ${'$'}key_re ]]; then
+                printf '%s\n' "[${'$'}key] is invalid" >&2
+                return 1
+            fi
+            local encoded="${'$'}val"
+            encoded="${'$'}{encoded//%/%25}"
+            encoded="${'$'}{encoded//${'$'}'\r'/%0D}"
+            encoded="${'$'}{encoded//${'$'}'\n'/%0A}"
+            printf '%s=\001%s\n' "${'$'}key" "${'$'}encoded" >> ##gateValueFile##
+        }
+    """.trimIndent() + "\n"
+
+    private val formatMultipleLines = "format_multiple_lines() {\n" +
+        "    local content=\"\$1\"\n" +
+        "    local LC_ALL=C\n" +
+        "    if [ \"\${#content}\" -gt ${ScriptEnvUtils.MULTILINE_FILE_MAX_LENGTH} ]; then\n" +
+        "        echo \"format_multiple_lines: content too large\" >&2\n" +
+        "        return 1\n" +
+        "    fi\n" +
+        "    content=\"\${content//%/%25}\"\n" +
+        "    content=\"\${content//\$'\\r'/%0D}\"\n" +
+        "    content=\"\${content//\$'\\n'/%0A}\"\n" +
+        "    printf '%s\\n' \"\$content\" >> ##multiLineFile##\n" +
+        "}\n"
+
+    /**
+     * 多行输出函数（POSIX shell：sh / dash / ash）：内容以 `\001` 结尾、经管道传入内层 `bash -c` 编码，
+     * 内层校验尾字节后再剥离，尾字节缺失视为读取不完整。
+     * 脚本体中的 `$` 以 `\$` 传入，由外层 shell 还原为字面 `$` 后交给内层 bash；
+     * 管道左侧的 `"$1"` 不加转义，由外层展开为取值内容。
+     */
+    private val formatMultipleLinesPosix = """
+        format_multiple_lines() {
+            command -v bash >/dev/null 2>&1 || { echo "format_multiple_lines: bash not found" >&2; return 1; }
+            if ! (LC_ALL=C; [ "${'$'}{#1}" -le ${ScriptEnvUtils.MULTILINE_FILE_MAX_LENGTH} ]); then
+                echo "format_multiple_lines: content too large" >&2
+                return 1
+            fi
+            printf '%s\001' "${'$'}1" | bash -c "LC_ALL=C; IFS= read -r -d '' content || true; case \"\${'$'}content\" in *\${'$'}'\001') content=\"\${'$'}{content%?}\" ;; *) echo 'format_multiple_lines: content read failed' >&2; exit 1 ;; esac; content=\"\${'$'}{content//%/%25}\"; content=\"\${'$'}{content//\${'$'}'\r'/%0D}\"; content=\"\${'$'}{content//\${'$'}'\n'/%0A}\"; printf '%s\n' \"\${'$'}content\"" >> ##multiLineFile##
+        }
+    """.trimIndent() + "\n"
+
+    /** POSIX shell（sh / dash / ash）的解释器名 */
+    private val posixShellNames = setOf("sh", "dash", "ash")
+
+    /** shebang 的空白分隔符 */
+    private val shebangSeparator = Regex("\\s+")
+
+    /**
+     * 判定首行是否为 POSIX shell（sh / dash / ash）的 shebang。
+     * 逐段取 shebang 中的程序名比对，兼容 `#!/bin/sh`、`#!/usr/bin/env sh`、`#!/bin/sh -e`、
+     * `#!/usr/bin/env -u VAR sh` 等写法；不含 `#!` 或非 POSIX shell 一律返回 false。
+     */
+    private fun isPosixShell(shebang: String): Boolean {
+        return shebang.startsWith("#!") &&
+            shebang.removePrefix("#!").trim()
+                .split(shebangSeparator)
+                .any { it.substringAfterLast('/') in posixShellNames }
+    }
+
+    lateinit var buildEnvs: List<BuildEnv>
+
+    fun execute(
+        buildId: String,
+        script: String,
+        dir: File,
+        buildEnvs: List<BuildEnv>,
+        runtimeVariables: Map<String, String>,
+        continueNoneZero: Boolean = false,
+        prefix: String = "",
+        errorMessage: String? = null,
+        workspace: File = dir,
+        print2Logger: Boolean = true,
+        jobId: String? = null,
+        stepId: String? = null,
+        taskId: String? = null
+    ): String {
+        val wrapper = getCommandFile(
+            buildId = buildId,
+            script = script,
+            dir = dir,
+            workspace = workspace,
+            buildEnvs = buildEnvs,
+            runtimeVariables = runtimeVariables,
+            continueNoneZero = continueNoneZero
+        )
+        return executeUnixCommand(
+            command = wrapper.canonicalPath,
+            sourceDir = dir,
+            prefix = prefix,
+            errorMessage = errorMessage,
+            print2Logger = print2Logger,
+            executeErrorMessage = "",
+            jobId = jobId,
+            buildId = buildId,
+            stepId = stepId,
+            taskId = taskId,
+            extraEnv = startupShellEnv(runtimeVariables, workspace, wrapper)
+        )
+    }
+
+    /**
+     * 脚本开始前交给子 shell 进程的环境。运行时变量不写 export，避免 Bash 特殊名字在赋值时执行命令。
+     */
+    internal fun startupShellEnv(
+        runtimeVariables: Map<String, String>,
+        workspace: File,
+        wrapperFile: File
+    ): Map<String, String> {
+        val env = EnvReplaceRules.shellRuntimeEnv(runtimeVariables).toMutableMap()
+        env[WORKSPACE_ENV] = workspace.absolutePath
+        env["DEVOPS_BUILD_SCRIPT_FILE"] = wrapperFile.absolutePath
+        return env
+    }
+
+    /* internal：仅为同模块的 ShellUtilTest 可见 */
+    internal fun getCommandFile(
+        buildId: String,
+        script: String,
+        dir: File,
+        buildEnvs: List<BuildEnv>,
+        runtimeVariables: Map<String, String>,
+        continueNoneZero: Boolean = false,
+        workspace: File = dir
+    ): File {
+        val file = Files.createTempFile("devops_script", ".sh").toFile()
+        val userScriptFile = Files.createTempFile("devops_script_user_", ".sh").toFile()
+        file.deleteOnExit()
+        userScriptFile.deleteOnExit()
+
+        val command = StringBuilder()
+        val bashStr = script.split("\n")[0]
+        if (bashStr.startsWith("#!/")) {
+            command.append(bashStr).append("\n")
+        }
+
+        // 工作区、脚本路径和运行时变量由 execute() 经进程环境传入，避免 export 触发 Bash 特殊变量语义。
+        if (buildEnvs.isNotEmpty()) {
+            var path = ""
+            buildEnvs.forEach { buildEnv ->
+                val home = File(getEnvironmentPathPrefix(), "${buildEnv.name}/${buildEnv.version}/")
+                if (!home.exists()) {
+                    LoggerService.addErrorLine(
+                        MessageUtil.getMessageByLocale(
+                            WorkerMessageCode.ENV_VARIABLE_PATH_NOT_EXIST,
+                            AgentEnv.getLocaleLanguage(),
+                            arrayOf(home.absolutePath)
+                        )
+                    )
+                }
+                val envFile = File(home, buildEnv.binPath)
+                if (!envFile.exists()) {
+                    LoggerService.addErrorLine(
+                        MessageUtil.getMessageByLocale(
+                            WorkerMessageCode.ENV_VARIABLE_PATH_NOT_EXIST,
+                            AgentEnv.getLocaleLanguage(),
+                            arrayOf(envFile.absolutePath)
+                        )
+                    )
+                    return@forEach
+                }
+                // command.append("export $name=$path")
+                path = if (path.isEmpty()) {
+                    envFile.absolutePath
+                } else {
+                    "$path:${envFile.absolutePath}"
+                }
+                if (buildEnv.env.isNotEmpty()) {
+                    buildEnv.env.forEach { (name, path) ->
+                        if (!EnvReplaceRules.acceptShellName(name)) {
+                            return@forEach
+                        }
+                        val p = File(home, path)
+                        command.append("export $name=${EnvReplaceRules.bashSingleQuote(p.absolutePath)}\n")
+                    }
+                }
+            }
+            if (path.isNotEmpty()) {
+                command.append("export PATH=${EnvReplaceRules.bashSingleQuote(path)}:\"\$PATH\"\n")
+            }
+        }
+
+        if (!continueNoneZero) {
+            command.append("set -e\n")
+        } else {
+            LoggerService.addNormalLine(
+                MessageUtil.getMessageByLocale(
+                    WorkerMessageCode.BK_COMMAND_LINE_RETURN_VALUE_NON_ZERO,
+                    AgentEnv.getLocaleLanguage()
+                )
+            )
+            command.append("set +e\n")
+        }
+
+        command.append(
+            setEnv.replace(
+                oldValue = "##resultFile##",
+                newValue = "\"${File(dir, ScriptEnvUtils.getEnvFile(buildId)).absolutePath}\""
+            )
+        )
+        command.append(
+            setGateValue.replace(
+                oldValue = "##gateValueFile##",
+                newValue = "\"${File(dir, ScriptEnvUtils.getQualityGatewayEnvFile()).absolutePath}\""
+            )
+        )
+        val multiLineFunction =
+            if (isPosixShell(bashStr)) formatMultipleLinesPosix else formatMultipleLines
+        command.append(
+            multiLineFunction.replace(
+                oldValue = "##multiLineFile##",
+                newValue = "\"${File(dir, ScriptEnvUtils.getMultipleLineFile(buildId)).absolutePath}\""
+            )
+        )
+        command.append(". ${userScriptFile.absolutePath}")
+        userScriptFile.writeText(script)
+        file.writeText(command.toString())
+        if (AgentEnv.getOS() != OSType.WINDOWS) {
+            executeUnixCommand(command = "chmod +x ${file.absolutePath}", sourceDir = dir)
+            executeUnixCommand(command = "chmod +x ${userScriptFile.absolutePath}", sourceDir = dir)
+        }
+
+        return file
+    }
+
+    private fun executeUnixCommand(
+        command: String,
+        sourceDir: File,
+        prefix: String = "",
+        errorMessage: String? = null,
+        print2Logger: Boolean = true,
+        executeErrorMessage: String? = null,
+        buildId: String? = null,
+        jobId: String? = null,
+        stepId: String? = null,
+        taskId: String? = null,
+        extraEnv: Map<String, String>? = null
+    ): String {
+        try {
+            return CommandLineUtils.execute(
+                command = command,
+                workspace = sourceDir,
+                print2Logger = print2Logger,
+                prefix = prefix,
+                executeErrorMessage = executeErrorMessage,
+                buildId = buildId,
+                jobId = jobId,
+                stepId = stepId,
+                taskId = taskId,
+                extraEnv = extraEnv
+            )
+        } catch (ignored: Throwable) {
+            val errorInfo = errorMessage ?: "Fail to run the command $command"
+            LoggerService.addNormalLine("$errorInfo because exit code not equal 0")
+            throw throw TaskExecuteException(
+                errorType = ErrorType.USER,
+                errorCode = ErrorCode.USER_SCRIPT_COMMAND_INVAILD,
+                errorMsg = ignored.message ?: ""
+            )
+        }
+    }
+
+}

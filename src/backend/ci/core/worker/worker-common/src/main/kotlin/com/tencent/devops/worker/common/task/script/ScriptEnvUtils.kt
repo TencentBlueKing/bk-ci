@@ -237,6 +237,45 @@ object ScriptEnvUtils {
 
     fun getQualityGatewayEnvFile() = QUALITY_GATEWAY_FILE
 
+    /**
+     * 环境变量替换开启后，setEnv 把值编码成单行：前缀 `\u0001`，`%` / CR / LF 分别写成 `%25` / `%0D` / `%0A`。
+     * 没有该前缀的行保持旧逻辑，只去掉首尾空白。
+     */
+    fun decodeScriptEnvValue(raw: String): String {
+        if (!raw.startsWith(SCRIPT_ENV_MARK)) {
+            return raw.trim()
+        }
+        val encoded = raw.substring(SCRIPT_ENV_MARK.length)
+        val decoded = StringBuilder(encoded.length)
+        var index = 0
+        while (index < encoded.length) {
+            if (encoded[index] == '%' && index + 2 < encoded.length) {
+                when (encoded.substring(index + 1, index + 3).uppercase()) {
+                    "25" -> {
+                        decoded.append('%')
+                        index += 3
+                        continue
+                    }
+                    "0D" -> {
+                        decoded.append('\r')
+                        index += 3
+                        continue
+                    }
+                    "0A" -> {
+                        decoded.append('\n')
+                        index += 3
+                        continue
+                    }
+                }
+            }
+            decoded.append(encoded[index])
+            index++
+        }
+        return decoded.toString()
+    }
+
+    private const val SCRIPT_ENV_MARK = "\u0001"
+
     private fun cleanScriptEnv(workspace: File, file: String) {
         val scriptFile = File(workspace, file)
         if (scriptFile.exists()) {
@@ -262,7 +301,7 @@ object ScriptEnvUtils {
             // KEY-VALUE
             lines.filter { it.contains("=") }.map {
                 val split = it.split("=", ignoreCase = false, limit = 2)
-                split[0].trim() to split[1].trim()
+                split[0].trim() to decodeScriptEnvValue(split[1])
             }.filter {
                 // #3453 保存时再次校验key的合法性
                 varNameRegex.matches(it.first)

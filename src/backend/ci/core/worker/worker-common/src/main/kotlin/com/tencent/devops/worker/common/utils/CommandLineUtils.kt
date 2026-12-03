@@ -70,7 +70,8 @@ object CommandLineUtils {
         jobId: String? = null,
         stepId: String? = null,
         charsetType: String? = null,
-        taskId: String? = null
+        taskId: String? = null,
+        extraEnv: Map<String, String>? = null
     ): String {
 
         val result = StringBuilder()
@@ -125,7 +126,13 @@ object CommandLineUtils {
         }
         executor.streamHandler = PumpStreamHandler(outputStream, null)
         try {
-            val exitCode = executor.execute(cmdLine)
+            val exitCode = if (extraEnv == null) {
+                executor.execute(cmdLine)
+            } else {
+                val merged = System.getenv().toMutableMap()
+                merged.putAll(extraEnv)
+                executor.execute(cmdLine, merged)
+            }
             if (exitCode != 0) {
                 throw TaskExecuteException(
                     errorCode = ErrorCode.USER_TASK_OPERATE_FAIL,
