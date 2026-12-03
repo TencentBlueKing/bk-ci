@@ -1,4 +1,4 @@
-﻿package com.tencent.devops.environment.pojo.thirdpartyagent.create
+package com.tencent.devops.environment.pojo.thirdpartyagent.create
 
 import com.tencent.devops.environment.pojo.enums.CreateEnvType
 

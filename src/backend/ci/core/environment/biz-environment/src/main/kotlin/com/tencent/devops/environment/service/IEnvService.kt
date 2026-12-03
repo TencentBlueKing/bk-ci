@@ -36,6 +36,7 @@ import com.tencent.devops.environment.pojo.EnvWithNodeCount
 import com.tencent.devops.environment.pojo.EnvWithPermission
 import com.tencent.devops.environment.pojo.EnvironmentId
 import com.tencent.devops.environment.pojo.NodeBaseInfo
+import com.tencent.devops.environment.pojo.enums.CreateEnvType
 import com.tencent.devops.environment.pojo.enums.EnvType
 import com.tencent.devops.environment.pojo.enums.NodeStatus
 import com.tencent.devops.environment.pojo.envOperate.EnvOperateOrigin
@@ -57,7 +58,8 @@ interface IEnvService {
         envName: String? = null,
         envType: EnvType? = null,
         nodeHashId: String? = null,
-        createMode: Boolean? = null
+        createMode: Boolean? = null,
+        nodeSource: CreateEnvType? = null
     ): List<EnvWithPermission>
 
     fun listUsableServerEnvs(userId: String, projectId: String): List<EnvWithPermission>

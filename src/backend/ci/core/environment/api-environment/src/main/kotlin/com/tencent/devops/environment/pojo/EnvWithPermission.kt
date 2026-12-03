@@ -101,6 +101,7 @@ data class EnvWithPermission(
         canEdit = true,
         canDelete = false,
         canUse = true,
-        projectName = null
+        projectName = null,
+        nodeSource = null
     )
 }
