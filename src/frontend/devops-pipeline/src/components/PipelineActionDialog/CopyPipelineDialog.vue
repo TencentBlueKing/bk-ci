@@ -39,8 +39,11 @@
                             <div
                                 v-for="mode in copyModes"
                                 :key="mode.value"
-                                :class="['copy-mode-card', { active: copyAsDraft === mode.value }]"
-                                @click="copyAsDraft = mode.value"
+                                :class="['copy-mode-card', {
+                                    active: copyAsDraft === mode.value,
+                                    disabled: mode.disabled
+                                }]"
+                                @click="selectCopyMode(mode)"
                             >
                                 <div class="copy-mode-card-title">
                                     <span class="copy-mode-radio"></span>
@@ -106,6 +109,7 @@
 <script>
     import piplineActionMixin from '@/mixins/pipeline-action-mixin'
     import PipelineGroupSelector from './PipelineGroupSelector'
+    import { VERSION_STATUS_ENUM } from '@/utils/pipelineConst'
     import { mapActions, mapState } from 'vuex'
 
     export default {
@@ -143,10 +147,18 @@
             isResult () {
                 return this.result !== null
             },
+            isSourceDraft () {
+                return this.pipeline?.latestVersionStatus === VERSION_STATUS_ENUM.COMMITTING
+            },
             copyModes () {
                 return [
                     { value: true, label: 'copyAsDraftMode', desc: 'copyAsDraftDesc' },
-                    { value: false, label: 'copyReleaseMode', desc: 'copyReleaseDesc' }
+                    {
+                        value: false,
+                        label: 'copyReleaseMode',
+                        desc: 'copyReleaseDesc',
+                        disabled: this.isSourceDraft
+                    }
                 ]
             },
             formModel () {
@@ -195,6 +207,9 @@
                     this.resetCopyMode()
                 }
             },
+            isSourceDraft (isDraft) {
+                if (isDraft) this.copyAsDraft = true
+            },
             'pipeline.pipelineId': function () {
                 if (this.isCopyDialogShow) {
                     this.model.name = this.initName()
@@ -214,6 +229,10 @@
             resetCopyMode () {
                 this.copyAsDraft = true
                 this.result = null
+            },
+            selectCopyMode (mode) {
+                if (mode.disabled) return
+                this.copyAsDraft = mode.value
             },
             async submit () {
                 this.isSubmiting = true
@@ -321,6 +340,19 @@
                         border-radius: 50%;
                         background: $primaryColor;
                     }
+                }
+            }
+            &.disabled {
+                cursor: not-allowed;
+                background: #fafbfd;
+                border-color: $borderColor;
+                .copy-mode-card-title,
+                .copy-mode-desc {
+                    color: $fontLighterColor;
+                }
+                .copy-mode-radio {
+                    border-color: $borderLightColor;
+                    background: #fafbfd;
                 }
             }
             .copy-mode-card-title {
