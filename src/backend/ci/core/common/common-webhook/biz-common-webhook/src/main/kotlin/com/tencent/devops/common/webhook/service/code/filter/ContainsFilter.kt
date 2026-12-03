@@ -43,13 +43,19 @@ class ContainsFilter(
 
     companion object {
         private val logger = LoggerFactory.getLogger(ContainsFilter::class.java)
+        // 调用方未配置任何动作时传入的占位值
+        private const val EMPTY_ACTION = "empty-action"
     }
 
     override fun doFilter(response: WebhookFilterResponse): Boolean {
         logger.info("$pipelineId|triggerOn:$triggerOn|included:$included|$filterName filter")
         val filterResult = included.isEmpty() || included.contains(triggerOn)
         if (!filterResult && failedReason.isNotBlank()) {
-            response.failedReason = failedReason
+            response.failed(
+                failedReason,
+                triggerOn,
+                WebhookFilterResponse.joinParam(included.filter { it != EMPTY_ACTION })
+            )
         }
         return filterResult
     }

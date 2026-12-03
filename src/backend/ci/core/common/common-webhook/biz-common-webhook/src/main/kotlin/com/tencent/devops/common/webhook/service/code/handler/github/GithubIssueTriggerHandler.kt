@@ -66,6 +66,7 @@ import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
 import com.tencent.devops.common.webhook.service.code.handler.CodeWebhookTriggerHandler
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
 import com.tencent.devops.common.webhook.util.WebhookUtils
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.repository.pojo.Repository
 
 @CodeWebhookHandler
@@ -150,7 +151,7 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
                 triggerOn = event.convertAction(),
                 included = WebhookUtils.convert(includeIssueAction),
                 failedReason = I18Variable(
-                    code = WebhookI18nConstants.ISSUES_ACTION_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_ISSUE_ACTION_NOT_MATCH_V2,
                     params = listOf()
                 ).toJsonStr()
             )
@@ -160,7 +161,7 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
                 includedUsers = emptyList(),
                 excludedUsers = WebhookUtils.convert(excludeUsers),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_IGNORED_V2,
                     params = listOf(event.sender.login)
                 ).toJsonStr(),
                 filterName = "issueActor"
@@ -197,11 +198,11 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
                     includedUsers = WebhookUtils.convert(includeAssignees),
                     excludedUsers = WebhookUtils.convert(excludeAssignees),
                     includedFailedReason = I18Variable(
-                        code = WebhookI18nConstants.OWNER_NOT_MATCH,
+                        code = TriggerMessageCode.BK_REPO_TRIGGER_OWNER_NOT_MATCH_V2,
                         params = listOf(event.assignee!!.login)
                     ).toJsonStr(),
                     excludedFailedReason = I18Variable(
-                        code = WebhookI18nConstants.OWNER_IGNORED,
+                        code = TriggerMessageCode.BK_REPO_TRIGGER_OWNER_IGNORED_V2,
                         params = listOf(event.assignee!!.login)
                     ).toJsonStr(),
                     filterName = "issueAssignee"

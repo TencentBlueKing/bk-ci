@@ -64,6 +64,7 @@ import com.tencent.devops.common.webhook.service.code.filter.UserFilter
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
 import com.tencent.devops.common.webhook.service.code.handler.CodeWebhookTriggerHandler
 import com.tencent.devops.common.webhook.util.WebhookUtils
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.scm.utils.code.git.GitUtils
 
@@ -222,11 +223,11 @@ class TGitTagPushTriggerHandler constructor(
                 includedBranches = WebhookUtils.convert(tagName),
                 excludedBranches = WebhookUtils.convert(excludeTagName),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.TAG_NAME_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_TAG_NAME_NOT_MATCH_V2,
                     params = listOf(eventTag)
                 ).toJsonStr(),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.TAG_NAME_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_TAG_NAME_IGNORED_V2,
                     params = listOf(eventTag)
                 ).toJsonStr()
             )
@@ -238,7 +239,7 @@ class TGitTagPushTriggerHandler constructor(
                 triggerOn = getAction(event) ?: TGitPushOperationKind.CREAT.value,
                 filterName = "tagActionFilter",
                 failedReason = I18Variable(
-                    code = WebhookI18nConstants.TAG_ACTION_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_TAG_ACTION_NOT_MATCH_V2,
                     params = listOf(getAction(event) ?: "")
                 ).toJsonStr()
             )
@@ -249,11 +250,11 @@ class TGitTagPushTriggerHandler constructor(
                 includedUsers = WebhookUtils.convert(includeUsers),
                 excludedUsers = WebhookUtils.convert(excludeUsers),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_NOT_MATCH_V2,
                     params = listOf(userId)
                 ).toJsonStr(),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_IGNORED_V2,
                     params = listOf(userId)
                 ).toJsonStr()
             )
@@ -264,7 +265,7 @@ class TGitTagPushTriggerHandler constructor(
                 includedBranches = WebhookUtils.convert(fromBranches),
                 excludedBranches = emptyList(),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.TAG_SOURCE_BRANCH_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_TAG_SOURCE_BRANCH_NOT_MATCH_V2,
                     params = listOf(fromBranch)
                 ).toJsonStr(),
                 excludedFailedReason = ""

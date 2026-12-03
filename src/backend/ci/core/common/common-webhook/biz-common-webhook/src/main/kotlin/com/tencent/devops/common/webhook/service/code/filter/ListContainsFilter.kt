@@ -73,7 +73,7 @@ class ListContainsFilter(
                 logger.warn(
                     "$pipelineId|the excluded pattern match the trigger items $excludeItem"
                 )
-                response.failedReason = excludedFailedReason(excludeItem)
+                response.failed(excludedFailedReason(excludeItem), excludeItem, excludePattern)
                 return false
             }
         }
@@ -99,7 +99,11 @@ class ListContainsFilter(
         }
         val branchIncluded = included.isEmpty()
         if (!branchIncluded) {
-            response.failedReason = includeFailedReason("")
+            response.failed(
+                includeFailedReason(""),
+                WebhookFilterResponse.joinParam(triggerOn),
+                WebhookFilterResponse.joinParam(included)
+            )
         }
         return branchIncluded
     }

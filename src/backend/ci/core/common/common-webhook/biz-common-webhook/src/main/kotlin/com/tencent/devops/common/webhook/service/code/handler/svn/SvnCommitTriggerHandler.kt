@@ -44,6 +44,7 @@ import com.tencent.devops.common.webhook.service.code.filter.UserFilter
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
 import com.tencent.devops.common.webhook.service.code.handler.CodeWebhookTriggerHandler
 import com.tencent.devops.common.webhook.util.WebhookUtils
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.scm.utils.code.svn.SvnUtils
 import org.slf4j.LoggerFactory
@@ -128,11 +129,11 @@ class SvnCommitTriggerHandler : CodeWebhookTriggerHandler<SvnCommitEvent> {
                 includedUsers = WebhookUtils.convert(includeUsers),
                 excludedUsers = WebhookUtils.convert(excludeUsers),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_NOT_MATCH_V2,
                     params = listOf(userId)
                 ).toJsonStr(),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_IGNORED_V2,
                     params = listOf(userId)
                 ).toJsonStr()
             )
@@ -150,11 +151,11 @@ class SvnCommitTriggerHandler : CodeWebhookTriggerHandler<SvnCommitEvent> {
                     },
                     includedPaths = WebhookUtils.getSvnIncludePaths(webHookParams, projectRelativePath),
                     includedFailedReason = I18Variable(
-                        code = WebhookI18nConstants.PATH_NOT_MATCH,
+                        code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_NOT_MATCH_V2,
                         params = listOf()
                     ).toJsonStr(),
                     excludedFailedReason = I18Variable(
-                        code = WebhookI18nConstants.PATH_IGNORED,
+                        code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_IGNORED_V2,
                         params = listOf()
                     ).toJsonStr()
                 )
