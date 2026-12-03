@@ -205,7 +205,16 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
         ActionAuditContext.current()
             .setInstanceName(agentRecord.nodeId.toString())
             .setInstanceId(agentRecord.nodeId.toString())
-        return getThirdPartyAgentDetail(agentRecord, userId)
+        val detail = getThirdPartyAgentDetail(agentRecord, userId) ?: return null
+        val envIds = envDao.fetchEnvMembershipsByNode(
+            dslContext = dslContext,
+            projectId = agentRecord.projectId,
+            nodeId = nodeId,
+            nodeType = detail.nodeType ?: NodeType.UNKNOWN,
+            os = agentRecord.os,
+            nodeSource = AgentProps.getSourceFromRecord(agentRecord.agentProps)
+        )
+        return detail.copy(envIds = envIds.map { HashUtil.encodeLongId(it) })
     }
 
     fun getAgentDetailSimple(
@@ -1486,7 +1495,12 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
                 agentChanged = true
             }
             if (agentChanged) {
-                thirdPartyAgentDao.saveAgent(dslContext = context, agentRecode = agentRecord)
+                // 仅创作 Agent 需要防止心跳覆盖运维更新的来源，普通 Agent 保留原更新方式。
+                thirdPartyAgentDao.saveAgent(
+                    dslContext = context,
+                    agentRecode = agentRecord,
+                    preserveSource = agentRecord.agentType == AgentType.CREATE.name
+                )
             }
 
             if (nodeRecord.nodeStatus != NodeStatus.NORMAL.name) {
