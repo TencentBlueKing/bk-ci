@@ -203,12 +203,14 @@ open class MarketAtomTask : ITask() {
         // 将Job传入的流水线变量先进行凭据替换
         // 插件接收的流水线参数 = Job级别参数 + Task调度时参数 + 本插件上下文 + 编译机环境参数
         val acrossInfo by lazy { TemplateAcrossInfoUtil.getAcrossInfo(buildVariables.variables, buildTask.taskId) }
-        var variables = buildVariables.variables.plus(buildTask.buildVariable ?: emptyMap()).map {
-            it.key to it.value.parseCredentialValue(
-                context = buildTask.buildVariable,
-                acrossProjectId = acrossInfo?.targetProjectId
-            )
-        }.toMap()
+        val mergedVariables = buildVariables.variables.plus(buildTask.buildVariable ?: emptyMap())
+        val dialect = PipelineDialectUtil.getPipelineDialect(mergedVariables[PIPELINE_DIALECT])
+        var variables = CredentialUtils.parseCredentialVariables(
+            variables = mergedVariables,
+            context = buildTask.buildVariable,
+            acrossProjectId = acrossInfo?.targetProjectId,
+            dialect = dialect
+        )
 
         // 解析输入输出字段模板
         val props = JsonUtil.toMutableMap(atomData.props!!)
@@ -236,7 +238,6 @@ open class MarketAtomTask : ITask() {
             )
         )
 
-        val dialect = PipelineDialectUtil.getPipelineDialect(variables[PIPELINE_DIALECT])
         // 解析并打印插件执行传入的所有参数
         val inputParams = map["input"]?.let { input ->
             parseInputParams(
