@@ -6,6 +6,8 @@
  * 再按 id 拉取环境详情补齐名称/类型。
  */
 
+const CACHE_TTL = 5 * 60 * 1000
+const CACHE_MAX_SIZE = 200
 const cache = new Map()
 
 function buildEnvUrl (projectId, resType, env) {
@@ -100,13 +102,19 @@ export async function fetchNodeRelations ({
 
     const resolvedEnvIds = Array.isArray(envIds) ? envIds : []
     const resolvedResType = resType || (isCreateResType ? 'creative-stream' : 'pipeline')
-    const cacheKey = `${projectId}:${nodeHashId || 'noid'}:${isCreateResType ? 'create' : 'pipeline'}:${resolvedEnvIds.join(',')}`
+    const cacheKey = `${projectId}:${nodeHashId || 'noid'}:${isCreateResType ? 'create' : 'pipeline'}:${resolvedEnvIds.join(',')}:${agentId || 'noid'}:${resolvedResType}`
     if (!force && cache.has(cacheKey)) {
-        return cache.get(cacheKey)
+        const cached = cache.get(cacheKey)
+        if (cached && cached.expire > Date.now()) {
+            return cached.data
+        }
+        cache.delete(cacheKey)
     }
 
     let environments = []
     let references = []
+    // 请求失败时不缓存，避免临时错误在 TTL 内持续返回空数据
+    let hasError = false
 
     try {
         environments = await resolveEnvironmentsByIds({
@@ -118,6 +126,7 @@ export async function fetchNodeRelations ({
     } catch (e) {
         console.error('fetchNodeRelations environments failed', e)
         environments = []
+        hasError = true
     }
 
     if (isCreateResType) {
@@ -139,11 +148,18 @@ export async function fetchNodeRelations ({
         } catch (e) {
             console.error('fetchNodeRelations pipelines failed', e)
             references = []
+            hasError = true
         }
     }
 
     const result = { environments, references }
-    cache.set(cacheKey, result)
+    if (!hasError) {
+        // 仅覆盖已有 key 时不淘汰；新增 key 且缓存已满时淘汰最早写入的条目
+        if (!cache.has(cacheKey) && cache.size >= CACHE_MAX_SIZE) {
+            cache.delete(cache.keys().next().value)
+        }
+        cache.set(cacheKey, { data: result, expire: Date.now() + CACHE_TTL })
+    }
     return result
 }
 
