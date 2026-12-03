@@ -22,7 +22,6 @@
             :data="searchData"
             :key="isGiven"
             unique-select
-            max-height="32"
             class="search-select"
             :placeholder="filterTips"
             value-behavior="need-key"
@@ -188,6 +187,7 @@
     current: 1,
   });
   const isGiven = ref(true); // true: 我移交的  false: 移交给我的
+  const isInitializing = ref(true);
   const searchValue = ref([]);
   const selectList = ref([]);
   const isSelectAll = ref(false);  // 选择全量数据
@@ -423,7 +423,12 @@
   });
 
   watch(() => isGiven.value, () => {
-    searchValue.value = []
+    if (isInitializing.value) return;
+    if (searchValue.value.length) {
+      searchValue.value = []
+    } else {
+      init()
+    }
   })
   watch(() => searchValue.value, (val) => {
     init()
@@ -715,6 +720,7 @@
         showHandoverDetail.value = true;
       }
     }
+    isInitializing.value = false;
   })
 </script>
 
@@ -755,6 +761,7 @@
     }
     .search-select {
       width: 520px;
+      background-color: #fff;
     }
     .handover-table {
       height: calc(100% - 52px);
