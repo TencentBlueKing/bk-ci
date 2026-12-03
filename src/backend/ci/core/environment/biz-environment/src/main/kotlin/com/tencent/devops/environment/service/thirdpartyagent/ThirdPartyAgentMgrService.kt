@@ -1520,7 +1520,8 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
                 props = oldProps?.userProps ?: mapOf(),
                 dockerParallelTaskCount = agentRecord.dockerParallelTaskCount ?: 0,
                 language = commonConfig.devopsDefaultLocaleLanguage,
-                createMod = nodeRecord.nodeType == NodeType.CREATE.name
+                createMod = nodeRecord.nodeType == NodeType.CREATE.name,
+                collectorManifestUrl = slaveGatewayService.getCollectorManifestUrl(agentRecord.gateway)
             )
         }
         thirdPartyAgentHeartbeatUtils.saveNewHeartbeat(agentRecord.projectId, agentId, newHeartbeatInfo)

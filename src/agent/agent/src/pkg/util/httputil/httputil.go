@@ -68,17 +68,17 @@ type HttpResult struct {
 	IgnoreDupLog bool
 }
 
-var client = newClientWithProxy()
+var client = NewClientWithProxy()
 
 // newClient 替换客户端，重置连接池
 func newClient() {
-	client = newClientWithProxy()
+	client = NewClientWithProxy()
 }
 
-// newClientWithProxy 创建带代理感知的 HTTP 客户端。
+// NewClientWithProxy 创建带代理感知的 HTTP 客户端。
 // Transport.Proxy 使用闭包函数，每次请求时实时从 envs.FetchEnv 读取
 // HTTP_PROXY / HTTPS_PROXY，支持后台下发环境变量动态切换代理。
-func newClientWithProxy() *http.Client {
+func NewClientWithProxy() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = proxyFromAgentEnv
 	return &http.Client{Transport: transport}
@@ -89,9 +89,10 @@ func newClientWithProxy() *http.Client {
 // 最后再 fallback 到标准库 http.ProxyFromEnvironment。
 // 同时支持 NO_PROXY 排除规则。
 func proxyFromAgentEnv(req *http.Request) (*url.URL, error) {
-	httpProxy := fetchProxyEnv("HTTP_PROXY")
-	httpsProxy := fetchProxyEnv("HTTPS_PROXY")
-	noProxy := fetchProxyEnv("NO_PROXY")
+	persisted := config.GAgentConfig.GetPersistedProxyEnvs()
+	httpProxy := fetchProxyEnv(config.KeyHTTPProxy, persisted)
+	httpsProxy := fetchProxyEnv(config.KeyHTTPSProxy, persisted)
+	noProxy := fetchProxyEnv(config.KeyNOProxy, persisted)
 
 	if httpProxy == "" && httpsProxy == "" {
 		return http.ProxyFromEnvironment(req)
@@ -115,32 +116,28 @@ func proxyFromAgentEnv(req *http.Request) (*url.URL, error) {
 	return proxyURL, nil
 }
 
+// ProxyEnvs returns the effective HTTP_PROXY/HTTPS_PROXY/NO_PROXY using the same
+// precedence as Agent requests (heartbeat envs first, then persisted config).
+func ProxyEnvs() map[string]string {
+	persisted := config.GAgentConfig.GetPersistedProxyEnvs()
+	result := make(map[string]string)
+	for _, key := range []string{config.KeyHTTPProxy, config.KeyHTTPSProxy, config.KeyNOProxy} {
+		if v := fetchProxyEnv(key, persisted); v != "" {
+			result[key] = v
+		}
+	}
+	return result
+}
+
 // fetchProxyEnv 读取代理相关配置：优先查环境变量，其次回退到 .agent.properties 中持久化的代理配置。
-func fetchProxyEnv(key string) string {
+func fetchProxyEnv(key string, persisted map[string]string) string {
 	if v, ok := envs.FetchEnv(key); ok && v != "" {
 		return v
 	}
 	if v, ok := envs.FetchEnv(strings.ToLower(key)); ok && v != "" {
 		return v
 	}
-	return fetchProxyFromConfig(key)
-}
-
-func fetchProxyFromConfig(key string) string {
-	if config.GAgentConfig == nil {
-		return ""
-	}
-
-	switch key {
-	case config.KeyHTTPProxy:
-		return strings.TrimSpace(config.GAgentConfig.HTTPProxy)
-	case config.KeyHTTPSProxy:
-		return strings.TrimSpace(config.GAgentConfig.HTTPSProxy)
-	case config.KeyNOProxy:
-		return strings.TrimSpace(config.GAgentConfig.NOProxy)
-	default:
-		return ""
-	}
+	return strings.TrimSpace(persisted[key])
 }
 
 func NewHttpClient() *HttpClient {
@@ -210,7 +207,9 @@ func (r *HttpClient) Body(body interface{}, ignoreDupLog bool) *HttpClient {
 	r.body = bytes.NewReader(data)
 
 	if ignoreDupLog {
-		logs.Info(fmt.Sprintf("%s|body repeat as before skip", r.url))
+		// 请求体相同只能说明本次上报内容未变，此时请求尚未发送，不能用作成功心跳。
+		// 重复提示仅保留 DEBUG，正常通信状态由 ask 层在实际成功后汇总。
+		logs.Debugf("%s|body repeat as before skip", r.url)
 	} else {
 		logs.Info(fmt.Sprintf("%s|request body: %s", r.url, string(data)))
 	}
@@ -252,7 +251,14 @@ func (r *HttpClient) Execute(ignoreDupLogResp *IgnoreDupLogResp) *HttpResult {
 	resp, err := r.client.Do(req)
 	if err != nil {
 		if os.IsTimeout(err) || errors.Is(err, context.DeadlineExceeded) {
-			logs.Warn("http request time out, replace client")
+			if ignoreDupLogResp == nil {
+				logs.Warn("http request time out, replace client")
+			} else {
+				// 启用响应去重的轮询调用方负责限频报告失败与恢复。
+				// 此处仅保留 DEBUG，避免底层超时提示绕过上层限频；
+				// 后续替换客户端和累计超时退出次数的逻辑仍照常执行。
+				logs.Debug("http request time out, replace client")
+			}
 			newClient()
 			checkTimeOutExit(err)
 		}
@@ -271,8 +277,10 @@ func (r *HttpClient) Execute(ignoreDupLogResp *IgnoreDupLogResp) *HttpResult {
 	result.Body = body
 	result.Status = resp.StatusCode
 	if ignoreDupLogResp != nil && resp.StatusCode == ignoreDupLogResp.Status && string(body) == ignoreDupLogResp.Resp {
+		// 状态码和响应体同时相同才标记重复，但重复不等于成功：
+		// 错误响应也可能连续相同，业务校验和失败汇总仍由调用方执行。
 		result.IgnoreDupLog = true
-		logs.Info(fmt.Sprintf("%s|resp repeat as before skip", r.url))
+		logs.Debugf("%s|resp repeat as before skip", r.url)
 	} else {
 		logs.Info(fmt.Sprintf("%s|http status: %s, http respBody: %s", r.url, resp.Status, string(body)))
 	}

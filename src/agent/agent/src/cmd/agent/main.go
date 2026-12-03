@@ -30,9 +30,11 @@ package main
 import (
 	"math/rand"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/agent"
@@ -99,6 +101,9 @@ func main() {
 		logEnv()
 	}
 
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	go func() { <-stop; systemutil.ExitProcess(0) }()
 	agent.Run(isDebug)
 }
 

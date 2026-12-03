@@ -36,19 +36,19 @@ func platformUnzip(src, dest string) error {
 	// 与 PowerShell -Command 字符串拼接不同，这里不存在注入风险。
 	unzipExe := findUnzipExe(dest)
 	if _, err := os.Stat(unzipExe); err != nil {
-		return fmt.Errorf(msgf(
+		return cliErrorf(
 			"native unzip failed and unzip.exe not found near %s or current executable",
 			"原生解压失败且 %s 或当前可执行文件目录下未找到 unzip.exe",
-			dest))
+			dest)
 	}
 
 	cmd := exec.Command(unzipExe, "-o", src, "-d", dest)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf(msgf(
+		return cliErrorf(
 			"unzip.exe also failed: %v",
-			"unzip.exe 也失败了: %v", err))
+			"unzip.exe 也失败了: %v", err)
 	}
 	return nil
 }
@@ -115,8 +115,8 @@ func handleInstall(workDir string, args []string) error {
 		if autoLogon {
 			remaining := fs.Args()
 			if len(remaining) < 2 {
-				return fmt.Errorf(msg("--auto-logon requires USER and PASSWORD, e.g.: install session --auto-logon admin P@ssw0rd",
-					"--auto-logon 需要跟用户名和密码, 例如: install session --auto-logon admin P@ssw0rd"))
+				return cliErrorf("--auto-logon requires USER and PASSWORD, e.g.: install session --auto-logon admin P@ssw0rd",
+					"--auto-logon 需要跟用户名和密码, 例如: install session --auto-logon admin P@ssw0rd")
 			}
 			user, pass = remaining[0], remaining[1]
 		}
@@ -127,8 +127,8 @@ func handleInstall(workDir string, args []string) error {
 			"[已废弃] 计划任务模式已废弃, 建议使用 'install session' 获取桌面访问能力。"))
 		return installTask(workDir)
 	default:
-		return fmt.Errorf(msgf("unknown install mode: %s (valid: service, session, task)",
-			"未知安装模式: %s (可选: service, session, task)", mode))
+		return cliErrorf("unknown install mode: %s (valid: service, session, task)",
+			"未知安装模式: %s (可选: service, session, task)", mode)
 	}
 }
 
@@ -208,7 +208,7 @@ func installService(workDir string) error {
 
 	daemonPath := filepath.Join(workDir, daemonBinary())
 	if _, err := os.Stat(daemonPath); os.IsNotExist(err) {
-		return fmt.Errorf(msgf("daemon binary not found: %s", "守护进程二进制未找到: %s", daemonPath))
+		return cliErrorf("daemon binary not found: %s", "守护进程二进制未找到: %s", daemonPath)
 	}
 
 	binPath := fmt.Sprintf(`"%s"`, daemonPath)
@@ -262,13 +262,13 @@ func installTask(workDir string) error {
 
 	daemonPath := filepath.Join(workDir, daemonBinary())
 	if _, err := os.Stat(daemonPath); os.IsNotExist(err) {
-		return fmt.Errorf(msgf("daemon binary not found: %s", "守护进程二进制未找到: %s", daemonPath))
+		return cliErrorf("daemon binary not found: %s", "守护进程二进制未找到: %s", daemonPath)
 	}
 
 	vbsPath := filepath.Join(workDir, "devopsctl.vbs")
 	vbsContent := fmt.Sprintf("Set ws = CreateObject(\"Wscript.Shell\")\nws.run \"\"\"%s\"\"\",0", daemonPath)
 	if err := os.WriteFile(vbsPath, []byte(vbsContent), 0644); err != nil {
-		return fmt.Errorf(msgf("write devopsctl.vbs failed: %v", "写入 devopsctl.vbs 失败: %v", err))
+		return cliErrorf("write devopsctl.vbs failed: %v", "写入 devopsctl.vbs 失败: %v", err)
 	}
 	printStep(msgf("Created %s", "已创建 %s", vbsPath))
 

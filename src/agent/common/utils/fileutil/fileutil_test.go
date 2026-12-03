@@ -133,33 +133,17 @@ func TestGetPid(t *testing.T) {
 }
 
 func TestWriteString(t *testing.T) {
-	type args struct {
-		file string
-		str  string
+	path := filepath.Join(t.TempDir(), "writeFile")
+	for _, value := range []string{"original", "new"} {
+		if err := WriteString(path, value); err != nil {
+			t.Fatal(err)
+		}
 	}
-	tests := []struct {
-		name    string
-		args    args
-		wantErr bool
-	}{
-		{
-			name: "测试写入文件内容",
-			args: args{
-				file: "testdata/writeFile_temp",
-			},
-			wantErr: false,
-		},
+	if data, err := os.ReadFile(path); err != nil || string(data) != "new" {
+		t.Fatalf("file content %q, err=%v", data, err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if err := WriteString(tt.args.file, tt.args.str); (err != nil) != tt.wantErr {
-				t.Errorf("WriteString() error = %v, wantErr %v", err, tt.wantErr)
-			}
-		})
-	}
-	// 删除文件测试
-	if err := TryRemoveFile("testdata/writeFile_temp"); err != nil {
-		t.Errorf("TryRemoveFile() error = %v, wantErr %v", err, false)
+	if err := TryRemoveFile(path); err != nil {
+		t.Fatal(err)
 	}
 }
 

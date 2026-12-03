@@ -27,6 +27,8 @@
 
 package com.tencent.devops.environment.service.slave
 
+import com.github.benmanes.caffeine.cache.Caffeine
+import com.github.benmanes.caffeine.cache.LoadingCache
 import com.tencent.devops.common.api.pojo.Zone
 import com.tencent.devops.common.service.config.CommonConfig
 import com.tencent.devops.common.web.utils.I18nUtil
@@ -49,16 +51,14 @@ class SlaveGatewayService @Autowired constructor(
     private val agentUrlService: AgentUrlService
 ) {
 
-    private val cache = ArrayList<SlaveGateway>()
-    private var lastUpdate: Long = 0
+    // 单 key 缓存整张网关表：读到的始终是不可变快照；过期后后台异步刷新，刷新期间继续返回旧值。
+    private val cache: LoadingCache<String, List<SlaveGateway>> = Caffeine.newBuilder()
+        .maximumSize(1)
+        .refreshAfterWrite(1, TimeUnit.MINUTES)
+        .build { loadGateways() }
 
     fun getShowName(gateway: String): String {
-        val gatewayList = if (cache.isEmpty()) {
-            getGateway()
-        } else {
-            cache
-        }
-        gatewayList.forEach {
+        getGateway().forEach {
             if (it.gateway == gateway) {
                 return it.showName
             }
@@ -67,15 +67,22 @@ class SlaveGatewayService @Autowired constructor(
     }
 
     fun getZoneName(gateway: String): String {
-        val gatewayList = if (cache.isEmpty()) {
-            getGateway()
-        } else {
-            cache
-        }
+        return findByGateway(gateway)?.zoneName
+            ?: Zone.SHENZHEN.getI18n(I18nUtil.getLanguage(I18nUtil.getRequestUserId()))
+    }
+
+    /** 随心跳原样下发网关缓存中的清单地址。已安装的采集器在 Agent 下次启动时检查更新，缺失时可用该地址首次补装。 */
+    fun getCollectorManifestUrl(gateway: String?): String? {
+        if (gateway.isNullOrBlank()) return null
+        return findByGateway(gateway)?.collectorManifestUrl
+    }
+
+    private fun findByGateway(gateway: String): SlaveGateway? {
+        val gatewayList = getGateway()
         // 先完整匹配
         gatewayList.forEach {
             if (it.gateway.trim() == gateway.trim()) {
-                return it.zoneName
+                return it
             }
         }
         // 再去掉头匹配，因为最后都会修正到默认头，所以这里理论上没有完整匹配，去掉头匹配也是等价的
@@ -83,10 +90,10 @@ class SlaveGatewayService @Autowired constructor(
             if (it.gateway.trim().removePrefix("http://").removePrefix("https://") ==
                 gateway.trim().removePrefix("http://").removePrefix("https://")
             ) {
-                return it.zoneName
+                return it
             }
         }
-        return Zone.SHENZHEN.getI18n(I18nUtil.getLanguage(I18nUtil.getRequestUserId()))
+        return null
     }
 
     fun getFileGateway(zoneName: String?): String? {
@@ -130,75 +137,39 @@ class SlaveGatewayService @Autowired constructor(
         )
     }
 
-    fun getGateway(): List<SlaveGateway> {
-        if (need2Refresh()) {
-            synchronized(this) {
-                if (need2Refresh()) {
-                    try {
-                        logger.debug("Refresh the gateway")
-                        cache.clear()
-                        val records = slaveGatewayDao.list(dslContext)
-                        if (records.isNotEmpty()) {
-                            records.forEach {
-                                cache.add(
-                                    SlaveGateway(
-                                        zoneName = it.name,
-                                        showName = it.showName,
-                                        gateway = it.gateway,
-                                        fileGateway = it.fileGateway,
-                                        visibility = it.visibility ?: false
-                                    )
-                                )
-                            }
-                        }
-                    } finally {
-                        lastUpdate = System.currentTimeMillis()
-                    }
-                    logger.debug("Get the gateway $cache")
-                }
-            }
-        }
-        return cache
-    }
+    fun getGateway(): List<SlaveGateway> = cache.get(CACHE_KEY)
 
     // 不走缓存的接口，给op接口使用
-    fun getGatewayNoCache(): List<SlaveGateway> {
-        val result = ArrayList<SlaveGateway>()
+    fun getGatewayNoCache(): List<SlaveGateway> = loadGateways()
 
-        val records = slaveGatewayDao.list(dslContext)
-        if (records.isNotEmpty()) {
-            records.forEach {
-                result.add(
-                    SlaveGateway(
-                        zoneName = it.name,
-                        showName = it.showName,
-                        gateway = it.gateway,
-                        fileGateway = it.fileGateway,
-                        visibility = it.visibility ?: false
-                    )
-                )
-            }
+    private fun loadGateways(): List<SlaveGateway> {
+        logger.debug("Refresh the gateway")
+        return slaveGatewayDao.list(dslContext).map {
+            SlaveGateway(
+                zoneName = it.name,
+                showName = it.showName,
+                gateway = it.gateway,
+                fileGateway = it.fileGateway,
+                visibility = it.visibility ?: false,
+                collectorManifestUrl = it.collectorManifestUrl
+            )
         }
-
-        return result
     }
 
     fun addGateway(gateway: SlaveGateway): Boolean {
-        return slaveGatewayDao.add(dslContext, gateway)
+        return slaveGatewayDao.add(dslContext, gateway).also { cache.invalidateAll() }
     }
 
     fun updateGateway(gateway: SlaveGateway): Boolean {
-        return slaveGatewayDao.update(dslContext, gateway)
+        return slaveGatewayDao.update(dslContext, gateway).also { cache.invalidateAll() }
     }
 
     fun deleteGateway(zoneName: String): Boolean {
-        return slaveGatewayDao.delete(dslContext, zoneName)
+        return slaveGatewayDao.delete(dslContext, zoneName).also { cache.invalidateAll() }
     }
-
-    private fun need2Refresh() =
-        System.currentTimeMillis() - lastUpdate >= TimeUnit.MINUTES.toMillis(1)
 
     companion object {
         private val logger = LoggerFactory.getLogger(SlaveGatewayService::class.java)
+        private const val CACHE_KEY = "all"
     }
 }

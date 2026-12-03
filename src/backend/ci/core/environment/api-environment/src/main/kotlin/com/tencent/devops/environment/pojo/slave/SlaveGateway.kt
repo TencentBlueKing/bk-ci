@@ -40,5 +40,7 @@ data class SlaveGateway(
     @get:Schema(title = "文件网关地址")
     val fileGateway: String?,
     @get:Schema(title = "可见性")
-    val visibility: Boolean
+    val visibility: Boolean,
+    @get:Schema(title = "采集器升级清单地址")
+    val collectorManifestUrl: String? = null
 )

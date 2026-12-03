@@ -10,8 +10,8 @@
 #   task build:windows            # 构建 Windows amd64
 #   task build:linux              # 构建 Linux amd64
 #   task build:linux:arm64        # 构建 Linux arm64
-#   task build:macos              # 构建 macOS amd64 (no CGO)
-#   task build:all                # 全平台构建
+#   task build:macos              # 构建 macOS amd64 (CGO，需在 macOS 上执行)
+#   task build:all                # Linux + Windows（macOS 需在 macOS 上执行 build:macos:all）
 #   task test                     # 运行单元测试
 #   task clean                    # 清理 bin 目录
 #   task fmt                      # 代码格式化
@@ -19,16 +19,16 @@
 #   task --list                   # 查看所有可用任务
 #
 # 注入变量 (PowerShell):
-#   $env:AGENT_VERSION="v1.0.0"; $env:GO="go1.19"; task build:linux
+#   $env:AGENT_VERSION="v1.0.0"; task build:linux
 #
 # 注入变量 (Bash):
-#   AGENT_VERSION=v1.0.0 GO=go1.19 task build:linux
+#   AGENT_VERSION=v1.0.0 task build:linux
 # =============================================================================
 
 version: "3"
 
 vars:
-  # 环境变量 GO 指定 go 命令 (如 go1.19)，未设置时用 "go"
+  # 环境变量 GO 指定 go 命令，未设置时用 "go"
   GO_CMD: '{{.GO | default "go"}}'
   AGENT_VERSION: '{{.AGENT_VERSION | default "v0.0.0-beta.0"}}'
   BUILD_OUT_TAG: '{{.BUILD_OUT_TAG | default "out"}}'
@@ -52,9 +52,6 @@ vars:
 
 env:
   GO111MODULE: "on"
-  # Go 1.19 的 go.mod 在高版本 Go 下会报 "updates to go.mod needed"，
-  # -mod=mod 允许自动调整，避免强制 go mod tidy
-  GOFLAGS: "-mod=mod"
 
 tasks:
   # ── 默认任务 ──────────────────────────────────────────────────────────
@@ -63,7 +60,7 @@ tasks:
     cmds:
       - task: build
 
-  # ── 内部: 构建三个二进制的模板 ─────────────────────────────────────────
+  # ── 内部: 构建 Agent、daemon 和 upgrader的模板 ─────────────────────────────────────────
   _build:
     internal: true
     requires:
@@ -195,49 +192,48 @@ tasks:
       - task: build:windows
       - task: build:windows:386
 
-  # ── macOS (no CGO, 方便交叉编译) ──────────────────────────────────────
+  # ── macOS (正式包在 macOS 上启用 CGO 构建) ─────────────────────
   build:macos:
-    desc: "构建 macOS amd64 (no CGO)"
-    deps: [_prepare, test, i18n]
-    cmds:
-      - task: _build
-        vars: { TARGET_OS: darwin, TARGET_ARCH: amd64, CGO: "0",
-                DAEMON_OUT: devopsDaemon_macos, AGENT_OUT: devopsAgent_macos, UPGRADER_OUT: upgrader_macos }
-
-  build:macos:arm64:
-    desc: "构建 macOS arm64 (no CGO)"
-    deps: [_prepare, test, i18n]
-    cmds:
-      - task: _build
-        vars: { TARGET_OS: darwin, TARGET_ARCH: arm64, CGO: "0",
-                DAEMON_OUT: devopsDaemon_macos_arm64, AGENT_OUT: devopsAgent_macos_arm64, UPGRADER_OUT: upgrader_macos_arm64 }
-
-  build:macos:cgo:
-    desc: "构建 macOS amd64 (CGO, 支持 cpu/diskio 指标采集)"
+    desc: "构建 macOS amd64 (CGO，需在 macOS 上执行)"
     deps: [_prepare, test, i18n]
     cmds:
       - task: _build
         vars: { TARGET_OS: darwin, TARGET_ARCH: amd64, CGO: "1",
                 DAEMON_OUT: devopsDaemon_macos, AGENT_OUT: devopsAgent_macos, UPGRADER_OUT: upgrader_macos }
 
-  build:macos:arm64:cgo:
-    desc: "构建 macOS arm64 (CGO, 支持 cpu/diskio 指标采集)"
+  build:macos:arm64:
+    desc: "构建 macOS arm64 (CGO，需在 macOS 上执行)"
     deps: [_prepare, test, i18n]
     cmds:
       - task: _build
         vars: { TARGET_OS: darwin, TARGET_ARCH: arm64, CGO: "1",
                 DAEMON_OUT: devopsDaemon_macos_arm64, AGENT_OUT: devopsAgent_macos_arm64, UPGRADER_OUT: upgrader_macos_arm64 }
 
+  build:macos:nocgo:
+    desc: "交叉编译 macOS amd64 (no CGO，仅用于开发)"
+    deps: [_prepare, test, i18n]
+    cmds:
+      - task: _build
+        vars: { TARGET_OS: darwin, TARGET_ARCH: amd64, CGO: "0",
+                DAEMON_OUT: devopsDaemon_macos, AGENT_OUT: devopsAgent_macos, UPGRADER_OUT: upgrader_macos }
+
+  build:macos:arm64:nocgo:
+    desc: "交叉编译 macOS arm64 (no CGO，仅用于开发)"
+    deps: [_prepare, test, i18n]
+    cmds:
+      - task: _build
+        vars: { TARGET_OS: darwin, TARGET_ARCH: arm64, CGO: "0",
+                DAEMON_OUT: devopsDaemon_macos_arm64, AGENT_OUT: devopsAgent_macos_arm64, UPGRADER_OUT: upgrader_macos_arm64 }
+
   build:macos:all:
-    desc: "构建全部 macOS 架构 (no CGO)"
+    desc: "构建全部 macOS 架构 (CGO，需在 macOS 上执行)"
     cmds:
       - task: build:macos
       - task: build:macos:arm64
 
   # ── 全平台 ────────────────────────────────────────────────────────────
   build:all:
-    desc: "构建全部平台 (Linux + Windows + macOS no-CGO)"
+    desc: "构建 Linux + Windows（macOS 需在 macOS 上执行 build:macos:all）"
     cmds:
       - task: build:linux:all
       - task: build:windows:all
-      - task: build:macos:all
