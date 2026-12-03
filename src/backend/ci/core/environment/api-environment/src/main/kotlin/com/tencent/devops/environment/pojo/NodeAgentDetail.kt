@@ -5,5 +5,6 @@ data class NodeAgentDetail(
     val displayName: String,
     val ip: String,
     val workspaceName: String,
-    val nodeId: Long
+    val nodeId: Long,
+    val os: String? = null
 )

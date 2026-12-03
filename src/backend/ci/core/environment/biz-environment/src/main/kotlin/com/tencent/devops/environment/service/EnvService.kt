@@ -970,45 +970,7 @@ class EnvService @Autowired constructor(
         } else {
             emptyList()
         }
-        // 先校验环境是否存在
-        val existEnvIds = envDao.list(
-            dslContext = dslContext,
-            projectId = projectId,
-            envName = null,
-            envTypeList = null,
-            noEnvTypeList = null,
-            envIds = envIds.filter { !AllCreateNodeEnv.hasId(it) }
-        ).map { it.envId }
-        val notExistEnvs = envIds.filterNot { existEnvIds.contains(it) }.toMutableList()
-        notExistEnvs.removeAll(AllCreateNodeEnv.idList())
-        if (notExistEnvs.isNotEmpty()) {
-            throw ErrorCodeException(
-                errorCode = ERROR_ENV_NOT_EXISTS,
-                params = arrayOf(notExistEnvs.joinToString(","))
-            )
-        }
-        val canViewEnvIdList = environmentPermissionService.listEnvByViewPermission(userId, projectId)
-        val invalidEnvIds = envIds.filterNot { canViewEnvIdList.contains(it) }.toMutableList()
-        // 去掉内置环境
-        invalidEnvIds.removeAll(AllCreateNodeEnv.idList())
-        if (invalidEnvIds.isNotEmpty()) {
-            throw ErrorCodeException(
-                errorCode = ERROR_ENV_NO_VIEW_PERMISSSION,
-                params = arrayOf(invalidEnvIds.joinToString(","))
-            )
-        }
-        // 校验全部创作节点环境
-        if (AllCreateNodeEnv.idList().any { it in envIds.toSet() } && !authProjectApi.checkProjectManager(
-                userId,
-                pipelineAuthServiceCode,
-                projectId
-            )
-        ) {
-            throw ErrorCodeException(
-                errorCode = ERROR_ENV_NO_VIEW_PERMISSSION,
-                params = arrayOf(invalidEnvIds.joinToString(","))
-            )
-        }
+        checkEnvNodesViewPermission(userId, projectId, envIds)
         val nodeIdMaps = fetchEnvNodes(projectId, envIds, userId).associate { it.nodeId to it.enableNode }
         val nodeList = if (-1 != page) {
             val sqlLimit = PageUtil.convertPageSizeToSQLLimit(page ?: 1, pageSize ?: 20)
@@ -1194,6 +1156,96 @@ class EnvService @Autowired constructor(
                 agentId = thirdPartyAgent?.id,
                 lastModifyTime = it.lastModifyTime?.timestamp(),
                 createWorkspaceId = thirdPartyAgent?.createWorkspaceName
+            )
+        }
+    }
+
+    /**
+     * 取环境下可执行构建的一台构建机，供「只需要一台」的场景使用。
+     *
+     * 判定口径与 [listAllEnvNodesNew] 的全量结果一致：同一套查看权限校验、同一份 [fetchEnvNodes] 节点，
+     * 只认节点表里还在的记录，按 NODE_ID 倒序取第一台装了构建机的节点。
+     * 按这个顺序逐页找，找到即返回。创作流环境的节点本身就有构建机，第一页就能命中，
+     * 不会把环境下的全部构建机再查出来。
+     */
+    override fun fetchEnvFirstAgentHashId(userId: String, projectId: String, envHashId: String): String? {
+        val envId = AllCreateNodeEnv.hashIdToId(envHashId.trim())
+            ?: throw ErrorCodeException(errorCode = ERROR_ENV_NOT_EXISTS, params = arrayOf(envHashId))
+        val envIds = listOf(envId)
+        checkEnvNodesViewPermission(userId, projectId, envIds)
+        val nodeIds = fetchEnvNodes(projectId, envIds, userId).map { it.nodeId }.distinct()
+        if (nodeIds.isEmpty()) {
+            return null
+        }
+        var offset = 0
+        while (true) {
+            val nodes = nodeDao.listNodesByIdListWithPageLimit(
+                dslContext = dslContext,
+                projectId = projectId,
+                nodeIp = null,
+                displayName = null,
+                createdUser = null,
+                nodeStatus = null,
+                limit = FIRST_AGENT_SCAN_PAGE_SIZE,
+                offset = offset,
+                nodeIds = nodeIds
+            )
+            if (nodes.isEmpty()) {
+                return null
+            }
+            val agentByNode = thirdPartyAgentDao.getAgentsByNodeIds(
+                dslContext, nodes.map { it.nodeId }, projectId
+            ).associateBy { it.nodeId }
+            nodes.firstNotNullOfOrNull { agentByNode[it.nodeId] }?.let {
+                return HashUtil.encodeLongId(it.id)
+            }
+            if (nodes.size < FIRST_AGENT_SCAN_PAGE_SIZE) {
+                return null
+            }
+            offset += nodes.size
+        }
+    }
+
+    /** 环境节点查询的统一准入：环境要存在、要有查看权限，预置「全部创作节点」环境还要求项目管理员。 */
+    private fun checkEnvNodesViewPermission(userId: String, projectId: String, envIds: List<Long>) {
+        // 先校验环境是否存在
+        val existEnvIds = envDao.list(
+            dslContext = dslContext,
+            projectId = projectId,
+            envName = null,
+            envTypeList = null,
+            noEnvTypeList = null,
+            envIds = envIds.filter { !AllCreateNodeEnv.hasId(it) }
+        ).map { it.envId }
+        val notExistEnvs = envIds.filterNot { existEnvIds.contains(it) }.toMutableList()
+        notExistEnvs.removeAll(AllCreateNodeEnv.idList())
+        if (notExistEnvs.isNotEmpty()) {
+            throw ErrorCodeException(
+                errorCode = ERROR_ENV_NOT_EXISTS,
+                params = arrayOf(notExistEnvs.joinToString(","))
+            )
+        }
+        val canViewEnvIdList = environmentPermissionService.listEnvByViewPermission(userId, projectId)
+        val invalidEnvIds = envIds.filterNot { canViewEnvIdList.contains(it) }.toMutableList()
+        // 去掉内置环境
+        invalidEnvIds.removeAll(AllCreateNodeEnv.idList())
+        if (invalidEnvIds.isNotEmpty()) {
+            throw ErrorCodeException(
+                errorCode = ERROR_ENV_NO_VIEW_PERMISSSION,
+                params = arrayOf(invalidEnvIds.joinToString(","))
+            )
+        }
+        // 校验全部创作节点环境
+        val builtinEnvIds = envIds.filter { AllCreateNodeEnv.hasId(it) }
+        if (builtinEnvIds.isNotEmpty() && !authProjectApi.checkProjectManager(
+                userId,
+                pipelineAuthServiceCode,
+                projectId
+            )
+        ) {
+            throw ErrorCodeException(
+                errorCode = ERROR_ENV_NO_VIEW_PERMISSSION,
+                params = arrayOf(builtinEnvIds.joinToString(","))
             )
         }
     }
@@ -2121,6 +2173,89 @@ class EnvService @Autowired constructor(
         return result
     }
 
+    /**
+     * 列出环境下全部构建机的 agentHashId，不按节点使用权限过滤。
+     *
+     * 用于判断某台机器是不是还属于这个环境：归属是客观事实，与查询人有没有这台机器的使用权无关。
+     * 带权限过滤的 [listAllEnvNodesNew] 会把无权限的节点一并滤掉，用它反推归属会把「没权限」误判成「已被移出环境」。
+     * 环境不存在时抛 [ERROR_ENV_NOT_EXISTS]，由调用方区分「环境没了」和「这次没问到」。
+     */
+    fun listRawEnvAgentHashIds(projectId: String, envHashId: String): List<String> {
+        // 内置「全部创作节点」环境的 hashId 以 "-" 开头，不能直接 decodeIdToLong，否则会解成 0，
+        // 被当成环境不存在，把绑了这个环境的创作流全部拦成「节点已不在环境内」
+        val envId = AllCreateNodeEnv.hashIdToId(envHashId)
+            ?: throw ErrorCodeException(errorCode = ERROR_ENV_NOT_EXISTS, params = arrayOf(envHashId))
+        if (AllCreateNodeEnv.hasId(envId)) {
+            val os = OS.entries.find { AllCreateNodeEnv.hashId(it) == envHashId }
+                ?: throw ErrorCodeException(errorCode = ERROR_ENV_NOT_EXISTS, params = arrayOf(envHashId))
+            // 预置环境只接纳数字分身，口径与 fetchCreateAgent 一致，不看节点权限
+            return thirdPartyAgentDao.fetchCreateAgent(
+                dslContext = dslContext,
+                projectId = projectId,
+                os = os,
+                sources = CreateEnvType.IEG_IMATE.toAgentSources()
+            ).filter { it.nodeId != null }.map { HashUtil.encodeLongId(it.id) }
+        }
+        val envs = envDao.list(dslContext, projectId, envIds = listOf(envId))
+        if (envs.isEmpty()) {
+            throw ErrorCodeException(errorCode = ERROR_ENV_NOT_EXISTS, params = arrayOf(envHashId))
+        }
+        val nodeIds = fetchNormalEnvNodes(
+            userId = null,
+            projectId = projectId,
+            envs = envs,
+            nodePermission = AuthPermission.USE,
+            checkNodePermission = false
+        ).map { it.nodeId }.toSet()
+        if (nodeIds.isEmpty()) {
+            return emptyList()
+        }
+        return thirdPartyAgentDao.getAgentsByNodeIds(dslContext, nodeIds, projectId)
+            .map { HashUtil.encodeLongId(it.id) }
+    }
+
+    /**
+     * 判断某台构建机是否仍属于这个环境，口径与 [listRawEnvAgentHashIds] 一致：不按节点使用权限过滤。
+     *
+     * 只判断一台机器的归属，不拉取环境下的全部节点。定时触发会按勾选的节点逐台启动，
+     * 每台都拉一遍全量列表的话，环境规模一大就会给环境服务带来明显压力；
+     * 这里由 agent 反查它所属的环境，代价与环境规模无关。
+     * 环境不存在时抛 [ERROR_ENV_NOT_EXISTS]，由调用方区分「环境没了」和「这次没问到」。
+     */
+    fun checkEnvAgentExists(projectId: String, envHashId: String, agentHashId: String): Boolean {
+        val envId = AllCreateNodeEnv.hashIdToId(envHashId)
+            ?: throw ErrorCodeException(errorCode = ERROR_ENV_NOT_EXISTS, params = arrayOf(envHashId))
+        val builtinEnvOs = OS.entries.find { AllCreateNodeEnv.hashId(it) == envHashId }
+        val agent = thirdPartyAgentDao.getAgentByProject(
+            dslContext = dslContext,
+            id = HashUtil.decodeIdToLong(agentHashId),
+            projectId = projectId
+        ) ?: return false
+        // 内置「全部创作节点」环境不维护节点关联。预置环境只接纳数字分身，
+        // 判定条件与 fetchCreateAgent 一致，云桌面节点不算在内
+        if (builtinEnvOs != null) {
+            return agent.agentType == AgentType.CREATE.name &&
+                agent.os == builtinEnvOs.name &&
+                agent.status in CREATE_ENV_AGENT_STATUS &&
+                CreateEnvType.IEG_IMATE.matches(AgentProps.getSourceFromRecord(agent.agentProps))
+        }
+        if (envDao.list(dslContext, projectId, envIds = listOf(envId)).isEmpty()) {
+            throw ErrorCodeException(errorCode = ERROR_ENV_NOT_EXISTS, params = arrayOf(envHashId))
+        }
+        val nodeId = agent.nodeId ?: return false
+        val node = nodeDao.listByIds(dslContext, projectId, setOf(nodeId)).firstOrNull() ?: return false
+        val nodeType = NodeType.values().firstOrNull { it.name == node.nodeType } ?: return false
+        // 与节点详情的环境归属同一条 SQL：静态、动态、系统、节点来源都在这里，不看节点权限
+        return envDao.fetchEnvMembershipsByNode(
+            dslContext = dslContext,
+            projectId = projectId,
+            nodeId = nodeId,
+            nodeType = nodeType,
+            os = agent.os,
+            nodeSource = AgentProps.getSourceFromRecord(agent.agentProps)
+        ).contains(envId)
+    }
+
     private fun fetchAllCreateEnvNodes(
         userId: String?,
         projectId: String,
@@ -2194,7 +2329,9 @@ class EnvService @Autowired constructor(
         userId: String?,
         projectId: String,
         envs: List<TEnvRecord>,
-        nodePermission: AuthPermission
+        nodePermission: AuthPermission,
+        // 归属判断不看节点权限：查询人没有使用权，不代表这台机器已经离开环境
+        checkNodePermission: Boolean = true
     ): List<EnvNode> {
         if (envs.isEmpty()) {
             return emptyList()
@@ -2249,7 +2386,8 @@ class EnvService @Autowired constructor(
             userId = userId,
             projectId = projectId,
             candidates = candidates,
-            nodePermission = nodePermission
+            nodePermission = nodePermission,
+            checkNodePermission = checkNodePermission
         )
     }
 
@@ -2257,7 +2395,8 @@ class EnvService @Autowired constructor(
         userId: String?,
         projectId: String,
         candidates: List<EnvNodeCandidate>,
-        nodePermission: AuthPermission
+        nodePermission: AuthPermission,
+        checkNodePermission: Boolean = true
     ): List<EnvNode> {
         val uniqueCandidates = candidates.distinctBy { it.envId to it.nodeId }
         if (uniqueCandidates.isEmpty()) {
@@ -2271,10 +2410,12 @@ class EnvService @Autowired constructor(
         val createNodeMap = if (createCandidates.isEmpty()) {
             emptyMap()
         } else {
-            val permissionNodes = userId?.let {
-                listCreateNodeByPermission(it, projectId, nodePermission)
-            } ?: emptySet()
-            createCandidates = createCandidates.filter { it.nodeId in permissionNodes }
+            if (checkNodePermission) {
+                val permissionNodes = userId?.let {
+                    listCreateNodeByPermission(it, projectId, nodePermission)
+                } ?: emptySet()
+                createCandidates = createCandidates.filter { it.nodeId in permissionNodes }
+            }
             thirdPartyAgentDao.getAgentsByNodeIdsOrEmpty(
                 dslContext = dslContext,
                 nodeIds = createCandidates.map { it.nodeId },
@@ -2483,5 +2624,12 @@ class EnvService @Autowired constructor(
 
     companion object {
         private val logger = LoggerFactory.getLogger(EnvService::class.java)
+
+        /** 创作节点可被环境选用的 Agent 状态，与 ThirdPartyAgentDao.fetchCreateAgent 的筛选保持一致 */
+        private val CREATE_ENV_AGENT_STATUS =
+            setOf(AgentStatus.IMPORT_OK.status, AgentStatus.IMPORT_EXCEPTION.status)
+
+        /** [fetchEnvFirstAgentHashId] 顺着节点表往下找第一台构建机时，每页扫描的节点数 */
+        private const val FIRST_AGENT_SCAN_PAGE_SIZE = 20
     }
 }
