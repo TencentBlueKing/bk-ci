@@ -393,6 +393,15 @@ class GithubPrTriggerHandler @Autowired constructor(
     }
 
     private fun getI18Code(event: GithubPullRequestEvent) = when (event.action) {
+        "opened" -> TriggerMessageCode.BK_GITHUB_PR_OPENED_EVENT_DESC
+        "edited" -> TriggerMessageCode.BK_GITHUB_PR_EDITED_EVENT_DESC
+        "closed" -> if (event.isMerged()) {
+            TriggerMessageCode.BK_GITHUB_PR_MERGED_EVENT_DESC
+        } else {
+            TriggerMessageCode.BK_GITHUB_PR_CLOSED_EVENT_DESC
+        }
+        "reopened" -> TriggerMessageCode.BK_GITHUB_PR_REOPENED_EVENT_DESC
+        "synchronize" -> TriggerMessageCode.BK_GITHUB_PR_PUSH_UPDATED_EVENT_DESC
         "assigned" -> WebhookI18nConstants.GITHUB_PR_ASSIGNED_EVENT_DESC
         "unassigned" -> WebhookI18nConstants.GITHUB_PR_UNASSIGNED_EVENT_DESC
         "labeled" -> WebhookI18nConstants.GITHUB_PR_LABELED_EVENT_DESC
