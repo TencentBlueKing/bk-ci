@@ -340,9 +340,12 @@ test('OSC controls are removed without swallowing malformed trailing text; cache
     assert.ok(getLogText({ text: repeatedUnclosed }).endsWith('tail-preserved'))
 })
 
-test('safe anchor ranges remain aligned across ANSI controls', () => {
-    const log = { text: '\u001b[31m<a href="https://example.com">colored link</a> tail\u001b[39m' }
+test('safe links take their color from CSS while highlights and surrounding ANSI text are preserved', () => {
+    const log = { text: '\u001b[31mbefore <a href="https://example.com">colored link</a> tail\u001b[39m' }
     const html = renderLogHtml(log, 'link')
-    assert.match(html, /<a href="https:\/\/example\.com\/" target="_blank" rel="noopener noreferrer"><span style="color:#ff6666">colored <mark class="lp-hl">link<\/mark><\/span><\/a>/)
-    assert.doesNotMatch(html, /href="[^"]*tail/)
+    assert.equal(html, '<span style="color:#ff6666">before </span><a href="https://example.com/" target="_blank" rel="noopener noreferrer">colored <mark class="lp-hl">link</mark></a><span style="color:#ff6666"> tail</span>')
+    assert.equal(renderLogHtml(log, 'link', false), '<span style="color:#ff6666">before </span><span style="color:#ff6666">colored <mark class="lp-hl">link</mark></span><span style="color:#ff6666"> tail</span>')
+
+    const warning = { text: '##[warning] <a href="/console">details</a> pending' }
+    assert.equal(renderLogHtml(warning, ''), '<a href="/console" target="_blank" rel="noopener noreferrer">details</a><span style="color:#e18732"> pending</span>')
 })

@@ -30,6 +30,7 @@ package com.tencent.devops.environment.service
 import com.tencent.bk.audit.context.ActionAuditContext
 import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.api.exception.PermissionForbiddenException
+import com.tencent.devops.common.api.pojo.OS
 import com.tencent.devops.common.api.pojo.Page
 import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.api.util.PageUtil
@@ -47,9 +48,12 @@ import com.tencent.devops.environment.dao.EnvTagDao
 import com.tencent.devops.environment.dao.NodeDao
 import com.tencent.devops.environment.dao.NodeTagKeyDao
 import com.tencent.devops.environment.dao.thirdpartyagent.ThirdPartyAgentDao
+import com.tencent.devops.environment.model.AgentProps
 import com.tencent.devops.environment.permission.EnvironmentPermissionService
 import com.tencent.devops.environment.pojo.NodeTagAddOrDeleteTagItem
 import com.tencent.devops.environment.pojo.NodeWithPermission
+import com.tencent.devops.environment.pojo.enums.AgentType
+import com.tencent.devops.environment.pojo.enums.CreateEnvType
 import com.tencent.devops.environment.pojo.enums.EnvNodeType
 import com.tencent.devops.environment.pojo.enums.EnvType
 import com.tencent.devops.environment.pojo.enums.NodeType
@@ -255,8 +259,8 @@ class EnvTagService @Autowired constructor(
     }
 
     /**
-     * 统计 TAG 类型创作流环境命中的节点数量，按创作流节点权限过滤、按环境系统(OS)匹配。
-     * 调用方需保证 tagEnvs 中创作流环境的 os 已修复（非空）。
+     * 统计 TAG 类型创作流环境命中的节点数量，按创作流节点权限过滤、按环境系统(OS)和节点类型(nodeSource)匹配。
+     * 未设置系统的环境不匹配任何节点。
      * @return <envId, nodeCount>
      */
     fun getCreateTagNodeCount(
@@ -264,11 +268,11 @@ class EnvTagService @Autowired constructor(
         tagEnvs: List<TEnvRecord>,
         permissionNodes: Set<Long>
     ): Map<Long, Int> {
-        if (tagEnvs.isEmpty()) {
+        if (tagEnvs.isEmpty() || permissionNodes.isEmpty()) {
             return emptyMap()
         }
-        val envOsMap = tagEnvs.associate { it.envId to it.os }
-        val envTagKeyValues = envTagDao.fetchEnvTagKeyValues(dslContext, projectId, envOsMap.keys)
+        val envMap = tagEnvs.associateBy { it.envId }
+        val envTagKeyValues = envTagDao.fetchEnvTagKeyValues(dslContext, projectId, envMap.keys)
         val envMatchedNodes = batchMatchNodesByTags(projectId, envTagKeyValues)
         val candidateNodeIds = envMatchedNodes.values
             .flatMapTo(mutableSetOf()) { it }
@@ -276,22 +280,27 @@ class EnvTagService @Autowired constructor(
         if (candidateNodeIds.isEmpty()) {
             return emptyMap()
         }
-        val nodeOsMap = thirdPartyAgentDao.getCreateAgentsByNodeIdsWithOs(dslContext, projectId, candidateNodeIds)
+        // 一次查询同时取得系统和来源，保留仅统计创作流 Agent 的限制，并且每个节点只解析一次来源。
+        val nodeInfoMap = thirdPartyAgentDao.getAgentsByNodeIdsOrEmpty(dslContext, candidateNodeIds, projectId)
+            .filter { it.agentType == AgentType.CREATE.name && it.os != null }
+            .associate { it.nodeId to (it.os to AgentProps.getSourceFromRecord(it.agentProps)) }
         return envMatchedNodes.mapValues { (envId, nodeIds) ->
-            val envOs = envOsMap[envId]
+            val env = envMap[envId] ?: return@mapValues 0
             nodeIds.count { nodeId ->
                 if (nodeId !in permissionNodes) return@count false
-                val nodeOs = nodeOsMap[nodeId] ?: return@count false
-                nodeOs == envOs
+                val (nodeOs, nodeSource) = nodeInfoMap[nodeId] ?: return@count false
+                nodeOs == env.os && CreateEnvType.accepts(env.nodeSource, nodeSource)
             }
         }
     }
 
     /**
      * 预览动态环境按标签会匹配到的节点，匹配规则与动态环境节点关联完全一致，见 [batchMatchNodesByTags]。
-     * 返回结构与节点列表 fetchNodes 一致，createMode 的区分方式也与 fetchNodes 一致：
-     * - createMode = true：只返回创作流节点（NodeType.CREATE），按 CREATIVE_STREAM_NODE 鉴权
-     * - 其他：只返回普通节点（NodeType.coreTypesName()），按 ENVIRONMENT_ENV_NODE 鉴权
+     * 返回结构与节点列表 fetchNodes 一致，创作模式的判断方式也与 fetchNodes 一致：
+     * - createMode = true 或传入 nodeSource：只返回创作流节点（NodeType.CREATE），按 CREATIVE_STREAM_NODE 鉴权，
+     *   传入 nodeSource 时只返回该节点类型（数字同事/云桌面，REMOTEDEV 归为数字同事）的节点，
+     *   传入 os 时只返回该系统的节点，与创作环境实际使用时按环境系统过滤的规则一致
+     * - 其他：只返回普通节点（NodeType.coreTypesName()），按 ENVIRONMENT_ENV_NODE 鉴权，os 不生效
      */
     fun previewTagEnvNodes(
         userId: String,
@@ -299,6 +308,8 @@ class EnvTagService @Autowired constructor(
         page: Int?,
         pageSize: Int?,
         createMode: Boolean?,
+        nodeSource: CreateEnvType? = null,
+        os: OS? = null,
         tags: List<NodeTagAddOrDeleteTagItem>
     ): Page<NodeWithPermission> {
         if (!environmentPermissionService.checkEnvPermission(userId, projectId, AuthPermission.VIEW)) {
@@ -312,15 +323,32 @@ class EnvTagService @Autowired constructor(
         if (matchedNodeIds.isEmpty()) {
             return Page(page = curPage, pageSize = curPageSize, count = 0, records = emptyList())
         }
-        val isCreateMode = createMode == true
+        // 与环境列表、节点列表一致：传了 nodeSource 即按创作模式处理
+        val isCreateMode = createMode == true || nodeSource != null
         val allowNodeTypes = if (isCreateMode) listOf(NodeType.CREATE.name) else NodeType.coreTypesName()
         val nodeResourceType = if (isCreateMode) {
             AuthResourceType.CREATIVE_STREAM_NODE
         } else {
             AuthResourceType.ENVIRONMENT_ENV_NODE
         }
+        // 创作模式下按节点类型和系统过滤，与动态环境节点关联/统计使用同一规则；没有 Agent 的节点不匹配
+        val previewOs = os?.takeIf { isCreateMode }
+        val agentMatched: (Long) -> Boolean = if (nodeSource == null && previewOs == null) {
+            { true }
+        } else {
+            val agentMap = thirdPartyAgentDao.getAgentsByNodeIdsOrEmpty(dslContext, matchedNodeIds, projectId)
+                .filter { it.nodeId != null }
+                .associateBy { it.nodeId }
+            val matcher: (Long) -> Boolean = { nodeId ->
+                agentMap[nodeId]?.let { agent ->
+                    (previewOs == null || agent.os == previewOs.name) &&
+                        (nodeSource == null || nodeSource.matches(AgentProps.getSourceFromRecord(agent.agentProps)))
+                } ?: false
+            }
+            matcher
+        }
         val nodeRecordList = nodeDao.listAllByIds(dslContext, projectId, matchedNodeIds)
-            .filter { it.nodeType in allowNodeTypes }
+            .filter { it.nodeType in allowNodeTypes && agentMatched(it.nodeId) }
         if (nodeRecordList.isEmpty()) {
             return Page(page = curPage, pageSize = curPageSize, count = 0, records = emptyList())
         }

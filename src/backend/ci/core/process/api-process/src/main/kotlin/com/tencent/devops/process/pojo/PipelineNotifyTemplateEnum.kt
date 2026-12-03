@@ -143,6 +143,13 @@ enum class PipelineNotifyTemplateEnum(val templateCode: String) {
     fun isReviewPageTemplate(): Boolean = this == PIPELINE_MANUAL_REVIEW_STAGE_NOTIFY_TEMPLATE ||
         this == PIPELINE_MANUAL_REVIEW_ATOM_NOTIFY_TEMPLATE
 
+    /**
+     * 会发企业微信审核卡片的模板。其他渠道改为 markdown，避免按钮回调。
+     */
+    fun isReviewCardTemplate(): Boolean = this == PIPELINE_MANUAL_REVIEW_STAGE_NOTIFY_TEMPLATE ||
+        this == PIPELINE_MANUAL_REVIEW_ATOM_NOTIFY_TEMPLATE ||
+        this == PIPELINE_MANUAL_REVIEW_ATOM_REMINDER_NOTIFY_TEMPLATE
+
     companion object {
 
         /**
