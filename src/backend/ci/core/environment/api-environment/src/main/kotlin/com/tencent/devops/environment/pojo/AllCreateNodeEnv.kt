@@ -5,10 +5,10 @@ import com.tencent.devops.common.api.util.HashUtil
 import com.tencent.devops.common.web.utils.I18nUtil
 
 /**
- * 创作环境相关内置环境
+ * 按操作系统聚合的数字分身预置环境，保留原有 ID 和国际化键以兼容已有引用。
  */
 
-// 所有创作节点环境
+// 所有数字分身环境
 object AllCreateNodeEnv {
     // WINDOWS
     private const val WINDOWS_ORIGIN_ENV_ID = 2L
@@ -37,16 +37,14 @@ object AllCreateNodeEnv {
         OS.MACOS -> I18nUtil.getCodeLanMessage(MACOS_ENV_NAME_KEY)
     }
 
-    fun hasName(name: String?) = name == I18nUtil.getCodeLanMessage(ENV_NAME_KEY) ||
-            name == I18nUtil.getCodeLanMessage(WINDOWS_ENV_NAME_KEY) ||
-            name == I18nUtil.getCodeLanMessage(LINUX_ENV_NAME_KEY) ||
-            name == I18nUtil.getCodeLanMessage(MACOS_ENV_NAME_KEY)
+    fun hasName(name: String?) = nameToId(name) != null
 
+    // 入参为展示名称（国际化后），兼容老的“所有创作节点环境”名称并映射到 Windows
     fun nameToId(name: String?) = when (name) {
-        ENV_NAME_KEY -> WINDOWS_ENV_ID
-        WINDOWS_ENV_NAME_KEY -> WINDOWS_ENV_ID
-        LINUX_ENV_NAME_KEY -> LINUX_ENV_ID
-        MACOS_ENV_NAME_KEY -> MACOS_ENV_ID
+        null -> null
+        I18nUtil.getCodeLanMessage(ENV_NAME_KEY), I18nUtil.getCodeLanMessage(WINDOWS_ENV_NAME_KEY) -> WINDOWS_ENV_ID
+        I18nUtil.getCodeLanMessage(LINUX_ENV_NAME_KEY) -> LINUX_ENV_ID
+        I18nUtil.getCodeLanMessage(MACOS_ENV_NAME_KEY) -> MACOS_ENV_ID
         else -> null
     }
 

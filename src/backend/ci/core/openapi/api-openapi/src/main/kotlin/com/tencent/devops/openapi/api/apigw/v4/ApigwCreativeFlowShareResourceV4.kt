@@ -50,7 +50,11 @@ interface ApigwCreativeFlowShareResourceV4 {
 
     @Operation(
         summary = "查询创作流分享授权",
-        tags = ["v4_app_creative_flow_share_grant_list", "v4_user_creative_flow_share_grant_list"]
+        tags = [
+            "v4_app_creative_flow_share_grant_list",
+            "v4_user_creative_flow_share_grant_list",
+            "ai_user_creative_flow_share_grant_list"
+        ]
     )
     @GET
     @Path("/")

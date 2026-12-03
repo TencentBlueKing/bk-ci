@@ -67,7 +67,10 @@ import jakarta.ws.rs.core.MediaType
 @BkApigwApi(version = "v3")
 interface ApigwTemplateResourceV3 {
 
-    @Operation(summary = "获取所有种类流水线模板列表", tags = ["v3_app_template_list_all", "v3_user_template_list_all"])
+    @Operation(
+        summary = "获取所有种类流水线模板列表",
+        tags = ["v3_app_template_list_all", "v3_user_template_list_all", "ai_user_template_list_all"]
+    )
     @GET
     @Path("/allTemplates")
     fun listAllTemplate(
