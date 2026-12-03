@@ -47,6 +47,7 @@ import com.tencent.devops.common.pipeline.pojo.setting.BuildCancelPolicy
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineRunLockType
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSettingGroupType
+import com.tencent.devops.common.pipeline.pojo.setting.PipelineSubscriptionType
 import com.tencent.devops.common.pipeline.pojo.setting.Subscription
 import com.tencent.devops.common.pipeline.pojo.transfer.ExtendsRecommendedVersion
 import com.tencent.devops.common.pipeline.pojo.transfer.ExtendsTriggerConfig
@@ -156,8 +157,19 @@ class ModelTransfer @Autowired constructor(
         notices: List<Notices>?
     ): List<Subscription> {
         if (notices.isNullOrEmpty()) return listOf()
+        val creativeStream = yamlInput.channelCode == ChannelCode.CREATIVE_STREAM
         return notices.map {
-            prepareModelGroups(yamlInput.projectCode, it.toSubscription())
+            val subscription = prepareModelGroups(yamlInput.projectCode, it.toSubscription())
+            if (creativeStream) {
+                // 创作流渠道将 RTX 归一为 WEWORK
+                subscription.copy(
+                    types = subscription.types.map { type ->
+                        if (type == PipelineSubscriptionType.RTX) PipelineSubscriptionType.WEWORK else type
+                    }.toSet()
+                )
+            } else {
+                subscription
+            }
         }
     }
 
