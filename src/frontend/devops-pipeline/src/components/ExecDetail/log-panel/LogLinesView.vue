@@ -184,7 +184,7 @@
                 heightIndex: markRaw(createHeightIndex()),
                 indexVersion: 0,
                 scrollGeneration: 0,
-                followIntent: this.followBottom,
+                followIntent: this.followBottom && !this.keyword,
                 layoutToken: 0,
                 layoutInteractionToken: 0,
                 userScrollPending: false,
@@ -272,12 +272,26 @@
         },
         watch: {
             followBottom (value) {
-                this.followIntent = Boolean(value)
+                this.followIntent = Boolean(value) && !this.keyword
+            },
+            keyword (value) {
+                this.cancelLocateCalibration()
+                if (value) this.pauseFollow()
             },
             logs: {
                 handler () {
-                    this.cancelPendingWheel()
-                    this.cancelLocateCalibration()
+                    if (this.activeLocate && resolveLineIndexByKey(this.displayLines, this.activeLocate.target) < 0) {
+                        this.cancelLocateCalibration()
+                    }
+                    const wheel = this._pendingWheel
+                    const lineOrigin = wheel ? this.lineOrigin() : 0
+                    const wheelAnchor = wheel && this.heightIndex.size
+                        ? captureAnchorFromIndex(this.heightIndex, {
+                            scrollTop: wheel.top,
+                            paddingTop: lineOrigin,
+                            lineIndex: this.heightIndex.findIndexByOffset(wheel.top - lineOrigin)
+                        })
+                        : null
                     const layout = this.beginLayoutUpdate()
                     this.pendingAnchor = layout.anchor
                     const anchorLineNo = Number(this.pendingAnchor?.lineNo)
@@ -298,6 +312,14 @@
                     }
                     this.heightMap = preserveHeightMapForLogs(this.heightMap, this.displayLines)
                     this.rebuildHeightIndex()
+                    if (wheel) {
+                        // Pending wheel coordinates belong to the old index; prepend shifts surviving rows.
+                        wheel.anchor = wheelAnchor && this.heightIndex.indexOfKey(wheelAnchor.lineKey) >= 0 ? wheelAnchor : null
+                        if (wheel.anchor) {
+                            wheel.top = scrollTopForAnchor(this.heightIndex, wheel.anchor, { paddingTop: lineOrigin })
+                            this.scrollTop = wheel.top
+                        }
+                    }
                     this.$nextTick(() => {
                         this.finishLayoutUpdate(layout, () => this.$emit('locate-ready'))
                     })
@@ -340,6 +362,7 @@
             }, { immediate: true })
         },
         mounted () {
+            const layout = this.followIntent ? this.beginLayoutUpdate() : null
             this.$nextTick(() => {
                 const el = this.$refs.box
                 if (el) {
@@ -348,7 +371,12 @@
                     this.containerWidth = el.clientWidth
                 }
                 this.rebuildHeightIndex()
-                this.measureVisibleRows()
+                if (this.isCurrentLayout(layout)) {
+                    // The virtual spacers are not in the DOM until the height index has rendered.
+                    this.$nextTick(() => this.finishLayoutUpdate(layout))
+                } else {
+                    this.measureVisibleRows()
+                }
                 this.updateViewport()
                 this.bindObserver()
                 this.$emit('locate-ready')
@@ -366,6 +394,7 @@
         beforeDestroy () {
             this.layoutToken += 1
             this.layoutDestroyed = true
+            this.cancelLocateCalibration()
             clearTimeout(this.userScrollTimer)
             this.userScrollTimer = null
             this.cancelPendingWheel()
@@ -444,7 +473,7 @@
                 const interactionToken = this.layoutInteractionToken || 0
                 const previousRestore = this._layoutRestore
                 const canInheritRestore = previousRestore && previousRestore.interactionToken === interactionToken
-                const anchor = anchorOverride || (this.followIntent && !this.userScrollPending
+                const anchor = anchorOverride || (this.activeLocate || this._pendingPanGeneration || (this.followIntent && !this.userScrollPending)
                     ? null
                     : canInheritRestore
                         ? previousRestore.anchor
@@ -637,6 +666,11 @@
                 this._stableAnchor = null
                 this._tailCorrection = null
             },
+            pauseFollow () {
+                this.beginUserInteraction()
+                this.followIntent = false
+                this.$emit('stick-bottom-change', false)
+            },
             isScrollbarPointer (event) {
                 const el = this.$refs.box
                 if (!el || !event || event.target !== el) return false
@@ -675,7 +709,7 @@
             updateFollowIntentFromScroll () {
                 const el = this.$refs.box
                 if (!el) return
-                const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 8
+                const atBottom = !this.keyword && el.scrollHeight - el.scrollTop - el.clientHeight < 8
                 this.followIntent = resolveFollowIntent({
                     currentFollow: this.followIntent,
                     atBottom,
@@ -707,9 +741,11 @@
                 const rows = el.querySelectorAll('.lp-line[data-line-key]')
                 if (!rows.length) return false
                 const scrollGeneration = this.scrollGeneration
+                const interactionToken = this.layoutInteractionToken
                 const scrollTop = el.scrollTop
                 let changed = false
-                const anchor = !this._layoutRestore && !this._tailCorrection && !this._pendingWheel && !this.pendingAnchor && !this.activeLocate
+                const anchor = !this._layoutRestore && !this._tailCorrection && !this._pendingWheel && !this._pendingPanGeneration
+                    && !this.pendingAnchor && !this.activeLocate
                     ? this.captureAnchor()
                     : null
                 rows.forEach(row => {
@@ -725,7 +761,8 @@
                 if (changed) {
                     this.indexVersion += 1
                     this.$nextTick(() => {
-                        if (anchor && !this._tailCorrection && !this._pendingWheel && !this.pendingAnchor && !this.activeLocate
+                        if (anchor && !this._tailCorrection && !this._pendingWheel && !this._pendingPanGeneration && !this.pendingAnchor && !this.activeLocate
+                            && interactionToken === this.layoutInteractionToken
                             && scrollGeneration === this.scrollGeneration
                             && Math.abs(el.scrollTop - scrollTop) < 1) this.applyAnchor(anchor)
                         else this.updateViewport()
@@ -823,6 +860,7 @@
                 const transaction = pending || { top: el.scrollTop, left: el.scrollLeft, scheduled: false }
                 transaction.top = target.top
                 transaction.left = target.left
+                transaction.anchor = null
                 this._pendingWheel = transaction
                 this.scrollDelta = transaction.top - fromTop
                 this.scrollTop = transaction.top
@@ -836,7 +874,9 @@
                             this._pendingWheel = null
                             return
                         }
-                        box.scrollTop = transaction.top
+                        box.scrollTop = transaction.anchor
+                            ? scrollTopForAnchor(this.heightIndex, transaction.anchor, { paddingTop: this.lineOrigin() })
+                            : transaction.top
                         box.scrollLeft = transaction.left
                         this._pendingWheel = null
                         this.scrollTop = box.scrollTop
@@ -918,7 +958,8 @@
                 const el = this.$refs.box
                 if (!el) return
                 const normalizedRatio = Math.max(0, Math.min(1, Number(ratio) || 0))
-                const follow = normalizedRatio === 1
+                const atBottom = normalizedRatio === 1
+                const follow = atBottom && !this.keyword
                 this.followIntent = follow
                 this.$emit('stick-bottom-change', follow)
                 const max = Math.max(el.scrollHeight - el.clientHeight, 0)
@@ -931,7 +972,7 @@
                 this.$nextTick(() => {
                     if (generation !== this._panGeneration || this.$refs.box !== el) return
                     this._pendingPanGeneration = 0
-                    el.scrollTop = follow
+                    el.scrollTop = atBottom
                         ? Math.max(0, el.scrollHeight - el.clientHeight)
                         : nextScrollTop
                     this.scrollTop = el.scrollTop
@@ -1007,9 +1048,7 @@
                 this.updateViewport()
             },
             scrollToLine (lineNo) {
-                this.beginUserInteraction()
-                this.followIntent = false
-                this.$emit('stick-bottom-change', false)
+                this.pauseFollow()
                 this.cancelPendingWheel()
                 const el = this.$refs.box
                 if (!el) return
@@ -1044,9 +1083,7 @@
                 }
             },
             scrollToSourceTarget (target) {
-                this.beginUserInteraction()
-                this.followIntent = false
-                this.$emit('stick-bottom-change', false)
+                this.pauseFollow()
                 this.cancelPendingWheel()
                 this.cancelLocateCalibration()
                 const el = this.$refs.box
@@ -1097,7 +1134,7 @@
                 if (!this.activeLocate || this.activeLocate.generation !== generation || generation !== this.locateGeneration) return
                 const el = this.$refs.box
                 if (!el) return
-                this.measureVisibleRows()
+                const measured = this.measureVisibleRows()
                 const row = this.findLineRow(lineNo)
                 if (!row) {
                     if (attempt >= 2) {
@@ -1122,8 +1159,8 @@
                     boxTop: boxRect.top,
                     boxHeight: boxRect.height
                 })
-                if (Math.abs(adjustment) > 1 && attempt < 2) {
-                    this.setLocateScrollTop(el.scrollTop + adjustment)
+                if ((measured || Math.abs(adjustment) > 1) && attempt < 2) {
+                    if (Math.abs(adjustment) > 1) this.setLocateScrollTop(el.scrollTop + adjustment)
                     this.$nextTick(() => this.calibrateLocateLine(lineNo, generation, attempt + 1))
                     return
                 }
@@ -1252,6 +1289,9 @@
             getScrollTop () {
                 return this.$refs.box?.scrollTop || 0
             },
+            hasPendingScrollInput () {
+                return Boolean(this.userScrollPending || this._pendingPanGeneration || this.activeLocate)
+            },
             getScrollHeight () {
                 return this.$refs.box?.scrollHeight || 0
             }
@@ -1260,6 +1300,8 @@
 </script>
 
 <style lang="scss" scoped>
+@import "@/scss/conf";
+
 .lp-lines-wrap {
     position: relative;
     display: flex;
@@ -1321,7 +1363,11 @@
 }
 .lp-text { flex: 1; min-width: 0; white-space: pre; }
 ::v-deep .lp-text a,
-::v-deep .lp-text a:visited { color: #3c96ff; }
+::v-deep .lp-text a:visited {
+    color: $primaryColor;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
 ::v-deep .lp-ovf-view {
     padding: 0;
     border: 0;

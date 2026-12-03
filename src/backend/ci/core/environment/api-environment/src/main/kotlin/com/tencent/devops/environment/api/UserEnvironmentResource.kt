@@ -47,6 +47,7 @@ import com.tencent.devops.environment.pojo.NodeTagAddOrDeleteTagItem
 import com.tencent.devops.environment.pojo.NodeWithPermission
 import com.tencent.devops.environment.pojo.SharedProjectInfo
 import com.tencent.devops.environment.pojo.SharedProjectInfoWrap
+import com.tencent.devops.environment.pojo.enums.CreateEnvType
 import com.tencent.devops.environment.pojo.enums.EnvType
 import com.tencent.devops.environment.pojo.enums.NodeStatus
 import com.tencent.devops.environment.pojo.envOperate.EnableNodeEnvData
@@ -135,7 +136,13 @@ interface UserEnvironmentResource {
         nodeHashId: String?,
         @Parameter(description = "是否是创作流模式", required = false)
         @QueryParam("createMode")
-        createMode: Boolean?
+        createMode: Boolean?,
+        @Parameter(
+            description = "创作流环境类型：IEG_IMATE 数字同事（含 REMOTEDEV 个人项目数字同事） / CLOUD_DESKTOP_NODE 云桌面",
+            required = false
+        )
+        @QueryParam("nodeSource")
+        nodeSource: CreateEnvType? = null
     ): Result<List<EnvWithPermission>>
 
     @Operation(summary = "根据类型获取环境列表")
@@ -240,10 +247,43 @@ interface UserEnvironmentResource {
         envHashId: String
     ): Result<List<NodeBaseInfo>>
 
-    @Operation(summary = "获取环境的节点列表")
+    @Operation(summary = "获取环境的节点列表（创作流节点只返回当前用户有 VIEW 权限的节点）")
     @GET
     @Path("/{projectId}/{envHashId}/listNodesNew")
     fun listNodesNew(
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_USER_ID)
+        userId: String,
+        @Parameter(description = "项目ID", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @Parameter(description = "IP", required = false)
+        @QueryParam("nodeIp")
+        nodeIp: String?,
+        @Parameter(description = "别名", required = false)
+        @QueryParam("displayName")
+        displayName: String?,
+        @Parameter(description = "创建人", required = false)
+        @QueryParam("createdUser")
+        createdUser: String?,
+        @Parameter(description = "Agent 状态", required = false)
+        @QueryParam("nodeStatus")
+        nodeStatus: NodeStatus?,
+        @Parameter(description = "第几页", required = false)
+        @QueryParam("page")
+        page: Int? = 1,
+        @Parameter(description = "每页多少条", required = false)
+        @QueryParam("pageSize")
+        pageSize: Int? = 20,
+        @Parameter(description = "环境 hashId", required = true)
+        @PathParam("envHashId")
+        envHashId: String
+    ): Result<Page<NodeBaseInfo>>
+
+    @Operation(summary = "获取环境下可使用的节点列表（创作流节点只返回当前用户有 USE 权限的节点）")
+    @GET
+    @Path("/{projectId}/{envHashId}/listUseNodes")
+    fun listUseNodes(
         @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
         @HeaderParam(AUTH_HEADER_USER_ID)
         userId: String,
@@ -486,7 +526,11 @@ interface UserEnvironmentResource {
         data: EnableNodeEnvData?
     ): Result<Boolean>
 
-    @Operation(summary = "获取项目下环境数量")
+    @Operation(
+        summary = "获取项目下环境数量",
+        description = "createEnv=true 时返回 CREATE（创作环境总数）、IEG_IMATE（数字分身环境数）、" +
+            "CLOUD_DESKTOP_NODE（云桌面环境数）"
+    )
     @GET
     @Path("/{projectId}/envCount")
     fun getEnvCount(
@@ -544,6 +588,15 @@ interface UserEnvironmentResource {
         @Parameter(description = "是否是创作流模式", required = false)
         @QueryParam("createMode")
         createMode: Boolean?,
+        @Parameter(
+            description = "创作流环境类型，仅创作流模式生效：IEG_IMATE 数字同事（含 REMOTEDEV 个人项目数字同事） / CLOUD_DESKTOP_NODE 云桌面",
+            required = false
+        )
+        @QueryParam("nodeSource")
+        nodeSource: CreateEnvType? = null,
+        @Parameter(description = "环境系统，仅创作流模式生效，只返回该系统的节点", required = false)
+        @QueryParam("os")
+        os: OS? = null,
         @Parameter(description = "标签列表", required = true)
         tags: List<NodeTagAddOrDeleteTagItem>
     ): Result<Page<NodeWithPermission>>

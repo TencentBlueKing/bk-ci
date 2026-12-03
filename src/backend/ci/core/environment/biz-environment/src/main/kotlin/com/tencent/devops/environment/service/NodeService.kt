@@ -41,7 +41,6 @@ import com.tencent.devops.common.api.constant.LATEST_UPDATE_TIME
 import com.tencent.devops.common.api.constant.USAGE
 import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.api.exception.PermissionForbiddenException
-import com.tencent.devops.common.api.pojo.OS
 import com.tencent.devops.common.api.pojo.Page
 import com.tencent.devops.common.api.util.CsvUtil
 import com.tencent.devops.common.api.util.DateTimeUtil
@@ -83,14 +82,17 @@ import com.tencent.devops.environment.dao.thirdpartyagent.ThirdPartyAgentActionD
 import com.tencent.devops.environment.dao.thirdpartyagent.ThirdPartyAgentDao
 import com.tencent.devops.environment.model.AgentProps
 import com.tencent.devops.environment.permission.EnvironmentPermissionService
+import com.tencent.devops.environment.pojo.NodeAgentDetail
 import com.tencent.devops.environment.pojo.NodeBaseInfo
 import com.tencent.devops.environment.pojo.NodeFetchReq
 import com.tencent.devops.environment.pojo.NodeWithPermission
+import com.tencent.devops.environment.pojo.enums.CreateEnvType
 import com.tencent.devops.environment.pojo.enums.NodeOperatorStatus
 import com.tencent.devops.environment.pojo.enums.NodeStatus
 import com.tencent.devops.environment.pojo.enums.NodeType
 import com.tencent.devops.environment.pojo.enums.OsType
 import com.tencent.devops.environment.pojo.thirdpartyagent.AgentBuildDetail
+import com.tencent.devops.environment.pojo.thirdpartyagent.create.AgentPropsSource
 import com.tencent.devops.environment.service.node.NodeActionFactory
 import com.tencent.devops.environment.service.slave.SlaveGatewayService
 import com.tencent.devops.environment.utils.AgentStatusUtils.getAgentStatus
@@ -128,6 +130,24 @@ class NodeService @Autowired constructor(
 ) {
     companion object {
         private val logger = LoggerFactory.getLogger(NodeService::class.java)
+    }
+
+    /**
+     * 按所属项目和工作空间查询节点摘要，供内部服务复用，不校验用户节点权限或在线状态。
+     * 工作空间标识对应 createWorkspaceId；agent 或关联节点不存在时返回空。
+     */
+    fun getNodeAgentDetailByWorkspaceName(projectId: String, workspaceName: String): NodeAgentDetail? {
+        val agent = thirdPartyAgentDao.getAgentByWorkspaceName(dslContext, projectId, listOf(workspaceName))
+            .firstOrNull() ?: return null
+        val nodeId = agent.nodeId ?: return null
+        val node = nodeDao.get(dslContext, projectId, nodeId) ?: return null
+        return NodeAgentDetail(
+            agentHashId = HashUtil.encodeLongId(agent.id),
+            displayName = node.displayName,
+            ip = agent.ip,
+            workspaceName = agent.createWorkspaceName,
+            nodeId = nodeId
+        )
     }
 
     @ActionAuditRecord(
@@ -230,7 +250,8 @@ class NodeService @Autowired constructor(
         sortType: String?,
         collation: String?,
         createMode: Boolean?,
-        data: NodeFetchReq?
+        data: NodeFetchReq?,
+        nodeSource: AgentPropsSource? = null
     ): Page<NodeWithPermission> {
         val tagValues = if (data?.tags.isNullOrEmpty()) {
             null
@@ -246,6 +267,13 @@ class NodeService @Autowired constructor(
         } else {
             parseIpList(data.ipListSearch)?.toSet()
         }
+        // 按创作流节点类型（数字同事/云桌面，REMOTEDEV 归为数字同事）过滤时，节点类型由 agent 来源决定，先算出命中的节点 id
+        val sourceNodeIds = nodeSource?.let {
+            thirdPartyAgentDao.fetchCreateNodeIdsBySource(dslContext, projectId, it)
+        }
+        if (sourceNodeIds != null && sourceNodeIds.isEmpty()) {
+            return Page(page ?: 1, pageSize ?: 20, 0, emptyList())
+        }
         val nodeRecordList =
             if (-1 != page) {
                 val sqlLimit = PageUtil.convertPageSizeToSQLMAXLimit(page ?: 1, pageSize ?: 20, 200)
@@ -259,7 +287,7 @@ class NodeService @Autowired constructor(
                     createdUser = createdUser,
                     lastModifiedUser = lastModifiedUser,
                     keywords = keywords,
-                    nodeType = if (createMode == true) {
+                    nodeType = if (createMode == true || nodeSource != null) {
                         NodeType.CREATE
                     } else {
                         nodeType
@@ -274,21 +302,24 @@ class NodeService @Autowired constructor(
                     collation = collation,
                     tagValueIds = tagValues,
                     operatorStatus = operatorStatus,
-                    nodeIpList = nodeIpList
+                    nodeIpList = nodeIpList,
+                    nodeIds = sourceNodeIds?.toList()
                 )
             } else {
                 nodeDao.listNodes(
-                    dslContext = dslContext, projectId = projectId, nodeType = if (createMode == true) {
+                    dslContext = dslContext,
+                    projectId = projectId,
+                    nodeType = if (createMode == true || nodeSource != null) {
                         NodeType.CREATE
                     } else {
                         nodeType
                     }
-                )
+                ).let { list -> if (sourceNodeIds == null) list else list.filter { it.nodeId in sourceNodeIds } }
             }
         if (nodeRecordList.isEmpty()) {
             return Page(1, 0, 0, emptyList())
         }
-        val nodeResourceType = if (nodeType == NodeType.CREATE || createMode == true) {
+        val nodeResourceType = if (nodeType == NodeType.CREATE || createMode == true || nodeSource != null) {
             AuthResourceType.CREATIVE_STREAM_NODE
         } else {
             AuthResourceType.ENVIRONMENT_ENV_NODE
@@ -306,7 +337,7 @@ class NodeService @Autowired constructor(
             projectId = projectId,
             permission = AuthPermission.LIST,
             resourceType = nodeResourceType
-        ).toList()
+        ).toList().let { ids -> if (sourceNodeIds == null) ids else ids.filter { it in sourceNodeIds } }
         val count = if (authorizedNodeIds.isEmpty()) {
             0L
         } else {
@@ -318,7 +349,7 @@ class NodeService @Autowired constructor(
                 createdUser = createdUser,
                 lastModifiedUser = lastModifiedUser,
                 keywords = keywords,
-                nodeType = if (createMode == true) {
+                nodeType = if (createMode == true || nodeSource != null) {
                     NodeType.CREATE
                 } else {
                     nodeType
@@ -412,29 +443,49 @@ class NodeService @Autowired constructor(
                 ch == '|'
     }
 
-    fun fetchNodesCount(userId: String, projectId: String): Map<NodeType, Int> {
-        // 与 listNew 保持一致：非创作流节点按 ENVIRONMENT_ENV_NODE 鉴权，创作流节点按 CREATIVE_STREAM_NODE 鉴权
-        val result = mutableMapOf<NodeType, Int>()
-        val envNodeIds = environmentPermissionService.listNodeByPermission(
-            userId = userId,
-            projectId = projectId,
-            permission = AuthPermission.LIST,
-            resourceType = AuthResourceType.ENVIRONMENT_ENV_NODE
-        )
-        if (envNodeIds.isNotEmpty()) {
-            nodeDao.fetchProjectNodeCount(dslContext, projectId, envNodeIds)
-                .filterKeys { it != NodeType.CREATE }
-                .forEach { (type, count) -> result[type] = count }
-        }
-        val createNodeIds = environmentPermissionService.listNodeByPermission(
+    /**
+     * 按创作流环境类型统计当前用户有查看权限的节点数量，数字同事包含 REMOTEDEV 和 IEG_IMATE
+     */
+    fun fetchNodeSourceCounts(userId: String, projectId: String): Map<CreateEnvType, Int> {
+        val allowed = environmentPermissionService.listNodeByPermission(
             userId = userId,
             projectId = projectId,
             permission = AuthPermission.LIST,
             resourceType = AuthResourceType.CREATIVE_STREAM_NODE
-        )
-        if (createNodeIds.isNotEmpty()) {
-            nodeDao.fetchProjectNodeCount(dslContext, projectId, createNodeIds)[NodeType.CREATE]?.let {
-                result[NodeType.CREATE] = it
+        ).toSet()
+        // 来源在 SQL 中解析并分组，不再把项目下全部创作流 Agent 取回内存
+        val counts = thirdPartyAgentDao.countCreateNodeBySource(dslContext, projectId, allowed)
+        return CreateEnvType.values().associateWith { type -> type.toAgentSources().sumOf { counts[it] ?: 0 } }
+    }
+
+    fun fetchNodesCount(userId: String, projectId: String, createMode: Boolean? = null): Map<NodeType, Int> {
+        // 按页面模式隔离查询，普通页面不触发创作节点鉴权；未传模式时保留历史全部计数行为。
+        // 与 listNew 保持一致：非创作流节点按 ENVIRONMENT_ENV_NODE 鉴权，创作流节点按 CREATIVE_STREAM_NODE 鉴权。
+        val result = mutableMapOf<NodeType, Int>()
+        if (createMode != true) {
+            val envNodeIds = environmentPermissionService.listNodeByPermission(
+                userId = userId,
+                projectId = projectId,
+                permission = AuthPermission.LIST,
+                resourceType = AuthResourceType.ENVIRONMENT_ENV_NODE
+            )
+            if (envNodeIds.isNotEmpty()) {
+                nodeDao.fetchProjectNodeCount(dslContext, projectId, envNodeIds)
+                    .filterKeys { it != NodeType.CREATE }
+                    .forEach { (type, count) -> result[type] = count }
+            }
+        }
+        if (createMode != false) {
+            val createNodeIds = environmentPermissionService.listNodeByPermission(
+                userId = userId,
+                projectId = projectId,
+                permission = AuthPermission.LIST,
+                resourceType = AuthResourceType.CREATIVE_STREAM_NODE
+            )
+            if (createNodeIds.isNotEmpty()) {
+                nodeDao.fetchProjectNodeCount(dslContext, projectId, createNodeIds)[NodeType.CREATE]?.let {
+                    result[NodeType.CREATE] = it
+                }
             }
         }
         return result
@@ -459,7 +510,8 @@ class NodeService @Autowired constructor(
         collation: String?,
         createMode: Boolean?,
         data: NodeFetchReq?,
-        response: HttpServletResponse
+        response: HttpServletResponse,
+        nodeSource: AgentPropsSource? = null
     ) {
         var page = 1
         val pageSize = 100
@@ -487,8 +539,10 @@ class NodeService @Autowired constructor(
                 sortType = sortType,
                 collation = collation,
                 createMode = createMode,
+                nodeSource = nodeSource,
                 data = data
             )
+            // TODO：统一列表、计数和导出的权限过滤与分页顺序，避免当前页被权限过滤为空时提前结束导出。
             if (res.records.isEmpty()) break
             count = res.count
             page++
@@ -635,7 +689,7 @@ class NodeService @Autowired constructor(
                 envEnableNode = nodeIdMaps[it.nodeId] ?: true,
                 createWorkspaceId = thirdPartyAgent?.createWorkspaceName,
                 createWorkspaceSource = if (thirdPartyAgent?.createWorkspaceName != null) {
-                    AgentProps.getSourceFromRecord(thirdPartyAgent.agentProps, OS.parse(thirdPartyAgent.os))
+                    AgentProps.getSourceFromRecord(thirdPartyAgent.agentProps)
                 } else {
                     null
                 },
@@ -780,7 +834,7 @@ class NodeService @Autowired constructor(
                 envEnableNode = null,
                 createWorkspaceId = thirdPartyAgent?.createWorkspaceName,
                 createWorkspaceSource = if (thirdPartyAgent?.createWorkspaceName != null) {
-                    AgentProps.getSourceFromRecord(thirdPartyAgent.agentProps, OS.parse(thirdPartyAgent.os))
+                    AgentProps.getSourceFromRecord(thirdPartyAgent.agentProps)
                 } else {
                     null
                 },
@@ -1155,13 +1209,20 @@ class NodeService @Autowired constructor(
         scopeId = "#projectId",
         content = ActionAuditContent.ENV_NODE_EDIT_CONTENT
     )
-    fun updateDisplayName(userId: String, projectId: String, nodeHashId: String, displayName: String) {
+    fun updateDisplayName(
+        userId: String,
+        projectId: String,
+        nodeHashId: String,
+        displayName: String,
+        noPerm: Boolean? = null,
+    ) {
         val nodeId = HashUtil.decodeIdToLong(nodeHashId)
         val nodeInDb = nodeDao.get(dslContext, projectId, nodeId) ?: throw ErrorCodeException(
             errorCode = ERROR_NODE_NOT_EXISTS,
             params = arrayOf(nodeHashId)
         )
-        if (!environmentPermissionService.checkNodePermission(userId, projectId, nodeId, AuthPermission.EDIT)) {
+        if (noPerm != true &&
+            !environmentPermissionService.checkNodePermission(userId, projectId, nodeId, AuthPermission.EDIT)) {
             throw PermissionForbiddenException(
                 message = I18nUtil.getCodeLanMessage(
                     ERROR_NODE_NO_EDIT_PERMISSSION,

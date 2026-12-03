@@ -120,7 +120,6 @@ export function stableSerialize (value) {
     return JSON.stringify(value)
 }
 
-
 export function isInArray (ele, array) {
     for (const item of array) {
         if (item === ele) {
