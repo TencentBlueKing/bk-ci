@@ -203,7 +203,8 @@ internal class CredentialUtilsTest {
         val vars = mapOf(
             "INDEX_FIELD" to "\${{ settings.user_pwd_cred['password'] }}",
             "INDEX_ID" to "\${{ settings['user_pwd_cred'].username }}",
-            "FORMAT_EXPR" to "\${{ format('{0}:{1}', settings.user_pwd_cred.username, settings.user_pwd_cred.password) }}",
+            "FORMAT_EXPR" to "\${{ format('{0}:{1}', settings.user_pwd_cred.username, " +
+                "settings.user_pwd_cred.password) }}",
             "FALLBACK_EXPR" to "\${{ settings.user_pwd_cred.password || 'fallback' }}",
             "SIMPLE_EXPR" to "\${{ settings.pwd_cred.password }}"
         )
