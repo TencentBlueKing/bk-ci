@@ -55,6 +55,7 @@ import com.tencent.devops.process.engine.service.PipelineRepositoryService
 import com.tencent.devops.process.engine.service.PipelineRuntimeService
 import com.tencent.devops.process.engine.service.record.PipelineBuildRecordService
 import com.tencent.devops.process.utils.PIPELINE_START_CHANNEL
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 
 @Suppress("UNUSED")
@@ -133,11 +134,26 @@ class SubPipelineCallAtom constructor(
                         task.projectId, task.buildId
                     )?.buildNum
                     // 与 terminateSubPipeline 同一规则：只传父构建已确认的操作人，不用子构建启动人
-                    val parentOperator = pipelineBuildRecordService.getInheritedCancelOperator(
-                        projectId = task.projectId,
-                        buildId = task.buildId,
-                        executeCount = task.executeCount ?: 1
-                    )
+                    val parentOperator = runCatching {
+                        pipelineBuildRecordService.getInheritedCancelOperator(
+                            projectId = task.projectId,
+                            buildId = task.buildId,
+                            executeCount = task.executeCount ?: 1
+                        )
+                    }.onFailure {
+                        logger.warn("get inherited cancel operator failed|${task.buildId}", it)
+                    }.getOrNull()
+                    // 父构建自身的取消原因，供子构建的取消通知还原父流水线的取消动作
+                    val parentCancelReasonCode = runCatching {
+                        pipelineBuildRecordService.getBuildCancelReasonCode(
+                            projectId = task.projectId,
+                            pipelineId = task.pipelineId,
+                            buildId = task.buildId,
+                            executeCount = task.executeCount ?: 1
+                        )
+                    }.onFailure {
+                        logger.warn("get build cancel reason code failed|${task.buildId}", it)
+                    }.getOrNull()
                     pipelineRuntimeService.cancelBuild(
                         projectId = subBuildInfo.projectId,
                         pipelineId = subBuildInfo.pipelineId,
@@ -153,7 +169,8 @@ class SubPipelineCallAtom constructor(
                                 pipelineName = parentPipelineName,
                                 buildId = task.buildId,
                                 buildNum = parentBuildNum,
-                                operator = parentOperator
+                                operator = parentOperator,
+                                cancelReasonCode = parentCancelReasonCode
                             )
                         )
                     )
@@ -253,5 +270,9 @@ class SubPipelineCallAtom constructor(
             jobId = null, stepId = task.stepId
         )
         return AtomResponse(if (param.asynchronous) BuildStatus.SUCCEED else BuildStatus.CALL_WAITING)
+    }
+
+    companion object {
+        private val logger = LoggerFactory.getLogger(SubPipelineCallAtom::class.java)
     }
 }
