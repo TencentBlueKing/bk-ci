@@ -247,6 +247,8 @@ class ThirdPartyDispatchService @Autowired constructor(
 
             is CreateAgentIdDispatchType -> {
                 val originDispatchType = dispatchMessage.event.dispatchType as CreateAgentIdDispatchType
+                // 创作流按已选定节点的快照调度，环境成员后续变化不影响本次执行，不在此重新校验归属。
+                // 创作流环境没有节点启停语义，不套用普通环境的启用状态校验。
                 buildByAgentId(
                     dispatchMessage = dispatchMessage,
                     dispatchType = ThirdPartyAgentIDDispatchType(

@@ -1,0 +1,236 @@
+package com.tencent.devops.environment.service
+
+import com.tencent.devops.auth.api.service.ServicePermissionAuthResource
+import com.tencent.devops.common.api.context.ChannelContext
+import com.tencent.devops.common.api.pojo.Result
+import com.tencent.devops.common.api.util.HashUtil
+import com.tencent.devops.common.auth.api.AuthPermission
+import com.tencent.devops.common.auth.api.AuthResourceType
+import com.tencent.devops.common.client.Client
+import com.tencent.devops.common.client.ClientTokenService
+import com.tencent.devops.common.pipeline.enums.ChannelCode
+import com.tencent.devops.environment.api.UserNodeResource
+import com.tencent.devops.environment.dao.NodeDao
+import com.tencent.devops.environment.permission.EnvironmentPermissionService
+import com.tencent.devops.environment.permission.RbacEnvironmentPermissionService
+import com.tencent.devops.environment.permission.creativestream.CreativeStreamNodePermissionHandler
+import com.tencent.devops.environment.pojo.enums.NodeType
+import com.tencent.devops.environment.resources.UserNodeResourceImpl
+import io.mockk.Called
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import jakarta.ws.rs.GET
+import jakarta.ws.rs.Path
+import jakarta.ws.rs.QueryParam
+import org.jooq.DSLContext
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.NullSource
+import org.junit.jupiter.params.provider.ValueSource
+
+/** 验证按页面模式隔离计数，不改变原有权限及不传参数时的返回契约。 */
+class NodeCountServiceTest {
+    private val context: DSLContext = mockk()
+    private val nodes: NodeDao = mockk()
+    private val permissions: EnvironmentPermissionService = mockk()
+    private val service = nodeService(permissions)
+    private val ordinaryIds = setOf(1L, 2L)
+    private val createIds = setOf(3L)
+    private val ordinaryCounts = mapOf(NodeType.THIRDPARTY to 4, NodeType.CMDB to 2)
+
+    @AfterEach
+    fun clearChannel() {
+        ChannelContext.clear()
+    }
+
+    @Test
+    fun `ordinary mode skips creative authorization and its count query even when unavailable`() {
+        stubOrdinary()
+        every { permitted(AuthResourceType.CREATIVE_STREAM_NODE) } throws IllegalStateException("unavailable")
+
+        assertEquals(ordinaryCounts, service.fetchNodesCount("user", "project", false))
+
+        verify(exactly = 1) { permitted(AuthResourceType.ENVIRONMENT_ENV_NODE) }
+        verify(exactly = 0) { permitted(AuthResourceType.CREATIVE_STREAM_NODE) }
+        verify(exactly = 1) { nodes.fetchProjectNodeCount(context, "project", ordinaryIds) }
+        verify(exactly = 1) { nodes.fetchProjectNodeCount(any(), any(), any()) }
+    }
+
+    @Test
+    fun `creative mode skips ordinary authorization and returns only creative counts`() {
+        stubCreative()
+        every { permitted(AuthResourceType.ENVIRONMENT_ENV_NODE) } throws IllegalStateException("unavailable")
+
+        assertEquals(mapOf(NodeType.CREATE to 3), service.fetchNodesCount("user", "project", true))
+
+        verify(exactly = 0) { permitted(AuthResourceType.ENVIRONMENT_ENV_NODE) }
+        verify(exactly = 1) { permitted(AuthResourceType.CREATIVE_STREAM_NODE) }
+        verify(exactly = 1) { nodes.fetchProjectNodeCount(context, "project", createIds) }
+        verify(exactly = 1) { nodes.fetchProjectNodeCount(any(), any(), any()) }
+    }
+
+    @Test
+    fun `omitted mode preserves counts from both permission domains`() {
+        stubOrdinary()
+        stubCreative()
+
+        assertEquals(ordinaryCounts + (NodeType.CREATE to 3), service.fetchNodesCount("user", "project"))
+
+        verify(exactly = 1) { permitted(AuthResourceType.ENVIRONMENT_ENV_NODE) }
+        verify(exactly = 1) { permitted(AuthResourceType.CREATIVE_STREAM_NODE) }
+        verify(exactly = 1) { nodes.fetchProjectNodeCount(context, "project", ordinaryIds) }
+        verify(exactly = 1) { nodes.fetchProjectNodeCount(context, "project", createIds) }
+    }
+
+    @Test
+    fun `ordinary mode with no permission skips all count queries and creative authorization`() {
+        every { permitted(AuthResourceType.ENVIRONMENT_ENV_NODE) } returns emptySet()
+
+        assertTrue(service.fetchNodesCount("user", "project", false).isEmpty())
+
+        verify(exactly = 0) { permitted(AuthResourceType.CREATIVE_STREAM_NODE) }
+        verify(exactly = 0) { nodes.fetchProjectNodeCount(any(), any(), any()) }
+    }
+
+    @Test
+    fun `creative mode with no permission skips all count queries and ordinary authorization`() {
+        every { permitted(AuthResourceType.CREATIVE_STREAM_NODE) } returns emptySet()
+
+        assertTrue(service.fetchNodesCount("user", "project", true).isEmpty())
+
+        verify(exactly = 0) { permitted(AuthResourceType.ENVIRONMENT_ENV_NODE) }
+        verify(exactly = 0) { nodes.fetchProjectNodeCount(any(), any(), any()) }
+    }
+
+    @Test
+    fun `omitted mode with no permissions preserves empty response without sql`() {
+        every { permitted(AuthResourceType.ENVIRONMENT_ENV_NODE) } returns emptySet()
+        every { permitted(AuthResourceType.CREATIVE_STREAM_NODE) } returns emptySet()
+
+        assertTrue(service.fetchNodesCount("user", "project").isEmpty())
+
+        verify(exactly = 1) { permitted(AuthResourceType.ENVIRONMENT_ENV_NODE) }
+        verify(exactly = 1) { permitted(AuthResourceType.CREATIVE_STREAM_NODE) }
+        verify(exactly = 0) { nodes.fetchProjectNodeCount(any(), any(), any()) }
+    }
+
+    @Test
+    fun `omitted mode still counts creative nodes without ordinary permission`() {
+        every { permitted(AuthResourceType.ENVIRONMENT_ENV_NODE) } returns emptySet()
+        stubCreative()
+
+        assertEquals(mapOf(NodeType.CREATE to 3), service.fetchNodesCount("user", "project"))
+
+        verify(exactly = 1) { nodes.fetchProjectNodeCount(any(), any(), any()) }
+    }
+
+    @Test
+    fun `omitted mode preserves ordinary counts without creative permission`() {
+        stubOrdinary()
+        every { permitted(AuthResourceType.CREATIVE_STREAM_NODE) } returns emptySet()
+
+        assertEquals(ordinaryCounts, service.fetchNodesCount("user", "project"))
+
+        verify(exactly = 1) { nodes.fetchProjectNodeCount(any(), any(), any()) }
+    }
+
+    @Test
+    fun `ordinary mode retains selected permission failure instead of returning unauthorized counts`() {
+        every { permitted(AuthResourceType.ENVIRONMENT_ENV_NODE) } throws IllegalStateException("unavailable")
+
+        assertThrows(IllegalStateException::class.java) { service.fetchNodesCount("user", "project", false) }
+
+        verify(exactly = 0) { nodes.fetchProjectNodeCount(any(), any(), any()) }
+        verify(exactly = 0) { permitted(AuthResourceType.CREATIVE_STREAM_NODE) }
+    }
+
+    @Test
+    fun `ordinary web channel with real rbac routing never invokes creative handler`() {
+        ChannelContext.setChannel(ChannelCode.BS.name)
+        val client: Client = mockk()
+        val tokenService: ClientTokenService = mockk()
+        val auth: ServicePermissionAuthResource = mockk()
+        val creativeHandler: CreativeStreamNodePermissionHandler = mockk()
+        val rbac = RbacEnvironmentPermissionService(client, tokenService, creativeHandler)
+        every { tokenService.getSystemToken() } returns "token"
+        every { client.get(ServicePermissionAuthResource::class) } returns auth
+        every {
+            auth.getUserResourceByPermission(
+                token = "token", userId = "user", action = any(), projectCode = "project",
+                resourceType = AuthResourceType.ENVIRONMENT_ENV_NODE.value
+            )
+        } returns Result(ordinaryIds.map { HashUtil.encodeLongId(it) })
+        every { nodes.fetchProjectNodeCount(context, "project", ordinaryIds) } returns ordinaryCounts
+
+        assertEquals(ordinaryCounts, nodeService(rbac).fetchNodesCount("user", "project", false))
+
+        verify { creativeHandler wasNot Called }
+        verify(exactly = 1) { nodes.fetchProjectNodeCount(any(), any(), any()) }
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(booleans = [false, true])
+    fun `resource forwards nullable mode without changing it`(createMode: Boolean?) {
+        val service: NodeService = mockk()
+        val resource = UserNodeResourceImpl(service, mockk())
+        val result = mapOf(NodeType.CREATE to 3)
+        every { service.fetchNodesCount("user", "project", createMode) } returns result
+
+        assertEquals(result, resource.fetchNodesCount("user", "project", createMode).data)
+
+        verify(exactly = 1) { service.fetchNodesCount("user", "project", createMode) }
+    }
+
+    @Test
+    fun `legacy resource invocation uses null mode for all counts`() {
+        val service: NodeService = mockk()
+        val resource: UserNodeResource = UserNodeResourceImpl(service, mockk())
+        val result = ordinaryCounts + (NodeType.CREATE to 3)
+        every { service.fetchNodesCount("user", "project", null) } returns result
+
+        assertEquals(result, resource.fetchNodesCount("user", "project").data)
+
+        verify(exactly = 1) { service.fetchNodesCount("user", "project", null) }
+    }
+
+    @Test
+    fun `http contract retains route and nullable optional query parameter`() {
+        val method = UserNodeResource::class.java.getMethod(
+            "fetchNodesCount", String::class.java, String::class.java, Boolean::class.javaObjectType
+        )
+        assertEquals("/{projectId}/nodesCount", method.getAnnotation(Path::class.java).value)
+        assertNotNull(method.getAnnotation(GET::class.java))
+        assertEquals("createMode", method.parameters[2].getAnnotation(QueryParam::class.java).value)
+    }
+
+    private fun stubOrdinary() {
+        every { permitted(AuthResourceType.ENVIRONMENT_ENV_NODE) } returns ordinaryIds
+        // 历史普通权限集可能包含创作节点，仍按原规则排除，不能串用权限域。
+        every { nodes.fetchProjectNodeCount(context, "project", ordinaryIds) } returns
+            (ordinaryCounts + (NodeType.CREATE to 99))
+    }
+
+    private fun stubCreative() {
+        every { permitted(AuthResourceType.CREATIVE_STREAM_NODE) } returns createIds
+        every { nodes.fetchProjectNodeCount(context, "project", createIds) } returns
+            mapOf(NodeType.CREATE to 3, NodeType.THIRDPARTY to 99)
+    }
+
+    private fun permitted(type: AuthResourceType) = permissions.listNodeByPermission(
+        userId = "user", projectId = "project", permission = AuthPermission.LIST, resourceType = type
+    )
+
+    private fun nodeService(permissions: EnvironmentPermissionService) = NodeService(
+        client = mockk(), dslContext = context, nodeDao = nodes, envDao = mockk(), envNodeDao = mockk(),
+        thirdPartyAgentDao = mockk(), thirdPartyAgentActionDao = mockk(), slaveGatewayService = mockk(),
+        environmentPermissionService = permissions, slaveGatewayDao = mockk(), nodeTagDao = mockk(),
+        nodeTagService = mockk(), authProjectApi = mockk(), pipelineAuthServiceCode = mockk()
+    )
+}
