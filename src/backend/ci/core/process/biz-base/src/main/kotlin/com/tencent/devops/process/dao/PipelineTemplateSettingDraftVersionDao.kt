@@ -30,6 +30,8 @@ class PipelineTemplateSettingDraftVersionDao {
     ) {
         val successSubscriptionList = setting.successSubscriptionList ?: emptyList()
         val failSubscriptionList = setting.failSubscriptionList ?: emptyList()
+        val cancelSubscriptionList = setting.cancelSubscriptionList ?: emptyList()
+        val publishSubscriptionList = setting.publishSubscriptionList ?: emptyList()
         val now = LocalDateTime.now()
         with(T_PIPELINE_TEMPLATE_SETTING_DRAFT_VERSION) {
             dslContext.insertInto(
@@ -51,6 +53,8 @@ class PipelineTemplateSettingDraftVersionDao {
                 CONCURRENCY_SUB_GROUP,
                 SUCCESS_SUBSCRIPTION,
                 FAILURE_SUBSCRIPTION,
+                CANCEL_SUBSCRIPTION,
+                PUBLISH_SUBSCRIPTION,
                 PIPELINE_AS_CODE_SETTINGS,
                 MAX_CON_RUNNING_QUEUE_SIZE,
                 FAIL_IF_VARIABLE_INVALID,
@@ -78,6 +82,8 @@ class PipelineTemplateSettingDraftVersionDao {
                 setting.concurrencySubGroup,
                 JsonUtil.toJson(successSubscriptionList, false),
                 JsonUtil.toJson(failSubscriptionList, false),
+                JsonUtil.toJson(cancelSubscriptionList, false),
+                JsonUtil.toJson(publishSubscriptionList, false),
                 setting.pipelineAsCodeSettings?.let { JsonUtil.toJson(it, false) },
                 setting.maxConRunningQueueSize,
                 setting.failIfVariableInvalid,
@@ -118,6 +124,8 @@ class PipelineTemplateSettingDraftVersionDao {
     ) {
         val successSubscriptionList = setting.successSubscriptionList ?: emptyList()
         val failSubscriptionList = setting.failSubscriptionList ?: emptyList()
+        val cancelSubscriptionList = setting.cancelSubscriptionList ?: emptyList()
+        val publishSubscriptionList = setting.publishSubscriptionList ?: emptyList()
         val now = LocalDateTime.now()
         with(T_PIPELINE_TEMPLATE_SETTING_DRAFT_VERSION) {
             val updateStep = dslContext.update(this)
@@ -133,6 +141,8 @@ class PipelineTemplateSettingDraftVersionDao {
                 .set(CONCURRENCY_SUB_GROUP, setting.concurrencySubGroup)
                 .set(SUCCESS_SUBSCRIPTION, JsonUtil.toJson(successSubscriptionList, false))
                 .set(FAILURE_SUBSCRIPTION, JsonUtil.toJson(failSubscriptionList, false))
+                .set(CANCEL_SUBSCRIPTION, JsonUtil.toJson(cancelSubscriptionList, false))
+                .set(PUBLISH_SUBSCRIPTION, JsonUtil.toJson(publishSubscriptionList, false))
                 .set(PIPELINE_AS_CODE_SETTINGS, setting.pipelineAsCodeSettings?.let { JsonUtil.toJson(it, false) })
                 .set(MAX_CON_RUNNING_QUEUE_SIZE, setting.maxConRunningQueueSize)
                 .set(FAIL_IF_VARIABLE_INVALID, setting.failIfVariableInvalid)
@@ -184,6 +194,14 @@ class PipelineTemplateSettingDraftVersionDao {
                             .map { s -> s.fixWeworkGroupType() }
                     },
                     failSubscriptionList = r.failureSubscription?.let {
+                        JsonUtil.to(it, object : TypeReference<List<Subscription>>() {})
+                            .map { s -> s.fixWeworkGroupType() }
+                    },
+                    cancelSubscriptionList = r.cancelSubscription?.let {
+                        JsonUtil.to(it, object : TypeReference<List<Subscription>>() {})
+                            .map { s -> s.fixWeworkGroupType() }
+                    },
+                    publishSubscriptionList = r.publishSubscription?.let {
                         JsonUtil.to(it, object : TypeReference<List<Subscription>>() {})
                             .map { s -> s.fixWeworkGroupType() }
                     },
