@@ -185,6 +185,26 @@ class ThirdPartyAgentBuildDaoTest {
         assertTrue(PipelineTaskStatus.QUEUE.status in bindings, sql)
     }
 
+    @Test
+    fun listAgentBuildsForcesTheStatusIndexOnlyWhenAsked() {
+        val sqlList = mutableListOf<String>()
+        val dslContext = DSL.using(
+            MockConnection { context ->
+                sqlList.add(context.sql())
+                arrayOf(emptyQueryResult(context.sql()))
+            },
+            SQLDialect.MYSQL
+        )
+        val hint = Regex("force index\\s*\\(`IDX_AGENTID_STATUS_UPDATE`\\)", RegexOption.IGNORE_CASE)
+
+        dao.listAgentBuilds(dslContext, "agent", "RUNNING", null, null, 0, 1001, forceStatusIndex = true)
+        assertTrue(hint.containsMatchIn(sqlList.single()), sqlList.single())
+
+        sqlList.clear()
+        dao.listAgentBuilds(dslContext, "agent", "DONE", null, null, 0, 21)
+        assertFalse(Regex("force index", RegexOption.IGNORE_CASE).containsMatchIn(sqlList.single()), sqlList.single())
+    }
+
     private fun emptyQueryResult(sql: String): MockResult {
         val dslContext = DSL.using(SQLDialect.MYSQL)
         if (sql.contains("PIPELINE_COUNT")) {

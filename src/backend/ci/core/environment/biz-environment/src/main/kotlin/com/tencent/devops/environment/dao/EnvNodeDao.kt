@@ -27,7 +27,13 @@
 
 package com.tencent.devops.environment.dao
 
+import com.tencent.devops.common.api.exception.ErrorCodeException
+import com.tencent.devops.common.api.util.HashUtil
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_NODE_SOURCE_MISMATCH
+import com.tencent.devops.environment.dao.thirdpartyagent.AgentSourceSql
+import com.tencent.devops.environment.pojo.enums.CreateEnvType
 import com.tencent.devops.model.environment.tables.TEnvNode
+import com.tencent.devops.model.environment.tables.TEnvironmentThirdpartyAgent
 import com.tencent.devops.model.environment.tables.records.TEnvNodeRecord
 import org.jooq.DSLContext
 import org.jooq.Record2
@@ -81,10 +87,20 @@ class EnvNodeDao {
         }
     }
 
-    fun batchStoreEnvNode(dslContext: DSLContext, nodeIds: List<Long>, envId: Long, projectId: String) {
+    /**
+     * @param envNodeSource 目标环境的 NODE_SOURCE，由调用方从已查询的环境记录中传入，为空表示不限制节点类型
+     */
+    fun batchStoreEnvNode(
+        dslContext: DSLContext,
+        nodeIds: List<Long>,
+        envId: Long,
+        projectId: String,
+        envNodeSource: String?
+    ) {
         if (nodeIds.isEmpty()) {
             return
         }
+        validateNodeSource(dslContext, projectId, envNodeSource, nodeIds)
         dslContext.batch(
             nodeIds.map {
                 with(TEnvNode.T_ENV_NODE) {
@@ -107,11 +123,13 @@ class EnvNodeDao {
         dslContext: DSLContext,
         nodeIdAndEnables: Map<Long, Boolean>,
         envId: Long,
-        projectId: String
+        projectId: String,
+        envNodeSource: String?
     ) {
         if (nodeIdAndEnables.keys.isEmpty()) {
             return
         }
+        validateNodeSource(dslContext, projectId, envNodeSource, nodeIdAndEnables.keys)
         with(TEnvNode.T_ENV_NODE) {
             val insertStep = dslContext.insertInto(
                 this,
@@ -129,6 +147,40 @@ class EnvNodeDao {
                 )
             }
             insertStep.execute()
+        }
+    }
+
+    /**
+     * 创作流环境限定了节点类型（数字同事/云桌面，REMOTEDEV 归为数字同事）时，校验写入的节点来源与环境一致，两类不混放。
+     * 节点来源在 SQL 中按 AGENT_PROPS 解析，规则与 AgentProps.getSourceFromRecord 一致；
+     * 环境未限定节点类型（含所有非创作环境）时不查询数据库，没有 Agent 的节点视为不匹配。
+     */
+    private fun validateNodeSource(
+        context: DSLContext,
+        projectId: String,
+        envNodeSource: String?,
+        nodeIds: Collection<Long>
+    ) {
+        envNodeSource ?: return
+        val nodeIdSet = nodeIds.toSet()
+        val envType = CreateEnvType.parse(envNodeSource)
+        val matchedNodeIds = if (envType == null) {
+            emptySet()
+        } else {
+            with(TEnvironmentThirdpartyAgent.T_ENVIRONMENT_THIRDPARTY_AGENT) {
+                context.select(NODE_ID).from(this)
+                    .where(PROJECT_ID.eq(projectId))
+                    .and(NODE_ID.`in`(nodeIdSet))
+                    .and(AgentSourceSql.inSources(envType.toAgentSources()))
+                    .fetchSet(NODE_ID)
+            }
+        }
+        val mismatchNodeIds = nodeIdSet - matchedNodeIds
+        if (mismatchNodeIds.isNotEmpty()) {
+            throw ErrorCodeException(
+                errorCode = ERROR_ENV_NODE_SOURCE_MISMATCH,
+                params = arrayOf(mismatchNodeIds.joinToString(",") { HashUtil.encodeLongId(it) }, envNodeSource)
+            )
         }
     }
 
