@@ -93,5 +93,7 @@ data class ThirdPartyAgentDetail(
     @get:Schema(title = "错误退出信息", required = false)
     val exitErrorMsg: String? = null,
     @get:Schema(title = "节点类型", required = false)
-    val nodeType: NodeType? = null
+    val nodeType: NodeType? = null,
+    @get:Schema(title = "所属环境 Hash ID 列表，包含静态及动态环境，节点禁用不影响归属", required = false)
+    val envIds: List<String> = emptyList()
 )

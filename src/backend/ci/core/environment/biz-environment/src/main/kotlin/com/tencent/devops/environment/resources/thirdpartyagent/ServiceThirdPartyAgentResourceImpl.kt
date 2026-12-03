@@ -365,7 +365,7 @@ class ServiceThirdPartyAgentResourceImpl @Autowired constructor(
 
     override fun fetchTag(userId: String, projectId: String, createMode: Boolean?): Result<List<NodeTag>> {
         return Result(
-            nodeTagService.fetchTagAndNodeCount(projectId, createMode)
+            nodeTagService.fetchTagAndNodeCount(projectId, createMode, userId)
         )
     }
 

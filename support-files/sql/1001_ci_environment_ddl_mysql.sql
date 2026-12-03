@@ -22,8 +22,10 @@ CREATE TABLE IF NOT EXISTS `T_ENV` (
   `IS_DELETED` bit(1) NOT NULL COMMENT '是否删除',
   `ENV_NODE_TYPE` varchar(32) NOT NULL DEFAULT 'NODE' COMMENT '环境节点类型（节点静态环境{NODE}|标签动态环境{TAG}',
   `OS` varchar(16) NULL COMMENT '环境节点系统类型',
+  `NODE_SOURCE` varchar(32) NULL COMMENT '创作流环境节点类型：IEG_IMATE 数字分身/CLOUD_DESKTOP_NODE 云桌面，为空表示存量环境不限制',
   PRIMARY KEY (`ENV_ID`),
-  KEY `PROJECT_ID` (`PROJECT_ID`)
+  KEY `PROJECT_ID` (`PROJECT_ID`),
+  KEY `PROJECT_ID_ENV_TYPE_NODE_SOURCE` (`PROJECT_ID`,`ENV_TYPE`,`NODE_SOURCE`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='环境信息表';
 
 -- ----------------------------
