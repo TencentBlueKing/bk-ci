@@ -79,21 +79,13 @@ class SlaveGatewayService @Autowired constructor(
 
     private fun findByGateway(gateway: String): SlaveGateway? {
         val gatewayList = getGateway()
-        // 先完整匹配
-        gatewayList.forEach {
-            if (it.gateway.trim() == gateway.trim()) {
-                return it
-            }
+        val address = gateway.trim().trimEnd('/')
+        // 优先匹配相同协议，再兼容历史配置里省略协议的地址。
+        gatewayList.firstOrNull { it.gateway.trim().trimEnd('/') == address }?.let { return it }
+        val withoutScheme = address.removePrefix("http://").removePrefix("https://")
+        return gatewayList.firstOrNull {
+            it.gateway.trim().trimEnd('/').removePrefix("http://").removePrefix("https://") == withoutScheme
         }
-        // 再去掉头匹配，因为最后都会修正到默认头，所以这里理论上没有完整匹配，去掉头匹配也是等价的
-        gatewayList.forEach {
-            if (it.gateway.trim().removePrefix("http://").removePrefix("https://") ==
-                gateway.trim().removePrefix("http://").removePrefix("https://")
-            ) {
-                return it
-            }
-        }
-        return null
     }
 
     fun getFileGateway(zoneName: String?): String? {

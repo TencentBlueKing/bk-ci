@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -51,11 +52,19 @@ func Run(ctx context.Context, o Options) error {
 	if killed := terminate(o.Store.Path()); killed > 0 {
 		o.Log("killed %d orphaned process(es) running %s", killed, o.Store.Path())
 	}
+	path, previous := o.Store.Path(), o.Store.previousPath()
+	if !executableExists(path) && executableExists(previous) {
+		if err := renameWithRetry(previous, path); err != nil {
+			return fmt.Errorf("recover interrupted collector replacement: %w", err)
+		}
+	}
 	if err := ensureInstalled(ctx, o); err != nil {
 		return err
 	}
-	path := o.Store.Path()
 	service := &componentService{options: o, path: path}
+	if executableExists(previous) {
+		service.previous = previous
+	}
 	service.start = func(ctx context.Context, path string) (managedProcess, error) {
 		payload, env := o.Bootstrap()
 		p, err := Start(ctx, path, o.WorkDir, nil, env, payload, o.Limits, nil)
@@ -114,6 +123,7 @@ type managedProcess interface {
 type componentService struct {
 	options    Options
 	path       string
+	previous   string
 	start      func(context.Context, string) (managedProcess, error)
 	failures   int
 	lastErr    error
@@ -194,14 +204,36 @@ func (s *componentService) Serve(ctx context.Context) (err error) {
 	return nil
 }
 
-func (s *componentService) runInstance(ctx context.Context) (bool, error) {
+func (s *componentService) startReady(ctx context.Context) (managedProcess, error) {
 	process, err := s.start(ctx, s.path)
 	if err != nil {
+		return nil, err
+	}
+	if err := process.WaitReady(ctx); err != nil {
+		process.Stop()
+		return nil, err
+	}
+	return process, nil
+}
+
+func (s *componentService) runInstance(ctx context.Context) (bool, error) {
+	process, err := s.startReady(ctx)
+	if err != nil {
+		if s.previous != "" && ctx.Err() == nil {
+			if restoreErr := renameWithRetry(s.previous, s.path); restoreErr != nil {
+				return false, fmt.Errorf("collector startup failed (%v), restore previous collector: %w", err, restoreErr)
+			}
+			s.previous = ""
+			s.options.Log("collector startup failed, restored previous executable: %v", err)
+		}
 		return false, err
 	}
 	defer process.Stop()
-	if err := process.WaitReady(ctx); err != nil {
-		return false, err
+	if s.previous != "" {
+		if err := os.Remove(s.previous); err != nil {
+			s.options.Log("remove previous collector: %v", err)
+		}
+		s.previous = ""
 	}
 	s.options.Log("component ready: %s", s.path)
 	select {

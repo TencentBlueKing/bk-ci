@@ -21,13 +21,19 @@ class SlaveGatewayCollectorManifestTest {
             TEnvironmentSlaveGatewayRecord().apply {
                 name = "sz"
                 showName = "深圳"
-                gateway = "https://sz.gateway.test"
+                gateway = "http://sz.gateway.test"
+            },
+            TEnvironmentSlaveGatewayRecord().apply {
+                name = "sz-https"
+                showName = "深圳 HTTPS"
+                gateway = "https://sz.gateway.test/"
                 collectorManifestUrl = "https://sz.repo.test/collector/manifest.json"
             },
             TEnvironmentSlaveGatewayRecord().apply {
                 name = "sh"
                 showName = "上海"
                 gateway = "sh.gateway.test"
+                collectorManifestUrl = "https://sh.repo.test/manifest.json"
             }
         )
         val service = SlaveGatewayService(
@@ -36,9 +42,12 @@ class SlaveGatewayCollectorManifestTest {
         val manifest = "https://sz.repo.test/collector/manifest.json"
 
         assertEquals(manifest, service.getCollectorManifestUrl("https://sz.gateway.test"))
-        // Gateways match with or without scheme, as for zone lookup.
-        assertEquals(manifest, service.getCollectorManifestUrl("sz.gateway.test"))
-        assertNull(service.getCollectorManifestUrl("http://sh.gateway.test"))
+        assertEquals(manifest, service.getCollectorManifestUrl(" https://sz.gateway.test// "))
+        assertNull(service.getCollectorManifestUrl("http://sz.gateway.test/"))
+        assertEquals(
+            "https://sh.repo.test/manifest.json",
+            service.getCollectorManifestUrl("http://sh.gateway.test/")
+        )
         assertNull(service.getCollectorManifestUrl("unknown.gateway.test"))
         assertNull(service.getCollectorManifestUrl(null))
     }

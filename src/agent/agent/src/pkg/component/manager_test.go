@@ -59,6 +59,48 @@ type supervisedFixture struct {
 	stop     func()
 }
 
+func TestUpgradeRetainsPreviousCollectorUntilReady(t *testing.T) {
+	for _, failure := range []string{"start", "ready", "none"} {
+		t.Run(failure, func(t *testing.T) {
+			store := newStore(t)
+			if err := os.WriteFile(store.Path(), []byte("old"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			srv := newReleaseServer(t, "v2", []byte("new"))
+			if err := ensureInstalled(t.Context(), Options{Store: store, ManifestURL: srv.URL + "/manifest.json", Log: t.Logf}); err != nil {
+				t.Fatal(err)
+			}
+			service := &componentService{path: store.Path(), previous: store.previousPath(), options: Options{Log: t.Logf}}
+			done := make(chan struct{})
+			close(done)
+			service.start = func(_ context.Context, path string) (managedProcess, error) {
+				if data, err := os.ReadFile(path); err != nil || string(data) != "new" {
+					t.Fatalf("candidate = %q, err = %v", data, err)
+				}
+				if failure == "start" {
+					return nil, errors.New("start failed")
+				}
+				p := &supervisedFixture{done: done, stop: func() {}}
+				if failure == "ready" {
+					p.readyErr = errors.New("invalid readiness")
+				}
+				return p, nil
+			}
+			_, _ = service.runInstance(t.Context())
+			want := "old"
+			if failure == "none" {
+				want = "new"
+			}
+			if data, err := os.ReadFile(store.Path()); err != nil || string(data) != want {
+				t.Fatalf("installed = %q, want %q, err = %v", data, want, err)
+			}
+			if _, err := os.Stat(store.previousPath()); !os.IsNotExist(err) {
+				t.Fatalf("backup still present: %v", err)
+			}
+		})
+	}
+}
+
 func (p *supervisedFixture) WaitReady(context.Context) error { return p.readyErr }
 func (p *supervisedFixture) Done() <-chan struct{}           { return p.done }
 func (p *supervisedFixture) Err() error                      { return errors.New("fixture exit") }

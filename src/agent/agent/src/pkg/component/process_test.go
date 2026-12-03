@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"runtime"
 	"testing"
 	"time"
@@ -16,16 +17,52 @@ func TestComponentHelper(t *testing.T) {
 	if mode == "" {
 		return
 	}
+	if mode == "hold-stderr" {
+		time.Sleep(30 * time.Second)
+		os.Exit(0)
+	}
 	if _, err := bufio.NewReader(os.Stdin).ReadBytes('\n'); err != nil {
 		os.Exit(2)
 	}
 	if mode == "invalid" {
 		fmt.Println("invalid ready")
 	} else {
+		if mode == "spawn" {
+			child := exec.Command(os.Args[0], "-test.run=^TestComponentHelper$")
+			child.Env = append(os.Environ(), "BKCI_COMPONENT_TEST=hold-stderr")
+			child.Stderr = os.Stderr
+			if err := child.Start(); err != nil {
+				os.Exit(2)
+			}
+		}
 		fmt.Println("{\"ready\":true}")
 	}
 	_, _ = io.Copy(io.Discard, os.Stdin)
 	os.Exit(0)
+}
+
+func TestCollectorExitWithInheritedStderr(t *testing.T) {
+	p, err := Start(t.Context(), os.Args[0], t.TempDir(), []string{"-test.run=^TestComponentHelper$"},
+		[]string{"BKCI_COMPONENT_TEST=spawn"}, nil, Limits{Processes: 8}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Stop()
+	if err := p.WaitReady(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// EOF makes the collector exit while its child still owns stderr.
+	if err := p.input.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-p.Done():
+		if err := p.Err(); err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("collector exit blocked on descendant stderr")
+	}
 }
 func TestProcessReadyAndStop(t *testing.T) {
 	if runtime.GOOS != "windows" {

@@ -59,6 +59,8 @@ func (s *Store) UpgradePath() string { return filepath.Join(s.WorkDir, "tmp", s.
 
 func (s *Store) versionPath() string { return s.UpgradePath() + ".version" }
 
+func (s *Store) previousPath() string { return s.Path() + ".previous" }
+
 func (s *Store) log(format string, args ...any) {
 	if s.Log != nil {
 		s.Log(format, args...)
@@ -210,6 +212,13 @@ func (s *Store) Install() error {
 	}
 	if oldSum, err := fileMd5(s.Path()); err == nil && oldSum == newSum {
 		return nil
+	}
+	// Keep one complete backup until the replacement reports ready. Preserve
+	// an existing backup if the Agent stopped during an earlier upgrade.
+	if executableExists(s.Path()) && !executableExists(s.previousPath()) {
+		if err := replaceFile(s.Path(), s.previousPath()); err != nil {
+			return fmt.Errorf("back up installed collector: %w", err)
+		}
 	}
 	terminate := s.Terminate
 	if terminate == nil {

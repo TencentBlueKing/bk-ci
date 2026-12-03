@@ -69,8 +69,8 @@ func Start(ctx context.Context, path, workDir string, args, env []string, bootst
 	} else {
 		cmd.Stdout = stdout
 	}
-	// Collector owns its rolling log. Do not pipe unbounded stderr into Agent logs.
-	cmd.Stderr = io.Discard
+	// Leave Stderr nil so os/exec opens the null device. A descendant holding
+	// stderr open must not keep cmd.Wait blocked after the collector exits.
 	if err := cmd.Start(); err != nil {
 		input.Close()
 		if output != nil {
