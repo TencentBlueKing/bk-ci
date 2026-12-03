@@ -65,7 +65,11 @@
                                 </template>
                             </template>
                             <template v-else>
-                                <span v-if="row.value">{{ row.value }}</span>
+                                <bk-user-display-name
+                                    v-if="['modificationDetail', 'creatorDetail', 'creator'].includes(row.key) && row.value"
+                                    :user-id="row.value"
+                                />
+                                <span v-else-if="row.value">{{ row.value }}</span>
                                 <time-display
                                     v-else-if="row.timeValue"
                                     :value="row.timeValue"

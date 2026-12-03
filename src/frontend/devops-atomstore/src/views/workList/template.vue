@@ -147,7 +147,11 @@
                     prop="modifier"
                     :min-width="100"
                     show-overflow-tooltip
-                ></bk-table-column>
+                >
+                    <template slot-scope="props">
+                        <bk-user-display-name :user-id="props.row.modifier" />
+                    </template>
+                </bk-table-column>
                 <bk-table-column
                     v-if="allRenderColumnMap.updateTime"
                     :label="$t('store.修改时间')"

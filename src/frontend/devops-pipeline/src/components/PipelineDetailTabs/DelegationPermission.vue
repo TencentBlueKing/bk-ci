@@ -47,7 +47,7 @@
                             'reset-row': !resourceAuthData.executePermission
                         }"
                     >
-                        <span
+                        <bk-user-display-name
                             :class="{
                                 'name': true,
                                 'not-permission': !resourceAuthData.executePermission
@@ -56,9 +56,8 @@
                                 content: $t('delegation.expiredTips'),
                                 disabled: resourceAuthData.executePermission
                             }"
-                        >
-                            {{ resourceAuthData.handoverFrom }}
-                        </span>
+                            :user-id="resourceAuthData.handoverFrom"
+                        />
                         <bk-tag
                             theme="danger"
                             v-if="!resourceAuthData?.executePermission && !isLoading"

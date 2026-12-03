@@ -90,6 +90,12 @@
                             </div>
                         </template>
                         <template
+                            v-else-if="['creator', 'updater'].includes(column.prop)"
+                            v-slot="{ row }"
+                        >
+                            <bk-user-display-name :user-id="row[column.prop]" />
+                        </template>
+                        <template
                             v-else-if="['createTime', 'updateTime'].includes(column.prop)"
                             v-slot="{ row }"
                         >

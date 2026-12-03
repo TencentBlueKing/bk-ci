@@ -34,7 +34,13 @@
                     v-bind="column"
                 >
                     <template
-                        v-if="column.prop === 'operateTime'"
+                        v-if="column.prop === 'operator'"
+                        v-slot="props"
+                    >
+                        <bk-user-display-name :user-id="props.row.operator" />
+                    </template>
+                    <template
+                        v-else-if="column.prop === 'operateTime'"
                         v-slot="props"
                     >
                         <time-display :value="props.row.operateTime" />

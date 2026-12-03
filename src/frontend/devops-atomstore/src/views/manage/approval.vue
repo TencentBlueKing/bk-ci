@@ -21,7 +21,11 @@
                     :label="$t('store.申请人')"
                     prop="applicant"
                     show-overflow-tooltip
-                ></bk-table-column>
+                >
+                    <template v-slot="props">
+                        <bk-user-display-name :user-id="props.row.applicant" />
+                    </template>
+                </bk-table-column>
                 <bk-table-column
                     :label="$t('store.审批状态')"
                     prop="approveStatus"
