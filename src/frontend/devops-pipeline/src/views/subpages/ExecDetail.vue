@@ -122,10 +122,9 @@
                         size="24"
                     />
                     <span v-if="startUser">
+                        <bk-user-display-name :user-id="startUser" />
                         {{
                             $t("details.executorInfo", [
-                                startUser,
-                                execDetail.trigger,
                                 execFormatStartTime
                             ])
                         }}
@@ -308,7 +307,7 @@
                 pendingDetailKey: '',
                 pendingRealtimeDetail: null,
                 loadedDetailKey: '',
-                linkUrl: WEB_URL_PREFIX + location.pathname,
+                linkUrl: WEB_URL_PREFIX + (window.PUBLIC_URL_PREFIX && location.pathname.indexOf(window.PUBLIC_URL_PREFIX) === 0 ? location.pathname.slice(window.PUBLIC_URL_PREFIX.length) : location.pathname),
                 show: false,
                 summaryVisible: true,
                 noPermissionTipsConfig: {

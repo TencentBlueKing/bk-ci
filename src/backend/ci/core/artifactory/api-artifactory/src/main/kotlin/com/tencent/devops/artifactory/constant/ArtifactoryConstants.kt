@@ -27,17 +27,16 @@
 
 package com.tencent.devops.artifactory.constant
 
+import com.tencent.devops.common.service.tenant.TenantUtils
+
 const val BK_CI_ATOM_DIR = "bk-atom"
 const val BK_CI_PLUGIN_FE_DIR = "bk-plugin-fe"
 
 const val REALM_LOCAL = "local"
 const val REALM_BK_REPO = "bkrepo"
 const val BKREPO_DEFAULT_USER = "admin"
-const val BKREPO_DEVOPS_PROJECT_ID = "devops"
-const val BKREPO_STORE_PROJECT_ID = "bk-store"
-const val BKREPO_STATIC_PROJECT_ID = "bkcdn"
-const val BKREPO_COMMOM_REPO = "common"
 
+const val BKREPO_COMMOM_REPO = "common"
 const val REPO_NAME_PIPELINE = "pipeline"
 const val REPO_NAME_CUSTOM = "custom"
 const val REPO_NAME_IMAGE = "image"
@@ -45,3 +44,32 @@ const val REPO_NAME_REPORT = "report"
 const val REPO_NAME_PLUGIN = "plugin"
 const val REPO_NAME_STATIC = "static"
 const val REPO_NAME_CREATIVE = "creative_stream_repo"
+
+private const val BKREPO_DEVOPS_PROJECT_ID = "devops"
+const val BKREPO_STORE_PROJECT_ID = "bk-store"
+private const val BKREPO_STATIC_PROJECT_ID = "bkcdn"
+
+private val BKREPO_PLATFORM_PROJECT_IDS = setOf(
+    BKREPO_DEVOPS_PROJECT_ID,
+    BKREPO_STORE_PROJECT_ID,
+    BKREPO_STATIC_PROJECT_ID
+)
+
+fun bkRepoDevopsProjectId() = TenantUtils.bkrepoPlatformProjectId(BKREPO_DEVOPS_PROJECT_ID)
+
+fun bkRepoStoreProjectId() = TenantUtils.bkrepoPlatformProjectId(BKREPO_STORE_PROJECT_ID)
+
+fun bkRepoStaticProjectId() = TenantUtils.bkrepoPlatformProjectId(BKREPO_STATIC_PROJECT_ID)
+
+/**
+ * 兜底规范化平台内置制品库项目名（devops / bk-store / bkcdn）。
+ * 第三方构建机或旧版客户端未注入 BK_CI_BKREPO_PROJECT_PREFIX 时，可能传入无前缀的平台项目名；
+ * 单租户前缀为空、普通业务项目或已带前缀（含 '.'）时原样返回。
+ */
+fun normalizeBkRepoPlatformProjectId(projectId: String): String {
+    return if (projectId in BKREPO_PLATFORM_PROJECT_IDS) {
+        TenantUtils.bkrepoPlatformProjectId(projectId)
+    } else {
+        projectId
+    }
+}

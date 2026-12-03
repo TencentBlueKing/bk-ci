@@ -2,6 +2,7 @@ import {
   createRouter,
   createWebHistory,
 } from 'vue-router';
+import { getPublicUrlPrefix } from '@/common/util';
 const PlatformEntry = () => import('@/views/PlatformEntry');
 // 系统管理员
 const SystemManage = () => import('@/views/SystemManage/index');
@@ -13,7 +14,7 @@ const CodeConfigForm = () => import('@/views/RepositoryService/CodeConfigForm');
 const ConventionAdmin = () => import('@/views/Convention/ConventionAdmin.vue');
 
 const router = createRouter({
-  history: createWebHistory('platform'),
+  history: createWebHistory(`${getPublicUrlPrefix()}/platform`),
   routes: [
     {
       path: '/',

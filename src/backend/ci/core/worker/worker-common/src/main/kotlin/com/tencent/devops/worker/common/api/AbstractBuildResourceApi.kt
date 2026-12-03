@@ -235,12 +235,19 @@ abstract class AbstractBuildResourceApi : WorkerRestApiSDK {
             writeTimeoutInSec = writeTimeoutInSec
         ).use { response ->
             val httpStatus = response.code
+            val targetPath = safeDownloadTarget(request)
             if (httpStatus == HTTP_404) {
-                throw RemoteServiceException(errorMessage = "file does not exist", httpStatus = httpStatus)
+                throw RemoteServiceException(
+                    errorMessage = "file does not exist: $targetPath",
+                    httpStatus = httpStatus
+                )
             }
             if (!response.isSuccessful) {
                 LoggerService.addNormalLine(response.body!!.string())
-                throw RemoteServiceException(errorMessage = "Failed to get file", httpStatus = httpStatus)
+                throw RemoteServiceException(
+                    errorMessage = "Failed to get file ($httpStatus): $targetPath",
+                    httpStatus = httpStatus
+                )
             }
             val dest = destPath.toPath()
             if (Files.notExists(dest.parent)) Files.createDirectories(dest.parent)
@@ -274,6 +281,16 @@ abstract class AbstractBuildResourceApi : WorkerRestApiSDK {
                     throw HttpRetryException("Failed to copy download body, try to retry $DEFAULT_RETRY_TIME", 999)
                 }
             }
+        }
+    }
+
+    private fun safeDownloadTarget(request: Request): String {
+        val path = request.url.encodedPath
+        val filePath = request.url.queryParameter("filePath")
+        return if (filePath.isNullOrBlank()) {
+            path
+        } else {
+            "$path?filePath=$filePath"
         }
     }
 
