@@ -78,14 +78,6 @@ class MarketAtomVersionLogDao {
         }
     }
 
-    fun getAtomVersion(dslContext: DSLContext, atomId: String): TAtomVersionLogRecord {
-        with(TAtomVersionLog.T_ATOM_VERSION_LOG) {
-            return dslContext.selectFrom(this)
-                .where(ATOM_ID.eq(atomId))
-                .fetchOne()!!
-        }
-    }
-
     /**
      * 查询版本日志，记录不存在时返回 null。
      */

@@ -760,8 +760,9 @@ class MarketAtomDao : AtomBaseDao() {
 
     /**
      * 设置原子状态（单个版本）。
+     * @param msg 状态说明；空串清空 ATOM_STATUS_MSG，null 保持原状
      * @param expectedAtomStatus 非空时仅更新处于该状态的记录
-     * @return 实际更新行数
+     * @return 实际更新行数，0 表示状态条件未命中
      */
     fun setAtomStatusById(
         dslContext: DSLContext,
@@ -774,14 +775,12 @@ class MarketAtomDao : AtomBaseDao() {
         with(TAtom.T_ATOM) {
             val baseStep = dslContext.update(this)
                 .set(ATOM_STATUS, atomStatus)
-            if (!msg.isNullOrEmpty()) {
-                baseStep.set(ATOM_STATUS_MSG, msg)
-            }
+            msg?.let { baseStep.set(ATOM_STATUS_MSG, it) }
             val conditionStep = baseStep.set(MODIFIER, userId)
                 .set(UPDATE_TIME, LocalDateTime.now())
                 .where(ID.eq(atomId))
-            expectedAtomStatus?.let { conditionStep.and(ATOM_STATUS.eq(it)) }
-            return conditionStep.execute()
+            val step = expectedAtomStatus?.let { conditionStep.and(ATOM_STATUS.eq(it)) } ?: conditionStep
+            return step.execute()
         }
     }
 
