@@ -51,7 +51,10 @@ import jakarta.ws.rs.core.MediaType
 @BkApigwApi(version = "v4")
 interface ApigwMarketTemplateResourceV4 {
 
-    @Operation(summary = "安装研发商店模板到项目", tags = ["v4_user_template_install", "v4_app_template_install"])
+    @Operation(
+        summary = "安装研发商店模板到项目",
+        tags = ["v4_user_template_install", "v4_app_template_install", "ai_user_template_install"]
+    )
     @POST
     @Path("/template_install_from_store")
     fun installTemplateFromStore(
@@ -70,7 +73,11 @@ interface ApigwMarketTemplateResourceV4 {
 
     @Operation(
         summary = "安装研发商店模板到项目--返回流水线模板Id",
-        tags = ["v4_app_template_install_new", "v4_user_template_install_new"]
+        tags = [
+            "v4_app_template_install_new",
+            "v4_user_template_install_new",
+            "ai_user_template_install_new"
+        ]
     )
     @POST
     @Path("/template_install_from_store_new")

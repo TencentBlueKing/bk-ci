@@ -150,6 +150,7 @@ import com.tencent.devops.process.pojo.pipeline.record.BuildRecordStage.Companio
 import com.tencent.devops.process.pojo.pipeline.record.BuildRecordTask
 import com.tencent.devops.process.pojo.pipeline.record.BuildRecordTask.Companion.addRecords
 import com.tencent.devops.process.service.BuildVariableService
+import com.tencent.devops.process.service.SubPipelineStatusService
 import com.tencent.devops.process.service.StageTagService
 import com.tencent.devops.process.util.BuildMsgUtils
 import com.tencent.devops.process.util.TaskUtils
@@ -1292,7 +1293,11 @@ class PipelineRuntimeService @Autowired constructor(
                     newList
                 },
                 concurrencyGroup = context.concurrencyGroup,
-                concurrencySubGroup = context.concurrencySubGroup
+                concurrencySubGroup = context.concurrencySubGroup,
+                // 执行人要对齐到本次操作人：权限按操作人校验，插件也以操作人身份运行，
+                // 记录上还写着原触发人的话，展示和实际执行身份就是脱节的。
+                // 触发人则不覆盖，它代表构建因何而来，重试不改变触发来源
+                startUser = context.userId
             )
         } else {
             // 自定义构建号生成, 如果是自定义构建号会有锁，放到事务外面防止影响整体事务性能
@@ -1409,6 +1414,15 @@ class PipelineRuntimeService @Autowired constructor(
                 buildId = context.buildId
             )
             context.watcher.stop()
+        }
+
+        // #8609 子流水线触发的构建在重试重新入队时，需在发出 BuildStartEvent 前将状态缓存置为 RUNNING：
+        // 此时仍在子构建 BuildIdLock 保护下且尚未开始执行，严格保证 RUNNING 写入早于后续 BuildEndControl -> onFinish 终态写入，
+        // 防止子构建秒级跑完后父步骤复用轮询时读到过期终态或被晚到的 RUNNING 覆盖导致死等。
+        val isSubPipelineRetry =
+            context.actionType == ActionType.RETRY && context.startType == StartType.PIPELINE
+        if (isSubPipelineRetry && !context.retryOnRunningBuild && context.startBuildStatus.isReadyToRun()) {
+            SubPipelineStatusService.markSubPipelineRunning(redisOperation, context.buildId)
         }
 
         when {

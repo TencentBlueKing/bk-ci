@@ -383,8 +383,8 @@ export function renderFormattedLogHtml (parsed, keyword = '', allowLinks = true)
         })
         if (cursor < segment.text.length) chunks.push(escapeHtml(segment.text.slice(cursor)))
         let body = chunks.join('')
-        if (segment.color) body = `<span style="color:${segment.color}">${body}</span>`
         if (allowLinks && segment.href) body = `<a href="${escapeHtml(segment.href)}" target="_blank" rel="noopener noreferrer">${body}</a>`
+        else if (segment.color) body = `<span style="color:${segment.color}">${body}</span>`
         return body
     }).join('')
 }

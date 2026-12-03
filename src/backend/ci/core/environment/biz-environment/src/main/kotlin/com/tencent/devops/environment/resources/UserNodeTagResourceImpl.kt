@@ -38,7 +38,7 @@ class UserNodeTagResourceImpl @Autowired constructor(
         projectId: String,
         createMode: Boolean?
     ): Result<List<NodeTag>> {
-        return Result(nodeTagService.fetchTagAndNodeCount(projectId, createMode))
+        return Result(nodeTagService.fetchTagAndNodeCount(projectId, createMode, userId))
     }
 
     override fun editTag(

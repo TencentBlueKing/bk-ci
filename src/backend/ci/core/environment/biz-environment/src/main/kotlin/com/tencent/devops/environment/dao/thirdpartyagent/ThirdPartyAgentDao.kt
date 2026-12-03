@@ -35,6 +35,7 @@ import com.tencent.devops.common.api.util.PageUtil
 import com.tencent.devops.environment.model.AgentProps
 import com.tencent.devops.environment.pojo.EnvVar
 import com.tencent.devops.environment.pojo.enums.AgentType
+import com.tencent.devops.environment.pojo.thirdpartyagent.create.AgentPropsSource
 import com.tencent.devops.model.environment.tables.TEnvironmentThirdpartyAgent
 import com.tencent.devops.model.environment.tables.records.TEnvironmentThirdpartyAgentRecord
 import org.jooq.DSLContext
@@ -316,9 +317,24 @@ class ThirdPartyAgentDao {
 
     fun saveAgent(
         dslContext: DSLContext,
-        agentRecode: TEnvironmentThirdpartyAgentRecord
+        agentRecode: TEnvironmentThirdpartyAgentRecord,
+        preserveSource: Boolean = false
     ) {
-        dslContext.executeUpdate(agentRecode)
+        with(TEnvironmentThirdpartyAgent.T_ENVIRONMENT_THIRDPARTY_AGENT) {
+            if (preserveSource && agentRecode.changed(AGENT_PROPS)) {
+                // 心跳读记录后可能发生运维刷数，必须在写入时保留数据库中的最新来源。
+                val props = DSL.field(
+                    "IF(JSON_VALID({1}), JSON_SET({0}, '$.source', JSON_EXTRACT({1}, '$.source')), {0})",
+                    String::class.java,
+                    DSL.`val`(agentRecode.agentProps),
+                    AGENT_PROPS
+                )
+                dslContext.update(this).set(agentRecode).set(AGENT_PROPS, props)
+                    .where(ID.eq(agentRecode.id)).execute()
+            } else {
+                dslContext.executeUpdate(agentRecode)
+            }
+        }
     }
 
     fun getAgent(
@@ -372,6 +388,18 @@ class ThirdPartyAgentDao {
                 .and(PROJECT_ID.eq(projectId))
                 .fetchOne()
         }
+    }
+
+    /** 按节点批量查询 Agent；空集合直接返回，不查询数据库，原方法的非空约束保持不变。 */
+    fun getAgentsByNodeIdsOrEmpty(
+        dslContext: DSLContext,
+        nodeIds: Collection<Long>,
+        projectId: String
+    ): List<TEnvironmentThirdpartyAgentRecord> {
+        if (nodeIds.isEmpty()) {
+            return emptyList()
+        }
+        return getAgentsByNodeIds(dslContext, nodeIds, projectId)
     }
 
     fun getAgentsByNodeIds(
@@ -624,7 +652,9 @@ class ThirdPartyAgentDao {
     fun fetchCreateAgent(
         dslContext: DSLContext,
         projectId: String,
-        os: OS?
+        os: OS?,
+        // 为空时不限来源；非空时在 SQL 中按来源过滤，规则与 AgentProps.getSourceFromRecord 一致
+        sources: Collection<AgentPropsSource>? = null
     ): List<TEnvironmentThirdpartyAgentRecord> {
         with(TEnvironmentThirdpartyAgent.T_ENVIRONMENT_THIRDPARTY_AGENT) {
             val dsl = dslContext.selectFrom(this)
@@ -633,8 +663,54 @@ class ThirdPartyAgentDao {
             os?.let {
                 dsl.and(OS.eq(it.name))
             }
+            sources?.let {
+                dsl.and(AgentSourceSql.inSources(it))
+            }
             return dsl.and(STATUS.`in`(AgentStatus.IMPORT_OK.status, AgentStatus.IMPORT_EXCEPTION.status))
                 .fetch()
+        }
+    }
+
+    /**
+     * 查询项目下指定节点类型的创作流节点 id，按 [AgentPropsSource.matchesSource] 归类匹配：
+     * 传 IEG_IMATE 会同时命中 REMOTEDEV / IEG_IMATE 两种数字同事节点，传 CLOUD_DESKTOP_NODE 命中云桌面节点
+     */
+    fun fetchCreateNodeIdsBySource(
+        dslContext: DSLContext,
+        projectId: String,
+        source: AgentPropsSource
+    ): Set<Long> {
+        val sources = source.toEnvType()?.toAgentSources() ?: setOf(source)
+        with(TEnvironmentThirdpartyAgent.T_ENVIRONMENT_THIRDPARTY_AGENT) {
+            return dslContext.select(NODE_ID).from(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(AGENT_TYPE.eq(AgentType.CREATE.name))
+                .and(STATUS.`in`(AgentStatus.IMPORT_OK.status, AgentStatus.IMPORT_EXCEPTION.status))
+                .and(NODE_ID.isNotNull)
+                .and(AgentSourceSql.inSources(sources))
+                .fetchSet(NODE_ID)
+        }
+    }
+
+    /** 统计指定节点中各来源的创作流节点数量，节点集合为空时不查询数据库 */
+    fun countCreateNodeBySource(
+        dslContext: DSLContext,
+        projectId: String,
+        nodeIds: Collection<Long>
+    ): Map<AgentPropsSource, Int> {
+        if (nodeIds.isEmpty()) {
+            return emptyMap()
+        }
+        with(TEnvironmentThirdpartyAgent.T_ENVIRONMENT_THIRDPARTY_AGENT) {
+            return dslContext.select(AgentSourceSql.source, DSL.count()).from(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(AGENT_TYPE.eq(AgentType.CREATE.name))
+                .and(STATUS.`in`(AgentStatus.IMPORT_OK.status, AgentStatus.IMPORT_EXCEPTION.status))
+                .and(NODE_ID.`in`(nodeIds))
+                .groupBy(AgentSourceSql.source)
+                .fetch()
+                .mapNotNull { r -> AgentPropsSource.parse(r.value1())?.let { it to r.value2() } }
+                .toMap()
         }
     }
 
