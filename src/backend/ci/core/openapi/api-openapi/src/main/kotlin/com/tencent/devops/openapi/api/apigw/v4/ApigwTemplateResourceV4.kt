@@ -92,7 +92,7 @@ interface ApigwTemplateResourceV4 {
         pageSize: Int = 20
     ): Result<OptionalTemplateList>
 
-    @Operation(summary = "获取流水线模板详情", tags = ["v4_user_template_get", "v4_app_template_get"])
+    @Operation(summary = "获取流水线模板详情", tags = ["v4_user_template_get", "v4_app_template_get", "ai_user_template_get"])
     @GET
     @Path("/template_detail")
     fun getTemplate(
@@ -119,7 +119,10 @@ interface ApigwTemplateResourceV4 {
         versionName: String?
     ): Result<TemplateModelDetail>
 
-    @Operation(summary = "模版管理-获取模版列表", tags = ["v4_user_template_list", "v4_app_template_list"])
+    @Operation(
+        summary = "模版管理-获取模版列表",
+        tags = ["v4_user_template_list", "v4_app_template_list", "ai_user_template_list"]
+    )
     @GET
     @Path("/")
     fun listTemplate(
@@ -156,7 +159,10 @@ interface ApigwTemplateResourceV4 {
         pageSize: Int = 20
     ): Result<TemplateListModel>
 
-    @Operation(summary = "创建流水线模板", tags = ["v4_user_template_create", "v4_app_template_create"])
+    @Operation(
+        summary = "创建流水线模板",
+        tags = ["v4_user_template_create", "v4_app_template_create", "ai_user_template_create"]
+    )
     @POST
     @Path("/")
     fun createTemplate(
@@ -176,7 +182,10 @@ interface ApigwTemplateResourceV4 {
         template: Model
     ): Result<TemplateId>
 
-    @Operation(summary = "删除流水线模板", tags = ["v4_app_template_delete", "v4_user_template_delete"])
+    @Operation(
+        summary = "删除流水线模板",
+        tags = ["v4_app_template_delete", "v4_user_template_delete", "ai_user_template_delete"]
+    )
     @DELETE
     @Path("/")
     fun deleteTemplate(
@@ -197,7 +206,11 @@ interface ApigwTemplateResourceV4 {
         templateId: String
     ): Result<Boolean>
 
-    @Operation(summary = "删除流水线模板的版本", tags = ["v4_app_template_version_delete", "v4_user_template_version_delete"])
+    @Operation(summary = "删除流水线模板的版本", tags = [
+            "v4_app_template_version_delete",
+            "v4_user_template_version_delete",
+            "ai_user_template_version_delete"
+        ])
     @DELETE
     @Path("/template_version")
     fun deleteTemplateVersion(
@@ -221,7 +234,10 @@ interface ApigwTemplateResourceV4 {
         version: Long
     ): Result<Boolean>
 
-    @Operation(summary = "更新流水线模板", tags = ["v4_user_template_update", "v4_app_template_update"])
+    @Operation(
+        summary = "更新流水线模板",
+        tags = ["v4_user_template_update", "v4_app_template_update", "ai_user_template_update"]
+    )
     @PUT
     @Path("/")
     fun updateTemplate(
