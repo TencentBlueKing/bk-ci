@@ -97,6 +97,24 @@ object TriggerMessageCode {
     // 路径不匹配，变更路径为空，期望：[{0}]
     const val BK_REPO_TRIGGER_CHANGE_PATH_EMPTY = "bkRepoTriggerChangePathEmpty"
 
+    // Pull request [!{1}] 由 {2} 创建
+    const val BK_GITHUB_PR_OPENED_EVENT_DESC = "bkGithubPrOpenedEventDesc"
+
+    // Pull request [!{1}] 由 {2} 编辑
+    const val BK_GITHUB_PR_EDITED_EVENT_DESC = "bkGithubPrEditedEventDesc"
+
+    // Pull request [!{1}] 由 {2} 关闭
+    const val BK_GITHUB_PR_CLOSED_EVENT_DESC = "bkGithubPrClosedEventDesc"
+
+    // Pull request [!{1}] 由 {2} 重新打开
+    const val BK_GITHUB_PR_REOPENED_EVENT_DESC = "bkGithubPrReopenedEventDesc"
+
+    // Pull request [!{1}] 由 {2} 在源分支提交代码触发
+    const val BK_GITHUB_PR_PUSH_UPDATED_EVENT_DESC = "bkGithubPrPushUpdatedEventDesc"
+
+    // Pull request [!{1}] 由 {2} 合并
+    const val BK_GITHUB_PR_MERGED_EVENT_DESC = "bkGithubPrMergedEventDesc"
+
     // Push 动作名称，key 格式：前缀.选项值
     const val BK_REPO_TRIGGER_PUSH_ACTION_LABEL_PREFIX = "bkRepoTriggerPushAction"
 
