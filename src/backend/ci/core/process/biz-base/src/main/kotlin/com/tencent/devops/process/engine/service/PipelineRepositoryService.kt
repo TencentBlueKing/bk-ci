@@ -68,6 +68,7 @@ import com.tencent.devops.common.pipeline.pojo.element.trigger.ManualTriggerElem
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineRunLockType
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSubscriptionType
+import com.tencent.devops.common.pipeline.pojo.setting.RuntimeResource
 import com.tencent.devops.common.pipeline.pojo.setting.Subscription
 import com.tencent.devops.common.pipeline.pojo.transfer.TransferActionType
 import com.tencent.devops.common.pipeline.pojo.transfer.TransferBody
@@ -2152,6 +2153,26 @@ class PipelineRepositoryService constructor(
         } ?: pipelineSettingDao.getSetting(dslContext, projectId, pipelineId)
     }
 
+    /**
+     * 取某个流水线版本自己保存的运行资源。
+     * 与 [getSettingByPipelineVersion] 不同，版本没有设置快照时返回 null，不回落到当前设置：
+     * 重跑校验比的就是「原版本 vs 当前」，回落会把两者当成同一个，改绑就被放过去了。
+     */
+    fun getRuntimeResourceByPipelineVersion(
+        projectId: String,
+        pipelineId: String,
+        pipelineVersion: Int?
+    ): RuntimeResource? {
+        val settingVersion = pipelineVersion?.let {
+            pipelineResourceVersionDao.getPipelineVersionSimple(dslContext, projectId, pipelineId, it)
+        }?.settingVersion?.takeIf { it > 0 } ?: return null
+        return pipelineSettingVersionService.getPipelineSettingVersion(
+            projectId = projectId,
+            pipelineId = pipelineId,
+            version = settingVersion
+        )?.runtimeResource()
+    }
+
     fun saveSetting(
         context: DSLContext? = null,
         userId: String,
@@ -2240,6 +2261,7 @@ class PipelineRepositoryService constructor(
                 }
             } ?: ChannelCode.getRequestChannelCode()
             val processedSetting = processMaxPipelineResNumIfNull(setting, channelCode)
+                .withRuntimeResourceOf(old)
             if (!isTemplate && versionStatus.isReleasing()) pipelineInfoDao.update(
                 dslContext = transactionContext,
                 projectId = processedSetting.projectId,
@@ -2280,6 +2302,23 @@ class PipelineRepositoryService constructor(
         }
 
         return PipelineName(name = setting.pipelineName, oldName = oldName)
+    }
+
+    /**
+     * 本次保存没带运行资源时沿用库里已有的值。
+     * 主表在五个字段全空时本就不动；版本表每次新插一行，不补的话这一版快照里运行资源为空，
+     * 和主表对不上，之后按最新版本判断「变更前的运行资源」也会出错。
+     * 原样拷贝存储字段，不经过 [PipelineSetting.applyRuntimeResource]，避免把存量数据补出类型。
+     */
+    private fun PipelineSetting.withRuntimeResourceOf(old: PipelineSetting?): PipelineSetting {
+        if (old == null || runtimeResource() != null || old.runtimeResource() == null) return this
+        return copy(
+            envHashId = old.envHashId,
+            envName = old.envName,
+            runtimeResourceType = old.runtimeResourceType,
+            runtimeResourceId = old.runtimeResourceId,
+            runtimeResourceWorkspace = old.runtimeResourceWorkspace
+        )
     }
 
     fun batchUpdatePipelineModel(
