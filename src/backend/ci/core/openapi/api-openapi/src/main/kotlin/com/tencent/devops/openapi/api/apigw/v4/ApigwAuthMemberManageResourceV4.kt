@@ -57,7 +57,10 @@ interface ApigwAuthMemberManageResourceV4 {
 
     @POST
     @Path("/list_groups")
-    @Operation(summary = "查询用户组列表", tags = ["v4_app_list_auth_groups", "v4_user_list_auth_groups"])
+    @Operation(
+        summary = "查询用户组列表",
+        tags = ["v4_app_list_auth_groups", "v4_user_list_auth_groups", "ai_user_list_auth_groups"]
+    )
     fun listGroups(
         @Parameter(description = "应用Code(OpenAPI调用方标识)", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
         @HeaderParam(AUTH_HEADER_DEVOPS_APP_CODE)
@@ -79,7 +82,11 @@ interface ApigwAuthMemberManageResourceV4 {
     @Path("/groups/{groupId}/permission_detail")
     @Operation(
         summary = "查询用户组权限详情",
-        tags = ["v4_app_get_auth_group_permission_detail", "v4_user_get_auth_group_permission_detail"]
+        tags = [
+            "v4_app_get_auth_group_permission_detail",
+            "v4_user_get_auth_group_permission_detail",
+            "ai_user_get_auth_group_permission_detail"
+        ]
     )
     fun getGroupPermissionDetail(
         @Parameter(description = "应用Code(OpenAPI调用方标识)", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -103,7 +110,11 @@ interface ApigwAuthMemberManageResourceV4 {
     @Path("/list_group_members")
     @Operation(
         summary = "查询用户组成员详情列表",
-        tags = ["v4_app_list_auth_group_members", "v4_user_list_auth_group_members"]
+        tags = [
+            "v4_app_list_auth_group_members",
+            "v4_user_list_auth_group_members",
+            "ai_user_list_auth_group_members"
+        ]
     )
     fun listGroupMembers(
         @Parameter(description = "应用Code(OpenAPI调用方标识)", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -154,7 +165,11 @@ interface ApigwAuthMemberManageResourceV4 {
     @Path("/list_project_members")
     @Operation(
         summary = "获取项目全体成员",
-        tags = ["v4_app_list_auth_project_members", "v4_user_list_auth_project_members"]
+        tags = [
+            "v4_app_list_auth_project_members",
+            "v4_user_list_auth_project_members",
+            "ai_user_list_auth_project_members"
+        ]
     )
     fun listProjectMembers(
         @Parameter(description = "应用Code(OpenAPI调用方标识)", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -319,7 +334,11 @@ interface ApigwAuthMemberManageResourceV4 {
     @Path("/members/all_groups")
     @Operation(
         summary = "获取成员所有用户组详情",
-        tags = ["v4_app_get_all_auth_member_groups", "v4_user_get_all_auth_member_groups"]
+        tags = [
+            "v4_app_get_all_auth_member_groups",
+            "v4_user_get_all_auth_member_groups",
+            "ai_user_get_all_auth_member_groups"
+        ]
     )
     fun getAllMemberGroupsDetails(
         @Parameter(description = "应用Code(OpenAPI调用方标识)", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -373,7 +392,11 @@ interface ApigwAuthMemberManageResourceV4 {
     @Path("/members/add")
     @Operation(
         summary = "批量添加用户组成员",
-        tags = ["v4_app_add_auth_group_members", "v4_user_add_auth_group_members"]
+        tags = [
+            "v4_app_add_auth_group_members",
+            "v4_user_add_auth_group_members",
+            "ai_user_add_auth_group_members"
+        ]
     )
     fun addGroupMembers(
         @Parameter(description = "应用Code(OpenAPI调用方标识)", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -396,7 +419,11 @@ interface ApigwAuthMemberManageResourceV4 {
     @Path("/members/batch_renewal")
     @Operation(
         summary = "批量续期用户组成员",
-        tags = ["v4_app_batch_renewal_auth_members", "v4_user_batch_renewal_auth_members"]
+        tags = [
+            "v4_app_batch_renewal_auth_members",
+            "v4_user_batch_renewal_auth_members",
+            "ai_user_batch_renewal_auth_members"
+        ]
     )
     fun batchRenewalMembers(
         @Parameter(description = "应用Code(OpenAPI调用方标识)", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -449,7 +476,11 @@ interface ApigwAuthMemberManageResourceV4 {
     @Path("/members/batch_remove")
     @Operation(
         summary = "批量移除用户组成员",
-        tags = ["v4_app_batch_remove_auth_members", "v4_user_batch_remove_auth_members"]
+        tags = [
+            "v4_app_batch_remove_auth_members",
+            "v4_user_batch_remove_auth_members",
+            "ai_user_batch_remove_auth_members"
+        ]
     )
     fun batchRemoveMembers(
         @Parameter(description = "应用Code(OpenAPI调用方标识)", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -472,7 +503,11 @@ interface ApigwAuthMemberManageResourceV4 {
     @Path("/members/batch_handover")
     @Operation(
         summary = "批量交接用户组成员",
-        tags = ["v4_app_batch_handover_auth_members", "v4_user_batch_handover_auth_members"]
+        tags = [
+            "v4_app_batch_handover_auth_members",
+            "v4_user_batch_handover_auth_members",
+            "ai_user_batch_handover_auth_members"
+        ]
     )
     fun batchHandoverMembers(
         @Parameter(description = "应用Code(OpenAPI调用方标识)", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -538,7 +573,11 @@ interface ApigwAuthMemberManageResourceV4 {
     @Path("/members/{batchOperateType}/check")
     @Operation(
         summary = "批量操作成员检查",
-        tags = ["v4_app_check_auth_member_operate", "v4_user_check_auth_member_operate"]
+        tags = [
+            "v4_app_check_auth_member_operate",
+            "v4_user_check_auth_member_operate",
+            "ai_user_check_auth_member_operate"
+        ]
     )
     fun batchOperateCheck(
         @Parameter(description = "应用Code(OpenAPI调用方标识)", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -651,8 +690,11 @@ interface ApigwAuthMemberManageResourceV4 {
     @Path("/members/batch_remove_from_project_check")
     @Operation(
         summary = "批量将用户移出项目检查",
-        tags = ["v4_app_check_batch_remove_auth_members",
-            "v4_user_check_batch_remove_auth_members"]
+        tags = [
+            "v4_app_check_batch_remove_auth_members",
+            "v4_user_check_batch_remove_auth_members",
+            "ai_user_check_batch_remove_auth_members"
+        ]
     )
     fun batchRemoveMemberFromProjectCheck(
         @Parameter(description = "应用Code(OpenAPI调用方标识)", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -675,8 +717,11 @@ interface ApigwAuthMemberManageResourceV4 {
     @Path("/members/batch_remove_from_project")
     @Operation(
         summary = "批量将用户移出项目",
-        tags = ["v4_app_batch_remove_auth_members_from_project",
-            "v4_user_batch_remove_auth_members_from_project"]
+        tags = [
+            "v4_app_batch_remove_auth_members_from_project",
+            "v4_user_batch_remove_auth_members_from_project",
+            "ai_user_batch_remove_auth_members_from_project"
+        ]
     )
     fun batchRemoveMemberFromProject(
         @Parameter(description = "应用Code(OpenAPI调用方标识)", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -750,8 +795,11 @@ interface ApigwAuthMemberManageResourceV4 {
     @Path("/users/search")
     @Operation(
         summary = "根据关键词搜索用户",
-        tags = ["v4_app_search_auth_users",
-            "v4_user_search_auth_users"]
+        tags = [
+            "v4_app_search_auth_users",
+            "v4_user_search_auth_users",
+            "ai_user_search_auth_users"
+        ]
     )
     fun searchUsers(
         @Parameter(description = "应用Code(OpenAPI调用方标识)", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -778,7 +826,11 @@ interface ApigwAuthMemberManageResourceV4 {
     @Path("/recommend_groups")
     @Operation(
         summary = "智能推荐用户组",
-        tags = ["v4_app_recommend_auth_groups", "v4_user_recommend_auth_groups"]
+        tags = [
+            "v4_app_recommend_auth_groups",
+            "v4_user_recommend_auth_groups",
+            "ai_user_recommend_auth_groups"
+        ]
     )
     fun recommendGroupsForGrant(
         @Parameter(
@@ -805,7 +857,11 @@ interface ApigwAuthMemberManageResourceV4 {
     @Path("/members/{targetMemberId}/exit_check")
     @Operation(
         summary = "检查成员退出/交接权限并推荐交接人",
-        tags = ["v4_app_check_auth_member_exit", "v4_user_check_auth_member_exit"]
+        tags = [
+            "v4_app_check_auth_member_exit",
+            "v4_user_check_auth_member_exit",
+            "ai_user_check_auth_member_exit"
+        ]
     )
     fun checkMemberExitWithRecommendation(
         @Parameter(
@@ -842,7 +898,11 @@ interface ApigwAuthMemberManageResourceV4 {
     @Path("/permissions/clone")
     @Operation(
         summary = "权限克隆:将来源用户的权限复制给目标用户",
-        tags = ["v4_app_clone_auth_permissions", "v4_user_clone_auth_permissions"]
+        tags = [
+            "v4_app_clone_auth_permissions",
+            "v4_user_clone_auth_permissions",
+            "ai_user_clone_auth_permissions"
+        ]
     )
     fun clonePermissions(
         @Parameter(
