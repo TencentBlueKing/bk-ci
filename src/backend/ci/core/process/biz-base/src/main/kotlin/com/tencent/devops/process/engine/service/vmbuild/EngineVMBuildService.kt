@@ -1047,8 +1047,7 @@ class EngineVMBuildService @Autowired(required = false) constructor(
             errorMsg = result.message,
             atomVersion = result.elementVersion,
             // 大变量引用串随插件执行记录一起留痕，供按执行次数回看内容（见 TaskBuildRecordService.taskEnd）
-            largeVariables = result.buildResult
-                .filterValues { BuildVarOverflowUtils.isOverflowReference(it) }
+            largeVariables = BuildVarOverflowUtils.recordableOverflowRefs(result.buildResult, result.sensitiveKeys)
                 .takeIf { it.isNotEmpty() },
             outputValues = RecordTaskOutputUtils.resolveDeclaredOutputValues(
                 taskParams = task?.taskParams,

@@ -32,6 +32,7 @@ import com.tencent.devops.common.api.util.ObjectReplaceEnvVarUtil
 import com.tencent.devops.common.pipeline.dialect.PipelineDialectType
 import com.tencent.devops.common.pipeline.enums.BuildTaskStatus
 import com.tencent.devops.process.pojo.BuildTask
+import com.tencent.devops.process.utils.BuildVarOverflowUtils
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
 
@@ -199,6 +200,37 @@ class BuildVarOverflowExprSupportTest {
         val params = mapOf("script" to "echo \${name}")
         val task = buildTask(replaceVarOnWorker = null, params = params)
         Assertions.assertSame(task, BuildVarOverflowExprSupport.replaceClassicTaskParams(task))
+    }
+
+    @Test
+    fun sensitiveLargeValueIsNotRecorded() {
+        val ref = "__BK_OVF__:1:5000:" + "a".repeat(64)
+        val values = mapOf("token" to ref, "ctx.token" to ref, "big" to ref, "short" to "v")
+        Assertions.assertEquals(
+            mapOf("big" to ref),
+            BuildVarOverflowUtils.recordableOverflowRefs(values, setOf("token", "ctx.token"))
+        )
+        Assertions.assertEquals(
+            setOf("token", "ctx.token", "big"),
+            BuildVarOverflowUtils.recordableOverflowRefs(values, null).keys
+        )
+    }
+
+    @Test
+    fun referencedOverflowKeysMatchWholeNames() {
+        val keys = setOf("a", "my-var", "ci.x", "big", "variables.v1")
+        val texts = listOf(
+            "\${{ data == 'x' && variables['big'] }}",
+            "\${{ variables.v1 }} \${{ ci.x }} \${{ fromJSON(a) }}"
+        )
+        Assertions.assertEquals(
+            setOf("a", "ci.x", "big", "variables.v1"),
+            BuildVarOverflowUtils.findReferencedOverflowKeys(texts, keys)
+        )
+        Assertions.assertEquals(
+            emptySet<String>(),
+            BuildVarOverflowUtils.findReferencedOverflowKeys(listOf("\${{ data.bigger }}"), keys)
+        )
     }
 
     private fun buildTask(

@@ -112,7 +112,9 @@ class PipelineBuildVarDao @Autowired constructor() {
                     BUILD_ID.eq(buildId)
                         .and(PROJECT_ID.eq(projectId))
                         .and(VALUE.startsWith(referencePrefix))
+                        .and(SENSITIVE.isNull.or(SENSITIVE.eq(false)))
                 )
+                .orderBy(KEY)
                 .limit(limit)
                 .fetch()
                 .associate { it[KEY] to it[VALUE] }
