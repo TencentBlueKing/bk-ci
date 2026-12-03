@@ -1,0 +1,284 @@
+package com.tencent.devops.environment.service
+
+import com.tencent.devops.common.api.exception.ErrorCodeException
+import com.tencent.devops.common.api.pojo.OS
+import com.tencent.devops.common.api.util.HashUtil
+import com.tencent.devops.common.auth.api.AuthPermission
+import com.tencent.devops.common.auth.api.AuthProjectApi
+import com.tencent.devops.common.auth.api.AuthResourceType
+import com.tencent.devops.common.auth.code.PipelineAuthServiceCode
+import com.tencent.devops.common.web.utils.I18nUtil
+import com.tencent.devops.environment.constant.EnvironmentMessageCode
+import com.tencent.devops.environment.dao.EnvDao
+import com.tencent.devops.environment.dao.EnvNodeDao
+import com.tencent.devops.environment.dao.EnvTagNodeEnableDao
+import com.tencent.devops.environment.dao.NodeDao
+import com.tencent.devops.environment.dao.thirdpartyagent.ThirdPartyAgentDao
+import com.tencent.devops.environment.permission.EnvironmentPermissionService
+import com.tencent.devops.environment.pojo.AllCreateNodeEnv
+import com.tencent.devops.environment.pojo.enums.CreateEnvType
+import com.tencent.devops.environment.pojo.enums.NodeStatus
+import com.tencent.devops.model.environment.tables.TEnvTagNodeEnable
+import com.tencent.devops.model.environment.tables.TEnvironmentThirdpartyAgent
+import com.tencent.devops.model.environment.tables.records.TEnvNodeRecord
+import com.tencent.devops.model.environment.tables.records.TEnvRecord
+import com.tencent.devops.model.environment.tables.records.TEnvironmentThirdpartyAgentRecord
+import com.tencent.devops.model.environment.tables.records.TNodeRecord
+import io.mockk.clearMocks
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import io.mockk.verify
+import org.jooq.DSLContext
+import org.jooq.SQLDialect
+import org.jooq.impl.DSL
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
+
+/** 单环境节点分页查询：环境解析、权限、节点权限透传以及计数与筛选一致。 */
+class ListEnvNodesServiceTest {
+    private val context: DSLContext = mockk()
+    private val envs: EnvDao = mockk()
+    private val envNodes: EnvNodeDao = mockk()
+    private val nodes: NodeDao = mockk()
+    private val agents: ThirdPartyAgentDao = mockk()
+    private val tagService: EnvTagService = mockk()
+    private val tagNodeEnable: EnvTagNodeEnableDao = mockk()
+    private val permissions: EnvironmentPermissionService = mockk()
+    private val auth: AuthProjectApi = mockk()
+    private val authCode: PipelineAuthServiceCode = mockk()
+    private val service = EnvService(
+        dslContext = context,
+        objectMapper = mockk(),
+        envDao = envs,
+        nodeDao = nodes,
+        envNodeDao = envNodes,
+        envTagDao = mockk(),
+        envTagService = tagService,
+        thirdPartyAgentDao = agents,
+        slaveGatewayService = mockk(),
+        environmentPermissionService = permissions,
+        envShareProjectDao = mockk(),
+        envTagNodeEnableDao = tagNodeEnable,
+        nodeService = mockk(),
+        client = mockk(),
+        authProjectApi = auth,
+        pipelineAuthServiceCode = authCode,
+        createEnvService = mockk(),
+        envOperateLogService = mockk()
+    )
+    private val env = TEnvRecord().apply {
+        envId = 10L
+        envName = "build-env"
+        projectId = "project"
+        envType = "BUILD"
+        envNodeType = "NODE"
+    }
+    private val hashId = HashUtil.encodeLongId(10L)
+
+    init {
+        every { envs.getOrNull(context, "project", 10L) } returns env
+        every { envs.getByEnvName(context, "project", "build-env") } returns env
+        every { envs.getByEnvName(context, "project", "missing") } returns null
+        every { permissions.checkEnvPermission("user", "project", 10L, AuthPermission.VIEW) } returns true
+        every { tagNodeEnable.listEnvNodeEnable(context, "project", emptySet()) } returns
+            DSL.using(SQLDialect.MYSQL).newResult(TEnvTagNodeEnable.T_ENV_TAG_NODE_ENABLE)
+        every { tagService.batchEnvTagNode("project", emptySet()) } returns emptyMap()
+        every { envNodes.list(context, "project", listOf(10L)) } returns listOf(101L, 102L).map {
+            TEnvNodeRecord().apply { envId = 10L; nodeId = it; enableNode = it == 101L }
+        }
+        every { nodes.listByIds(context, "project", any()) } returns listOf(node(101L), node(102L))
+        every {
+            nodes.listNodesByIdListWithPageLimit(context, "project", "ip", null, null, NodeStatus.NORMAL, 10, 10, any())
+        } returns listOf(node(102L))
+        every {
+            nodes.countNodesByIdList(context, "project", setOf(101L, 102L), "ip", null, null, NodeStatus.NORMAL)
+        } returns 1L
+        every { agents.getAgentsByNodeIds(context, listOf(102L), "project") } returns
+            DSL.using(SQLDialect.MYSQL).newResult(TEnvironmentThirdpartyAgent.T_ENVIRONMENT_THIRDPARTY_AGENT)
+    }
+
+    @Test
+    fun `single environment page uses filtered count and requested node permission`() {
+        val page = service.listEnvNodes(
+            "user", "project", hashId, null, "ip", null, null, NodeStatus.NORMAL, 2, 10, AuthPermission.USE
+        )
+        assertEquals(1L, page.count)
+        assertEquals(2, page.page)
+        assertEquals(10, page.pageSize)
+        assertEquals(listOf(HashUtil.encodeLongId(102L)), page.records.map { it.nodeHashId })
+        assertEquals(false, page.records.single().envEnableNode)
+        verify(exactly = 1) { envs.getOrNull(context, "project", 10L) }
+        verify(exactly = 0) { envs.list(any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { permissions.listNodeByPermission(any(), any(), any(), any()) }
+        verify(exactly = 0) { auth.checkProjectManager(any(), any(), any()) }
+        verify(exactly = 0) { nodes.countByNodeIdList(any(), any(), any()) }
+    }
+
+    @Test
+    fun `environment name resolves to the same environment`() {
+        val page = service.listEnvNodes(
+            "user", "project", null, "build-env", "ip", null, null, NodeStatus.NORMAL, 2, 10, AuthPermission.VIEW
+        )
+        assertEquals(1L, page.count)
+        verify(exactly = 1) { envs.getByEnvName(context, "project", "build-env") }
+        verify(exactly = 0) { envs.getOrNull(any(), any(), any()) }
+        verify(exactly = 0) { envs.list(any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `missing or unknown environment reports a clear error`() {
+        val empty = assertThrows(ErrorCodeException::class.java) {
+            service.listEnvNodes("user", "project", " ", "", null, null, null, null, 1, 20, AuthPermission.VIEW)
+        }
+        assertEquals(EnvironmentMessageCode.ERROR_ENV_ID_NULL, empty.errorCode)
+        val missing = assertThrows(ErrorCodeException::class.java) {
+            service.listEnvNodes("user", "project", null, "missing", null, null, null, null, 1, 20, AuthPermission.VIEW)
+        }
+        assertEquals(EnvironmentMessageCode.ERROR_ENV_NOT_EXISTS, missing.errorCode)
+    }
+
+    @Test
+    fun `environment view permission is required before nodes are loaded`() {
+        every { permissions.checkEnvPermission("user", "project", 10L, AuthPermission.VIEW) } returns false
+        val error = assertThrows(ErrorCodeException::class.java) {
+            service.listEnvNodes("user", "project", hashId, null, null, null, null, null, 1, 20, AuthPermission.USE)
+        }
+        assertEquals(EnvironmentMessageCode.ERROR_ENV_NO_VIEW_PERMISSSION, error.errorCode)
+        verify(exactly = 0) { envNodes.list(any(), any(), any()) }
+    }
+
+    @Test
+    fun `built-in environment by display name requires project manager`() {
+        val name = AllCreateNodeEnv.name(OS.LINUX)
+        every { auth.checkProjectManager("user", authCode, "project") } returns false
+        assertThrows(ErrorCodeException::class.java) {
+            service.listEnvNodes("user", "project", null, name, null, null, null, null, 1, 20, AuthPermission.VIEW)
+        }
+        verify(exactly = 1) { auth.checkProjectManager("user", authCode, "project") }
+        verify(exactly = 0) { permissions.listNodeByPermission(any(), any(), any(), any()) }
+        clearMocks(auth, answers = false)
+        every { auth.checkProjectManager("user", authCode, "project") } returns true
+        every {
+            permissions.listNodeByPermission(
+                "user", "project", AuthPermission.VIEW, AuthResourceType.CREATIVE_STREAM_NODE
+            )
+        } returns emptySet()
+        val page = service.listEnvNodes(
+            "user", "project", null, name, null, null, null, null, 3, 5, AuthPermission.VIEW
+        )
+        assertEquals(0L, page.count)
+        assertEquals(3, page.page)
+        assertTrue(page.records.isEmpty())
+        verify(exactly = 1) { auth.checkProjectManager("user", authCode, "project") }
+        verify(exactly = 0) { envs.list(any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { agents.fetchCreateAgent(any(), any(), any(), any()) }
+        verify(exactly = 0) { nodes.countNodesByIdList(any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AuthPermission::class, names = ["VIEW", "USE"])
+    fun `creative environment reuses its record and keeps requested node permission`(permission: AuthPermission) {
+        env.envType = "CREATE"
+        env.os = "WINDOWS"
+        env.nodeSource = "IEG_IMATE"
+        every { nodes.listByIds(context, "project", any()) } returns listOf(101L, 102L).map {
+            node(it).apply { nodeType = "CREATE" }
+        }
+        every {
+            permissions.listNodeByPermission("user", "project", permission, AuthResourceType.CREATIVE_STREAM_NODE)
+        } returns setOf(101L, 102L)
+        every { agents.getAgentsByNodeIdsOrEmpty(context, listOf(101L, 102L), "project") } returns
+            listOf(101L, 102L).map {
+                TEnvironmentThirdpartyAgentRecord().apply {
+                    nodeId = it
+                    os = "WINDOWS"
+                    agentProps = """{"source":"IEG_IMATE"}"""
+                }
+            }
+
+        val page = service.listEnvNodes(
+            "user", "project", hashId, null, "ip", null, null, NodeStatus.NORMAL, 2, 10, permission
+        )
+
+        assertEquals(1L, page.count)
+        assertEquals(listOf(HashUtil.encodeLongId(102L)), page.records.map { it.nodeHashId })
+        verify(exactly = 1) { envs.getOrNull(context, "project", 10L) }
+        verify(exactly = 0) { envs.list(any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 1) {
+            permissions.listNodeByPermission("user", "project", permission, AuthResourceType.CREATIVE_STREAM_NODE)
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AuthPermission::class, names = ["VIEW", "USE"])
+    fun `built-in environment checks manager once and still filters node permission`(permission: AuthPermission) {
+        every { auth.checkProjectManager("user", authCode, "project") } returns true
+        every {
+            permissions.listNodeByPermission("user", "project", permission, AuthResourceType.CREATIVE_STREAM_NODE)
+        } returns setOf(102L)
+        every {
+            agents.fetchCreateAgent(context, "project", OS.LINUX, CreateEnvType.IEG_IMATE.toAgentSources())
+        } returns listOf(101L, 102L).map {
+            TEnvironmentThirdpartyAgentRecord().apply { nodeId = it; os = "LINUX" }
+        }
+        every {
+            nodes.countNodesByIdList(context, "project", setOf(102L), "ip", null, null, NodeStatus.NORMAL)
+        } returns 1L
+
+        val page = service.listEnvNodes(
+            "user", "project", AllCreateNodeEnv.hashId(OS.LINUX), null,
+            "ip", null, null, NodeStatus.NORMAL, 2, 10, permission
+        )
+
+        assertEquals(1L, page.count)
+        assertEquals(listOf(HashUtil.encodeLongId(102L)), page.records.map { it.nodeHashId })
+        assertEquals(true, page.records.single().envEnableNode)
+        verify(exactly = 1) { auth.checkProjectManager("user", authCode, "project") }
+        verify(exactly = 1) {
+            permissions.listNodeByPermission("user", "project", permission, AuthResourceType.CREATIVE_STREAM_NODE)
+        }
+        verify(exactly = 1) {
+            nodes.listNodesByIdListWithPageLimit(
+                context, "project", "ip", null, null, NodeStatus.NORMAL, 10, 10, setOf(102L)
+            )
+        }
+        verify(exactly = 0) { envs.list(any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { envs.getOrNull(any(), any(), any()) }
+    }
+
+    private fun node(id: Long) = TNodeRecord().apply {
+        nodeId = id
+        nodeType = "THIRDPARTY"
+        nodeStatus = "NORMAL"
+        projectId = "project"
+        nodeName = "node-$id"
+        nodeIp = "127.0.0.$id"
+        osName = "linux"
+        createdUser = "user"
+        operator = "user"
+        bakOperator = "user"
+    }
+
+    companion object {
+        @JvmStatic
+        @BeforeAll
+        fun mockMessages() {
+            mockkObject(I18nUtil)
+            every { I18nUtil.getCodeLanMessage(any()) } answers { firstArg<String>() }
+        }
+
+        @JvmStatic
+        @AfterAll
+        fun restoreMessages() {
+            unmockkObject(I18nUtil)
+        }
+    }
+}

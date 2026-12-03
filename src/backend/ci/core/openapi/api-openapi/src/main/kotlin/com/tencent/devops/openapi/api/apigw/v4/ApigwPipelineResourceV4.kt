@@ -95,7 +95,7 @@ interface ApigwPipelineResourceV4 {
     ): Result<PipelineId>
 
     @Deprecated("Replace with editPipeline")
-    @Operation(summary = "编辑流水线编排", tags = ["v4_app_pipeline_edit", "v4_user_pipeline_edit"])
+    @Operation(summary = "编辑流水线编排", tags = ["v4_app_pipeline_edit", "v4_user_pipeline_edit", "ai_user_pipeline_edit"])
     @PUT
     @Path("/pipeline")
     fun edit(
@@ -314,7 +314,7 @@ interface ApigwPipelineResourceV4 {
         pipeline: Model
     ): Result<Boolean>
 
-    @Operation(summary = "获取流水线编排", tags = ["v4_app_pipeline_get", "v4_user_pipeline_get"])
+    @Operation(summary = "获取流水线编排", tags = ["v4_app_pipeline_get", "v4_user_pipeline_get", "ai_user_pipeline_get"])
     @GET
     @Path("/pipeline")
     fun get(
