@@ -8,6 +8,7 @@ import com.tencent.devops.common.api.enums.RepositoryType
 import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.api.exception.RemoteServiceException
 import com.tencent.devops.common.client.Client
+import com.tencent.devops.process.constant.PacMessageCode
 import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.repository.api.scm.ServiceScmRepositoryApiResource
 import com.tencent.devops.repository.pojo.Repository
@@ -41,7 +42,7 @@ class PipelineYamlCommonService(
         ).data
         if (serverRepository !is GitScmServerRepository) {
             throw ErrorCodeException(
-                errorCode = ProcessMessageCode.ERROR_NOT_SUPPORT_REPOSITORY_TYPE_ENABLE_PAC
+                errorCode = PacMessageCode.ERROR_NOT_SUPPORT_REPOSITORY_TYPE_ENABLE_PAC
             )
         }
         return serverRepository.defaultBranch
@@ -64,7 +65,7 @@ class PipelineYamlCommonService(
             )
 
             HTTP_401, HTTP_403 -> ErrorCodeException(
-                errorCode = ProcessMessageCode.ERROR_USER_NO_PUSH_PERMISSION,
+                errorCode = PacMessageCode.ERROR_USER_NO_PUSH_PERMISSION,
                 params = arrayOf(repository.userName, repository.projectName)
             )
 

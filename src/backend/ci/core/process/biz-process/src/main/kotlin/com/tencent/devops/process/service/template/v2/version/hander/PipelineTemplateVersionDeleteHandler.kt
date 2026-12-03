@@ -33,6 +33,7 @@ import com.tencent.devops.common.pipeline.enums.PipelineInstanceTypeEnum
 import com.tencent.devops.common.pipeline.enums.PipelineVersionAction
 import com.tencent.devops.common.pipeline.enums.PublicVarGroupReferenceTypeEnum
 import com.tencent.devops.common.redis.RedisOperation
+import com.tencent.devops.process.constant.PacMessageCode
 import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_TEMPLATE_LATEST_RELEASED_VERSION_NOT_EXIST
 import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_TEMPLATE_LATEST_VERSION_CAN_NOT_DELETE
@@ -170,7 +171,7 @@ class PipelineTemplateVersionDeleteHandler @Autowired constructor(
             )
             if (yamlExist) {
                 throw ErrorCodeException(
-                    errorCode = ProcessMessageCode.ERROR_DELETE_YAML_TEMPLATE_IN_DEFAULT_BRANCH
+                    errorCode = PacMessageCode.ERROR_DELETE_YAML_TEMPLATE_IN_DEFAULT_BRANCH
                 )
             }
         }
