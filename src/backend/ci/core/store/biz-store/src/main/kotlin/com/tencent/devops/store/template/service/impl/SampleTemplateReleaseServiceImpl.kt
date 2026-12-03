@@ -31,7 +31,6 @@ import com.tencent.devops.common.api.constant.BEGIN
 import com.tencent.devops.common.api.constant.COMMIT
 import com.tencent.devops.common.api.constant.DOING
 import com.tencent.devops.common.api.constant.END
-import com.tencent.devops.common.api.constant.NUM_FOUR
 import com.tencent.devops.common.api.constant.NUM_ONE
 import com.tencent.devops.common.api.constant.NUM_THREE
 import com.tencent.devops.common.api.constant.NUM_TWO
@@ -101,7 +100,7 @@ class SampleTemplateReleaseServiceImpl : SampleTemplateReleaseService, TemplateR
         val processInfo = mutableListOf<ReleaseProcessItem>()
         processInfo.add(ReleaseProcessItem(I18nUtil.getCodeLanMessage(BEGIN), BEGIN, NUM_ONE, SUCCESS))
         processInfo.add(ReleaseProcessItem(I18nUtil.getCodeLanMessage(COMMIT), COMMIT, NUM_TWO, UNDO))
-        processInfo.add(ReleaseProcessItem(I18nUtil.getCodeLanMessage(END), END, NUM_FOUR, UNDO))
+        processInfo.add(ReleaseProcessItem(I18nUtil.getCodeLanMessage(END), END, NUM_THREE, UNDO))
         return processInfo
     }
 }

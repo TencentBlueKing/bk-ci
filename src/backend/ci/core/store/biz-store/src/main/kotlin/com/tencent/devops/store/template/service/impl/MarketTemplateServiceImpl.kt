@@ -535,7 +535,7 @@ abstract class MarketTemplateServiceImpl @Autowired constructor() : MarketTempla
         run check@{
             if (!projectCode.isNullOrBlank()) {
                 val installedTemplatesResult =
-                    client.get(ServicePTemplateResource::class).getSrcTemplateCodes(projectCode)
+                    client.get(ServicePipelineTemplateV2Resource::class).getSrcTemplateCodes(projectCode)
                 if (installedTemplatesResult.isNotOk()) {
                     throw RemoteServiceException("Failed to get project($projectCode) installedTemplates")
                 }
