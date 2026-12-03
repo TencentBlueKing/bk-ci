@@ -15,7 +15,6 @@ import com.tencent.devops.environment.utils.ThirdPartyAgentHeartbeatUtils
 import com.tencent.devops.model.environment.tables.records.TEnvironmentThirdpartyAgentRecord
 import com.tencent.devops.model.environment.tables.records.TNodeRecord
 
-
 import io.mockk.Called
 import io.mockk.every
 import io.mockk.mockk

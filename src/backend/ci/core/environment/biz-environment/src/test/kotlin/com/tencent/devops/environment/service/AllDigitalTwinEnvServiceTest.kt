@@ -180,7 +180,6 @@ class AllDigitalTwinEnvServiceTest {
         assertTrue(service.fetchAllNodeEnvList("user", "project", "workspace", true).isEmpty())
     }
 
-
     @Test
     fun `digital twin subtype filter lists built-in environments while cloud desktop does not`() {
         val twins = service.listEnvironmentCreate("user", "project", null, null, null, CreateEnvType.IEG_IMATE)
