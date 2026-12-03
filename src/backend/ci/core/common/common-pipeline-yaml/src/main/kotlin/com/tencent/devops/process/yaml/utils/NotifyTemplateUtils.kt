@@ -38,10 +38,10 @@ object NotifyTemplateUtils {
     // 【${%s}】- 【${%s}】#${%s} 执行失败，耗时${%s}, 触发人：${%s}。
 
     private const val COMMON_SHUTDOWN_CANCEL_CONTENT = "commonShutdownCancelContent"
-    // 【${%s}】- 【${%s}】#${%s} 执行取消，耗时${%s}, 触发人：${%s}。
+    // 【${%s}】- 【${%s}】#${%s} 执行被取消！取消人: ${%s}, 取消原因: ${%s}。
 
     private const val COMMON_RELEASE_CONTENT = "commonReleaseContent"
-    // 【${%s}】- 【${%s}】 发布新版本成功，发布人：${%s}。
+    // 【${%s}】- 【${%s}】版本 ${%s} 发布成功。发布人: ${%s}, 版本描述: ${%s}。
 
     fun getCommonShutdownSuccessContent(): String {
         return String.format(

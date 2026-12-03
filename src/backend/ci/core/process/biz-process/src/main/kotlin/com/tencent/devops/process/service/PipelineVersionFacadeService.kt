@@ -457,6 +457,12 @@ class PipelineVersionFacadeService @Autowired constructor(
             }
         } catch (ignored: Throwable) {
             logger.warn("submit publish version notify failed|$projectId|$pipelineId|${result.version}", ignored)
+            // 提交失败时释放去重键；任务体内失败不释放
+            runCatching {
+                redisOperation.delete(notifyKey)
+            }.onFailure {
+                logger.warn("delete publish notify key failed|$projectId|$pipelineId|${result.version}", it)
+            }
         }
     }
 
@@ -553,11 +559,7 @@ class PipelineVersionFacadeService @Autowired constructor(
                     val notifyType = subscription.types.filter {
                         it != PipelineSubscriptionType.WEWORK_GROUP
                     }.map { it.name }.toMutableSet()
-                    val templateCode = if (subscription.detailFlag) {
-                        PipelineNotifyTemplateEnum.PIPELINE_PUBLISH_VERSION_NOTIFY_TEMPLATE_DETAIL.templateCode
-                    } else {
-                        PipelineNotifyTemplateEnum.PIPELINE_PUBLISH_VERSION_NOTIFY_TEMPLATE.templateCode
-                    }
+                    val templateCode = PipelineNotifyTemplateEnum.PIPELINE_PUBLISH_VERSION_NOTIFY_TEMPLATE.templateCode
                     if (notifyType.isNotEmpty() && receivers.isEmpty()) {
                         logger.warn(
                             "publish notify skipped, empty receivers|$projectId|$pipelineId|${result.version}" +
