@@ -101,7 +101,7 @@
                         </template>
                         <template v-else>
                             <bk-radio
-                                v-if="isTGit"
+                                v-if="isTGit && supportTGitOAuth"
                                 class="mr20"
                                 value="OAUTH"
                             >
@@ -417,6 +417,11 @@
 
             providerConfig () {
                 return this.codelibTypes.find(i => i.scmCode === this.newRepoInfo.scmCode) || {}
+            },
+            supportTGitOAuth () {
+                return this.providerConfig?.credentialTypeList?.some(
+                    item => item.credentialType === 'OAUTH' || item.authType === 'OAUTH'
+                )
             },
             username () {
                 return this.$store.state?.user?.username || ''
