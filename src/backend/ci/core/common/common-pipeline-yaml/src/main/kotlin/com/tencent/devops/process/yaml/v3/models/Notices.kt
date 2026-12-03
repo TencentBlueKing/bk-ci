@@ -160,8 +160,8 @@ data class PacNotices(
     companion object {
         fun toPipelineSubscriptionType(type: String) = when (type) {
             NotifyType.EMAIL.yamlText -> PipelineSubscriptionType.EMAIL
-            NotifyType.RTX_CUSTOM.yamlText -> PipelineSubscriptionType.WEWORK
-            NotifyType.RTX_GROUP.yamlText -> PipelineSubscriptionType.WEWORK
+            NotifyType.RTX_CUSTOM.yamlText -> PipelineSubscriptionType.RTX
+            NotifyType.RTX_GROUP.yamlText -> PipelineSubscriptionType.WEWORK_GROUP
             NotifyType.SMS.yamlText -> PipelineSubscriptionType.SMS
             NotifyType.VOICE.yamlText -> PipelineSubscriptionType.VOICE
             else -> PipelineSubscriptionType.RTX
