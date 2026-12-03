@@ -28,18 +28,29 @@
                                 v-if="item.timeCost"
                                 class="exec-count-time-cost"
                             >{{ item.timeCost }}</span>
-                            <span class="exec-count-select-option-user">{{ item.user }}</span>
+                            <span class="exec-count-select-option-user">
+                                <bk-user-display-name
+                                    v-if="item.user"
+                                    :user-id="item.user"
+                                />
+                            </span>
                         </p>
                     </bk-option>
                 </bk-select>
                 <span class="exec-status-label">
                     {{ $t("details.times", [statusLabel]) }}
-                    <span
+                    <bk-popover
                         v-if="execDetail.status === 'CANCELED' && !execDetail.buildEndInfo"
-                        v-bk-tooltips="`${$t('details.canceller')}：${cancelUserId}`"
-                        class="devops-icon icon-info-circle"
+                        placement="top"
                     >
-                    </span>
+                        <span class="devops-icon icon-info-circle"></span>
+                        <div slot="content">
+                            {{ $t('details.canceller') }}：<bk-user-display-name
+                                v-if="cancelUserId"
+                                :user-id="cancelUserId"
+                            /><template v-else>--</template>
+                        </div>
+                    </bk-popover>
                 </span>
                 <span v-if="!isRunning"> {{ $t("details.totalCost") }}：{{ sumCost }} </span>
             </div>

@@ -31,6 +31,10 @@
                         v-else-if="col.prop === 'createTime'"
                         :value="row.createTime"
                     />
+                    <bk-user-display-name
+                        v-else-if="col.prop === 'creator' && row.creator"
+                        :user-id="row.creator"
+                    />
                     <span
                         v-else
                         :title="row[col.prop]"

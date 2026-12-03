@@ -108,7 +108,10 @@
                         {{ detail.name }}
                     </bk-form-item>
                     <bk-form-item :label="$t('store.申请人')">
-                        {{ approveRes.applicant }}
+                        <bk-user-display-name
+                            v-if="approveRes.applicant"
+                            :user-id="approveRes.applicant"
+                        />
                     </bk-form-item>
                     <bk-form-item :label="$t('store.申请原因')">
                         {{ approveRes.content }}

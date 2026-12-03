@@ -51,7 +51,15 @@
                 :label="$t('environment.operateUser')"
                 prop="creator"
                 min-width="120"
-            />
+            >
+                <template slot-scope="{ row }">
+                    <bk-user-display-name
+                        v-if="row.creator"
+                        :user-id="row.creator"
+                    />
+                    <span v-else>--</span>
+                </template>
+            </bk-table-column>
             <bk-table-column
                 :label="$t('environment.operateTime')"
                 prop="updateTime"

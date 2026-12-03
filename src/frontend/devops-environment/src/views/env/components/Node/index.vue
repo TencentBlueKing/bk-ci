@@ -163,7 +163,15 @@
                 :label="$t('environment.operateUser')"
                 prop="createdUser"
                 width="200"
-            />
+            >
+                <template slot-scope="{ row }">
+                    <bk-user-display-name
+                        v-if="row.createdUser"
+                        :user-id="row.createdUser"
+                    />
+                    <span v-else>--</span>
+                </template>
+            </bk-table-column>
             <bk-table-column
                 :label="$t('environment.operateTime')"
                 prop="lastModifyTime"

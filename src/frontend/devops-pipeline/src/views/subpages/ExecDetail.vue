@@ -50,12 +50,18 @@
                                     fill="#34d97b"
                                 />
                                 {{ statusLabel }}
-                                <span
+                                <bk-popover
                                     v-if="!execDetail.buildEndInfo"
-                                    v-bk-tooltips="`${$t('details.canceller')}：${execDetail.cancelUserId || '--'}`"
-                                    class="devops-icon icon-info-circle"
+                                    placement="top"
                                 >
-                                </span>
+                                    <span class="devops-icon icon-info-circle"></span>
+                                    <div slot="content">
+                                        {{ $t('details.canceller') }}：<bk-user-display-name
+                                            v-if="execDetail.cancelUserId"
+                                            :user-id="execDetail.cancelUserId"
+                                        /><template v-else>--</template>
+                                    </div>
+                                </bk-popover>
                                 <span
                                     v-else
                                     class="devops-icon icon-info-circle"

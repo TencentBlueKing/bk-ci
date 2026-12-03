@@ -16,9 +16,9 @@
             >
                 <bk-option
                     v-for="member in projectMemberList"
-                    :key="member.name"
+                    :key="member.id"
                     :id="member.id"
-                    :name="member.id"
+                    :name="member.name || member.id"
                 />
             </bk-select>
         </div>
@@ -37,7 +37,15 @@
                     :label="$t('environment.operateUser')"
                     prop="operator"
                     width="200"
-                />
+                >
+                    <template slot-scope="{ row }">
+                        <bk-user-display-name
+                            v-if="row.operator"
+                            :user-id="row.operator"
+                        />
+                        <span v-else>--</span>
+                    </template>
+                </bk-table-column>
                 <bk-table-column
                     :label="$t('environment.operateTime')"
                     prop="createTime"

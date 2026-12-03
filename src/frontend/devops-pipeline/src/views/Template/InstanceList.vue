@@ -181,6 +181,13 @@
                         prop="updater"
                         :width="150"
                     >
+                        <template slot-scope="{ row }">
+                            <bk-user-display-name
+                                v-if="row.updater"
+                                :user-id="row.updater"
+                            />
+                            <span v-else>--</span>
+                        </template>
                     </bk-table-column>
                     <bk-table-column
                         :label="$t('lastUpdateTime')"

@@ -69,7 +69,15 @@
                         <bk-table-column
                             prop="publisher"
                             width="200"
-                        ></bk-table-column>
+                        >
+                            <template slot-scope="props">
+                                <bk-user-display-name
+                                    v-if="props.row.publisher"
+                                    :user-id="props.row.publisher"
+                                />
+                                <span v-else>--</span>
+                            </template>
+                        </bk-table-column>
                         <bk-table-column width="400">
                             <template slot-scope="props">
                                 <span
@@ -166,8 +174,20 @@
                                 @click.native="goToStoreDetail(detailObj.detail.atomCode)"
                             />
                         </h5>
-                        <h5><span>{{ $t('atomManage.publisher') }}：</span>{{ detailObj.detail.publisher }}</h5>
-                        <h5><span>{{ $t('atomManage.installer') }}：</span>{{ detailObj.detail.installer }}</h5>
+                        <h5>
+                            <span>{{ $t('atomManage.publisher') }}：</span>
+                            <bk-user-display-name
+                                v-if="detailObj.detail.publisher"
+                                :user-id="detailObj.detail.publisher"
+                            />
+                        </h5>
+                        <h5>
+                            <span>{{ $t('atomManage.installer') }}：</span>
+                            <bk-user-display-name
+                                v-if="detailObj.detail.installer"
+                                :user-id="detailObj.detail.installer"
+                            />
+                        </h5>
                         <h5><span>{{ $t('atomManage.installTime') }}：</span>{{ detailObj.detail.installTime }}</h5>
                         <h5 class="slide-summary"><span>{{ $t('atomManage.summary') }}：</span><span>{{ detailObj.detail.summary }}</span></h5>
                     </hgroup>
@@ -201,7 +221,11 @@
                             width="180"
                         >
                             <template slot-scope="props">
-                                <span>{{ props.row.owner || '-' }}</span>
+                                <bk-user-display-name
+                                    v-if="props.row.owner"
+                                    :user-id="props.row.owner"
+                                />
+                                <span v-else>-</span>
                             </template>
                         </bk-table-column>
                         <bk-table-column

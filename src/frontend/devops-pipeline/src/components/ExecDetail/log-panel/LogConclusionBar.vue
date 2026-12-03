@@ -31,7 +31,7 @@
                 </template>
                 <template v-if="conclusion.cancelUserId">
                     <span class="lp-vdiv"></span>
-                    <span class="lp-meta lp-canceller">{{ $t('logPanel.canceller') }}: {{ conclusion.cancelUserId }}</span>
+                    <span class="lp-meta lp-canceller">{{ $t('logPanel.canceller') }}: <bk-user-display-name :user-id="conclusion.cancelUserId" /></span>
                 </template>
                 <template v-if="conclusion.node && (conclusion.errorCode || conclusion.locateLog || conclusion.showNodeMessageDivider)">
                     <span class="lp-vdiv"></span>

@@ -100,7 +100,20 @@
                 />
                 <p class="pipeline-version-name">
                     <span>
-                        <span v-bk-overflow-tips>
+                        <span
+                            v-if="item.isDraftVersion"
+                            v-bk-overflow-tips
+                        >
+                            <time-display :value="item.updateTime" />
+                            <bk-user-display-name
+                                v-if="item.updater"
+                                :user-id="item.updater"
+                            />
+                        </span>
+                        <span
+                            v-else
+                            v-bk-overflow-tips
+                        >
                             {{ item.displayName }}
                         </span>
                         <i

@@ -559,6 +559,71 @@
                             {{ $t('edit') }}
                         </bk-button>
                     </span>
+                    <bk-popover
+                        v-else-if="props.row.lock || props.row.yamlLocked"
+                        theme="light"
+                        placement="bottom-end"
+                        :width="320"
+                        :tippy-options="{ delay: [300, 0] }"
+                    >
+                        <bk-button
+                            text
+                            theme="primary"
+                            class="exec-pipeline-btn"
+                            :disabled="props.row.disabled"
+                            v-perm="{
+                                hasPermission: props.row.permissions && props.row.permissions.canExecute,
+                                disablePermissionApi: true,
+                                permissionData: {
+                                    projectId: projectId,
+                                    resourceType: RESOURCE_TYPE.PIPELINE,
+                                    resourceCode: props.row.pipelineId,
+                                    action: RESOURCE_ACTION.EXECUTE
+                                }
+                            }"
+                            @click="execPipeline(props.row)"
+                        >
+                            {{ $t('disabled') }}
+                        </bk-button>
+                        <div
+                            slot="content"
+                            class="pipeline-disabled-tooltip"
+                        >
+                            <p class="disabled-tooltip-title">{{ $t('pacPipelineLockTips') }}</p>
+                            <p
+                                v-if="props.row.lock && props.row.yamlLocked"
+                                class="disabled-tooltip-sub-title"
+                            >
+                                {{ $t('resolveBothDisabledTips') }}
+                            </p>
+                            <div
+                                v-for="(group, gIdx) in getPipelineDisabledTooltipGroups(props.row)"
+                                :key="gIdx"
+                                class="disabled-tooltip-group"
+                            >
+                                <p
+                                    v-if="group.title"
+                                    class="disabled-tooltip-group-title"
+                                >
+                                    {{ group.title }}
+                                </p>
+                                <p
+                                    v-for="(item, iIdx) in group.items"
+                                    :key="iIdx"
+                                    class="disabled-tooltip-item"
+                                >
+                                    <span class="item-label">{{ item.label }}</span>
+                                    <span class="item-value">
+                                        <bk-user-display-name
+                                            v-if="item.isUser && item.value"
+                                            :user-id="item.value"
+                                        />
+                                        <template v-else>{{ item.value || '--' }}</template>
+                                    </span>
+                                </p>
+                            </div>
+                        </div>
+                    </bk-popover>
                     <span
                         v-else
                         v-bk-tooltips="getExecBtnTooltips(props.row)"
@@ -580,7 +645,7 @@
                             }"
                             @click="execPipeline(props.row)"
                         >
-                            {{ (props.row.lock || props.row.yamlLocked) ? $t('disabled') : props.row.canManualStartup ? $t('exec') : $t('nonManual') }}
+                            {{ props.row.canManualStartup ? $t('exec') : $t('nonManual') }}
                         </bk-button>
                     </span>
                     <ext-menu
@@ -881,35 +946,23 @@
         },
         methods: {
             prettyDateTimeFormat,
-            // 执行按钮 tooltip：禁用态展示与详情页一致的禁用明细（禁用人/时间/原因）
+            // 执行按钮 tooltip（非禁用态）
             getExecBtnTooltips (row) {
-                const isPageLocked = !!row.lock
-                const isYamlLocked = !!row.yamlLocked
-                if (!isPageLocked && !isYamlLocked) {
-                    return row.canManualStartup
-                        ? { disabled: true }
-                        : { content: this.$t('pipelineManualDisable'), delay: [300, 0] }
-                }
-                return {
-                    allowHTML: true,
-                    width: 320,
-                    theme: 'light',
-                    content: this.getPipelineDisabledTooltipHtml(row),
-                    placement: 'bottom-end',
-                    delay: [300, 0]
-                }
+                return row.canManualStartup
+                    ? { disabled: true }
+                    : { content: this.$t('pipelineManualDisable'), delay: [300, 0] }
             },
             // 禁用 tooltip 分组：与 PipelineDisabledTooltip 的 disabledTooltipGroups 三种场景保持一致（列表为正式版本状态，无分支场景）
             getPipelineDisabledTooltipGroups (row) {
                 // 存量页面禁用数据没有禁用人/时间/原因，跳过页面禁用明细
                 const hasPageDisabledInfo = !!(row.lockUser || row.lockTime || row.lockReason)
                 const pageItems = [
-                    { label: this.$t('disabledByLabel'), value: row.lockUser || '--' },
+                    { label: this.$t('disabledByLabel'), value: row.lockUser, isUser: true },
                     { label: this.$t('disabledAtLabel'), value: convertTime(row.lockTime) },
                     { label: this.$t('disableReasonLabel'), value: row.lockReason || '--' }
                 ]
                 const yamlItems = [
-                    { label: this.$t('submitterLabel'), value: row.yamlLockUser || '--' },
+                    { label: this.$t('submitterLabel'), value: row.yamlLockUser, isUser: true },
                     { label: this.$t('submitTimeLabel'), value: convertTime(row.yamlLockTime) }
                 ]
                 // 页面与 YAML 均禁用，分组展示两者明细
@@ -930,18 +983,6 @@
                 }
                 // 仅页面禁用；存量数据无禁用明细，只展示标题
                 return hasPageDisabledInfo ? [{ items: pageItems }] : []
-            },
-            getPipelineDisabledTooltipHtml (row) {
-                return `<div class="pipeline-disabled-tooltip">
-                    <p class="disabled-tooltip-title">${this.$t('pacPipelineLockTips')}</p>
-                    ${row.lock && row.yamlLocked ? `<p class="disabled-tooltip-sub-title">${this.$t('resolveBothDisabledTips')}</p>` : ''}
-                    ${this.getPipelineDisabledTooltipGroups(row).map(group => `
-                        <div class="disabled-tooltip-group">
-                            ${group.title ? `<p class="disabled-tooltip-group-title">${group.title}</p>` : ''}
-                            ${group.items.map(item => `<p class="disabled-tooltip-item"><span class="item-label">${item.label}</span><span class="item-value">${item.value}</span></p>`).join('')}
-                        </div>
-                    `).join('')}
-                </div>`
             },
             latestExecHeader () {
                 const h = this.$createElement

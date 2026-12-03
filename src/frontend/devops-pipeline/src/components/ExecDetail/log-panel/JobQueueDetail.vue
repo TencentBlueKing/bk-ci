@@ -22,7 +22,14 @@
                         <span class="queue-build-tag">#{{ item.buildNum }}</span>
                         <span class="queue-item-info">
                             <strong v-if="item.detailVisible">{{ item.title }}</strong>
-                            <small>{{ [item.detailVisible && item.owner, item.elapsedMinutes && $t(section.durationKey, [item.elapsedMinutes])].filter(Boolean).join(' · ') }}</small>
+                            <small>
+                                <bk-user-display-name
+                                    v-if="item.detailVisible && item.owner"
+                                    :user-id="item.owner"
+                                />
+                                <template v-if="item.detailVisible && item.owner && item.elapsedMinutes"> · </template>
+                                <template v-if="item.elapsedMinutes">{{ $t(section.durationKey, [item.elapsedMinutes]) }}</template>
+                            </small>
                         </span>
                         <span
                             v-if="item.showStatus"
@@ -65,7 +72,14 @@
                                 <span class="queue-build-tag">#{{ item.buildNum }}</span>
                                 <span class="queue-item-info">
                                     <strong v-if="item.detailVisible">{{ item.title }}</strong>
-                                    <small>{{ [item.detailVisible && item.owner, item.elapsedMinutes && $t(section.durationKey, [item.elapsedMinutes])].filter(Boolean).join(' · ') }}</small>
+                                    <small>
+                                        <bk-user-display-name
+                                            v-if="item.detailVisible && item.owner"
+                                            :user-id="item.owner"
+                                        />
+                                        <template v-if="item.detailVisible && item.owner && item.elapsedMinutes"> · </template>
+                                        <template v-if="item.elapsedMinutes">{{ $t(section.durationKey, [item.elapsedMinutes]) }}</template>
+                                    </small>
                                 </span>
                                 <span
                                     v-if="item.showStatus"

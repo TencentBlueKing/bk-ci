@@ -43,7 +43,15 @@
         <bk-table-column
             :label="$t('发布人')"
             prop="publisher"
-        ></bk-table-column>
+        >
+            <template slot-scope="{ row }">
+                <bk-user-display-name
+                    v-if="row.publisher"
+                    :user-id="row.publisher"
+                />
+                <span v-else>--</span>
+            </template>
+        </bk-table-column>
         <bk-table-column
             label="Tag"
             prop="tag"

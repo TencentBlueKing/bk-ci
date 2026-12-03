@@ -299,7 +299,15 @@
                     prop="createdUser"
                     min-width="120"
                     show-overflow-tooltip
-                ></bk-table-column>
+                >
+                    <template slot-scope="props">
+                        <bk-user-display-name
+                            v-if="props.row.createdUser"
+                            :user-id="props.row.createdUser"
+                        />
+                        <span v-else>-</span>
+                    </template>
+                </bk-table-column>
                 <bk-table-column
                     v-if="allRenderColumnMap.lastModifyBy"
                     :label="$t('environment.lastModifier')"
@@ -307,7 +315,15 @@
                     prop="lastModifyUser"
                     min-width="120"
                     show-overflow-tooltip
-                ></bk-table-column>
+                >
+                    <template slot-scope="props">
+                        <bk-user-display-name
+                            v-if="props.row.lastModifyUser"
+                            :user-id="props.row.lastModifyUser"
+                        />
+                        <span v-else>-</span>
+                    </template>
+                </bk-table-column>
                 <bk-table-column
                     v-if="allRenderColumnMap.lastModifyTime"
                     :label="$t('environment.nodeInfo.lastModifyTime')"

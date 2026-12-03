@@ -286,7 +286,15 @@
                             <bk-table-column
                                 :label="$t('environment.trigger')"
                                 prop="creator"
-                            />
+                            >
+                                <template #default="{ row }">
+                                    <bk-user-display-name
+                                        v-if="row.creator"
+                                        :user-id="row.creator"
+                                    />
+                                    <span v-else>--</span>
+                                </template>
+                            </bk-table-column>
                         </bk-table>
 
                         <!-- 创作流视图明细 -->
@@ -350,7 +358,15 @@
                             <bk-table-column
                                 :label="$t('environment.trigger')"
                                 prop="creator"
-                            />
+                            >
+                                <template #default="{ row }">
+                                    <bk-user-display-name
+                                        v-if="row.creator"
+                                        :user-id="row.creator"
+                                    />
+                                    <span v-else>--</span>
+                                </template>
+                            </bk-table-column>
                         </bk-table>
 
                         <!-- Job 视图明细 -->
@@ -429,7 +445,15 @@
                             <bk-table-column
                                 :label="$t('environment.trigger')"
                                 prop="creator"
-                            />
+                            >
+                                <template #default="{ row }">
+                                    <bk-user-display-name
+                                        v-if="row.creator"
+                                        :user-id="row.creator"
+                                    />
+                                    <span v-else>--</span>
+                                </template>
+                            </bk-table-column>
                         </bk-table>
 
                         <!-- 构建视图明细 -->
