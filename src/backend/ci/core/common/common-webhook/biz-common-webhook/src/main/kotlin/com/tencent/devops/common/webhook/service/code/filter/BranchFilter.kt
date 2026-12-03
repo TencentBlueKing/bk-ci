@@ -65,7 +65,7 @@ class BranchFilter(
                 logger.warn(
                     "$pipelineId|the excluded branch match the git event branch $excludePattern"
                 )
-                response.failedReason = excludedFailedReason
+                response.failed(excludedFailedReason, triggerOnBranchName, excludePattern)
                 return false
             }
         }
@@ -84,7 +84,11 @@ class BranchFilter(
         }
         val branchIncluded = includedBranches.isEmpty()
         if (!branchIncluded) {
-            response.failedReason = includedFailedReason
+            response.failed(
+                includedFailedReason,
+                triggerOnBranchName,
+                WebhookFilterResponse.joinParam(includedBranches)
+            )
         }
         return branchIncluded
     }

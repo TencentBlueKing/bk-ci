@@ -22,7 +22,7 @@ class NotContainsFilter(
         logger.info("$pipelineId|triggerOn:$triggerOn|excluded:$excluded|$filterName filter")
         val filterResult = excluded.isEmpty() || !excluded.contains(triggerOn)
         if (!filterResult && failedReason.isNotBlank()) {
-            response.failedReason = failedReason
+            response.failed(failedReason, triggerOn, triggerOn)
         }
         return filterResult
     }

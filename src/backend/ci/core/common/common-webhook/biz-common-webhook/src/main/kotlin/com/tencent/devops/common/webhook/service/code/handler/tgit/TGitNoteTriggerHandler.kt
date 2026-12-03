@@ -81,6 +81,7 @@ import com.tencent.devops.common.webhook.service.code.filter.RegexContainFilter
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
 import com.tencent.devops.common.webhook.service.code.handler.CodeWebhookTriggerHandler
 import com.tencent.devops.common.webhook.util.WebhookUtils
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.repository.pojo.CodeGitlabRepository
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.scm.utils.code.git.GitUtils
@@ -143,7 +144,7 @@ class TGitNoteTriggerHandler(
                 triggerOn = event.objectAttributes.noteableType,
                 included = WebhookUtils.convert(includeNoteTypes),
                 failedReason = I18Variable(
-                    code = WebhookI18nConstants.NOTE_ACTION_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_NOTE_ACTION_NOT_MATCH_V2,
                     params = listOf()
                 ).toJsonStr()
             )
@@ -153,7 +154,7 @@ class TGitNoteTriggerHandler(
                 triggerOn = event.objectAttributes.note,
                 included = WebhookUtils.convert(includeNoteComment),
                 failedReason = I18Variable(
-                    code = WebhookI18nConstants.NOTE_CONTENT_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_NOTE_CONTENT_NOT_MATCH_V2,
                     params = listOf()
                 ).toJsonStr()
             )
