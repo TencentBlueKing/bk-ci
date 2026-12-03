@@ -98,17 +98,14 @@ class BuildVariableService @Autowired constructor(
     }
 
     fun getVariable(projectId: String, pipelineId: String, buildId: String, varName: String): String? {
-        // 单变量查询只按 key 精准查，避免把一次构建的全部变量都拉出来（历史实现会全量加载再取一个 key）。
-        // 落库统一使用新变量名，这里把调用方可能传入的旧变量名 / 预置上下文名映射成落库 key 后再查，
-        // 与 mixOldVarAndNewVar 的取值口径保持一致，不改变对旧命名（含前缀映射）的兼容能力。
-        val storedKey = PipelineVarUtil.resolveStoredVarKey(varName)
-        val dataMap = pipelineBuildVarDao.getVars(
-            dslContext = commonDslContext,
+        // 只查可能产出 varName 的几行，再按与 getAllVariable 相同的方言规则取值，结果与全量加载一致
+        val vars = getAllVariable(
             projectId = projectId,
+            pipelineId = pipelineId,
             buildId = buildId,
-            keys = setOf(varName, storedKey)
+            keys = PipelineVarUtil.mixSourceKeys(varName) + PIPELINE_DIALECT
         )
-        return dataMap[varName] ?: dataMap[storedKey]
+        return vars[varName]
     }
 
     fun getAllVariable(
@@ -204,7 +201,9 @@ class BuildVariableService @Autowired constructor(
      *
      * 越权读不成立：文件只在**本次构建目录**下解析，而本接口已校验调用者对该流水线有查看权限
      * （见 `BuildVarOverflowStorage.download`、`BuildVarOverflowUtils.blobPath`）。
-     * 敏感变量也拿不到：调用方在下载之前已按变量名做过脱敏判定（见 [getVariableValue]）。
+     * 敏感变量也拿不到：变量表行还在时按其敏感标记脱敏（见 [getVariableValue]）；引用串只来自插件执行记录
+     * 和构建记录快照，两处都不收敏感变量（见 `BuildVarOverflowUtils.recordableOverflowRefs`、
+     * `PipelineBuildVarDao.getOverflowVars`），所以行被清理后拿到的引用串一定属于非敏感变量。
      */
     private fun resolveOverflowTarget(reference: String?, stored: String?): String? {
         if (reference != null && BuildVarOverflowUtils.parseReference(reference) != null) return reference

@@ -205,6 +205,13 @@ object BuildVarOverflowUtils {
     }
 
     /**
+     * 取出可随执行记录留痕的大变量引用串：排除 [sensitiveKeys]。
+     * 回看脱敏只认变量表那一行的敏感标记，行被清理后记录里的引用串会被当普通值下载，所以敏感变量不能留痕。
+     */
+    fun recordableOverflowRefs(values: Map<String, String>, sensitiveKeys: Set<String>?): Map<String, String> =
+        values.filter { (key, value) -> sensitiveKeys?.contains(key) != true && isOverflowReference(value) }
+
+    /**
      * 估算 [texts] 中通过 `${{ }}` 可能引用到的大变量键（用于批量预取，允许少量误判）。
      */
     fun findReferencedOverflowKeys(texts: Collection<String>, overflowKeys: Set<String>): Set<String> {
@@ -213,7 +220,9 @@ object BuildVarOverflowUtils {
         if (exprTexts.isEmpty()) return emptySet()
         return overflowKeys.filterTo(HashSet()) { key ->
             val bare = key.removePrefix(VARIABLES_PREFIX)
-            exprTexts.any { it.contains(bare) }
+            // 按变量名边界匹配：短名（如 a）不能因出现在别的单词里而被预取，矩阵等路径的预取计入加载预算
+            val pattern = Regex("(?<![\\w-])${Regex.escape(bare)}(?![\\w-])")
+            exprTexts.any { it.contains(bare) && pattern.containsMatchIn(it) }
         }
     }
 

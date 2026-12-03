@@ -557,6 +557,22 @@ object PipelineVarUtil {
         return varName
     }
 
+    /**
+     * 经 [mixOldVarAndNewVar] 后可能产出 [varName] 的全部源 key：自身、新转旧来源、旧转新来源、新前缀来源。
+     * 只查这些 key 再做 mix，取 [varName] 的结果与全量加载后 mix 一致。
+     */
+    fun mixSourceKeys(varName: String): Set<String> {
+        val keys = mutableSetOf(varName)
+        oldVarMappingNewVar[varName]?.let { keys.add(it) }
+        newVarMappingOldVar[varName]?.let { keys.add(it) }
+        oldPrefixMappingNew.forEach { (oldPrefix, newPrefix) ->
+            if (varName.startsWith(oldPrefix)) {
+                keys.add(newPrefix + varName.substring(oldPrefix.length))
+            }
+        }
+        return keys
+    }
+
     fun oldVarToNewVar(oldVarName: String): String? = oldVarMappingNewVar[oldVarName]
 
     fun newVarToOldVar(newVarName: String): String? = newVarMappingOldVar[newVarName]

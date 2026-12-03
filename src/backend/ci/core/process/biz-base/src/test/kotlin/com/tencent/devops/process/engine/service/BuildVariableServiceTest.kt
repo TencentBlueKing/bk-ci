@@ -122,6 +122,32 @@ class BuildVariableServiceTest {
         Assertions.assertEquals(allVariable["pipeline.version"], allVariable[PIPELINE_VERSION])
     }
 
+    /** 旧名落库、按新名单查：与全量加载后取值一致。 */
+    @Test
+    fun `getVariable by new name reads the row stored under old name`() {
+        val projectId = "devops1"
+        val buildId = "b-1234567890"
+        val pipelineId = "p-1234567890"
+        every {
+            pipelineBuildVarDao.getVars(dslContext, projectId, buildId, any())
+        } returns mutableMapOf("pipeline.start.channel" to "BS")
+
+        Assertions.assertEquals(
+            "BS",
+            buildVariableService.getVariable(projectId, pipelineId, buildId, PIPELINE_START_CHANNEL)
+        )
+        Assertions.assertEquals(
+            "BS",
+            buildVariableService.getVariable(projectId, pipelineId, buildId, "pipeline.start.channel")
+        )
+        verify {
+            pipelineBuildVarDao.getVars(
+                dslContext, projectId, buildId,
+                match { it != null && it.contains("pipeline.start.channel") && it.contains(PIPELINE_START_CHANNEL) }
+            )
+        }
+    }
+
     /** 重试后变量表只剩最后一次的引用串，带上第 1 次执行的引用串应读回第 1 次的内容。 */
     @Test
     fun `reference wins over the current value in var table`() {
