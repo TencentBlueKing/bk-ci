@@ -492,7 +492,7 @@ func startDirect(workDir string) error {
 	cmd.Stdout = nil
 	cmd.Stderr = nil
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf(msgf("start daemon failed: %v", "启动守护进程失败: %v", err))
+		return cliErrorf("start daemon failed: %v", "启动守护进程失败: %v", err)
 	}
 	printStep(msgf("Daemon started, PID=%d", "守护进程已启动, PID=%d", cmd.Process.Pid))
 	cmd.Process.Release()

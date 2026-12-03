@@ -161,6 +161,7 @@ type AgentHeartbeatResponse struct {
 	DockerParallelTaskCount int               `json:"dockerParallelTaskCount"`
 	Language                string            `json:"language"`
 	CreateMod               *bool             `json:"createMod"`
+	CollectorManifestURL    *string           `json:"collectorManifestUrl,omitempty"`
 }
 
 type AgentPropsResp struct {

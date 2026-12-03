@@ -1,0 +1,14 @@
+{
+  "version": "1.40.3-bkci.3",
+  "artifacts": {
+    "windows/amd64": {
+      "url": "1.40.3-bkci.3/devopsCollector.exe"
+    },
+    "linux/amd64": {
+      "url": "1.40.3-bkci.3/devopsCollector_linux"
+    },
+    "darwin/arm64": {
+      "url": "1.40.3-bkci.3/devopsCollector_macos_arm64"
+    }
+  }
+}

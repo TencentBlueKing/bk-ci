@@ -108,15 +108,6 @@ type wintrustData struct {
 	SignatureSettings  uintptr
 }
 
-// certContext 对应 Windows CERT_CONTEXT（仅用于传递指针）。
-type certContext struct {
-	dwCertEncodingType uint32
-	pbCertEncoded      *byte
-	cbCertEncoded      uint32
-	pCertInfo          uintptr
-	hCertStore         windows.Handle
-}
-
 // Verify 使用 Authenticode 校验 path 对应文件的签名链，并核对签发证书的
 // Subject O 字段是否匹配 config.WinCertOrgName。
 //
@@ -328,10 +319,9 @@ func extractSignerOrg(path string) (string, error) {
 	if leafRaw == 0 {
 		return "", fmt.Errorf("CertFindCertificateInStore failed: %v", callErr)
 	}
-	leaf := (*certContext)(unsafe.Pointer(leafRaw))
-	defer procCertFreeCertContext.Call(uintptr(unsafe.Pointer(leaf)))
+	defer procCertFreeCertContext.Call(leafRaw)
 
-	return certGetNameString(leaf, oidOrganizationName)
+	return certGetNameString(leafRaw, oidOrganizationName)
 }
 
 // getSignerInfoBytes 从 CryptMsg 读取 CMSG_SIGNER_INFO 的原始字节。
@@ -364,7 +354,7 @@ func getSignerInfoBytes(hMsg windows.Handle) ([]byte, error) {
 }
 
 // certGetNameString 调用 CertGetNameStringW 提取证书 Subject 中指定 OID 的属性值。
-func certGetNameString(cert *certContext, oid string) (string, error) {
+func certGetNameString(cert uintptr, oid string) (string, error) {
 	oidPtr, err := windows.BytePtrFromString(oid)
 	if err != nil {
 		return "", err
@@ -372,7 +362,7 @@ func certGetNameString(cert *certContext, oid string) (string, error) {
 
 	// 第一次调用：查询所需字符数（含结尾 NUL）
 	size, _, _ := procCertGetNameStringW.Call(
-		uintptr(unsafe.Pointer(cert)),
+		cert,
 		uintptr(certNameAttrType),
 		0,
 		uintptr(unsafe.Pointer(oidPtr)),
@@ -385,7 +375,7 @@ func certGetNameString(cert *certContext, oid string) (string, error) {
 
 	buf := make([]uint16, size)
 	ret, _, _ := procCertGetNameStringW.Call(
-		uintptr(unsafe.Pointer(cert)),
+		cert,
 		uintptr(certNameAttrType),
 		0,
 		uintptr(unsafe.Pointer(oidPtr)),

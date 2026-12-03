@@ -65,8 +65,12 @@ class SlaveGatewayDao {
 
     fun add(dslContext: DSLContext, gateWay: SlaveGateway): Boolean {
         with(TEnvironmentSlaveGateway.T_ENVIRONMENT_SLAVE_GATEWAY) {
-            return dslContext.insertInto(this, NAME, SHOW_NAME, GATEWAY, FILE_GATEWAY, VISIBILITY)
-                .values(gateWay.zoneName, gateWay.showName, gateWay.gateway, gateWay.fileGateway, gateWay.visibility)
+            return dslContext.insertInto(
+                this, NAME, SHOW_NAME, GATEWAY, FILE_GATEWAY, VISIBILITY, COLLECTOR_MANIFEST_URL
+            ).values(
+                gateWay.zoneName, gateWay.showName, gateWay.gateway, gateWay.fileGateway, gateWay.visibility,
+                gateWay.collectorManifestUrl
+            )
                 .execute() > 0
         }
     }
@@ -78,6 +82,7 @@ class SlaveGatewayDao {
                 .set(GATEWAY, gateWay.gateway)
                 .set(FILE_GATEWAY, gateWay.fileGateway)
                 .set(VISIBILITY, gateWay.visibility)
+                .set(COLLECTOR_MANIFEST_URL, gateWay.collectorManifestUrl)
                 .where(NAME.eq(gateWay.zoneName))
                 .execute() > 0
         }

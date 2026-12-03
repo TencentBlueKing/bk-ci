@@ -1,6 +1,8 @@
 module github.com/TencentBlueKing/bk-ci/agentslim
 
-go 1.19
+go 1.27
+
+toolchain go1.27.4
 
 require (
 	github.com/Netflix/go-env v0.0.0-20220526054621-78278af1949d

@@ -355,7 +355,7 @@ func hasSystemdUnit(serviceName string) bool {
 func installSystemd(workDir, serviceName string) error {
 	daemonPath := filepath.Join(workDir, daemonBinary())
 	if _, err := os.Stat(daemonPath); os.IsNotExist(err) {
-		return fmt.Errorf(msgf("daemon binary not found: %s", "守护进程二进制未找到: %s", daemonPath))
+		return cliErrorf("daemon binary not found: %s", "守护进程二进制未找到: %s", daemonPath)
 	}
 	os.Chmod(daemonPath, 0755)
 	os.Chmod(filepath.Join(workDir, agentBinary()), 0755)
@@ -424,7 +424,7 @@ func hasUserSystemdUnit(serviceName string) bool {
 func installUserSystemd(workDir, serviceName string) error {
 	daemonPath := filepath.Join(workDir, daemonBinary())
 	if _, err := os.Stat(daemonPath); os.IsNotExist(err) {
-		return fmt.Errorf(msgf("daemon binary not found: %s", "守护进程二进制未找到: %s", daemonPath))
+		return cliErrorf("daemon binary not found: %s", "守护进程二进制未找到: %s", daemonPath)
 	}
 	os.Chmod(daemonPath, 0755)
 	os.Chmod(filepath.Join(workDir, agentBinary()), 0755)
@@ -604,7 +604,7 @@ func startDirect(workDir string) error {
 	cmd.Stdout = nil
 	cmd.Stderr = nil
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf(msgf("start daemon failed: %v", "启动守护进程失败: %v", err))
+		return cliErrorf("start daemon failed: %v", "启动守护进程失败: %v", err)
 	}
 	printStep(msgf("Daemon started, PID=%d", "守护进程已启动, PID=%d", cmd.Process.Pid))
 	cmd.Process.Release()

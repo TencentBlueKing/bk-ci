@@ -55,5 +55,7 @@ data class HeartbeatResponse(
     @get:Schema(title = "用户国际化语言")
     val language: String,
     @get:Schema(title = "创作流模式")
-    val createMod: Boolean? = false
+    val createMod: Boolean? = false,
+    @get:Schema(title = "所属网关配置的采集器升级清单地址；null 不修改本地值，下次 Agent 启动生效")
+    val collectorManifestUrl: String? = null
 )

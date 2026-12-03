@@ -644,38 +644,26 @@ func TestIsSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var (
-		inaccessibleFile    string
-		inaccessibleSymlink string
-	)
-
-	cleanup := setupInaccessibleDir(t, func(dir string) error {
-		inaccessibleFile = filepath.Join(dir, "file")
-		if fh, err := os.Create(inaccessibleFile); err != nil {
-			return err
-		} else if err = fh.Close(); err != nil {
-			return err
-		}
-
-		inaccessibleSymlink = filepath.Join(dir, "symlink")
-		return os.Symlink(inaccessibleFile, inaccessibleSymlink)
-	})
-	defer cleanup()
-
-	tests := map[string]struct{ expected, err bool }{
-		dirPath:             {false, false},
-		filePath:            {false, false},
-		dirSymlink:          {true, false},
-		fileSymlink:         {true, false},
-		inaccessibleFile:    {false, true},
-		inaccessibleSymlink: {false, true},
+	type expectation struct{ expected, err bool }
+	tests := map[string]expectation{
+		dirPath:     {false, false},
+		filePath:    {false, false},
+		dirSymlink:  {true, false},
+		fileSymlink: {true, false},
 	}
-
-	if runtime.GOOS == "windows" {
-		// XXX: setting permissions works differently in Windows. Skipping
-		// these cases until a compatible implementation is provided.
-		delete(tests, inaccessibleFile)
-		delete(tests, inaccessibleSymlink)
+	// chmod(0000) only creates an inaccessible directory on Unix.
+	if runtime.GOOS != "windows" {
+		cleanup := setupInaccessibleDir(t, func(dir string) error {
+			file := filepath.Join(dir, "file")
+			link := filepath.Join(dir, "symlink")
+			tests[file] = expectation{false, true}
+			tests[link] = expectation{false, true}
+			if err := os.WriteFile(file, nil, 0600); err != nil {
+				return err
+			}
+			return os.Symlink(file, link)
+		})
+		defer cleanup()
 	}
 
 	for path, want := range tests {

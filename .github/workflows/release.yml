@@ -37,7 +37,8 @@ jobs:
     - name: download agent
       uses: actions/download-artifact@v4.1.7
       with:
-        name: agent
+        pattern: agent*
+        merge-multiple: true
         path: src/agent/agent/bin/
     - name: download backend
       uses: actions/download-artifact@v4.1.7
@@ -68,7 +69,8 @@ jobs:
       - name: download agent
         uses: actions/download-artifact@v4.1.7
         with:
-          name: agent
+          pattern: agent*
+          merge-multiple: true
           path: src/agent/agent/bin/
       - name: download bkci
         uses: actions/download-artifact@v4.1.7

@@ -6,11 +6,15 @@ on:
     paths:
     - 'src/agent/agent/**'
     - 'src/agent/common/**'
+    - 'src/agent/agent-slim/**'
+    - '.github/workflows/agent.yml'
   pull_request:
     branches: [master, release-*]
     paths:
     - 'src/agent/agent/**'
     - 'src/agent/common/**'
+    - 'src/agent/agent-slim/**'
+    - '.github/workflows/agent.yml'
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -23,20 +27,36 @@ jobs:
     name: Build agent
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v3
-    - uses: actions/setup-go@v3
+    - uses: actions/checkout@v4
+    - uses: actions/setup-go@v5
       with:
-        go-version: 1.19.6
-    - uses: actions/cache@v4
-      with:
-        path: |
-          ~/.cache/go-build
-          ~/go/pkg/mod
-        key: ${{ runner.os }}-go-${{ hashFiles('src/agent/agent/go.sum') }}
-    - run: go mod tidy && make BUILD_OUT_TAG=out clean all
+        go-version-file: src/agent/agent/go.mod
+        cache-dependency-path: src/agent/**/go.sum
+    - run: go test ./...
+      working-directory: src/agent/common
+    - run: go test ./...
+      working-directory: src/agent/agent-slim
+    - run: make BUILD_OUT_TAG=out clean all
       working-directory: src/agent/agent/
     - uses: actions/upload-artifact@v4
       if: ${{ inputs.upload == 'true'  }}
       with:
         name: agent
+        path: src/agent/agent/bin/
+
+  build-macos:
+    name: Build agent (macOS)
+    runs-on: macos-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-go@v5
+      with:
+        go-version-file: src/agent/agent/go.mod
+        cache-dependency-path: src/agent/**/go.sum
+    - run: make BUILD_OUT_TAG=out clean macos
+      working-directory: src/agent/agent/
+    - uses: actions/upload-artifact@v4
+      if: ${{ inputs.upload == 'true'  }}
+      with:
+        name: agent-macos
         path: src/agent/agent/bin/

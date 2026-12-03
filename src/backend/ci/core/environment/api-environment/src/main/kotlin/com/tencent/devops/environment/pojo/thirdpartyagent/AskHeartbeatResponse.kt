@@ -55,7 +55,9 @@ data class AskHeartbeatResponse(
     @get:Schema(title = "用户国际化语言")
     val language: String,
     @get:Schema(title = "创作流模式")
-    val createMod: Boolean? = false
+    val createMod: Boolean? = false,
+    @get:Schema(title = "所属网关配置的采集器升级清单地址；null 不修改 Agent 本地值")
+    val collectorManifestUrl: String? = null
 ) {
     constructor(resp: HeartbeatResponse) : this(
         projectId = resp.projectId,
@@ -69,6 +71,7 @@ data class AskHeartbeatResponse(
         props = resp.props,
         dockerParallelTaskCount = resp.dockerParallelTaskCount,
         language = resp.language,
-        createMod = resp.createMod
+        createMod = resp.createMod,
+        collectorManifestUrl = resp.collectorManifestUrl
     )
 }
