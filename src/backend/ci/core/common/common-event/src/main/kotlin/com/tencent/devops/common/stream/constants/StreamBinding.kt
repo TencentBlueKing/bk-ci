@@ -274,6 +274,9 @@ object StreamBinding {
     // AI智能体运行停止广播exchange ====================================
     const val AI_RUN_STOP_FANOUT = "ai.run.stop.fanout"
 
+    // iMate系统助手开通（聘用分身、开启共享），耗时较长且需跨实例可靠执行
+    const val AI_IMATE_ASSISTANT_PROVISION = "ai.imate.assistant.provision"
+
     // 变量引用事件监听器
     const val MODEL_VAR_REFERENCE_FANOUT = "model.var.reference.fanout"
 }
