@@ -1,7 +1,6 @@
 package com.tencent.devops.environment.model
 
-import com.fasterxml.jackson.core.type.TypeReference
-import com.tencent.devops.common.api.pojo.OS
+import com.fasterxml.jackson.databind.JsonNode
 import com.tencent.devops.common.api.pojo.agent.AgentErrorExitData
 import com.tencent.devops.common.api.pojo.agent.DockerInitFileInfo
 import com.tencent.devops.common.api.util.JsonUtil
@@ -39,27 +38,22 @@ data class AgentProps(
             source = source
         )
 
-        fun getSourceFromRecord(props: String?, os: OS?): AgentPropsSource {
+        /**
+         * 解析节点来源：明确保存的来源优先；没有 source 或无法识别的历史数据一律视为 REMOTEDEV。
+         * DEVCLOUD（TEG iMate）已废弃，不再按系统推断出该来源，仅保留对已明确保存为 DEVCLOUD 的存量数据的识别。
+         */
+        fun getSourceFromRecord(props: String?): AgentPropsSource {
             val source = if (props == null) {
                 null
             } else {
                 try {
-                    JsonUtil.to(props, object : TypeReference<AgentProps>() {}).source
+                    AgentPropsSource.parse(JsonUtil.to(props, JsonNode::class.java).path("source").asText())
                 } catch (e: Exception) {
                     logger.warn("Failed to parse agent props source|props=$props", e)
                     null
                 }
             }
-            if (source == AgentPropsSource.IEG_IMATE) {
-                return AgentPropsSource.IEG_IMATE
-            }
-            if (source == AgentPropsSource.DEVCLOUD || (source == null && os == OS.LINUX)) {
-                return AgentPropsSource.DEVCLOUD
-            }
-            if (source == AgentPropsSource.REMOTEDEV || (source == null && os == OS.WINDOWS)) {
-                return AgentPropsSource.REMOTEDEV
-            }
-            return AgentPropsSource.IEG_IMATE
+            return source ?: AgentPropsSource.REMOTEDEV
         }
     }
 }

@@ -31,9 +31,15 @@ import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.api.pojo.OS
 import com.tencent.devops.common.api.util.HashUtil
 import com.tencent.devops.environment.constant.EnvironmentMessageCode
+import com.tencent.devops.environment.pojo.enums.CreateEnvType
 import com.tencent.devops.environment.pojo.enums.EnvNodeType
 import com.tencent.devops.environment.pojo.enums.EnvType
+import com.tencent.devops.environment.pojo.enums.NodeType
+import com.tencent.devops.environment.pojo.thirdpartyagent.create.AgentPropsSource
 import com.tencent.devops.model.environment.tables.TEnv
+import com.tencent.devops.model.environment.tables.TEnvNode
+import com.tencent.devops.model.environment.tables.TEnvTag
+import com.tencent.devops.model.environment.tables.TNodeTags
 import com.tencent.devops.model.environment.tables.records.TEnvRecord
 import java.time.LocalDateTime
 import org.jooq.DSLContext
@@ -70,6 +76,66 @@ class EnvDao {
         }
     }
 
+    /**
+     * 查询节点所属的真实环境，仅返回当前项目中未删除且节点类型匹配的环境。
+     * 以项目环境为入口，静态关联按 (ENV_ID, NODE_ID) 主键点查，动态规则按 (PROJECT_ID, ENV_ID) 读取。
+     * 动态环境同键多值为 OR、不同键为 AND；节点标签按主键匹配，空规则不命中，禁用不解除归属。
+     * 创作流沿用环境成员查询的 OS 和来源归类限制（未设置 OS 的环境不命中），不扫描其他节点、不引入缓存或额外索引。
+     * @return 按 ENV_ID 升序的环境 ID
+     */
+    fun fetchEnvMembershipsByNode(
+        dslContext: DSLContext,
+        projectId: String,
+        nodeId: Long,
+        nodeType: NodeType,
+        os: String?,
+        nodeSource: AgentPropsSource
+    ): List<Long> {
+        val envTypes = EnvType.values().filter { EnvType.toNodeType(it.name) == nodeType }.map { it.name }
+        if (envTypes.isEmpty()) return emptyList()
+        val env = TEnv.T_ENV
+        val envNode = TEnvNode.T_ENV_NODE
+        val envTag = TEnvTag.T_ENV_TAG
+        val nodeTag = TNodeTags.T_NODE_TAGS
+        val staticMembership = DSL.exists(
+            dslContext.selectOne().from(envNode)
+                .where(envNode.ENV_ID.eq(env.ENV_ID))
+                .and(envNode.NODE_ID.eq(nodeId))
+                .and(envNode.PROJECT_ID.eq(projectId))
+        )
+        val dynamicMembership = DSL.exists(
+            dslContext.select(envTag.ENV_ID).from(envTag)
+                .leftJoin(nodeTag).on(
+                    nodeTag.PROJECT_ID.eq(envTag.PROJECT_ID)
+                        .and(nodeTag.NODE_ID.eq(nodeId))
+                        .and(nodeTag.TAG_VALUE_ID.eq(envTag.TAG_VALUE_ID))
+                        .and(nodeTag.TAG_KEY_ID.eq(envTag.TAG_KEY_ID))
+                )
+                .where(envTag.PROJECT_ID.eq(projectId))
+                .and(envTag.ENV_ID.eq(env.ENV_ID))
+                .groupBy(envTag.ENV_ID)
+                .having(DSL.countDistinct(envTag.TAG_KEY_ID).eq(DSL.countDistinct(nodeTag.TAG_KEY_ID)))
+        )
+        val query = dslContext.select(env.ENV_ID).from(env)
+            .where(env.PROJECT_ID.eq(projectId))
+            .and(env.ENV_TYPE.`in`(envTypes))
+            .and(env.IS_DELETED.eq(false))
+            .and(
+                env.ENV_NODE_TYPE.eq(EnvNodeType.NODE.name).and(staticMembership)
+                    .or(env.ENV_NODE_TYPE.eq(EnvNodeType.TAG.name).and(dynamicMembership))
+            )
+        if (nodeType == NodeType.CREATE) {
+            val envType = nodeSource.toEnvType()
+            query.and(env.OS.eq(os))
+                .and(
+                    env.NODE_SOURCE.isNull.or(
+                        envType?.let { env.NODE_SOURCE.eq(it.name) } ?: DSL.falseCondition()
+                    )
+                )
+        }
+        return query.orderBy(env.ENV_ID).fetch(env.ENV_ID)
+    }
+
     fun create(
         dslContext: DSLContext,
         userId: String,
@@ -79,8 +145,13 @@ class EnvDao {
         envType: String,
         envNodeType: EnvNodeType,
         envVars: String,
-        os: OS?
+        os: OS?,
+        nodeSource: CreateEnvType? = null
     ): Long {
+        // 创作环境按系统匹配节点，未设置系统的环境无法匹配任何节点，所有创建入口在此统一拦截
+        if (envType == EnvType.CREATE.name && os == null) {
+            throw ErrorCodeException(errorCode = EnvironmentMessageCode.ERROR_CREATE_ENV_OS_REQUIRED)
+        }
         val now = LocalDateTime.now()
         var envId = 0L
         with(TEnv.T_ENV) {
@@ -99,7 +170,8 @@ class EnvDao {
                     UPDATED_TIME,
                     IS_DELETED,
                     ENV_NODE_TYPE,
-                    OS
+                    OS,
+                    NODE_SOURCE
                 ).values(
                     projectId,
                     envName,
@@ -112,7 +184,8 @@ class EnvDao {
                     now,
                     false,
                     envNodeType.name,
-                    os?.name
+                    os?.name,
+                    nodeSource?.name
                 ).returning(ENV_ID).fetchOne()!!.envId
                 val hashId = HashUtil.encodeLongId(envId)
                 transactionContext.update(this)
@@ -151,12 +224,19 @@ class EnvDao {
         envName: String? = null,
         envTypeList: List<String>? = null,
         noEnvTypeList: List<String>? = null,
-        envIds: Collection<Long>? = null
+        envIds: Collection<Long>? = null,
+        nodeSource: CreateEnvType? = null
     ): List<TEnvRecord> {
         with(TEnv.T_ENV) {
             return dslContext.selectFrom(this)
                 .where(PROJECT_ID.eq(projectId))
                 .and(IS_DELETED.eq(false))
+                // 按创作流环境节点类型过滤，存量环境（NODE_SOURCE 为空）不会被命中
+                .let {
+                    if (nodeSource != null) {
+                        it.and(ENV_TYPE.eq(EnvType.CREATE.name)).and(NODE_SOURCE.eq(nodeSource.name))
+                    } else it
+                }
                 .let { if (envName != null) it.and(ENV_NAME.like("%$envName%")) else it }
                 .let { if (!envTypeList.isNullOrEmpty()) it.and(ENV_TYPE.`in`(envTypeList)) else it }
                 .let { if (!noEnvTypeList.isNullOrEmpty()) it.and(ENV_TYPE.notIn(noEnvTypeList)) else it }
@@ -364,18 +444,16 @@ class EnvDao {
         }
     }
 
-    fun batchUpdateOs(
-        dslContext: DSLContext,
-        projectId: String,
-        envIdList: List<Long>,
-        os: OS
-    ) {
+    /** 按 NODE_SOURCE 分组统计创作环境数量，存量环境的 NODE_SOURCE 为空时以 null 为键返回。 */
+    fun fetchCreateEnvSourceCount(dslContext: DSLContext, projectId: String): Map<String?, Int> {
         with(TEnv.T_ENV) {
-            dslContext.update(this)
-                .set(OS, os.name)
+            return dslContext.select(NODE_SOURCE, DSL.count(ENV_ID)).from(this)
                 .where(PROJECT_ID.eq(projectId))
-                .and(ENV_ID.`in`(envIdList))
-                .execute()
+                .and(ENV_TYPE.eq(EnvType.CREATE.name))
+                .groupBy(NODE_SOURCE)
+                .fetch()
+                .associate { it.value1() to it.value2() }
         }
     }
+
 }

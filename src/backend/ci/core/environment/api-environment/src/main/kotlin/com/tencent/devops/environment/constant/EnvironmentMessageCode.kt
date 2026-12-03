@@ -128,6 +128,10 @@ object EnvironmentMessageCode {
     const val ERROR_IMATE_NO_ADMIN_IMPORT_PERMISSION = "2105076" // 环境管理：只有分身管理员才能导入
     const val ERROR_QUERY_LOG_HOST_NUM_EXCEEDED = "2105077" // 环境管理: 单次查询的主机数量不可超过{0}
     const val ERROR_JOB_INSTANCE_NO_STEP = "2105078" // 环境管理: 作业实例{0}中不存在步骤实例
+    const val ERROR_ENV_NODE_SOURCE_ONLY_CREATE = "2105079" // 环境管理：仅创作环境支持限定节点类型
+    const val ERROR_ENV_COPY_TARGET_MISMATCH = "2105080" // 环境管理：目标项目已存在同名环境[{0}]，但环境类型或节点类型不一致
+    const val ERROR_ENV_NODE_SOURCE_MISMATCH = "2105081" // 环境管理：节点[{0}]的类型与环境限定的节点类型[{1}]不一致
+    const val ERROR_CREATE_ENV_OS_REQUIRED = "2105082" // 环境管理：创作环境必须指定系统
 
     const val BK_NORMAL_VERSION = "bkNormalVersion" // 8核16G（普通版）
     const val BK_INTEL_XEON_SKYLAKE_PROCESSOR = "bkIntelXeonSkylakeProcessor" // 2.5GHz 64核 Intel Xeon Skylake 6133处理器
