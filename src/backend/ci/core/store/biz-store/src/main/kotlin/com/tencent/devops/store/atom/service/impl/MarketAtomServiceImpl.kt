@@ -587,12 +587,7 @@ abstract class MarketAtomServiceImpl @Autowired constructor() : MarketAtomServic
         val (releaseType, lastVersionContent) = if (isAtomInitStatus) {
             Pair(null, null)
         } else {
-            val log = marketAtomCommonService.getOrCreateAtomVersionLog(
-                dslContext = dslContext,
-                userId = userId,
-                atomId = record.id,
-                atomCode = atomCode
-            )
+            val log = marketAtomVersionLogDao.getAtomVersionOrNull(dslContext, record.id)
             Pair(log?.releaseType, log?.content)
         }
         val showReleaseType = if (releaseType != null) {
