@@ -66,7 +66,11 @@ interface ApigwPipelineViewResourceV4 {
 
     @Operation(
         summary = "用户获取视图(流水线组)流水线编排列表",
-        tags = ["v4_user_pipeline_view_pipelines", "v4_app_pipeline_view_pipelines"]
+        tags = [
+            "v4_user_pipeline_view_pipelines",
+            "v4_app_pipeline_view_pipelines",
+            "ai_user_pipeline_view_pipelines"
+        ]
     )
     @GET
     @Path("/listViewPipelines")
@@ -74,7 +78,7 @@ interface ApigwPipelineViewResourceV4 {
         @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
         @HeaderParam(AUTH_HEADER_USER_ID)
         userId: String,
-        @Parameter(description = "项目ID", required = true)
+        @Parameter(description = "项目ID(项目英文名)", required = true)
         @PathParam("projectId")
         projectId: String,
         @Parameter(description = "第几页", required = false, example = "1")
@@ -83,10 +87,14 @@ interface ApigwPipelineViewResourceV4 {
         @Parameter(description = "每页条数(默认20, 最大100)", required = false, example = "20")
         @QueryParam("pageSize")
         pageSize: Int?,
-        @Parameter(description = "流水线排序", required = false, example = "CREATE_TIME")
+        @Parameter(
+            description = "流水线排序字段：NAME(按名称)、CREATE_TIME(按创建时间)、UPDATE_TIME(按更新时间)、LAST_EXEC_TIME(按最近执行时间)",
+            required = false,
+            example = "CREATE_TIME"
+        )
         @QueryParam("sortType")
         sortType: PipelineSortType? = PipelineSortType.CREATE_TIME,
-        @Parameter(description = "按流水线过滤", required = false)
+        @Parameter(description = "按流水线名称模糊过滤", required = false)
         @QueryParam("filterByPipelineName")
         filterByPipelineName: String?,
         @Parameter(description = "按创建人过滤", required = false)
@@ -112,7 +120,7 @@ interface ApigwPipelineViewResourceV4 {
         @Parameter(description = "维度是否为项目,和viewName搭配使用", required = false)
         @QueryParam("isProject")
         isProject: Boolean?,
-        @Parameter(description = "排序规则", required = false)
+        @Parameter(description = "排序规则：DEFAULT(默认)、ASC(升序)、DESC(降序)", required = false)
         @QueryParam("collation")
         collation: PipelineCollation?,
         @Parameter(description = "是否展示已删除流水线", required = false)

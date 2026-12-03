@@ -554,12 +554,11 @@ object WeworkReviewCardBuilder {
                 quoteText = it
             )
         }
-        // 没有自定义参数时，引用区在机器人卡片上经常不展示，审核说明要同时放进正文。
-        val paramText = paramSubTitle(scene, reviewParams)
+        // 审核说明只放引用区。没有自定义参数时不写副标题，避免和引用区重复。
         return CardLayout(
             rows = rows.takeIf { it.isNotEmpty() },
             quote = quote,
-            subTitle = paramText ?: note?.let { clip(it, SUBTITLE_LIMIT) }
+            subTitle = paramSubTitle(scene, reviewParams)
         )
     }
 
