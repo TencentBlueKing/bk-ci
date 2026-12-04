@@ -98,9 +98,6 @@ interface ServicePipelineTriggerEventResource {
         @Parameter(description = "事件ID", required = false)
         @QueryParam("eventId")
         eventId: Long?,
-        @Parameter(description = "触发状态", required = false)
-        @QueryParam("reason")
-        reason: PipelineTriggerReason?,
         @Parameter(description = "开始时间", required = false)
         @QueryParam("startTime")
         startTime: Long?,
