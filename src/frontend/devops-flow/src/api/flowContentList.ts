@@ -874,3 +874,26 @@ export async function restoreContent(params: {
     throw error
   }
 }
+
+/**
+ * 批量静默获取创作流实时运行状态（WebSocket v2 增量拉取）
+ */
+export async function getFlowRealtimeStatus(
+  projectId: string,
+  pipelineIds: string[],
+): Promise<Record<string, Partial<ContentTableItem>>> {
+  if (!projectId || !pipelineIds.length) return {}
+  try {
+    return await post<Record<string, Partial<ContentTableItem>>>(
+      `${PROCESS_API_URL_PREFIX}/user/pipelines/realtime/${projectId}/status`,
+      pipelineIds,
+    )
+  } catch (error: any) {
+    const status = error?.httpStatus ?? error?.code ?? error?.response?.status ?? error?.status
+    if (Number(status) !== 404) throw error
+    return await post<Record<string, Partial<ContentTableItem>>>(
+      `${PROCESS_API_URL_PREFIX}/user/pipelines/${projectId}/pipelineStatus`,
+      pipelineIds,
+    )
+  }
+}

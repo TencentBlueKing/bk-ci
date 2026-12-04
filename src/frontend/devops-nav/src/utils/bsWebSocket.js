@@ -1,5 +1,6 @@
 import cookie from 'js-cookie'
 import SockJS from 'sockjs-client'
+import { installRealtimeHost } from '../../../common-lib/websocket/bridge'
 const Stomp = require('stompjs/lib/stomp.js').Stomp
 
 function uuid () {
@@ -25,15 +26,34 @@ class BlueShieldWebSocket {
         this.userName = window.userInfo && window.userInfo.username ? window.userInfo.username : 'bkDevops'
         this.uuid = uuid()
         this.stompClient = {}
-
-        this.connect()
+        this.useV2 = false
+        this.realtimeHost = installRealtimeHost({
+            getFrame: () => document.getElementById('iframe-box'),
+            onActive: () => {
+                this.useV2 = true
+                this.hasConnect = false
+                this.connectCallBack = []
+                this.disconnectStompClient()
+            },
+            onIdle: () => {
+                this.useV2 = false
+                const currentRoute = window.devops?.$router?.currentRoute
+                if (currentRoute && this.detectHasWebsocket(currentRoute)) {
+                    this.changeRoute(currentRoute)
+                }
+            }
+        })
+        this.retryTimer = setTimeout(() => {
+            this.retryTimer = null
+            this.connect()
+        }, 500)
         this.closePageDisConnect()
         this.onlineConnect()
         this.offlineDisconnect()
     }
 
     connect () {
-        if (this.isConnecting || (this.stompClient || {}).connected || !navigator.onLine) return
+        if (this.useV2 || this.isConnecting || (this.stompClient || {}).connected || !navigator.onLine) return
         clearTimeout(this.retryTimer)
         this.retryTimer = null
         const socket = new SockJS(`/websocket/ws/user?sessionId=${this.uuid}`)
@@ -64,7 +84,7 @@ class BlueShieldWebSocket {
     }
 
     handleConnectionFailure (stompClient, reconnectImmediately) {
-        if (stompClient !== this.stompClient || stompClient.closeHandled || stompClient.intentionalClose) return
+        if (this.useV2 || stompClient !== this.stompClient || stompClient.closeHandled || stompClient.intentionalClose) return
 
         stompClient.closeHandled = true
         this.isConnecting = false
@@ -114,7 +134,7 @@ class BlueShieldWebSocket {
     }
 
     scheduleReconnect () {
-        if (this.retryTimer) return
+        if (this.useV2 || this.retryTimer) return
         const time = Math.min(60000, 1000 * 2 ** Math.min(this.connectErrTime++, 6))
         this.retryTimer = setTimeout(() => {
             this.retryTimer = null
@@ -140,6 +160,10 @@ class BlueShieldWebSocket {
                 this.connectCallBack = []
             }
         }, () => {
+            if (this.useV2) {
+                this.isConnecting = false
+                return
+            }
             if (stompClient !== this.stompClient || socket.isClosing) return
             this.handleConnectionFailure(stompClient, false)
         })
@@ -198,6 +222,7 @@ class BlueShieldWebSocket {
     }
 
     changeRoute (router) {
+        if (this.useV2) return
         const hasWebSocket = this.detectHasWebsocket(router)
         const currentPage = window.currentPage || {}
         const showProjectList = currentPage.show_project_list || false
@@ -215,6 +240,11 @@ class BlueShieldWebSocket {
     }
 
     loginOut (from) {
+        if (this.useV2) {
+            this.realtimeHost.reset()
+            this.hasConnect = false
+            return
+        }
         const data = { sessionId: this.uuid, userId: this.userName, page: from.path }
         if (this.hasConnect) {
             this.ensureSendMessage(() => {
@@ -243,6 +273,7 @@ class BlueShieldWebSocket {
             // a标签也会触发这个事件，需要屏蔽
             if (tagName === 'A') return
             navigator.sendBeacon(`/websocket/api/user/websocket/sessions/${this.uuid}/userIds/${this.userName}/clear`)
+            this.realtimeHost?.dispose?.()
             this.disconnectStompClient()
             this.hasConnect = false
         })
@@ -250,7 +281,7 @@ class BlueShieldWebSocket {
 
     offlineDisconnect () {
         window.addEventListener('offline', () => {
-            this.queueReconnectRefresh()
+            if (!this.useV2) this.queueReconnectRefresh()
             this.disconnectStompClient()
         })
     }
