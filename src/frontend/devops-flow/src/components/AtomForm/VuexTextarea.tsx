@@ -1,4 +1,5 @@
 import { defineComponent } from 'vue'
+import { readNativeInputValue } from '@/utils/nativeInputValue'
 import { Input } from 'bkui-vue'
 
 export default defineComponent({
@@ -37,6 +38,16 @@ export default defineComponent({
       props.handleChange(props.name, value)
     }
 
+    // bkui-vue Input ignores input/change while IME composition is active. If the textarea is
+    // blurred mid-composition, the DOM holds the text but the model does not, and the next
+    // re-render would wipe it. Commit the native value on blur.
+    const handleBlur = (event: FocusEvent) => {
+      const nativeValue = readNativeInputValue(event)
+      if (nativeValue !== undefined && nativeValue !== String(props.value ?? '')) {
+        handleChange(nativeValue)
+      }
+    }
+
     return () => (
       <Input
         type="textarea"
@@ -46,6 +57,7 @@ export default defineComponent({
         disabled={props.disabled}
         rows={props.rows}
         onChange={handleChange}
+        onBlur={handleBlur}
       />
     )
   },
