@@ -36,11 +36,11 @@ class CodeWebhookMQConfiguration {
     @Bean
     fun codeWebhookEventListener(
         @Autowired streamBridge: StreamBridge,
-        @Autowired webhookRequestService: WebhookRequestService,
+        @Autowired scmWebhookRequestService: ScmWebhookRequestService,
         @Autowired scmWebhookReplayService: ScmWebhookReplayService
     ) = CodeWebhookEventListener(
         streamBridge = streamBridge,
-        webhookRequestService = webhookRequestService,
+        scmWebhookRequestService = scmWebhookRequestService,
         scmWebhookReplayService = scmWebhookReplayService
     )
 
@@ -82,8 +82,8 @@ class CodeWebhookMQConfiguration {
 
     @EventConsumer(groupName = "process\${service-suffix}-scmWebhookRequestEventConsumer")
     fun scmWebhookRequestEventConsumer(
-        @Autowired webhookManager: WebhookManager
-    ) = ScsConsumerBuilder.build<ScmWebhookRequestEvent> { webhookManager.handleRequestEvent(it) }
+        @Autowired scmWebhookEventDispatcher: ScmWebhookEventDispatcher
+    ) = ScsConsumerBuilder.build<ScmWebhookRequestEvent> { scmWebhookEventDispatcher.handleRequestEvent(it) }
 
     @EventConsumer(groupName = "process\${service-suffix}-scmWebhookTriggerEventConsumer")
     fun scmWebhookTriggerEventConsumer(

@@ -52,5 +52,7 @@ data class PipelineTriggerDetail(
     @get:Schema(title = "原因详情", required = false)
     var reasonDetail: PipelineTriggerReasonDetail? = null,
     @get:Schema(title = "创建时间", required = false)
-    val createTime: Long? = null
+    val createTime: Long? = null,
+    @get:Schema(title = "事件主体,冗余自触发事件", required = false)
+    var eventSubject: String? = null
 )

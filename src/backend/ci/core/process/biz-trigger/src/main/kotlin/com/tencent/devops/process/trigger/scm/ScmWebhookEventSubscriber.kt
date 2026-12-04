@@ -31,7 +31,7 @@ import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
 import java.time.LocalDateTime
 
-interface ScmWebhookHandler {
+interface ScmWebhookEventSubscriber {
     fun onEvent(
         eventId: Long,
         eventTime: LocalDateTime?,

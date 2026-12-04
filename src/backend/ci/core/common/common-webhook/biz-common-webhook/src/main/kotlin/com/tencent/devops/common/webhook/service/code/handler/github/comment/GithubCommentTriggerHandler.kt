@@ -107,6 +107,10 @@ interface GithubCommentTriggerHandler<T : GithubCommentEvent> : CodeWebhookTrigg
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: T): String? {
+        return event.comment.id.toString()
+    }
+
     override fun preMatch(event: T): WebhookMatchResult {
         return WebhookMatchResult(true)
     }

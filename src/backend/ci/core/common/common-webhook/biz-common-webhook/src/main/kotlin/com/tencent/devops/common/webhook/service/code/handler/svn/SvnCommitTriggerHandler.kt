@@ -93,6 +93,10 @@ class SvnCommitTriggerHandler : CodeWebhookTriggerHandler<SvnCommitEvent> {
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: SvnCommitEvent): String? {
+        return getRevision(event)
+    }
+
     override fun getExternalId(event: SvnCommitEvent): String {
         return event.rep_name
     }

@@ -96,6 +96,10 @@ class P4ShelveTriggerHandler(
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: P4ShelveEvent): String? {
+        return getRevision(event)
+    }
+
     override fun getExternalId(event: P4ShelveEvent): String {
         return event.p4Port
     }

@@ -46,5 +46,7 @@ data class RepoTriggerEventVo(
     @get:Schema(title = "总流水线数")
     val total: Int,
     @get:Schema(title = "成功的流水线数")
-    val success: Int
+    val success: Int,
+    @get:Schema(title = "事件主体,如commitId/MR iid/issue iid/评论ID/tag/TAPD需求ID", required = false)
+    val eventSubject: String? = null
 )

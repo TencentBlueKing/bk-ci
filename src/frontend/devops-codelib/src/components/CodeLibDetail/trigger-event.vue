@@ -161,6 +161,11 @@
                         id: 'eventId'
                     },
                     {
+                        name: this.$t('codelib.事件源ID'),
+                        id: 'eventSubject',
+                        description: this.$t('codelib.事件源ID描述')
+                    },
+                    {
                         name: this.$t('codelib.触发器类型'),
                         id: 'triggerType',
                         children: this.triggerTypeList
