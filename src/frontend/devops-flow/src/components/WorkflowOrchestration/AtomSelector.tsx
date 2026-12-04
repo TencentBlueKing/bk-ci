@@ -79,6 +79,9 @@ export default defineComponent({
 
     const jobType = computed(() => (isCloudJob.value ? JobType.CLOUD_TASK : JobType.CREATIVE_STREAM))
 
+    // 搜索模式下仅云任务 Job 需要传 jobType=CLOUD_TASK，其余保持不传
+    const searchJobType = computed(() => (isCloudJob.value ? JobType.CLOUD_TASK : undefined))
+
     const atomListOs = computed(() => (isCloudJob.value ? undefined : authoringBaseOS.value))
 
     const currentAtomCode = computed(() => {
@@ -398,6 +401,7 @@ export default defineComponent({
           const result = await atomManager.fetchSearchAtomList({
             searchKey: searchKey.value,
             installed: true,
+            jobType: searchJobType.value,
             os: atomListOs.value,
             page: searchInstalledPage.value,
             pageSize: 100,
@@ -422,6 +426,7 @@ export default defineComponent({
           const result = await atomManager.fetchSearchAtomList({
             searchKey: searchKey.value,
             installed: false,
+            jobType: searchJobType.value,
             os: atomListOs.value,
             page: searchUninstalledPage.value,
             pageSize: 100,

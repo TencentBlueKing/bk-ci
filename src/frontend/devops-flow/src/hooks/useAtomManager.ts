@@ -351,6 +351,7 @@ export const useAtomManager = (options: UseAtomManagerOptions) => {
   const fetchSearchAtomList = async (params: {
     searchKey: string
     installed?: boolean
+    jobType?: JobType
     os?: string
     page?: number
     pageSize?: number
@@ -361,7 +362,7 @@ export const useAtomManager = (options: UseAtomManagerOptions) => {
     totalPages: number
     count: number
   }> => {
-    const { searchKey, installed = true, os, page = 1, pageSize = 100 } = params
+    const { searchKey, installed = true, jobType, os, page = 1, pageSize = 100 } = params
     
     try {
       const result = await fetchSearchAtoms({
@@ -369,6 +370,7 @@ export const useAtomManager = (options: UseAtomManagerOptions) => {
         category: JobCategory.TASK,
         searchKey,
         installed,
+        jobType,
         os,
         page,
         pageSize,
