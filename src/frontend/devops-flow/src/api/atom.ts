@@ -96,6 +96,7 @@ export interface FetchSearchAtomsParams {
   category: JobCategory
   searchKey: string
   installed?: boolean
+  jobType?: JobType
   os?: string
   page?: number
   pageSize?: number
@@ -119,7 +120,7 @@ export function fetchSearchAtoms(params: FetchSearchAtomsParams): Promise<FetchS
       page: params.page,
       pageSize: params.pageSize,
       projectCode: params.projectCode,
-      jobType: undefined,
+      jobType: params.jobType,
       category: params.category,
       classifyId: undefined,
       os: undefined,
