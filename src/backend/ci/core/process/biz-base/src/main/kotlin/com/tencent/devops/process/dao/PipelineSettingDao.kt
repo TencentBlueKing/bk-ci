@@ -522,18 +522,8 @@ class PipelineSettingDao {
                         list.map { s -> s.fixWeworkGroupType() }
                     } else null
                 } ?: oldFailSubscription?.let { listOf(it) }
-                val cancelSubscriptionList = t.cancelSubscription?.let {
-                    val list = JsonUtil.to(it, object : TypeReference<List<Subscription>>() {})
-                    if (list.isNotEmpty()) {
-                        list.map { s -> s.fixWeworkGroupType() }
-                    } else emptyList()
-                } ?: emptyList()
-                val publishSubscriptionList = t.publishSubscription?.let {
-                    val list = JsonUtil.to(it, object : TypeReference<List<Subscription>>() {})
-                    if (list.isNotEmpty()) {
-                        list.map { s -> s.fixWeworkGroupType() }
-                    } else emptyList()
-                } ?: emptyList()
+                val cancelSubscriptionList = parseSubscriptionColumn(t.cancelSubscription) ?: emptyList()
+                val publishSubscriptionList = parseSubscriptionColumn(t.publishSubscription) ?: emptyList()
                 PipelineSetting(
                     projectId = t.projectId,
                     pipelineId = t.pipelineId,
@@ -577,3 +567,17 @@ class PipelineSettingDao {
         private val mapper = PipelineSettingJooqMapper()
     }
 }
+
+/**
+ * 订阅列表列反序列化。列值为 null、空白或非法 JSON 时返回 null，不抛异常。
+ *
+ * @param value 列原始值
+ * @return 订阅列表；无值或解析失败时返回 null，由调用方决定降级为空列表还是保留 null
+ */
+internal fun parseSubscriptionColumn(value: String?): List<Subscription>? =
+    value?.takeIf { it.isNotBlank() }?.let {
+        runCatching {
+            JsonUtil.to(it, object : TypeReference<List<Subscription>>() {})
+                .map { subscription -> subscription.fixWeworkGroupType() }
+        }.getOrNull()
+    }

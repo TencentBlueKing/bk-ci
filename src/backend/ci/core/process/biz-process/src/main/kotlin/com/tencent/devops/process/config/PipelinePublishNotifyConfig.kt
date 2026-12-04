@@ -27,24 +27,39 @@
 
 package com.tencent.devops.process.config
 
-import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.RejectedExecutionHandler
+import org.slf4j.LoggerFactory
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
 
 /**
- * 版本发布通知的线程池。
+ * 版本发布通知的线程池。队列满时丢弃任务并记日志，不抛异常；应用关闭时等待队列内任务执行完毕。
  */
-@Suppress("MagicNumber")
 @Configuration
 class PipelinePublishNotifyConfig {
 
     @Bean
-    fun publishNotifyExecutor() = ThreadPoolTaskExecutor().apply {
-        corePoolSize = 2
-        maxPoolSize = 8
-        setQueueCapacity(200)
-        setThreadNamePrefix("publish-notify-")
-        setRejectedExecutionHandler(ThreadPoolExecutor.AbortPolicy())
+    fun publishNotifyExecutor(): ThreadPoolTaskExecutor {
+        val executor = ThreadPoolTaskExecutor()
+        executor.corePoolSize = CORE_POOL_SIZE
+        executor.maxPoolSize = MAX_POOL_SIZE
+        executor.setQueueCapacity(QUEUE_CAPACITY)
+        executor.setThreadNamePrefix("publish-notify-")
+        executor.setRejectedExecutionHandler(RejectedExecutionHandler { _, _ ->
+            logger.warn("publish notify task rejected")
+        })
+        executor.setWaitForTasksToCompleteOnShutdown(true)
+        executor.setAwaitTerminationSeconds(TERMINATION_SECONDS)
+        executor.initialize()
+        return executor
+    }
+
+    companion object {
+        private const val CORE_POOL_SIZE = 2
+        private const val MAX_POOL_SIZE = 8
+        private const val QUEUE_CAPACITY = 64
+        private const val TERMINATION_SECONDS = 30
+        private val logger = LoggerFactory.getLogger(PipelinePublishNotifyConfig::class.java)
     }
 }
