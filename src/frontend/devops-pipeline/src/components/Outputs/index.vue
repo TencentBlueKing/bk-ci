@@ -1129,7 +1129,6 @@
             background: #fafbfd;
             padding: 10px 24px;
             flex-shrink: 0;
-            align-items: center;
 
             &-name {
                 display: flex;
