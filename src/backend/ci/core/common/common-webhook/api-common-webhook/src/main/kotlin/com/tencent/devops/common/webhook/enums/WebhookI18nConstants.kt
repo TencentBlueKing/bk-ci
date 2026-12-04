@@ -65,6 +65,29 @@ object WebhookI18nConstants {
     const val GITHUB_PR_LABELED_EVENT_DESC = "bkGitPrLabeledEventDesc"
     const val GITHUB_PR_UNLABELED_EVENT_DESC = "bkGitPrUnlabeledEventDesc"
 
+    // scm webhook事件描述
+    const val GIT_PUSH_EVENT_DESC = "bkGitPushEventDesc"
+    const val GIT_PUSH_CREATE_EVENT_DESC = "bkGitPushCreateEventDesc"
+    const val GIT_PUSH_DELETE_EVENT_DESC = "bkGitPushDeleteEventDesc"
+    const val GIT_ISSUE_OPENED_EVENT_DESC = "bkGitIssueOpenedEventDesc"
+    const val GIT_ISSUE_UPDATED_EVENT_DESC = "bkGitIssueUpdatedEventDesc"
+    const val GIT_ISSUE_CLOSED_EVENT_DESC = "bkGitIssueClosedEventDesc"
+    const val GIT_ISSUE_REOPENED_EVENT_DESC = "bkGitIssueReopenedEventDesc"
+    const val GIT_PR_CREATED_EVENT_DESC = "bkGitPrCreatedEventDesc"
+    const val GIT_PR_UPDATED_EVENT_DESC = "bkGitPrUpdatedEventDesc"
+    const val GIT_PR_CLOSED_EVENT_DESC = "bkGitPrClosedEventDesc"
+    const val GIT_PR_REOPENED_EVENT_DESC = "bkGitPrReopenedEventDesc"
+    const val GIT_PR_PUSH_UPDATED_EVENT_DESC = "bkGitPrPushUpdatedEventDesc"
+    const val GIT_PR_MERGED_EVENT_DESC = "bkGitPrMergedEventDesc"
+    const val GIT_NOTE_EVENT_DESC = "bkGitNoteEventDesc"
+    const val GIT_REVIEW_APPROVED_EVENT_DESC = "bkGitReviewApprovedEventDesc"
+    const val GIT_REVIEW_APPROVING_EVENT_DESC = "bkGitReviewApprovingEventDesc"
+    const val GIT_REVIEW_CLOSED_EVENT_DESC = "bkGitReviewClosedEventDesc"
+    const val GIT_REVIEW_CHANGE_DENIED_EVENT_DESC = "bkGitReviewChangeDeniedEventDesc"
+    const val GIT_REVIEW_CHANGE_REQUIRED_EVENT_DESC = "bkGitReviewChangeRequiredEventDesc"
+    const val GIT_TAG_PUSH_EVENT_DESC = "bkGitTagPushEventDesc"
+    const val GIT_TAG_DELETE_EVENT_DESC = "bkGitTagDeleteEventDesc"
+
     // P4事件描述
     const val P4_EVENT_DESC = "bkP4EventDesc"
 

@@ -164,6 +164,10 @@ class GithubPrTriggerHandler @Autowired constructor(
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GithubPullRequestEvent): String? {
+        return event.pullRequest.number.toString()
+    }
+
     override fun getExternalId(event: GithubPullRequestEvent): String {
         return event.repository.id.toString()
     }
