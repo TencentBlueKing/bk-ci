@@ -50,6 +50,7 @@
                 <system-var
                     :container="container"
                     :editable="editable"
+                    :copyable="isTemplate"
                     v-else-if="active === 'system'"
                 />
                 <pipeline-version
