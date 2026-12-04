@@ -874,8 +874,8 @@ class TriggerTransfer @Autowired(required = false) constructor(
                     includeLabels = rule.labels?.join(),
                     excludeLabels = rule.labelsIgnore?.join(),
                     includePriority = rule.priorities?.join(),
-                    includeStatuses = rule.statuses,
-                    excludeStatuses = rule.statusesIgnore,
+                    includeStatuses = rule.statuses?.join(),
+                    excludeStatuses = rule.statusesIgnore?.join(),
                     includeOwner = rule.owners,
                     excludeOwner = rule.ownersIgnore
                 )

@@ -27,6 +27,8 @@
 
 package com.tencent.devops.repository.sdk.tapd.service
 
+import com.github.benmanes.caffeine.cache.Cache
+import com.github.benmanes.caffeine.cache.Caffeine
 import com.tencent.devops.common.api.exception.InvalidParamException
 import com.tencent.devops.scm.pojo.tapd.TapdAuthorizedWorkspaces
 import com.tencent.devops.scm.pojo.tapd.TapdStatusOption
@@ -34,17 +36,28 @@ import com.tencent.devops.scm.pojo.tapd.TapdWorkspaceOption
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
+import java.util.concurrent.TimeUnit
 
 /**
  * TAPD 触发器下拉选项与状态映射服务
  *
- * 下拉选项与 Webhook 匹配所需的中文状态映射均实时请求 TAPD OpenAPI，不使用缓存，
- * 保证项目自定义工作流变更后立即生效。
+     * 项目自定义工作流的状态很少变动，状态映射按「项目 ID + 事件类型」缓存在本地，
+     * 避免下拉请求和 Webhook 事件反复调用 TAPD OpenAPI。授权校验仍在每次调用时实时执行，
+     * 项目授权被回收后立即不再返回状态数据；查询失败或空结果不写缓存，避免瞬时故障被长期记忆。
+     * 工作流新增状态导致缓存中缺少状态 key 时，调用方可通过 refresh 绕过缓存重新拉取并覆盖。
  */
 @Service
 class TapdDropdownService @Autowired constructor(
     private val tapdItemService: ITapdItemService
 ) {
+
+    /**
+     * TAPD 状态中英文映射本地缓存
+     */
+    private val statusMapCache: Cache<String, Map<String, String>> = Caffeine.newBuilder()
+        .maximumSize(STATUS_MAP_CACHE_MAX_SIZE)
+        .expireAfterWrite(STATUS_MAP_CACHE_EXPIRE_HOURS, TimeUnit.HOURS)
+        .build()
 
     /**
      * 当前用户可见且应用已授权或已安装的 TAPD 项目下拉选项
@@ -88,7 +101,7 @@ class TapdDropdownService @Autowired constructor(
      * 按项目 ID 与事件类型返回中文状态名下拉选项
      *
      * id 与 name 均为中文状态名，前端和 PAC/模型保存值均为中文。
-     * 每次请求都会实时拉取 TAPD 状态数据，不使用缓存。
+     * 状态映射优先读本地缓存，缓存未命中时才请求 TAPD OpenAPI。
      */
     fun statusOptions(workspaceId: String, eventType: String): List<TapdStatusOption> {
         val normalizedEventType = normalizeEventType(workspaceId, eventType)
@@ -114,11 +127,12 @@ class TapdDropdownService @Autowired constructor(
     }
 
     /**
-     * 实时查询 TAPD 状态映射
+     * 查询 TAPD 状态映射（带本地缓存）
      *
-     * 返回 Map<英文状态 key, 中文状态名>。每次调用都会请求 TAPD OpenAPI，不使用缓存。
+     * 返回 Map<英文状态 key, 中文状态名>。按「项目 ID + 事件类型」缓存；
+     * refresh 为 true 时绕过缓存重新拉取并在成功后覆盖缓存，用于工作流新增状态等场景。
      */
-    fun statusMap(workspaceId: String, eventType: String): Map<String, String> {
+    fun statusMap(workspaceId: String, eventType: String, refresh: Boolean = false): Map<String, String> {
         val normalizedEventType = normalizeEventType(workspaceId, eventType)
         val authorized = authorizedWorkspaces()
         if (!authorized.known || !authorized.workspaceIds.contains(workspaceId)) {
@@ -127,7 +141,7 @@ class TapdDropdownService @Autowired constructor(
                     "workspaceId=$workspaceId|eventType=$normalizedEventType|authorizedKnown=${authorized.known}"
             )
         }
-        return loadStatusMap(workspaceId, normalizedEventType)
+        return loadStatusMap(workspaceId, normalizedEventType, refresh)
     }
 
     /**
@@ -168,7 +182,16 @@ class TapdDropdownService @Autowired constructor(
         }
     }
 
-    private fun loadStatusMap(workspaceId: String, normalizedEventType: String): Map<String, String> {
+    private fun loadStatusMap(
+        workspaceId: String,
+        normalizedEventType: String,
+        refresh: Boolean = false
+    ): Map<String, String> {
+        val cacheKey = "$workspaceId|$normalizedEventType"
+        // 强制刷新时只绕过读缓存，不提前清除旧值：重新拉取失败时旧映射仍可作为兜底
+        if (!refresh) {
+            statusMapCache.getIfPresent(cacheKey)?.let { return it }
+        }
         val options = when (normalizedEventType) {
             EVENT_TYPE_STORY -> tapdItemService.getStoryFieldConfig(workspaceId)?.status?.options
             else -> tapdItemService.getBugFieldConfig(workspaceId, true)?.status?.options
@@ -185,6 +208,10 @@ class TapdDropdownService @Autowired constructor(
                     "duplicates=$duplicateNames"
             )
         }
+        // 查询失败或空结果不写缓存，避免瞬时故障期间的事件长期映射失败
+        if (options.isNotEmpty()) {
+            statusMapCache.put(cacheKey, options)
+        }
         return options
     }
 
@@ -192,5 +219,7 @@ class TapdDropdownService @Autowired constructor(
         private val logger = LoggerFactory.getLogger(TapdDropdownService::class.java)
         private const val EVENT_TYPE_STORY = "STORY"
         private const val EVENT_TYPE_BUG = "BUG"
+        private const val STATUS_MAP_CACHE_MAX_SIZE = 2000L
+        private const val STATUS_MAP_CACHE_EXPIRE_HOURS = 1L
     }
 }

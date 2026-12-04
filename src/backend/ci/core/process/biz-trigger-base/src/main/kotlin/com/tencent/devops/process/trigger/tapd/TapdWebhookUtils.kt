@@ -149,7 +149,7 @@ object TapdWebhookUtils {
     }
 
     /**
-     * 读取实时映射后的中文状态名
+     * 读取映射后的中文状态名
      */
     fun Map<String, Any?>.getCurrentStatusName(): String {
         return this[TAPD_KEY_CURRENT_STATUS_NAME]?.toString()?.takeIf { it.isNotBlank() } ?: ""

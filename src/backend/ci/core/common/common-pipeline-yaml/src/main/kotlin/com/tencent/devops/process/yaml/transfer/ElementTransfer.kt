@@ -66,6 +66,7 @@ import com.tencent.devops.common.pipeline.pojo.transfer.IfType
 import com.tencent.devops.common.pipeline.pojo.transfer.PreStep
 import com.tencent.devops.common.pipeline.pojo.transfer.RunAtomParam
 import com.tencent.devops.common.pipeline.utils.TransferUtil
+import com.tencent.devops.common.webhook.util.WebhookUtils
 import com.tencent.devops.process.yaml.creator.ModelCreateException
 import com.tencent.devops.process.yaml.pojo.YamlVersion
 import com.tencent.devops.process.yaml.transfer.VariableDefault.nullIfDefault
@@ -338,8 +339,8 @@ class ElementTransfer @Autowired(required = false) constructor(
             ownersIgnore = input.excludeOwner.nonEmptyOrNull(),
             labels = input.includeLabels?.takeIf { it.isNotBlank() }?.split(","),
             labelsIgnore = input.excludeLabels?.takeIf { it.isNotBlank() }?.split(","),
-            statuses = input.includeStatuses.nonEmptyOrNull(),
-            statusesIgnore = input.excludeStatuses.nonEmptyOrNull(),
+            statuses = WebhookUtils.convert(input.includeStatuses).ifEmpty { null },
+            statusesIgnore = WebhookUtils.convert(input.excludeStatuses).ifEmpty { null },
             priorities = input.includePriority?.takeIf { it.isNotBlank() }?.split(",")
         )
         val current = acc[workspaceId] ?: TriggerOn(workspaceId = workspaceId)

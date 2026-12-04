@@ -231,7 +231,15 @@ class TapdWebhookRequestService(
             put(TAPD_KEY_CURRENT_STATUS, currentStatusKey)
             if (currentStatusKey.isNotBlank()) {
                 val statusMap = tapdSupportService.getStatusMap(workspaceId, eventType.name)
-                val currentStatusName = statusMap?.get(currentStatusKey)
+                var currentStatusName = statusMap?.get(currentStatusKey)
+                if (currentStatusName.isNullOrBlank() && !statusMap.isNullOrEmpty()) {
+                    // 缓存中缺少该状态 key，可能是 TAPD 工作流新增了状态：绕过两级缓存重新拉取一次
+                    currentStatusName = tapdSupportService.getStatusMap(
+                        workspaceId = workspaceId,
+                        eventType = eventType.name,
+                        refresh = true
+                    )?.get(currentStatusKey)
+                }
                 if (currentStatusName.isNullOrBlank()) {
                     logger.error(
                         "tapd status mapping failed|workspaceId=$workspaceId|eventType=${eventType.name}|" +
