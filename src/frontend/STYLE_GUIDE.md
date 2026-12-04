@@ -354,13 +354,13 @@ pnpm --filter <package-name> run <script-name>
 <type>: <简洁概要> issue #<id>
 ```
 
-`src/frontend/commitlint.config.js` 的 `subject-valid` 插件规则定义了这一点（正则要求 subject 以 `issue #<数字>` 结尾）。例如：
+`src/frontend/commitlint.config.js` 按根目录 `CONTRIBUTING.md`「GIT提交规范」配置，不再继承 `@commitlint/config-conventional`，因此不额外限制大小写、长度等规范之外的规则；`subject-valid` 要求 subject 以 `issue #<数字>`（推荐）或 `#<数字>`（`CONTRIBUTING.md` 示例写法）结尾，同时兼容 develop 分支沿用的 `--story=<数字>`、`--bug=<数字>`、`--task=<数字>` 后缀。例如：
 
 ```text
 docs: 纳入前端 AGENTS.md 并共享工程代码风格与组件复用规范 issue #13598
 ```
 
-可用 type 以 commitlint 配置为准，当前包括 `feature`、`feat`、`bug`、`fix`、`bugfix`、`refactor`、`perf`、`test`、`docs`、`info`、`format`、`merge`、`depend`、`chore`、`del`。
+可用标记与 `CONTRIBUTING.md`「标记说明」一致，包括 `feature`、`feat`、`bug`、`fix`、`bugfix`、`refactor`、`perf`、`test`、`docs`、`info`、`format`、`merge`、`depend`、`chore`、`del`。
 
 ### 钩子不一定挂上了
 
@@ -380,8 +380,8 @@ docs: 纳入前端 AGENTS.md 并共享工程代码风格与组件复用规范 is
 
 若下游衍生仓库或分支启用了不同的 commitlint 后缀规则：
 
-- 在本仓库提交时统一使用 `issue #<id>`，其他后缀格式会被本仓库的 commitlint 规则判为不合规。
-- 需要把同一改动同步到使用其他校验规则的分支时，在目标分支按其生效的钩子改写 subject，不要反过来修改本仓库的 `CONTRIBUTING.md` 或 `commitlint.config.js`。
+- 在本仓库提交时使用 `issue #<id>`、`#<id>` 或 `--story|bug|task=<id>`，其他后缀格式会被本仓库的 commitlint 规则判为不合规。
+- 需要把同一改动同步到使用其他校验规则的分支时，在目标分支按其生效的钩子改写 subject，不要反过来修改本仓库的 `CONTRIBUTING.md`；`commitlint.config.js` 只随 `CONTRIBUTING.md` 同步调整。
 - 不确定当前分支用哪种格式时，以实际生效的 commitlint 配置与钩子报错信息为准，不编造工作项 ID。
 
 ## 交付说明

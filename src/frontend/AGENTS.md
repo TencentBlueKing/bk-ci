@@ -91,15 +91,15 @@ pnpm --filter <package-name> run <script-name>
 4. 需要提交时，按前端 `commitlint.config.js` 的规则自行核对提交信息。前端 `prepare` 会回到仓库根目录安装 `.husky/commit-msg` 与 `.husky/pre-commit`；禁用生命周期脚本或未安装依赖时仍可能未启用，提交前确认 `core.hooksPath` 与实际钩子，不要把本地没报错当成已通过校验。
 5. 根 lint-staged 仅覆盖 `locale`、`devops-codelib`、`devops-environment`、`devops-quality`、`devops-stream`、`devops-ticket`、`devops-turbo` 的 `.js` / `.vue`；其他子工程和 TypeScript/TSX 改动须按各自配置另行验证，不能把提交钩子通过当成全部前端检查通过。
 
-本仓库的提交信息格式遵循根目录 `CONTRIBUTING.md`，subject 必须以 `issue #<id>` 结尾：
+本仓库的提交信息格式遵循根目录 `CONTRIBUTING.md`，格式为 `标记: 提交的概要注释 issue #123`，subject 以 `issue #<id>`（推荐）或 `#<id>` 结尾；commitlint 同时兼容 develop 分支沿用的 `--story|bug|task=<id>` 后缀：
 
 ```text
 <type>: <简洁概要> issue #<id>
 ```
 
-可用 type 以当前 commitlint 配置为准，包括 `feature`、`feat`、`bug`、`fix`、`bugfix`、`refactor`、`perf`、`test`、`docs`、`info`、`format`、`merge`、`depend`、`chore`、`del`。若当前工作项没有对应 ID，提交前先向负责人确认，不编造 ID。
+可用标记与 `CONTRIBUTING.md`「标记说明」及 `commitlint.config.js` 一致，包括 `feature`、`feat`、`bug`、`fix`、`bugfix`、`refactor`、`perf`、`test`、`docs`、`info`、`format`、`merge`、`depend`、`chore`、`del`。若当前工作项没有对应 ID，提交前先向负责人确认，不编造 ID。
 
-若下游衍生仓库或分支配置了不同的提交后缀规则，跨仓库同步改动时按目标分支各自生效的钩子改写 subject，不要为此修改本仓库的 `CONTRIBUTING.md` 或 `commitlint.config.js`；细节见 [`STYLE_GUIDE.md`](./STYLE_GUIDE.md) 的「提交信息与校验」。
+若下游衍生仓库或分支配置了不同的提交后缀规则，跨仓库同步改动时按目标分支各自生效的钩子改写 subject，不要为此修改本仓库的 `CONTRIBUTING.md`；`commitlint.config.js` 只随 `CONTRIBUTING.md` 同步调整；细节见 [`STYLE_GUIDE.md`](./STYLE_GUIDE.md) 的「提交信息与校验」。
 
 ## 交付说明
 
