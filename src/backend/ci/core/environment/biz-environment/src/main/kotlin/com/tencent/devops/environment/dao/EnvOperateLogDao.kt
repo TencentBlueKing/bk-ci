@@ -46,6 +46,43 @@ class EnvOperateLogDao {
         }
     }
 
+    /**
+     * 批量写入同一环境下的多条操作日志（一条 SQL）
+     */
+    fun batchAddOperateLog(
+        dslContext: DSLContext,
+        projectId: String,
+        envId: Long,
+        operateOrigin: EnvOperateOrigin,
+        operateName: EnvOperateName,
+        operateContents: List<EnvOperateContent>,
+        operator: String
+    ) {
+        if (operateContents.isEmpty()) return
+        with(TEnvOperateLog.T_ENV_OPERATE_LOG) {
+            val step = dslContext.insertInto(
+                this,
+                PROJECT_ID,
+                ENV_ID,
+                OPERATE_ORIGIN,
+                OPERATE_NAME,
+                OPERATE_CONTENT,
+                CREATED_USER
+            )
+            operateContents.forEach { content ->
+                step.values(
+                    projectId,
+                    envId,
+                    operateOrigin.name,
+                    operateName.name,
+                    JSON.json(JsonUtil.toJson(content, false)),
+                    operator
+                )
+            }
+            step.execute()
+        }
+    }
+
     fun deleteByIds(
         dslContext: DSLContext,
         ids: List<Long>,

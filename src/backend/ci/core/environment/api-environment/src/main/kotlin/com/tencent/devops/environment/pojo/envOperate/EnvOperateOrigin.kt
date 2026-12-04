@@ -73,4 +73,6 @@ data class EnvOperateContent(
     val content: String?,
     @get:Schema(title = "操作资源数")
     val resourceCount: Int?,
+    @get:Schema(title = "操作资源名称，节点类操作为节点别名，无别名时为 IP；老数据为空")
+    val resourceName: String? = null
 )

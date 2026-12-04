@@ -43,6 +43,7 @@ class ThirdPartyAgentHeartbeatUtils @Autowired constructor(
         private val logger = LoggerFactory.getLogger(ThirdPartyAgentHeartbeatUtils::class.java)
         private val expiredInSecond = TimeUnit.HOURS.toSeconds(1)
         private const val MAX_TASKS = 10
+        private const val MGET_CHUNK_SIZE = 200
     }
 
     fun saveNewHeartbeat(projectId: String, agentId: Long, newHeartbeatInfo: NewHeartbeatInfo) {
@@ -80,6 +81,33 @@ class ThirdPartyAgentHeartbeatUtils @Autowired constructor(
                 null
             }
         }
+    }
+
+    /**
+     * 批量获取心跳信息，按 agentId 分块走 mget，避免逐个访问 redis
+     */
+    fun getNewHeartbeats(projectId: String, agentIds: Collection<Long>): Map<Long, NewHeartbeatInfo> {
+        if (agentIds.isEmpty()) {
+            return emptyMap()
+        }
+        val result = mutableMapOf<Long, NewHeartbeatInfo>()
+        agentIds.distinct().chunked(MGET_CHUNK_SIZE).forEach { ids ->
+            val values = try {
+                redisOperation.mget(ids.map { getNewHeartbeatKey(projectId, it) })
+            } catch (ignored: Throwable) {
+                logger.warn("[$projectId] batch get newHeartbeatInfo failed", ignored)
+                return@forEach
+            }
+            ids.forEachIndexed { index, agentId ->
+                val value = values.getOrNull(index) ?: return@forEachIndexed
+                try {
+                    result[agentId] = JsonUtil.to(value, NewHeartbeatInfo::class.java)
+                } catch (ignored: Throwable) {
+                    logger.warn("[${getNewHeartbeatKey(projectId, agentId)}] parse newHeartbeatInfo failed", ignored)
+                }
+            }
+        }
+        return result
     }
 
     private fun getNewHeartbeatKey(projectId: String, agentId: Long): String {

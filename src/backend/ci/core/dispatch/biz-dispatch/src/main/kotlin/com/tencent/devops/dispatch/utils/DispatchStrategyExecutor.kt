@@ -1,11 +1,22 @@
 package com.tencent.devops.dispatch.utils
 
+import com.tencent.devops.common.web.utils.I18nUtil
+import com.tencent.devops.dispatch.constants.BK_STRATEGY_CPU_REMAINING_LOW
+import com.tencent.devops.dispatch.constants.BK_STRATEGY_CPU_REMAINING_MISSING
+import com.tencent.devops.dispatch.constants.BK_STRATEGY_DISK_REMAINING_LOW
+import com.tencent.devops.dispatch.constants.BK_STRATEGY_DISK_REMAINING_MISSING
+import com.tencent.devops.dispatch.constants.BK_STRATEGY_MEMORY_REMAINING_LOW
+import com.tencent.devops.dispatch.constants.BK_STRATEGY_MEMORY_REMAINING_MISSING
+import com.tencent.devops.environment.pojo.AgentResourceSnapshot
 import com.tencent.devops.environment.pojo.DispatchStrategyConfig
 import com.tencent.devops.environment.pojo.LabelSelector
+import com.tencent.devops.environment.pojo.ResourceRemaining
 import com.tencent.devops.environment.pojo.enums.LabelOp
 import com.tencent.devops.environment.pojo.enums.NodeRule
 import com.tencent.devops.environment.pojo.enums.StrategyScope
 import com.tencent.devops.environment.pojo.thirdpartyagent.ThirdPartyAgent
+import java.math.BigDecimal
+import java.math.RoundingMode
 import org.slf4j.LoggerFactory
 
 /**
@@ -74,13 +85,18 @@ class DispatchStrategyExecutor(
                 continue
             }
 
-            val filtered = filterByLabels(lv, candidates, strategy.labelSelector)
-            if (filtered.isEmpty()) {
-                pipelineLog("$lv All ${candidates.size} agents filtered out by labels, skip")
+            val resourceCandidates = filterByResources(lv, candidates, strategy.resourceRemaining)
+            if (resourceCandidates.isEmpty()) {
+                pipelineLog("$lv All ${candidates.size} agents filtered out by resource thresholds, skip")
                 continue
             }
-            if (!strategy.labelSelector.isNullOrEmpty() && filtered.size < candidates.size) {
-                pipelineLog("$lv Label filter: ${candidates.size} -> ${filtered.size} agents")
+            val filtered = filterByLabels(lv, resourceCandidates, strategy.labelSelector)
+            if (filtered.isEmpty()) {
+                pipelineLog("$lv All ${resourceCandidates.size} agents filtered out by labels, skip")
+                continue
+            }
+            if (!strategy.labelSelector.isNullOrEmpty() && filtered.size < resourceCandidates.size) {
+                pipelineLog("$lv Label filter: ${resourceCandidates.size} -> ${filtered.size} agents")
             }
 
             val sorted = sortByLoad(filtered)
@@ -110,6 +126,59 @@ class DispatchStrategyExecutor(
             StrategyScope.ALL -> input.allAgents
         }
     }
+
+    private fun filterByResources(
+        logTag: String,
+        agents: List<ThirdPartyAgent>,
+        threshold: ResourceRemaining?
+    ): List<ThirdPartyAgent> {
+        if (threshold == null) return agents
+        val now = System.currentTimeMillis()
+        return agents.filter { agent ->
+            val snapshot = agent.resourceSnapshot
+            val fields = listOf(
+                ResourceCheck(
+                    minimum = threshold.cpu, value = snapshot?.cpu, time = snapshot?.cpuTime,
+                    lowCode = BK_STRATEGY_CPU_REMAINING_LOW, missingCode = BK_STRATEGY_CPU_REMAINING_MISSING
+                ),
+                ResourceCheck(
+                    minimum = threshold.memory, value = snapshot?.memory, time = snapshot?.memoryTime,
+                    lowCode = BK_STRATEGY_MEMORY_REMAINING_LOW, missingCode = BK_STRATEGY_MEMORY_REMAINING_MISSING
+                ),
+                ResourceCheck(
+                    minimum = threshold.disk, value = snapshot?.disk, time = snapshot?.diskTime,
+                    lowCode = BK_STRATEGY_DISK_REMAINING_LOW, missingCode = BK_STRATEGY_DISK_REMAINING_MISSING
+                )
+            )
+            var passed = true
+            fields.forEach { check ->
+                val minimum = check.minimum ?: return@forEach
+                val value = AgentResourceSnapshot.fresh(check.value, check.time, now)
+                if (value == null) {
+                    pipelineLogI18n("$logTag [${agent.agentId}]${agent.hostname} ", check.missingCode)
+                } else if (value < minimum) {
+                    pipelineLogI18n(
+                        "$logTag ", check.lowCode,
+arrayOf(agent.hostname.ifBlank { agent.agentId }, formatPercent(value), minimum.toString())
+                    )
+                    passed = false
+                }
+            }
+            passed
+        }
+    }
+
+    private data class ResourceCheck(
+        val minimum: Int?,
+        val value: Double?,
+        val time: Long?,
+        val lowCode: String,
+        val missingCode: String
+    )
+
+    /** 向下保留 1 位小数，避免 19.96 显示成 20 却提示低于 20 */
+    private fun formatPercent(value: Double): String =
+        BigDecimal.valueOf(value).setScale(1, RoundingMode.DOWN).stripTrailingZeros().toPlainString()
 
     private fun filterByLabels(
         logTag: String,
@@ -230,6 +299,17 @@ class DispatchStrategyExecutor(
 
     private fun pipelineLog(message: String) {
         logAction?.invoke(message)
+    }
+
+    private fun pipelineLogI18n(prefix: String, messageCode: String, params: Array<String>? = null) {
+        val action = logAction ?: return
+        action(
+            prefix + I18nUtil.getCodeLanMessage(
+                messageCode = messageCode,
+                language = I18nUtil.getDefaultLocaleLanguage(),
+                params = params
+            )
+        )
     }
 
     data class AgentWithLoad(

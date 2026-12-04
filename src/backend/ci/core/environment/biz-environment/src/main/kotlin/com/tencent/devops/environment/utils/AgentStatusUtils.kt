@@ -33,10 +33,32 @@ import com.tencent.devops.model.environment.tables.records.TNodeRecord
 
 object AgentStatusUtils {
 
+    /**
+     * 有蓝盾 Agent 的节点类型：第三方构建机、创作流节点
+     */
+    val AGENT_NODE_TYPES = setOf(NodeType.THIRDPARTY.name, NodeType.CREATE.name)
+
+    /**
+     * 创作流节点已释放/已销毁（含销毁中）对应的节点状态，这些状态下没有可调度的 Agent
+     */
+    val CREATE_NODE_RELEASED_STATUS = setOf(
+        NodeStatus.STOPPED.name,
+        NodeStatus.DELETING.name,
+        NodeStatus.DELETED.name
+    )
+
     fun getAgentStatus(nodeRecord: TNodeRecord) =
         if (nodeRecord.nodeType == NodeType.THIRDPARTY.name || nodeRecord.nodeType == NodeType.CREATE.name) {
             NodeStatus.valueOf(nodeRecord.nodeStatus) == NodeStatus.NORMAL
         } else {
             nodeRecord.agentStatus ?: false
         }
+
+    fun isAgentNode(nodeType: String?) = nodeType in AGENT_NODE_TYPES
+
+    /**
+     * 创作流节点是否已释放/已销毁
+     */
+    fun isCreateNodeReleased(nodeType: String?, nodeStatus: String?) =
+        nodeType == NodeType.CREATE.name && nodeStatus in CREATE_NODE_RELEASED_STATUS
 }

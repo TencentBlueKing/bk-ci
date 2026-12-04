@@ -74,6 +74,7 @@ import com.tencent.devops.environment.dao.EnvDao
 import com.tencent.devops.environment.dao.EnvShareProjectDao
 import com.tencent.devops.environment.dao.NodeDao
 import com.tencent.devops.environment.dao.thirdpartyagent.AgentPipelineRefDao
+import com.tencent.devops.environment.dao.thirdpartyagent.AgentResourceSnapshotDao
 import com.tencent.devops.environment.dao.thirdpartyagent.ThirdPartyAgentActionDao
 import com.tencent.devops.environment.dao.thirdpartyagent.ThirdPartyAgentDao
 import com.tencent.devops.environment.dao.thirdpartyagent.ThirdPartyAgentEnableProjectsDao
@@ -100,6 +101,7 @@ import com.tencent.devops.environment.pojo.thirdpartyagent.ThirdPartyAgentStartI
 import com.tencent.devops.environment.pojo.thirdpartyagent.ThirdPartyAgentStatusWithInfo
 import com.tencent.devops.environment.pojo.thirdpartyagent.UpdateAgentRequest
 import com.tencent.devops.environment.service.AgentUrlService
+import com.tencent.devops.environment.service.DockerConfigService
 import com.tencent.devops.environment.service.EnvService
 import com.tencent.devops.environment.service.NodeWebsocketService
 import com.tencent.devops.environment.service.slave.SlaveGatewayService
@@ -814,6 +816,12 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
         return agentInfo
     }
 
+    @Autowired
+    private lateinit var dockerConfigService: DockerConfigService
+
+    @Autowired
+    private lateinit var resourceSnapshotDao: AgentResourceSnapshotDao
+
     fun getAgentByDisplayName(projectId: String, displayName: String): AgentResult<ThirdPartyAgent?> {
         val nodes = nodeDao.getByDisplayName(
             dslContext = dslContext,
@@ -850,7 +858,8 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
                 createTime = agentRecord.createdTime.timestamp(),
                 parallelTaskCount = agentRecord.parallelTaskCount,
                 dockerParallelTaskCount = agentRecord.dockerParallelTaskCount,
-                masterVersion = agentRecord.masterVersion
+                masterVersion = agentRecord.masterVersion,
+                dockerConfig = dockerConfigService.forAgents(agentRecord.projectId, listOf(node.nodeId))[node.nodeId]
             )
         )
     }
@@ -1149,6 +1158,8 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
             nodeIds = nodeIdMap.keys,
             projectId = projectId
         )
+        val snapshots = resourceSnapshotDao.list(dslContext, agents.map { it.id })
+        val dockerConfigs = dockerConfigService.forAgents(projectId, agents.mapNotNull { it.nodeId }, envId)
         return agents.map {
             val nodeId = if (it.nodeId != null) {
                 HashUtil.encodeLongId(it.nodeId)
@@ -1169,7 +1180,9 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
                     createTime = it.createdTime.timestamp(),
                     parallelTaskCount = it.parallelTaskCount,
                     dockerParallelTaskCount = it.dockerParallelTaskCount,
-                    masterVersion = it.masterVersion
+                    masterVersion = it.masterVersion,
+                    resourceSnapshot = snapshots[it.id].takeIf { _ -> it.status == AgentStatus.IMPORT_OK.status },
+                    dockerConfig = dockerConfigs[it.nodeId]
                 ),
                 enableNode = nodeIdMap[it.nodeId] ?: true,
                 nodeDisplayName = nodeDisplayNameMap?.get(it.nodeId)

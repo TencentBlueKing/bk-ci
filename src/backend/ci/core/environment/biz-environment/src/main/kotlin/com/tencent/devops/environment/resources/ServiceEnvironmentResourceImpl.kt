@@ -332,7 +332,8 @@ class ServiceEnvironmentResourceImpl @Autowired constructor(
                 params = arrayOf("envHashId or envName")
             )
         }
-        if (nodeHashId.isNullOrBlank() && nodeName.isNullOrBlank()) {
+        val batchMode = !data.nodeHashIds.isNullOrEmpty() || !data.nodeNames.isNullOrEmpty()
+        if (!batchMode && nodeHashId.isNullOrBlank() && nodeName.isNullOrBlank()) {
             throw ErrorCodeException(
                 errorCode = CommonMessageCode.ERROR_NEED_PARAM_,
                 params = arrayOf("nodeHashId or nodeName")
@@ -342,9 +343,9 @@ class ServiceEnvironmentResourceImpl @Autowired constructor(
             projectId = projectId,
             userId = userId,
             envHashId = envHashId,
-            nodeHashId = nodeHashId,
+            nodeHashId = nodeHashId?.takeIf { it.isNotBlank() },
             envName = envName,
-            nodeName = nodeName,
+            nodeName = nodeName?.takeIf { it.isNotBlank() },
             enableNode = enableNode,
             data = data,
             operateOrigin = EnvOperateOrigin.API

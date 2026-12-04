@@ -80,3 +80,18 @@ const val AGENT_REUSE_MUTEX_RESERVE_REDISPATCH = "agentReuseMutexReserveRedispat
 const val BK_ENV_DISPATCH_AGENT = "bkEnvDispatchAgent"
 // 尝试下发任务至节点 {0}
 const val TRY_AGENT_DISPATCH = "tryAgentDispatch"
+// 节点 {0} 的 CPU 剩余 {1}%，低于 {2}%，本策略跳过。
+const val BK_STRATEGY_CPU_REMAINING_LOW = "bkStrategyCpuRemainingLow"
+// 节点 {0} 的内存剩余 {1}%，低于 {2}%，本策略跳过。
+const val BK_STRATEGY_MEMORY_REMAINING_LOW = "bkStrategyMemoryRemainingLow"
+// 节点 {0} 的磁盘剩余 {1}%，低于 {2}%，本策略跳过。
+const val BK_STRATEGY_DISK_REMAINING_LOW = "bkStrategyDiskRemainingLow"
+// 未取到 CPU 剩余，本策略不按此项排除。
+const val BK_STRATEGY_CPU_REMAINING_MISSING = "bkStrategyCpuRemainingMissing"
+// 未取到内存剩余，本策略不按此项排除。
+const val BK_STRATEGY_MEMORY_REMAINING_MISSING = "bkStrategyMemoryRemainingMissing"
+// 未取到磁盘剩余，本策略不按此项排除。
+const val BK_STRATEGY_DISK_REMAINING_MISSING = "bkStrategyDiskRemainingMissing"
+
+// 私有构建机 Docker Job 不挂载工作空间时写入 workspace 的标记，与 Agent 端 constant.DockerNoMount 保持一致
+const val THIRD_PARTY_AGENT_DOCKER_NO_MOUNT_WORKSPACE = "__NO_MOUNT__"

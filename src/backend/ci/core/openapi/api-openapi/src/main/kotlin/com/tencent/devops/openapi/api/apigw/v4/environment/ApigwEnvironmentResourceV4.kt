@@ -552,7 +552,10 @@ interface ApigwEnvironmentResourceV4 {
         data: NodeFetchReq?
     ): Result<Page<NodeWithPermission>>
 
-    @Operation(summary = "环境中启用/停用节点", tags = ["v4_user_enable_env_node", "v4_app_enable_env_node"])
+    @Operation(
+        summary = "环境中启用/停用节点，请求体带 nodeHashIds/nodeNames 时为批量模式（仅构建环境）",
+        tags = ["v4_user_enable_env_node", "v4_app_enable_env_node"]
+    )
     @PUT
     @Path("/enable_env_node")
     fun enableEnvNode(
@@ -568,15 +571,16 @@ interface ApigwEnvironmentResourceV4 {
         @Parameter(description = "环境名称（与环境 hashId 二选一）", required = true)
         @QueryParam("envName")
         envName: String?,
-        @Parameter(description = "节点 hashId（优先）", required = true)
+        @Parameter(description = "节点 hashId（优先），批量模式下可不传", required = true)
         @QueryParam("nodeHashId")
         nodeHashId: String?,
-        @Parameter(description = "节点名称（与节点 hashId 二选一）", required = true)
+        @Parameter(description = "节点名称（与节点 hashId 二选一），批量模式下可不传", required = true)
         @QueryParam("nodeName")
         nodeName: String?,
         @Parameter(description = "启动true/停用false", required = true)
         @QueryParam("enable")
         enable: Boolean,
+        @Parameter(description = "原因；带节点列表时为批量模式，原因必填且最多200字", required = false)
         data: EnableNodeEnvData?
     ): Result<Boolean>
 }
