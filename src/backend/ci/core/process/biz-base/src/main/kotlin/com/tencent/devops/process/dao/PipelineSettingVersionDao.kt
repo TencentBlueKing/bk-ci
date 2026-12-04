@@ -27,7 +27,6 @@
 
 package com.tencent.devops.process.dao
 
-import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.tencent.devops.common.api.pojo.PipelineAsCodeSettings
 import com.tencent.devops.common.api.util.DateTimeUtil
@@ -336,12 +335,9 @@ class PipelineSettingVersionDao {
         }
 
         /**
-         * 订阅列表列反序列化：列值为空时返回 null，不兜底为空列表（调用方据 null 判定该版本无此字段）。
+         * 订阅列表列反序列化：列值为空或解析失败时返回 null，不兜底为空列表（调用方据 null 判定该版本无此字段）。
          */
-        private fun String?.toSubscriptionList(): List<Subscription>? = this?.let {
-            JsonUtil.to(it, object : TypeReference<List<Subscription>>() {})
-                .map { s -> s.fixWeworkGroupType() }
-        }
+        private fun String?.toSubscriptionList(): List<Subscription>? = parseSubscriptionColumn(this)
     }
 
     companion object {
