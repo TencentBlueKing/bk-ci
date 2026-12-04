@@ -25,6 +25,7 @@
                             :desc="env.desc"
                             :remark="env.remark"
                             :editable="editable"
+                            :copyable="copyable"
                         />
                     </template>
                 </section>
@@ -50,6 +51,10 @@
             editable: {
                 type: Boolean,
                 default: true
+            },
+            copyable: {
+                type: Boolean,
+                default: false
             }
         },
         data () {
