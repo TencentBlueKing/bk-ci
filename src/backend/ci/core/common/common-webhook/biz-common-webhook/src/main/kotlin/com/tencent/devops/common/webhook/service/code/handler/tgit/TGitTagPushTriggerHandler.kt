@@ -139,6 +139,10 @@ class TGitTagPushTriggerHandler constructor(
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GitTagPushEvent): String? {
+        return getBranchName(event)
+    }
+
     override fun getExternalId(event: GitTagPushEvent): String {
         return event.project_id.toString()
     }

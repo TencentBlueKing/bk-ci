@@ -25,62 +25,51 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package com.tencent.devops.process.trigger.scm.rule
+package com.tencent.devops.process.trigger.scm.handler
 
-import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_TAG_CREATE_FROM
+import com.tencent.devops.common.api.pojo.I18Variable
 import com.tencent.devops.common.webhook.pojo.code.WebHookParams
-import com.tencent.devops.common.webhook.service.code.filter.WebhookFilterResponse
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
-import com.tencent.devops.process.trigger.scm.condition.ActionCondition
-import com.tencent.devops.process.trigger.scm.condition.ActionFilterType
-import com.tencent.devops.process.trigger.scm.condition.BranchCondition
-import com.tencent.devops.process.trigger.scm.condition.BranchFilterType
-import com.tencent.devops.process.trigger.scm.condition.UserCondition
-import com.tencent.devops.process.trigger.scm.condition.WebhookConditionChain
-import com.tencent.devops.process.trigger.scm.condition.WebhookConditionContext
-import com.tencent.devops.process.trigger.scm.condition.WebhookFactParam
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
-import com.tencent.devops.scm.api.pojo.webhook.git.GitTagHook
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 
 /**
- * git tag事件触发规则
+ * scm webhook事件处理器管理器：按事件分流到第一个受理的 [ScmHookHandler]。
  */
 @Service
-class GitTagHookRule : WebhookRule {
-    override fun support(webhook: Webhook): Boolean {
-        return webhook is GitTagHook
+class ScmHookHandlerManager @Autowired constructor(
+    private val handlers: List<ScmHookHandler>
+) {
+
+    fun getEventDesc(webhook: Webhook): I18Variable {
+        return getHandler(webhook).getEventDesc(webhook)
     }
 
-    override fun evaluate(
+    fun getEventSubject(webhook: Webhook): String? {
+        return getHandler(webhook).getEventSubject(webhook)
+    }
+
+    fun evaluate(
         projectId: String,
         pipelineId: String,
         webHookParams: WebHookParams,
         webhook: Webhook
     ): WebhookMatchResult {
-        val factParam = with(webhook as GitTagHook) {
-            WebhookFactParam(
-                userId = userName,
-                eventType = eventType,
-                action = action.value,
-                branch = ref.name,
-                sourceBranch = webhook.extras[BK_REPO_GIT_WEBHOOK_TAG_CREATE_FROM]?.toString() ?: "",
-                changes = listOf()
-            )
-        }
-        val context = WebhookConditionContext(
+        return getHandler(webhook).evaluate(
             projectId = projectId,
             pipelineId = pipelineId,
-            webhookParams = webHookParams,
-            factParam = factParam,
-            response = WebhookFilterResponse()
+            webHookParams = webHookParams,
+            webhook = webhook
         )
-        val conditions = listOf(
-            ActionCondition(ActionFilterType.TAG),
-            BranchCondition(BranchFilterType.TAG_NAME),
-            BranchCondition(BranchFilterType.TAG_CREATE_FROM),
-            UserCondition()
-        )
-        return WebhookConditionChain(conditions).match(context)
+    }
+
+    fun outputs(webhook: Webhook): Map<String, Any> {
+        return getHandler(webhook).outputs(webhook)
+    }
+
+    private fun getHandler(webhook: Webhook): ScmHookHandler {
+        return handlers.find { it.support(webhook) }
+            ?: throw IllegalArgumentException("no handler for ${webhook::class.simpleName}")
     }
 }

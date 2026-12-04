@@ -176,6 +176,10 @@ class TGitNoteTriggerHandler(
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GitNoteEvent): String? {
+        return event.objectAttributes.id.toString()
+    }
+
     override fun getExternalId(event: GitNoteEvent): String {
         return event.objectAttributes.projectId.toString()
     }

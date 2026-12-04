@@ -78,6 +78,11 @@
                         id: 'eventId'
                     },
                     {
+                        name: this.$t('eventSubject'),
+                        id: 'eventSubject',
+                        description: this.$t('eventSubjectDesc')
+                    },
+                    {
                         name: this.$t('triggerType'),
                         id: 'triggerType',
                         children: this.triggerTypeList

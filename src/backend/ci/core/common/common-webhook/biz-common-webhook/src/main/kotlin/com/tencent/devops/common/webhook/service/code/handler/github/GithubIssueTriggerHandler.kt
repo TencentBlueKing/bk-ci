@@ -121,6 +121,10 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GithubIssuesEvent): String? {
+        return event.issue.number.toString()
+    }
+
     override fun preMatch(event: GithubIssuesEvent): WebhookMatchResult {
         return WebhookMatchResult(true)
     }

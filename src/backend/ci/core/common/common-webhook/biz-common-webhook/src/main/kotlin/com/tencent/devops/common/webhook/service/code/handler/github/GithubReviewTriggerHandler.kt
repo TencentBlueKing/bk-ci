@@ -114,6 +114,10 @@ class GithubReviewTriggerHandler @Autowired constructor(
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GithubReviewEvent): String? {
+        return event.pullRequest.number.toString()
+    }
+
     override fun preMatch(event: GithubReviewEvent): WebhookMatchResult {
         // Review事件仅提交操作才触发，评审通过、拒绝、要求修改
         val result = (event.action == "submitted" || event.action == "dismissed") &&
