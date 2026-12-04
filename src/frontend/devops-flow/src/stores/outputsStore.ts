@@ -3,7 +3,13 @@ import { defineStore } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { Message } from 'bkui-vue'
-import { extForFile, repoTypeMap, ARTIFACTORY_TYPE, ARTIFACT_TYPES } from '@/utils/flowConst'
+import {
+  extForFile,
+  repoTypeMap,
+  repoTypeNameMap,
+  ARTIFACTORY_TYPE,
+  ARTIFACT_TYPES,
+} from '@/utils/flowConst'
 import { convertFileSize, convertTime } from '@/utils/util'
 import { useExecuteDetail } from '@/hooks/useExecuteDetail'
 import {
@@ -176,6 +182,55 @@ export const useOutputsStore = defineStore('outputs', () => {
   }
 
   /**
+   * 获取镜像全名（name:tag）中的 Tag
+   */
+  function getImageTag(fullName = '') {
+    const index = fullName.lastIndexOf(':')
+    return index > -1 ? fullName.slice(index + 1) : ''
+  }
+
+  /**
+   * 镜像拉取地址：域名/项目/仓库名/镜像名称:Tag
+   */
+  function getImageAddress(params: {
+    registry?: string
+    projectId?: string
+    repoName?: string
+    name?: string
+    tag?: string
+  }) {
+    const { registry, projectId, repoName, name, tag } = params
+    const domain = (registry || '').replace(/^https?:\/\//, '').replace(/\/+$/, '')
+    if (!domain || !projectId || !repoName || !name) return ''
+    return `${domain}/${projectId}/${repoName}/${name}${tag ? `:${tag}` : ''}`
+  }
+
+  /**
+   * 镜像详情：按镜像名称、Tag、镜像地址、摘要展示，不使用仓库内的包路径和校验和
+   */
+  function getImageDetail(output: Output, detail: any, projectId: string) {
+    const tag = getImageTag(output.fullName)
+    const sha256 = detail.checksums?.sha256
+    return {
+      ...detail,
+      name: output.name,
+      fullName: output.fullName,
+      fullPath: output.fullPath,
+      icon: output.icon,
+      size: output.size || '--',
+      imageTag: tag,
+      imageAddress: getImageAddress({
+        registry: output.registry,
+        projectId,
+        repoName: output.repoName || repoTypeNameMap[output.artifactoryType],
+        name: output.name,
+        tag,
+      }),
+      imageDigest: sha256 ? (sha256.startsWith('sha256:') ? sha256 : `sha256:${sha256}`) : '',
+    }
+  }
+
+  /**
    * 获取文件详情(返回元数据数组)
    */
   async function showDetail(output: Output) {
@@ -188,7 +243,7 @@ export const useOutputsStore = defineStore('outputs', () => {
         path: output.fullPath,
       }
       const res = await requestFileInfo(params)
-      activeOutputDetail.value = {
+      const detail = {
         ...output,
         ...res,
         artifactoryTypeTxt: repoTypeMap[output.artifactoryType] ?? '--',
@@ -202,6 +257,9 @@ export const useOutputsStore = defineStore('outputs', () => {
         icon: !output.folder ? extForFile(res.name) : 'folder',
         include: getInclude(output),
       }
+      activeOutputDetail.value = output.isImageOutput
+        ? getImageDetail(output, detail, projectId as string)
+        : detail
     } catch (err: any) {
       Message({
         message: err.message ? err.message : err,
@@ -278,6 +336,7 @@ export const useOutputsStore = defineStore('outputs', () => {
     getArtifactDate,
     setActiveOutput,
     isArtifact,
+    getImageTag,
     getValuesByKey,
     fetchDownloadUrl,
     requestCustomFolder,
