@@ -36,6 +36,11 @@ import com.tencent.devops.project.pojo.enums.OrganizationType
 interface ProjectOrganizationService {
     fun getDeptInfo(userId: String?, id: Int): DeptInfo
 
+    /**
+     * 查询部门信息，部门不存在时返回 null。
+     */
+    fun getDeptInfoOrNull(userId: String?, id: Int): DeptInfo?
+
     fun getOrganizations(userId: String, type: OrganizationType, id: Int): List<OrganizationInfo>
 
     fun getParentDeptInfos(deptId: String, level: Int): List<DeptInfo>

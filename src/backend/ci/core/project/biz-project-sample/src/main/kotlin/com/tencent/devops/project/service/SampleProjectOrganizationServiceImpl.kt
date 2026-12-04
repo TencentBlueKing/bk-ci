@@ -48,6 +48,10 @@ class SampleProjectOrganizationServiceImpl : ProjectOrganizationService {
         )
     }
 
+    override fun getDeptInfoOrNull(userId: String?, id: Int): DeptInfo? {
+        return getDeptInfo(userId, id)
+    }
+
     override fun getOrganizations(userId: String, type: OrganizationType, id: Int): List<OrganizationInfo> {
         val mock = mutableListOf<OrganizationInfo>()
         mock.add(
