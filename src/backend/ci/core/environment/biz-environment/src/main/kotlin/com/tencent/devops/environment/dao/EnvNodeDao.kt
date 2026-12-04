@@ -228,6 +228,51 @@ class EnvNodeDao {
                 .execute() == 1
         }
 
+    /**
+     * 查询单个静态环境下指定节点的关联记录
+     */
+    fun listByEnvAndNodeIds(
+        dslContext: DSLContext,
+        projectId: String,
+        envId: Long,
+        nodeIds: Collection<Long>
+    ): List<TEnvNodeRecord> {
+        if (nodeIds.isEmpty()) {
+            return emptyList()
+        }
+        with(TEnvNode.T_ENV_NODE) {
+            return dslContext.selectFrom(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(ENV_ID.eq(envId))
+                .and(NODE_ID.`in`(nodeIds))
+                .fetch()
+        }
+    }
+
+    /**
+     * 批量启用/停用静态环境下的节点
+     * @return 实际更新行数
+     */
+    fun batchDisableOrEnableNode(
+        dslContext: DSLContext,
+        projectId: String,
+        envId: Long,
+        nodeIds: Collection<Long>,
+        enable: Boolean
+    ): Int {
+        if (nodeIds.isEmpty()) {
+            return 0
+        }
+        return with(TEnvNode.T_ENV_NODE) {
+            dslContext.update(this)
+                .set(ENABLE_NODE, enable)
+                .where(PROJECT_ID.eq(projectId))
+                .and(ENV_ID.eq(envId))
+                .and(NODE_ID.`in`(nodeIds))
+                .execute()
+        }
+    }
+
     fun exists(dslContext: DSLContext, projectId: String, envId: Long, nodeId: Long): Boolean {
         // 参数校验，避免无效查询
         if (projectId.isBlank() || envId <= 0 || nodeId <= 0) {

@@ -16,6 +16,7 @@ import com.tencent.devops.environment.pojo.DispatchStrategyConfig
 import com.tencent.devops.environment.pojo.EnabledStrategiesWithTags
 import com.tencent.devops.environment.pojo.LabelSelector
 import com.tencent.devops.environment.pojo.LabelSelectorVO
+import com.tencent.devops.environment.pojo.ResourceRemaining
 import com.tencent.devops.environment.pojo.enums.EnvType
 import com.tencent.devops.environment.pojo.enums.NodeRule
 import com.tencent.devops.environment.pojo.enums.StrategyScope
@@ -118,8 +119,10 @@ class EnvDispatchStrategyService @Autowired constructor(
         scope: StrategyScope,
         nodeRule: NodeRule?,
         labelSelector: List<LabelSelector>?,
-        envOperateOrigin: EnvOperateOrigin
+        envOperateOrigin: EnvOperateOrigin,
+        resourceRemaining: ResourceRemaining? = null
     ): Long {
+        resourceRemaining?.validate()
         // 初始化前确认下是不是构建环境，只有构建环境有
         if (envDao.get(dslContext, projectId, envId).envType != EnvType.BUILD.name) {
             return -1
@@ -182,7 +185,8 @@ class EnvDispatchStrategyService @Autowired constructor(
                 enabled = true,
                 priority = maxPriority + 1,
                 createdUser = userId,
-                updatedUser = userId
+                updatedUser = userId,
+                resourceRemaining = resourceRemaining
             )
             val result = envDispatchStrategyDao.create(dslContext, config)
             envOperateLogService.addOperateLog(
@@ -211,11 +215,21 @@ class EnvDispatchStrategyService @Autowired constructor(
         nodeRule: NodeRule? = null,
         labelSelector: List<LabelSelector>? = null,
         enabled: Boolean? = null,
-        envOperateOrigin: EnvOperateOrigin
+        envOperateOrigin: EnvOperateOrigin,
+        resourceRemaining: ResourceRemaining? = null,
+        clearResourceRemaining: Boolean = false,
+        expectedEnvId: Long? = null
     ) {
         val existing = envDispatchStrategyDao.getById(dslContext, id)
             ?: throw InvalidParamException("Strategy not found: $id")
+        if (existing.projectId != projectId || (expectedEnvId != null && existing.envId != expectedEnvId)) {
+            throw InvalidParamException("Strategy not found: $id")
+        }
+        resourceRemaining?.validate()
         if (existing.strategyType == StrategyType.DEFAULT) {
+            if (resourceRemaining != null || clearResourceRemaining) {
+                throw InvalidParamException("Default strategy only allows toggling enabled")
+            }
             if (strategyName != null || scope != null || nodeRule != null || labelSelector != null) {
                 throw InvalidParamException("Default strategy only allows toggling enabled")
             }
@@ -256,7 +270,9 @@ class EnvDispatchStrategyService @Autowired constructor(
             nodeRule = nodeRule,
             labelSelector = labelSelector,
             enabled = enabled,
-            updatedUser = userId
+            updatedUser = userId,
+            resourceRemaining = resourceRemaining,
+            clearResourceRemaining = clearResourceRemaining
         )
         envOperateLogService.addOperateLog(
             projectId = projectId,

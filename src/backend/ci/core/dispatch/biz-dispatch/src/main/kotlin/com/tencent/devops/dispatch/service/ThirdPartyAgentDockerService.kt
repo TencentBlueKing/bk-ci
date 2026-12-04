@@ -90,6 +90,9 @@ class ThirdPartyAgentDockerService @Autowired constructor(
                 }
 
                 logger.info("Start the docker debug id(${debug.id}) of agent($agentId)")
+                // 调试容器引擎在启动调试时确定；须在改为运行中之前读取，失败时保持排队，Agent 下次轮询重试
+                val containerRuntime = ThirdPartyAgentUtils.getAgentDockerConfig(client, agentId)?.containerRuntime
+                    ?: return AgentResult(1, "Fail to get the docker config of agent")
                 thirdPartyAgentDockerDebugDao.updateStatusById(
                     dslContext = dslContext,
                     id = debug.id,
@@ -146,7 +149,8 @@ class ThirdPartyAgentDockerService @Autowired constructor(
                         debugId = debug.id,
                         image = buildDockerInfo.image,
                         credential = buildDockerInfo.credential,
-                        options = buildDockerInfo.options
+                        options = buildDockerInfo.options,
+                        containerRuntime = containerRuntime
                     )
                 )
             } finally {

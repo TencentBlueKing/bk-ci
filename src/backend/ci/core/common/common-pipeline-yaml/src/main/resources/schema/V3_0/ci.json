@@ -3108,6 +3108,9 @@
                           },
                           "memory" : {
                             "type" : "string"
+                          },
+                          "mount-workspace" : {
+                            "type" : "boolean"
                           }
                         }
                       },
@@ -3619,6 +3622,9 @@
                           },
                           "memory" : {
                             "type" : "string"
+                          },
+                          "mount-workspace" : {
+                            "type" : "boolean"
                           }
                         }
                       },

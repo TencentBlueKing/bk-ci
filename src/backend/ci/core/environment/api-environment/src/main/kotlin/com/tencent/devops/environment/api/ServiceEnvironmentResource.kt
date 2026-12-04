@@ -382,7 +382,7 @@ interface ServiceEnvironmentResource {
         sharedProjects: SharedProjectInfoWrap
     ): Result<Boolean>
 
-    @Operation(summary = "停用或者启用节点")
+    @Operation(summary = "停用或者启用节点，请求体带 nodeHashIds/nodeNames 时为批量模式（仅构建环境）")
     @PUT
     @Path("/{projectId}/enable_node")
     fun enableNodeEnv(
@@ -395,13 +395,13 @@ interface ServiceEnvironmentResource {
         @Parameter(description = "环境 hashId", required = true)
         @QueryParam("envHashId")
         envHashId: String?,
-        @Parameter(description = "节点 hashId", required = true)
+        @Parameter(description = "节点 hashId，批量模式下可不传，传了会与请求体中的节点合并", required = true)
         @QueryParam("nodeHashId")
         nodeHashId: String?,
         @Parameter(description = "环境名称", required = true)
         @QueryParam("envName")
         envName: String?,
-        @Parameter(description = "节点名称", required = true)
+        @Parameter(description = "节点名称，批量模式下可不传，传了会与请求体中的节点合并", required = true)
         @QueryParam("nodeName")
         nodeName: String?,
         @Parameter(description = "启动或者停用", required = true)

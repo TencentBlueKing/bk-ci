@@ -12,7 +12,9 @@ import com.tencent.devops.dispatch.pojo.thirdpartyagent.AskEnable
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.BuildJobType
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.ThirdPartyAskInfo
 import com.tencent.devops.dispatch.service.ThirdPartyAgentService
+import com.tencent.devops.environment.api.ServiceDockerConfigResource
 import com.tencent.devops.environment.api.thirdpartyagent.ServiceThirdPartyAgentResource
+import com.tencent.devops.environment.pojo.AgentDockerConfig
 import com.tencent.devops.environment.pojo.thirdpartyagent.AskHeartbeatResponse
 import com.tencent.devops.environment.pojo.thirdpartyagent.ThirdPartyAgent
 import com.tencent.devops.model.dispatch.tables.records.TDispatchThirdpartyAgentBuildRecord
@@ -20,6 +22,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import jakarta.ws.rs.NotFoundException
+import org.jooq.JSON
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -67,6 +70,29 @@ class ThirdPartyAgentClaimBuildTest {
         assertEquals("b1", service.startBuild("p", "a", "secret", BuildJobType.ALL).data?.buildId)
         verify(exactly = 1) { environment.agentTaskStarted("p", "pipeline", "b1", "1", "a") }
         verify(exactly = 1) { events.dispatch(*anyVararg()) }
+    }
+
+    @Test
+    fun dockerClaimCanRetryAfterConfigLookupFails() {
+        val build = record(1).apply {
+            dockerInfo = JSON.valueOf("""{"agentId":"a","secretKey":"secret","image":"image"}""")
+        }
+        val configs = mockk<ServiceDockerConfigResource>()
+        every { client.get(ServiceDockerConfigResource::class) } returns configs
+        every { dao.fetchOneQueueBuild(any(), "a", BuildJobType.DOCKER) } returns build
+        every { configs.get("a") } throws IllegalStateException("unavailable")
+
+        val failed = service.startBuild("p", "a", "secret", BuildJobType.DOCKER)
+        assertEquals(1, failed.status)
+        verify(exactly = 0) { dao.claimQueueBuild(any(), any(), any()) }
+        verify(exactly = 0) { environment.agentTaskStarted(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { events.dispatch(*anyVararg()) }
+
+        every { configs.get("a") } returns Result(AgentDockerConfig(containerRuntime = "podman"))
+        every { dao.claimQueueBuild(any(), 1, "a") } returns true
+        val retried = service.startBuild("p", "a", "secret", BuildJobType.DOCKER)
+        assertEquals("podman", retried.data?.dockerBuildInfo?.containerRuntime)
+        verify(exactly = 1) { dao.claimQueueBuild(any(), 1, "a") }
     }
 
     @Test

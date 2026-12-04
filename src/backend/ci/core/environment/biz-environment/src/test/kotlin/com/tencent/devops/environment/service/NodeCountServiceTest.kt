@@ -11,10 +11,13 @@ import com.tencent.devops.common.client.ClientTokenService
 import com.tencent.devops.common.pipeline.enums.ChannelCode
 import com.tencent.devops.environment.api.UserNodeResource
 import com.tencent.devops.environment.dao.NodeDao
+import com.tencent.devops.environment.dao.thirdpartyagent.ThirdPartyAgentDao
 import com.tencent.devops.environment.permission.EnvironmentPermissionService
 import com.tencent.devops.environment.permission.RbacEnvironmentPermissionService
 import com.tencent.devops.environment.permission.creativestream.CreativeStreamNodePermissionHandler
+import com.tencent.devops.environment.pojo.NodeFetchReq
 import com.tencent.devops.environment.pojo.enums.NodeType
+import com.tencent.devops.environment.pojo.thirdpartyagent.create.AgentPropsSource
 import com.tencent.devops.environment.resources.UserNodeResourceImpl
 import io.mockk.Called
 import io.mockk.every
@@ -38,6 +41,7 @@ import org.junit.jupiter.params.provider.ValueSource
 class NodeCountServiceTest {
     private val context: DSLContext = mockk()
     private val nodes: NodeDao = mockk()
+    private val agents: ThirdPartyAgentDao = mockk()
     private val permissions: EnvironmentPermissionService = mockk()
     private val service = nodeService(permissions)
     private val ordinaryIds = setOf(1L, 2L)
@@ -47,6 +51,32 @@ class NodeCountServiceTest {
     @AfterEach
     fun clearChannel() {
         ChannelContext.clear()
+    }
+
+    @Test
+    fun `runtime filter loads only authorized nodes of the requested source before paging`() {
+        val source = AgentPropsSource.CLOUD_DESKTOP_NODE
+        every { agents.fetchCreateNodeIdsBySource(context, "project", source) } returns setOf(2L, 3L)
+        every { permitted(AuthResourceType.CREATIVE_STREAM_NODE) } returns setOf(1L, 2L)
+        fun queryCandidates() = nodes.listNodesWithPageLimitAndSearchCondition(
+            dslContext = context, projectId = "project", limit = null, offset = null, nodeIp = null,
+            displayName = null, createdUser = null, lastModifiedUser = null, keywords = null,
+            nodeType = NodeType.CREATE, nodeStatus = null, agentVersion = null, osName = null,
+            latestBuildPipelineId = null, latestBuildTimeStart = null, latestBuildTimeEnd = null,
+            sortType = null, collation = null, tagValueIds = null, nodeIds = listOf(2L), parallelTaskCount = "4"
+        )
+        every { queryCandidates() } returns emptyList()
+
+        val page = service.listNew(
+            userId = "user", projectId = "project", page = 2, pageSize = 1, nodeIp = null, displayName = null,
+            createdUser = null, lastModifiedUser = null, keywords = null, nodeType = null, nodeStatus = null,
+            operatorStatus = null, agentVersion = null, osName = null, latestBuildPipelineId = null,
+            latestBuildTimeStart = null, latestBuildTimeEnd = null, sortType = null, collation = null,
+            createMode = null, data = NodeFetchReq(tags = null, ncpus = 8, parallelTaskCount = "4"), nodeSource = source
+        )
+        assertEquals(0L, page.count)
+        assertTrue(page.records.isEmpty())
+        verify(exactly = 1) { queryCandidates() }
     }
 
     @Test
@@ -229,8 +259,10 @@ class NodeCountServiceTest {
 
     private fun nodeService(permissions: EnvironmentPermissionService) = NodeService(
         client = mockk(), dslContext = context, nodeDao = nodes, envDao = mockk(), envNodeDao = mockk(),
-        thirdPartyAgentDao = mockk(), thirdPartyAgentActionDao = mockk(), slaveGatewayService = mockk(),
+        dockerConfigDao = mockk(),
+        thirdPartyAgentDao = agents, thirdPartyAgentActionDao = mockk(), slaveGatewayService = mockk(),
         environmentPermissionService = permissions, slaveGatewayDao = mockk(), nodeTagDao = mockk(),
-        nodeTagService = mockk(), authProjectApi = mockk(), pipelineAuthServiceCode = mockk()
+        nodeTagService = mockk(), authProjectApi = mockk(), pipelineAuthServiceCode = mockk(),
+        nodeAgentRuntimeService = mockk(relaxed = true)
     )
 }

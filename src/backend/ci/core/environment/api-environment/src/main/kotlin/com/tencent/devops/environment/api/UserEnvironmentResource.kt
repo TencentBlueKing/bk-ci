@@ -496,7 +496,7 @@ interface UserEnvironmentResource {
         sharedProjectId: String
     ): Result<Boolean>
 
-    @Operation(summary = "停用或者启用节点")
+    @Operation(summary = "停用或者启用节点，请求体带 nodeHashIds 时为批量模式（仅构建环境）")
     @PUT
     @Path("/{projectId}/{envHashId}/enableNode/{nodeHashId}")
     fun enableNodeEnv(
@@ -510,7 +510,7 @@ interface UserEnvironmentResource {
         @PathParam("envHashId")
         @BkField(minLength = 3, maxLength = 20, required = true)
         envHashId: String,
-        @Parameter(description = "节点 hashId", required = true)
+        @Parameter(description = "节点 hashId，批量模式下会与请求体中的 nodeHashIds 合并", required = true)
         @PathParam("nodeHashId")
         @BkField(minLength = 3, maxLength = 20, required = true)
         nodeHashId: String,
@@ -519,6 +519,7 @@ interface UserEnvironmentResource {
         @BkField(patternStyle = BkStyleEnum.BOOLEAN_STYLE, required = true)
         enableNode: Boolean,
         // TODO: 兼容发布，前端实现后去掉可空
+        @Parameter(description = "原因；带 nodeHashIds 时为批量模式，原因必填且最多200字", required = false)
         data: EnableNodeEnvData?
     ): Result<Boolean>
 
