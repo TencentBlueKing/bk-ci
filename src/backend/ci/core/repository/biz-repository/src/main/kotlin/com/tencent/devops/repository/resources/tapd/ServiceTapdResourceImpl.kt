@@ -67,7 +67,17 @@ class ServiceTapdResourceImpl @Autowired constructor(
         return Result(tapdItemService.getWorkspaceInfo(workspaceId = workspaceId))
     }
 
-    override fun statusMap(workspaceId: String, eventType: String): Result<Map<String, String>> {
-        return Result(tapdDropdownService.statusMap(workspaceId = workspaceId, eventType = eventType))
+    override fun statusMap(
+        workspaceId: String,
+        eventType: String,
+        refresh: Boolean?
+    ): Result<Map<String, String>> {
+        return Result(
+            tapdDropdownService.statusMap(
+                workspaceId = workspaceId,
+                eventType = eventType,
+                refresh = refresh == true
+            )
+        )
     }
 }

@@ -47,7 +47,7 @@ class TapdDropdownServiceTest {
         private val workspaces: List<ParticipantWorkspaceResponse> = emptyList(),
         private val granted: Set<String>? = emptySet(),
         private val installed: Set<String>? = emptySet(),
-        private val storyField: TapdStoryFieldConfig? = null,
+        var storyField: TapdStoryFieldConfig? = null,
         private val bugField: TapdBugFieldConfig? = null
     ) : ITapdItemService {
         var grantedCalls = 0
@@ -179,17 +179,87 @@ class TapdDropdownServiceTest {
     }
 
     @Test
-    fun `status options are fetched every time`() {
+    fun `status map is cached per workspace and event type`() {
         val fake = FakeItemService(
-            granted = setOf("20001234"),
-            installed = setOf("20001234"),
+            granted = setOf("20001234", "20005678"),
+            installed = setOf("20001234", "20005678"),
             storyField = TapdStoryFieldConfig(
                 status = TapdStatusField(options = mapOf("developing" to "实现中"))
+            ),
+            bugField = TapdBugFieldConfig(
+                status = TapdStatusField(options = mapOf("new" to "新"))
             )
         )
         val service = TapdDropdownService(fake)
         assertEquals(1, service.statusOptions("20001234", "story").size)
+        // 事件类型大小写归一后命中同一份缓存
         assertEquals(1, service.statusOptions("20001234", "STORY").size)
+        assertEquals(1, service.statusMap("20001234", "STORY").size)
+        assertEquals(1, fake.storyCalls)
+        // 缺陷状态是独立的缓存项
+        assertEquals(1, service.statusOptions("20001234", "BUG").size)
+        assertEquals(1, fake.bugCalls)
+        // 不同项目使用独立缓存项
+        assertEquals(1, service.statusOptions("20005678", "STORY").size)
+        assertEquals(2, fake.storyCalls)
+    }
+
+    @Test
+    fun `refresh reloads cached status map`() {
+        val fake = FakeItemService(
+            granted = setOf("20001234"),
+            installed = setOf("20001234"),
+            storyField = TapdStoryFieldConfig(
+                status = TapdStatusField(options = mapOf("planning" to "规划中"))
+            )
+        )
+        val service = TapdDropdownService(fake)
+        assertEquals(mapOf("planning" to "规划中"), service.statusMap("20001234", "STORY"))
+        fake.storyField = TapdStoryFieldConfig(
+            status = TapdStatusField(
+                options = mapOf("planning" to "规划中", "developing" to "实现中")
+            )
+        )
+        assertEquals(1, service.statusMap("20001234", "STORY").size)
+        val refreshed = service.statusMap("20001234", "STORY", refresh = true)
+        assertEquals(2, refreshed.size)
+        assertEquals("实现中", refreshed["developing"])
+        assertEquals(2, fake.storyCalls)
+    }
+
+    @Test
+    fun `failed refresh keeps previous cached status map`() {
+        val fake = FakeItemService(
+            granted = setOf("20001234"),
+            installed = setOf("20001234"),
+            storyField = TapdStoryFieldConfig(
+                status = TapdStatusField(options = mapOf("planning" to "规划中"))
+            )
+        )
+        val service = TapdDropdownService(fake)
+        assertEquals(1, service.statusMap("20001234", "STORY").size)
+        fake.storyField = null
+        assertThrows(IllegalStateException::class.java) {
+            service.statusMap("20001234", "STORY", refresh = true)
+        }
+        assertEquals(mapOf("planning" to "规划中"), service.statusMap("20001234", "STORY"))
+        assertEquals(2, fake.storyCalls)
+    }
+
+    @Test
+    fun `failed status map is not cached`() {
+        val fake = FakeItemService(
+            granted = setOf("20001234"),
+            installed = setOf("20001234")
+        )
+        val service = TapdDropdownService(fake)
+        assertThrows(IllegalStateException::class.java) {
+            service.statusMap("20001234", "STORY")
+        }
+        fake.storyField = TapdStoryFieldConfig(
+            status = TapdStatusField(options = mapOf("developing" to "实现中"))
+        )
+        assertEquals(mapOf("developing" to "实现中"), service.statusMap("20001234", "STORY"))
         assertEquals(2, fake.storyCalls)
     }
 
@@ -253,6 +323,8 @@ class TapdDropdownServiceTest {
         assertThrows(IllegalStateException::class.java) {
             service.statusMap("20001234", "STORY")
         }
+        // 查询失败不写缓存，后续请求仍会重试
+        assertEquals(3, fake.storyCalls)
     }
 
     @Test

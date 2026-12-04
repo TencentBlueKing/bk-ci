@@ -208,8 +208,9 @@ class TapdEventTriggerMatcher {
         )
         // 状态过滤：排除优先，空监听等价监听全部状态；triggerOn 与配置值均为中文状态名
         val currentStatus = body.getCurrentStatusName()
-        val includedStatuses = input.includeStatuses?.parseEnv(variables) ?: emptyList()
-        val excludedStatuses = input.excludeStatuses?.parseEnv(variables) ?: emptyList()
+        // 表单中状态为中文名，多个用英文逗号分隔；先拆分再去空白并解析流水线变量
+        val includedStatuses = WebhookUtils.convert(input.includeStatuses).parseEnv(variables)
+        val excludedStatuses = WebhookUtils.convert(input.excludeStatuses).parseEnv(variables)
         // 先执行排除过滤，命中排除状态后由过滤器链短路，保证排除优先且失败原因不被覆盖
         val statusExcludeFilter = NotContainsFilter(
             pipelineId = taskId,

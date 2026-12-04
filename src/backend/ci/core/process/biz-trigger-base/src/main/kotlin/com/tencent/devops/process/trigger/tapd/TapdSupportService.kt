@@ -40,6 +40,18 @@ class TapdSupportService(private val client: Client) {
         .build()
 
     /**
+     * TAPD 状态中英文映射本地缓存
+     *
+     * 项目自定义工作流的状态很少变动，按「项目 ID + 事件类型」缓存可避免每个 Webhook 事件
+     * 都发起一次 repository 服务调用；查询失败或返回空时不缓存，避免瞬时故障被长期记忆。
+     * 这是 repository 服务缓存之上的第二级缓存，过期时间更短。
+     */
+    private val statusMapCache: Cache<String, Map<String, String>> = Caffeine.newBuilder()
+        .maximumSize(STATUS_MAP_CACHE_MAX_SIZE)
+        .expireAfterWrite(STATUS_MAP_CACHE_EXPIRE_MINUTES, TimeUnit.MINUTES)
+        .build()
+
+    /**
      * 查询 TAPD 需求详情
      */
     fun getStoryInfo(workspaceId: String, storyId: String): TapdStory? {
@@ -96,30 +108,44 @@ class TapdSupportService(private val client: Client) {
     }
 
     /**
-     * 实时查询 TAPD 状态英文 key 到中文状态名映射
+     * 查询 TAPD 状态英文 key 到中文状态名映射（带本地缓存）
      *
-     * 不使用缓存，保证项目自定义工作流变更后立即生效；失败时返回 null，
+     * 按「项目 ID + 事件类型（忽略大小写）」缓存；refresh 为 true 时绕过本地缓存，
+     * 并透传给 repository 服务强制重新拉取 TAPD 配置，成功后覆盖缓存，保证工作流新增状态后立即生效。
+     * 重新拉取失败时保留旧缓存作为兜底；失败时返回 null，
      * 由调用方写入映射失败标记并记录触发失败事件。
      */
-    fun getStatusMap(workspaceId: String, eventType: String): Map<String, String>? {
+    fun getStatusMap(
+        workspaceId: String,
+        eventType: String,
+        refresh: Boolean = false
+    ): Map<String, String>? {
         if (workspaceId.isBlank() || eventType.isBlank()) {
             logger.error("invalid tapd status map query|workspaceId=$workspaceId|eventType=$eventType")
             return null
         }
+        val normalizedEventType = eventType.uppercase()
+        val cacheKey = "$workspaceId|$normalizedEventType"
+        // 强制刷新时只绕过读缓存，不提前清除旧值：重新拉取失败时旧映射仍可作为兜底
+        if (!refresh) {
+            statusMapCache.getIfPresent(cacheKey)?.let { return it }
+        }
         return try {
             val result = client.get(ServiceTapdResource::class).statusMap(
                 workspaceId = workspaceId,
-                eventType = eventType
+                eventType = normalizedEventType,
+                refresh = refresh
             ).data
             if (result.isNullOrEmpty()) {
-                logger.error("empty tapd status map|workspaceId=$workspaceId|eventType=$eventType")
+                logger.error("empty tapd status map|workspaceId=$workspaceId|eventType=$normalizedEventType")
                 null
             } else {
+                statusMapCache.put(cacheKey, result)
                 result
             }
         } catch (ignored: Exception) {
             logger.error(
-                "fail to query tapd status map|workspaceId=$workspaceId|eventType=$eventType",
+                "fail to query tapd status map|workspaceId=$workspaceId|eventType=$normalizedEventType",
                 ignored
             )
             null
@@ -150,5 +176,7 @@ class TapdSupportService(private val client: Client) {
         private val logger = LoggerFactory.getLogger(TapdSupportService::class.java)
         private const val WORKSPACE_CACHE_MAX_SIZE = 1000L
         private const val WORKSPACE_CACHE_EXPIRE_HOURS = 1L
+        private const val STATUS_MAP_CACHE_MAX_SIZE = 2000L
+        private const val STATUS_MAP_CACHE_EXPIRE_MINUTES = 10L
     }
 }

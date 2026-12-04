@@ -45,8 +45,8 @@ class TapdEventTriggerMatcherTest {
     private val matcher = TapdEventTriggerMatcher()
 
     private fun element(
-        includeStatuses: List<String>? = null,
-        excludeStatuses: List<String>? = null
+        includeStatuses: String? = null,
+        excludeStatuses: String? = null
     ) = TapdWebHookTriggerElement(
         id = "task-1",
         data = TapdWebHookTriggerData(
@@ -105,7 +105,7 @@ class TapdEventTriggerMatcherTest {
             TapdEventAction.ADD_COMMENT
         ).forEach { action ->
             val response = match(
-                element(includeStatuses = listOf("实现中")),
+                element(includeStatuses = "实现中"),
                 body(currentStatusName = "实现中", rawStatus = "developing"),
                 action = action
             )
@@ -116,7 +116,7 @@ class TapdEventTriggerMatcherTest {
     @Test
     fun `included status mismatch is rejected`() {
         val response = match(
-            element(includeStatuses = listOf("实现中")),
+            element(includeStatuses = "实现中"),
             body(currentStatusName = "规划中", rawStatus = "planning")
         )
         assertEquals(MatchStatus.CONDITION_NOT_MATCH, response.matchStatus)
@@ -127,8 +127,8 @@ class TapdEventTriggerMatcherTest {
     fun `excluded status wins over included`() {
         val response = match(
             element(
-                includeStatuses = listOf("实现中"),
-                excludeStatuses = listOf("实现中")
+                includeStatuses = "实现中",
+                excludeStatuses = "实现中"
             ),
             body(currentStatusName = "实现中", rawStatus = "developing")
         )
@@ -139,7 +139,7 @@ class TapdEventTriggerMatcherTest {
     @Test
     fun `blank status without included keeps old behavior`() {
         val response = match(
-            element(excludeStatuses = listOf("已拒绝")),
+            element(excludeStatuses = "已拒绝"),
             body()
         )
         assertEquals(MatchStatus.SUCCESS, response.matchStatus)
@@ -148,7 +148,7 @@ class TapdEventTriggerMatcherTest {
     @Test
     fun `blank status with included is rejected`() {
         val response = match(
-            element(includeStatuses = listOf("实现中")),
+            element(includeStatuses = "实现中"),
             body()
         )
         assertEquals(MatchStatus.CONDITION_NOT_MATCH, response.matchStatus)
@@ -158,7 +158,7 @@ class TapdEventTriggerMatcherTest {
     @Test
     fun `status mapping failure is recorded as condition not match`() {
         val response = match(
-            element(includeStatuses = listOf("实现中")),
+            element(includeStatuses = "实现中"),
             body(rawStatus = "developing", mappingFailed = true)
         )
         assertEquals(MatchStatus.CONDITION_NOT_MATCH, response.matchStatus)
@@ -168,10 +168,43 @@ class TapdEventTriggerMatcherTest {
     @Test
     fun `pipeline variables are resolved before matching`() {
         val response = match(
-            element(includeStatuses = listOf("$" + "{targetStatus}")),
+            element(includeStatuses = "$" + "{targetStatus}"),
             body(currentStatusName = "实现中", rawStatus = "developing"),
             variables = mapOf("targetStatus" to "实现中")
         )
         assertEquals(MatchStatus.SUCCESS, response.matchStatus)
+    }
+
+    @Test
+    fun `comma separated included statuses are matched`() {
+        val response = match(
+            element(includeStatuses = "实现中, 已实现, 规划中"),
+            body(currentStatusName = "已实现", rawStatus = "resolved")
+        )
+        assertEquals(MatchStatus.SUCCESS, response.matchStatus)
+    }
+
+    @Test
+    fun `comma separated excluded statuses are honored`() {
+        val response = match(
+            element(excludeStatuses = "已拒绝,已关闭"),
+            body(currentStatusName = "已关闭", rawStatus = "closed")
+        )
+        assertEquals(MatchStatus.CONDITION_NOT_MATCH, response.matchStatus)
+        assertTrue(response.failedReason?.contains(BK_TAPD_STATUS_IGNORED) == true)
+    }
+
+    @Test
+    fun `blank status entries are ignored`() {
+        val matched = match(
+            element(includeStatuses = ", , 实现中 ,"),
+            body(currentStatusName = "实现中", rawStatus = "developing")
+        )
+        assertEquals(MatchStatus.SUCCESS, matched.matchStatus)
+        val all = match(
+            element(includeStatuses = " , "),
+            body(currentStatusName = "规划中", rawStatus = "planning")
+        )
+        assertEquals(MatchStatus.SUCCESS, all.matchStatus)
     }
 }

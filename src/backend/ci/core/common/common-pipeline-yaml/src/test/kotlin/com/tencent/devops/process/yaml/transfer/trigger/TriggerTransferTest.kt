@@ -4,8 +4,12 @@ import com.fasterxml.jackson.core.type.TypeReference
 import com.tencent.devops.common.api.enums.ScmType
 import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.api.util.YamlUtil
+import com.tencent.devops.common.pipeline.enums.TapdEventType
 import com.tencent.devops.common.pipeline.pojo.element.Element
 import com.tencent.devops.common.pipeline.pojo.element.trigger.ArtifactTriggerElement
+import com.tencent.devops.common.pipeline.pojo.element.trigger.TapdWebHookTriggerElement
+import com.tencent.devops.process.yaml.transfer.ElementTransfer
+import com.tencent.devops.process.yaml.transfer.TriggerTransfer
 import com.tencent.devops.process.yaml.transfer.aspect.PipelineTransferAspectWrapper
 import com.tencent.devops.process.yaml.v3.models.PreTemplateScriptBuildYamlV3Parser
 import com.tencent.devops.process.yaml.v3.models.TriggerType
@@ -130,6 +134,37 @@ class TriggerTransferTest {
         assertEquals(listOf("create"), tapd.bug?.action)
         assertEquals(listOf("新"), tapd.bug?.statuses)
         assertEquals(listOf("已关闭"), tapd.bug?.statusesIgnore)
+    }
+
+    @Test
+    fun `tapd statuses convert between comma separated input and yaml list`() {
+        val triggerOn = parseTriggers("trigger/tapd.yml")
+            .single { it.first == TriggerType.TAPD }.second
+        val elements = mutableListOf<Element>()
+        TriggerTransfer(
+            client = mockk(relaxed = true),
+            creator = mockk(relaxed = true),
+            transferCache = mockk(relaxed = true)
+        ).yaml2TriggerTapd(triggerOn, elements)
+
+        val tapdElements = elements.filterIsInstance<TapdWebHookTriggerElement>()
+        val story = tapdElements.single { it.data.input.eventType == TapdEventType.STORY }
+        assertEquals("实现中,已实现", story.data.input.includeStatuses)
+        assertEquals("已拒绝", story.data.input.excludeStatuses)
+        val bug = tapdElements.single { it.data.input.eventType == TapdEventType.BUG }
+        assertEquals("新", bug.data.input.includeStatuses)
+        assertEquals("已关闭", bug.data.input.excludeStatuses)
+
+        val back = ElementTransfer(
+            client = mockk(relaxed = true),
+            creator = mockk(relaxed = true),
+            transferCache = mockk(relaxed = true),
+            triggerTransfer = mockk(relaxed = true)
+        ).tapdTriggers2Yaml(elements, aspectWrapper).single()
+        assertEquals(listOf("实现中", "已实现"), back.story?.statuses)
+        assertEquals(listOf("已拒绝"), back.story?.statusesIgnore)
+        assertEquals(listOf("新"), back.bug?.statuses)
+        assertEquals(listOf("已关闭"), back.bug?.statusesIgnore)
     }
 
     @Test
