@@ -27,13 +27,18 @@
 
 package com.tencent.devops.environment.dao
 
+import com.tencent.devops.common.api.enums.AgentStatus
 import com.tencent.devops.common.api.util.HashUtil
 import com.tencent.devops.environment.constant.T_NODE_NODE_ID
+import com.tencent.devops.environment.pojo.NodeFetchReq
 import com.tencent.devops.environment.pojo.enums.NodeOperatorStatus
 import com.tencent.devops.environment.pojo.enums.NodeStatus
 import com.tencent.devops.environment.pojo.enums.NodeType
+import com.tencent.devops.environment.utils.AgentStatusUtils
+import com.tencent.devops.model.environment.tables.TEnvironmentThirdpartyAgent
 import com.tencent.devops.model.environment.tables.TNode
 import com.tencent.devops.model.environment.tables.TNodeTags
+import com.tencent.devops.model.environment.tables.records.TEnvironmentThirdpartyAgentRecord
 import com.tencent.devops.model.environment.tables.records.TNodeRecord
 import org.jooq.Condition
 import org.jooq.DSLContext
@@ -43,6 +48,7 @@ import org.jooq.Record
 import org.jooq.Record1
 import org.jooq.Result
 import org.jooq.SelectConditionStep
+import org.jooq.TableField
 import org.jooq.impl.DSL
 import org.springframework.stereotype.Repository
 import java.sql.Timestamp
@@ -87,8 +93,8 @@ class NodeDao {
     fun listNodesWithPageLimitAndSearchCondition(
         dslContext: DSLContext,
         projectId: String,
-        limit: Int,
-        offset: Int,
+        limit: Int?,
+        offset: Int?,
         nodeIp: String?,
         displayName: String?,
         createdUser: String?,
@@ -106,7 +112,9 @@ class NodeDao {
         tagValueIds: Set<Long>?,
         operatorStatus: NodeOperatorStatus? = null,
         nodeIpList: Set<String>? = null,
-        nodeIds: List<Long>? = null
+        nodeIds: List<Long>? = null,
+        parallelTaskCount: String? = null,
+        dockerParallelTaskCount: String? = null
     ): List<TNodeRecord> {
         return with(TNode.T_NODE) {
             val dsl = dslContext.select(*TNode.T_NODE.fields()).from(this)
@@ -134,10 +142,16 @@ class NodeDao {
                 // 指定节点范围（如按创作流节点类型过滤），为空时不限制
                 nodeIds = nodeIds,
                 operatorStatus = operatorStatus,
-                nodeIpList = nodeIpList
+                nodeIpList = nodeIpList,
+                projectId = projectId,
+                parallelTaskCount = parallelTaskCount,
+                dockerParallelTaskCount = dockerParallelTaskCount
             )
-            query.limit(limit).offset(offset)
-                .fetchInto(this)
+            if (limit != null) {
+                query.limit(limit).offset(offset ?: 0).fetchInto(this)
+            } else {
+                query.fetchInto(this)
+            }
         }
     }
 
@@ -160,8 +174,32 @@ class NodeDao {
         tagValueIds: Set<Long>?,
         nodeIds: List<Long>? = null,
         operatorStatus: NodeOperatorStatus? = null,
-        nodeIpList: Set<String>? = null
+        nodeIpList: Set<String>? = null,
+        projectId: String? = null,
+        parallelTaskCount: String? = null,
+        dockerParallelTaskCount: String? = null,
+        parallelAsExists: Boolean = false
     ) {
+        if (!parallelTaskCount.isNullOrBlank()) {
+            query.and(
+                parallelTaskCountCondition(
+                    projectId = projectId,
+                    value = parallelTaskCount,
+                    field = TEnvironmentThirdpartyAgent.T_ENVIRONMENT_THIRDPARTY_AGENT.PARALLEL_TASK_COUNT,
+                    asExists = parallelAsExists
+                )
+            )
+        }
+        if (!dockerParallelTaskCount.isNullOrBlank()) {
+            query.and(
+                parallelTaskCountCondition(
+                    projectId = projectId,
+                    value = dockerParallelTaskCount,
+                    field = TEnvironmentThirdpartyAgent.T_ENVIRONMENT_THIRDPARTY_AGENT.DOCKER_PARALLEL_TASK_COUNT,
+                    asExists = parallelAsExists
+                )
+            )
+        }
         if (!keywords.isNullOrEmpty()) {
             query.and(NODE_IP.like("%$keywords%").or(DISPLAY_NAME.like("%$keywords%")))
         }
@@ -249,6 +287,47 @@ class NodeDao {
         }
     }
 
+    /**
+     * 并发上限搜索：
+     * - DEFAULT：只命中库里为空（未配置，调度按默认 4 执行）的节点
+     * - 整数（含 0 不限）：只命中明确配置为该值的节点
+     * 仅第三方构建机/创作流节点参与，已释放/已销毁的创作流节点不命中
+     *
+     * asExists：
+     * - false（分页）：IN 子查询，MySQL 转为以 agent 表驱动的 semi-join，命中少时也不会沿排序索引扫全表
+     * - true（count）：EXISTS 相关子查询，避免 semi-join 与授权节点大 IN 列表叠加时的退化（实测 1.2s → 70ms）
+     */
+    private fun TNode.parallelTaskCountCondition(
+        projectId: String?,
+        value: String,
+        field: TableField<TEnvironmentThirdpartyAgentRecord, Int>,
+        asExists: Boolean = false
+    ): Condition {
+        val agent = TEnvironmentThirdpartyAgent.T_ENVIRONMENT_THIRDPARTY_AGENT
+        val valueCondition = if (value.trim().equals(NodeFetchReq.PARALLEL_TASK_COUNT_DEFAULT, ignoreCase = true)) {
+            field.isNull
+        } else {
+            val count = value.trim().toIntOrNull()?.takeIf { it >= 0 } ?: return DSL.falseCondition()
+            field.eq(count)
+        }
+        var subCondition = agent.NODE_ID.isNotNull
+            .and(agent.STATUS.ne(AgentStatus.DELETE.status))
+            .and(valueCondition)
+        if (!projectId.isNullOrBlank()) {
+            subCondition = subCondition.and(agent.PROJECT_ID.eq(projectId))
+        }
+        return if (asExists) {
+            DSL.exists(DSL.selectOne().from(agent).where(agent.NODE_ID.eq(NODE_ID)).and(subCondition))
+        } else {
+            NODE_ID.`in`(DSL.select(agent.NODE_ID).from(agent).where(subCondition))
+        }
+            .and(NODE_TYPE.`in`(AgentStatusUtils.AGENT_NODE_TYPES))
+            .andNot(
+                NODE_TYPE.eq(NodeType.CREATE.name)
+                    .and(NODE_STATUS.`in`(AgentStatusUtils.CREATE_NODE_RELEASED_STATUS))
+            )
+    }
+
     fun countForAuthWithSearchCondition(
         dslContext: DSLContext,
         projectId: String?,
@@ -269,7 +348,9 @@ class NodeDao {
         tagValueIds: Set<Long>?,
         nodeIds: List<Long>? = null,
         operatorStatus: NodeOperatorStatus? = null,
-        nodeIpList: Set<String>? = null
+        nodeIpList: Set<String>? = null,
+        parallelTaskCount: String? = null,
+        dockerParallelTaskCount: String? = null
     ): Int {
         with(TNode.T_NODE) {
             val dsl = dslContext.selectCount().from(TNode.T_NODE)
@@ -296,7 +377,11 @@ class NodeDao {
                 tagValueIds = tagValueIds,
                 nodeIds = nodeIds,
                 operatorStatus = operatorStatus,
-                nodeIpList = nodeIpList
+                nodeIpList = nodeIpList,
+                projectId = projectId,
+                parallelTaskCount = parallelTaskCount,
+                dockerParallelTaskCount = dockerParallelTaskCount,
+                parallelAsExists = true
             )
             return query.fetchOne(0, Int::class.java)!!
         }
@@ -532,6 +617,27 @@ class NodeDao {
                 .where(PROJECT_ID.eq(projectId))
                 .and(NODE_TYPE.`in`(nodeType.name))
                 .fetchOne(0, Long::class.java)!!
+        }
+    }
+
+    fun listByDisplayNames(
+        dslContext: DSLContext,
+        projectId: String,
+        displayNames: Collection<String>,
+        nodeType: List<String>?
+    ): List<TNodeRecord> {
+        if (displayNames.isEmpty()) {
+            return emptyList()
+        }
+        with(TNode.T_NODE) {
+            val condition = mutableListOf(PROJECT_ID.eq(projectId), DISPLAY_NAME.`in`(displayNames))
+            if (!nodeType.isNullOrEmpty()) {
+                condition.add(NODE_TYPE.`in`(nodeType))
+            }
+            return dslContext.selectFrom(this)
+                .where(condition)
+                .orderBy(NODE_ID.asc())
+                .fetch()
         }
     }
 

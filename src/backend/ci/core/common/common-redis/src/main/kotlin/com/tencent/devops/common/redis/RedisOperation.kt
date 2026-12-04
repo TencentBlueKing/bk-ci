@@ -69,6 +69,17 @@ class RedisOperation(
         return masterRedisTemplate.opsForValue().get(getFinalKey(key, isDistinguishCluster))
     }
 
+    /**
+     * 批量获取，返回结果与 keys 顺序一一对应，不存在的 key 对应位置为 null
+     */
+    fun mget(keys: List<String>, isDistinguishCluster: Boolean? = false): List<String?> {
+        if (keys.isEmpty()) {
+            return emptyList()
+        }
+        return masterRedisTemplate.opsForValue().multiGet(keys.map { getFinalKey(it, isDistinguishCluster) })
+            ?: keys.map { null }
+    }
+
     fun getAndSet(
         key: String,
         defaultValue: String,
