@@ -52,7 +52,11 @@ export default defineComponent({
       fullScreenViewReport,
       updateSearchKey,
       initializeArtifactValue,
+      copyImageInfo,
     } = useOutputs(currentTab)
+
+    // 基本信息中需要换行展示（长文本）的字段
+    const wrapRowKeys = ['fullName', 'imageAddress', 'imageDigest']
 
     // 表格列配置
     const columns = [
@@ -274,15 +278,27 @@ export default defineComponent({
                                       <li
                                         key={row.key}
                                         style={{
-                                          alignItems: row.key === 'fullName' ? 'baseline' : 'center',
+                                          alignItems: wrapRowKeys.includes(row.key)
+                                            ? 'baseline'
+                                            : 'center',
                                         }}
                                       >
                                         <span class={styles.pipelineExecOutputBlockRowLabel}>
                                           {row.name}：
                                         </span>
-                                        {row.key === 'fullName' ? (
+                                        {wrapRowKeys.includes(row.key) ? (
                                           <span class={styles.pipelineExecOutputBlockRowFullName}>
                                             {block.value[row.key] || '--'}
+                                            {row.copyable && block.value[row.key] && (
+                                              <Button
+                                                class={styles.pipelineExecOutputBlockRowCopy}
+                                                text
+                                                theme="primary"
+                                                onClick={() => copyImageInfo(row)}
+                                              >
+                                                {t('flow.execute.copy')}
+                                              </Button>
+                                            )}
                                           </span>
                                         ) : (
                                           <span class={styles.pipelineExecOutputBlockRowValue}>

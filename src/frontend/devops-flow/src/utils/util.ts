@@ -243,6 +243,23 @@ export function getConsoleOrigin(): string {
   return window.location.origin
 }
 
+/**
+ * 复制文本到剪贴板，复制失败时抛出异常
+ */
+export async function copyToClipboard(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text)
+    return
+  }
+  const textArea = document.createElement('textarea')
+  textArea.value = text
+  document.body.appendChild(textArea)
+  textArea.select()
+  const success = document.execCommand('copy')
+  document.body.removeChild(textArea)
+  if (!success) throw new Error('copy failed')
+}
+
 export function debounce<T extends (...args: any[]) => any>(
   func: T,
   wait: number,
