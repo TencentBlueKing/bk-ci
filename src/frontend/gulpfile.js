@@ -78,7 +78,7 @@ function getScopeStr (scope) {
             default:
                 scopeArray = scope
         }
-        return `-p ${scopeArray.map(item => `devops-${item}`).join(' ')}`
+        return `-p ${scopeArray.map(item => `devops-${item}`).join(',')}`
     } catch (e) {
         console.error(e)
         return ''
@@ -89,17 +89,17 @@ task('devops', series([taskGenerator('devops'), renameSvg('devops'), generatorSv
 task('pipeline', series([taskGenerator('pipeline'), renameSvg('pipeline'), generatorSvgJs('pipeline')]))
 task('copy', () => src(['common-lib/**'], { base: '.' }).pipe(dest(`${dist}/`)))
 
-task('build', series(cb => {
+task('build', cb => {
     const spinner = new Ora('building bk-ci frontend project').start()
     const scopeStr = getScopeStr(scope)
-    
-    const cmd = effect ? 'affected -t public:master' : `run-many -t public:master ${scopeStr}`
-    console.log('gulp cmd: ', cmd, cmd.split(' '))
+    const cmd = (effect ? 'affected -t public:master' : `run-many -t public:master ${scopeStr}`).trim()
+    const nxArgs = cmd.split(/\s+/)
+    console.log('gulp cmd: ', cmd, nxArgs)
     const { spawn } = require('node:child_process')
     const spawnCmd = spawn('pnpm', [
         'nx',
         '--parallel=16',
-        ...cmd.split(' ')
+        ...nxArgs
     ], {
         stdio: 'inherit',
         env: {
@@ -108,7 +108,13 @@ task('build', series(cb => {
             lsVersion
         }
     })
-      
+
+    spawnCmd.on('error', (err) => {
+        spinner.fail('Failed to spawn nx build process')
+        console.error(err)
+        process.exit(1)
+    })
+
     spawnCmd.on('close', (code) => {
         console.log(`child process exited with code ${code}`)
         if (code) {
@@ -118,24 +124,25 @@ task('build', series(cb => {
         spinner.succeed('Finished building bk-ci frontend project')
         cb()
     })
-}, (cb) => {
+})
+
+task('bundle-assets', () => {
     try {
         const entryDir = path.join(__dirname, dist, "entry's")
 
         // 读取path.join(__dirname, dist, 'entry's', '*.json')所有Json合并成一个
         const finalAssets = globSync(path.join(entryDir, '*.json')).reduce((acc, file) => {
             const content = JSON.parse(fs.readFileSync(file, 'utf-8'))
-            acc = {
+            return {
                 ...acc,
                 ...content
             }
-            return acc
         }, {})
-    
+
         console.log('final assets json!')
         console.table(finalAssets)
         const fileContent = `window.SERVICE_ASSETS = ${JSON.stringify(finalAssets)}`
-        
+
         fs.writeFileSync(FINAL_ASSETS_JSON_FILENAME, fileContent)
         if (fs.existsSync(entryDir)) {
             fs.rmSync(entryDir, {
@@ -144,41 +151,38 @@ task('build', series(cb => {
             })
         }
         return src(FINAL_ASSETS_JSON_FILENAME).pipe(hash()).pipe(dest(dist))
-        
     } catch (error) {
         console.log('build assetsBundles.js failed')
         console.error(error)
         process.exit(1)
     }
-    
-}, (cb) => {
-    ['console', 'pipeline'].map(prefix => {
-        const dir = path.join(dist, prefix)
-        const spriteNameGlob = `${prefix === 'console' ? 'devops' : 'pipeline'}_sprite-*.js`
-        const fileName = `frontend#${prefix}#index.html`
-        return src(path.join(dir, fileName), {
-            allowEmpty: true
-        }).pipe(inject(src([
-            ...(prefix === 'console' ? [`${dist}/assetsBundles-*.js`] : []),
-            `${dist}/svg-sprites/${spriteNameGlob}`
-        ], {
-            read: false
-        }), {
-            ignorePath: dist,
-            addRootSlash: false,
-            addPrefix: '__BK_CI_PUBLIC_PATH__'
-        })).pipe(htmlmin({
-            collapseWhitespace: true,
-            removeComments: true,
-            minifyJS: true
-        }))
-            .pipe(dest(dir))
-    })
-    cb()
-}))
+})
+
+task('inject-asset', parallel(['console', 'pipeline'].map(prefix => () => {
+    const dir = path.join(dist, prefix)
+    const spriteNameGlob = `${prefix === 'console' ? 'devops' : 'pipeline'}_sprite-*.js`
+    const fileName = `frontend#${prefix}#index.html`
+    return src(path.join(dir, fileName), {
+        allowEmpty: true
+    }).pipe(inject(src([
+        ...(prefix === 'console' ? [`${dist}/assetsBundles-*.js`] : []),
+        `${dist}/svg-sprites/${spriteNameGlob}`
+    ], {
+        read: false
+    }), {
+        ignorePath: dist,
+        addRootSlash: false,
+        addPrefix: '__BK_CI_PUBLIC_PATH__'
+    })).pipe(htmlmin({
+        collapseWhitespace: true,
+        removeComments: true,
+        minifyJS: true
+    }))
+        .pipe(dest(dir))
+})))
 
 task('clean', () => {
     return del(dist)
 })
-  
-exports.default = series('clean', parallel('devops', 'pipeline', 'copy', 'build'))
+
+exports.default = series('clean', parallel('devops', 'pipeline', 'copy', 'build'), 'bundle-assets', 'inject-asset')

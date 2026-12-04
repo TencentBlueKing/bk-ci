@@ -90,10 +90,18 @@
       return false
     }
 
+    function decodeURIComponentSafely(value) {
+      try {
+        return decodeURIComponent(value)
+      } catch (e) {
+        return value
+      }
+    }
+
     function getCookie(cname) {
       try {
         var name = cname + '='
-        var decodedCookie = decodeURIComponent(document.cookie)
+        var decodedCookie = decodeURIComponentSafely(document.cookie)
         var ca = decodedCookie.split(';')
         for (var i = 0; i < ca.length; i++) {
           var c = ca[i]
@@ -153,9 +161,9 @@
           var queryArr = query.split('&')
           for (var i = 0; i < queryArr.length; i++) {
             var item = queryArr[i].split('=')
-            var key = decodeURIComponent(item[0])
+            var key = decodeURIComponentSafely(item[0])
             if (key === 'projectCode') {
-              return decodeURIComponent(item[1])
+              return decodeURIComponentSafely(item[1])
             }
           }
           return ''

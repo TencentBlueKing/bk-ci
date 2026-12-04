@@ -17,6 +17,29 @@
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-{
-    "extends": "../.babelrc"
+// This package is published for both Vue 2.7 and Vue 3 and has no formatter, so only
+// correctness rules apply here; the parent config's style rules would reformat it.
+module.exports = {
+    root: true,
+    env: {
+        browser: true,
+        es2021: true
+    },
+    parserOptions: {
+        ecmaVersion: 2021,
+        sourceType: 'module'
+    },
+    globals: {
+        global: 'readonly',
+        require: 'readonly'
+    },
+    extends: [
+        'eslint:recommended',
+        'plugin:vue/vue3-essential'
+    ],
+    rules: {
+        'no-unused-vars': 'warn',
+        'vue/multi-word-component-names': 'off',
+        'vue/no-deprecated-dollar-listeners-api': 'off'
+    }
 }

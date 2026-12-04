@@ -23,6 +23,8 @@
 // eslint-plugin-promise 4.0.1
 // eslint-plugin-standard 4.0.0
 // eslint-plugin-vue 5.2.2
+const path = require('path')
+
 module.exports = {
     root: true,
     parser: 'vue-eslint-parser',
@@ -30,6 +32,10 @@ module.exports = {
         parser: '@babel/eslint-parser',
         ecmaVersion: 2020,
         requireConfigFile: false,
+        babelOptions: {
+            configFile: path.resolve(__dirname, '.babelrc'),
+            babelrc: false
+        },
         sourceType: 'module'
     },
     env: {
