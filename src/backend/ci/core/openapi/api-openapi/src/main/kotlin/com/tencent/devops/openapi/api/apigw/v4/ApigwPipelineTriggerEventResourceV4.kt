@@ -140,9 +140,6 @@ interface ApigwPipelineTriggerEventResourceV4 {
         @Parameter(description = "触发用户", required = false)
         @QueryParam("triggerUser")
         triggerUser: String?,
-        @Parameter(description = "触发状态", required = false)
-        @QueryParam("reason")
-        reason: PipelineTriggerReason?,
         @Parameter(description = "开始时间(毫秒时间戳),未指定事件ID时必填,与结束时间跨度不超过7天", required = false)
         @QueryParam("startTime")
         startTime: Long?,

@@ -68,7 +68,6 @@ class ApigwPipelineTriggerEventResourceV4Impl @Autowired constructor(
         eventType: String?,
         triggerType: String?,
         triggerUser: String?,
-        reason: PipelineTriggerReason?,
         startTime: Long?,
         endTime: Long?,
         page: Int?,
@@ -76,7 +75,7 @@ class ApigwPipelineTriggerEventResourceV4Impl @Autowired constructor(
     ): Result<SQLPage<RepoTriggerEventVo>> {
         logger.info(
             "OPENAPI_TRIGGER_EVENT_V4|$userId|list repo trigger event|$projectId|$repoHashId|$eventSubject" +
-                "|$eventId|$pipelineId|$eventType|$triggerType|$triggerUser|$reason|$startTime|$endTime" +
+                "|$eventId|$pipelineId|$eventType|$triggerType|$triggerUser|$startTime|$endTime" +
                 "|$page|$pageSize"
         )
         return client.get(ServicePipelineTriggerEventResource::class).listRepoTriggerEvent(
@@ -88,7 +87,6 @@ class ApigwPipelineTriggerEventResourceV4Impl @Autowired constructor(
             triggerUser = triggerUser,
             pipelineId = pipelineId,
             eventId = eventId,
-            reason = reason,
             startTime = startTime,
             endTime = endTime,
             page = page ?: 1,
