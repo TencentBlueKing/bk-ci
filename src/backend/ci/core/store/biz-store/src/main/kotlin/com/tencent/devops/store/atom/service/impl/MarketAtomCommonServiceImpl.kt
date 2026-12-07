@@ -807,7 +807,7 @@ class MarketAtomCommonServiceImpl : MarketAtomCommonService {
             releaseType = ReleaseTypeEnum.NEW.releaseType.toByte(),
             versionContent = ""
         )
-        return marketAtomVersionLogDao.getAtomVersionOrNull(dslContext, atomId)
+        return marketAtomVersionLogDao.getAtomVersionOrNullForUpdate(dslContext, atomId)
     }
 
     override fun handleAtomCache(atomId: String, atomCode: String, version: String, releaseFlag: Boolean): AtomRunInfo {
