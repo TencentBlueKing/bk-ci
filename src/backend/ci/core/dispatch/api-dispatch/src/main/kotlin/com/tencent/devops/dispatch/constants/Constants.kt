@@ -92,6 +92,14 @@ const val BK_STRATEGY_CPU_REMAINING_MISSING = "bkStrategyCpuRemainingMissing"
 const val BK_STRATEGY_MEMORY_REMAINING_MISSING = "bkStrategyMemoryRemainingMissing"
 // 未取到磁盘剩余，本策略不按此项排除。
 const val BK_STRATEGY_DISK_REMAINING_MISSING = "bkStrategyDiskRemainingMissing"
+// 满足条件节点共 {0} 台，按「{1}」方式选中节点 {2}。
+const val BK_STRATEGY_NODE_SELECTED = "bkStrategyNodeSelected"
+// 默认
+const val BK_STRATEGY_SELECT_DEFAULT = "bkStrategySelectDefault"
+// 随机
+const val BK_STRATEGY_SELECT_RANDOM = "bkStrategySelectRandom"
+// 最久未使用
+const val BK_STRATEGY_SELECT_LRU = "bkStrategySelectLru"
 
 // 私有构建机 Docker Job 不挂载工作空间时写入 workspace 的标记，与 Agent 端 constant.DockerNoMount 保持一致
 const val THIRD_PARTY_AGENT_DOCKER_NO_MOUNT_WORKSPACE = "__NO_MOUNT__"

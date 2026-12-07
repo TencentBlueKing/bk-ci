@@ -7,16 +7,22 @@ import com.tencent.devops.dispatch.constants.BK_STRATEGY_DISK_REMAINING_LOW
 import com.tencent.devops.dispatch.constants.BK_STRATEGY_DISK_REMAINING_MISSING
 import com.tencent.devops.dispatch.constants.BK_STRATEGY_MEMORY_REMAINING_LOW
 import com.tencent.devops.dispatch.constants.BK_STRATEGY_MEMORY_REMAINING_MISSING
+import com.tencent.devops.dispatch.constants.BK_STRATEGY_NODE_SELECTED
+import com.tencent.devops.dispatch.constants.BK_STRATEGY_SELECT_DEFAULT
+import com.tencent.devops.dispatch.constants.BK_STRATEGY_SELECT_LRU
+import com.tencent.devops.dispatch.constants.BK_STRATEGY_SELECT_RANDOM
 import com.tencent.devops.environment.pojo.AgentResourceSnapshot
 import com.tencent.devops.environment.pojo.DispatchStrategyConfig
 import com.tencent.devops.environment.pojo.LabelSelector
 import com.tencent.devops.environment.pojo.ResourceRemaining
 import com.tencent.devops.environment.pojo.enums.LabelOp
 import com.tencent.devops.environment.pojo.enums.NodeRule
+import com.tencent.devops.environment.pojo.enums.NodeSelectStrategy
 import com.tencent.devops.environment.pojo.enums.StrategyScope
 import com.tencent.devops.environment.pojo.thirdpartyagent.ThirdPartyAgent
 import java.math.BigDecimal
 import java.math.RoundingMode
+import kotlin.random.Random
 import org.slf4j.LoggerFactory
 
 /**
@@ -28,7 +34,10 @@ import org.slf4j.LoggerFactory
  */
 class DispatchStrategyExecutor(
     private val input: StrategyInput,
-    private val logAction: ((String) -> Unit)? = null
+    private val logAction: ((String) -> Unit)? = null,
+    private val random: Random = Random.Default,
+    /** 按需加载「最久未使用」排序所需的最近被选记录顺序号，仅在真正命中 LEAST_RECENTLY_USED 且候选 >= 2 时对候选子集触发 */
+    private val lastUsedOrderLoader: ((Set<String>) -> Map<String, Long>)? = null
 ) {
 
     data class StrategyInput(
@@ -39,10 +48,14 @@ class DispatchStrategyExecutor(
         /** agentId -> 该 agent 拥有的标签键值: Map<tagKeyId, values> */
         val agentTagValues: Map<String, Map<Long, Set<String>>>,
         val tagKeys: Map<Long, String>,
-        val isDockerBuilder: Boolean
+        val isDockerBuilder: Boolean,
+        /** agentId -> 最近一次被选去执行构建的顺序号（越小越久未使用，缺失表示从未被选中过） */
+        val agentLastUsedOrder: Map<String, Long> = emptyMap()
     )
 
     private val hasTryAgents = mutableSetOf<String>()
+    private val lastUsedOrderCache = input.agentLastUsedOrder.toMutableMap()
+    private val loadedLastUsedAgentIds = input.agentLastUsedOrder.keys.toMutableSet()
 
     fun execute(
         strategies: List<DispatchStrategyConfig>,
@@ -71,7 +84,8 @@ class DispatchStrategyExecutor(
             val lv = "$tag[Lv.${index + 1}]"
 
             pipelineLog(
-                "$lv \"${strategy.strategyName ?: ""}\" scope=${strategy.scope} rule=${strategy.nodeRule}" + " labels=${
+                "$lv \"${strategy.strategyName ?: ""}\" scope=${strategy.scope} rule=${strategy.nodeRule} " +
+                    "select=${strategy.nodeSelectStrategy} labels=${
                     strategy.labelSelector?.joinToString(separator = ",") {
                         "{${input.tagKeys[it.tagKeyId] ?: ""} ${it.op.symbol} ${it.values}}"
                     }
@@ -99,13 +113,30 @@ class DispatchStrategyExecutor(
                 pipelineLog("$lv Label filter: ${resourceCandidates.size} -> ${filtered.size} agents")
             }
 
-            val sorted = sortByLoad(filtered)
-            val matched = matchAndTry(sorted, strategy.nodeRule, tryAgent, lv)
+            val eligible = filterByNodeRule(filtered, strategy.nodeRule, lv)
+            if (eligible.isEmpty()) {
+                pipelineLog("$lv No agent matched for rule=${strategy.nodeRule}")
+                continue
+            }
+            val ordered = orderEligible(eligible, strategy.nodeSelectStrategy)
+            val matched = tryEligible(ordered, strategy.nodeRule, tryAgent, lv)
             if (matched != null) {
+                if (eligible.size >= 2 && logAction != null) {
+                    pipelineLogI18n(
+                        "$lv ",
+                        BK_STRATEGY_NODE_SELECTED,
+                        arrayOf(
+                            eligible.size.toString(),
+                            selectStrategyLabel(strategy.nodeSelectStrategy),
+                            "[${matched.agentId}]${matched.hostname}/${matched.ip}"
+                        )
+                    )
+                }
                 pipelineLog("$lv Matched agent [${matched.agentId}]${matched.hostname}/${matched.ip}")
                 logger.info(
                     "DispatchStrategyExecutor|env:$envId|matched|strategy=${strategy.strategyName ?: ""}" +
-                            "|agent=${matched.agentId}|scope=${strategy.scope}|rule=${strategy.nodeRule}"
+                            "|agent=${matched.agentId}|scope=${strategy.scope}|rule=${strategy.nodeRule}" +
+                            "|select=${strategy.nodeSelectStrategy}|eligible=${eligible.size}"
                 )
                 return matched
             }
@@ -241,60 +272,106 @@ arrayOf(agent.hostname.ifBlank { agent.agentId }, formatPercent(value), minimum.
         return agentValue.compareTo(expected)
     }
 
-    private fun sortByLoad(agents: List<ThirdPartyAgent>): List<AgentWithLoad> {
-        return agents.map { agent ->
-            AgentWithLoad(
-                agent = agent,
-                runningCnt = input.agentRunningCounts[agent.agentId] ?: 0,
-                dockerRunningCnt = input.dockerRunningCounts[agent.agentId] ?: 0
+    private fun filterByNodeRule(
+        agents: List<ThirdPartyAgent>,
+        nodeRule: NodeRule?,
+        lv: String
+    ): List<AgentWithLoad> {
+        val eligible = mutableListOf<AgentWithLoad>()
+        for (agent in agents) {
+            if (agent.agentId in hasTryAgents) continue
+            val runningCnt = input.agentRunningCounts[agent.agentId] ?: 0
+            val dockerRunningCnt = input.dockerRunningCounts[agent.agentId] ?: 0
+            val matched = matchesNodeRule(
+                agent, nodeRule, input.isDockerBuilder, runningCnt, dockerRunningCnt
             )
-        }.sortedBy {
-            if (input.isDockerBuilder) it.dockerRunningCnt else it.runningCnt
+            if (!matched) {
+                val loadDesc = loadDescription(agent, runningCnt, dockerRunningCnt)
+                pipelineLog(
+                    "$lv [${agent.agentId}]${agent.hostname}/${agent.ip} " +
+                            "$loadDesc -> ${nodeRule?.name ?: "NULL"} not satisfied"
+                )
+                continue
+            }
+            eligible.add(
+                AgentWithLoad(
+                    agent = agent,
+                    runningCnt = runningCnt,
+                    dockerRunningCnt = dockerRunningCnt
+                )
+            )
+        }
+        return eligible
+    }
+
+    private fun orderEligible(
+        eligible: List<AgentWithLoad>,
+        selectStrategy: NodeSelectStrategy
+    ): List<AgentWithLoad> {
+        if (eligible.size <= 1) return eligible
+        return when (selectStrategy) {
+            NodeSelectStrategy.DEFAULT -> eligible.sortedBy {
+                if (input.isDockerBuilder) it.dockerRunningCnt else it.runningCnt
+            }
+            NodeSelectStrategy.RANDOM -> eligible.shuffled(random)
+            NodeSelectStrategy.LEAST_RECENTLY_USED -> {
+                if (lastUsedOrderLoader != null) {
+                    val missing = eligible.map { it.agent.agentId }
+                        .filterTo(mutableSetOf()) { it !in loadedLastUsedAgentIds }
+                    if (missing.isNotEmpty()) {
+                        lastUsedOrderCache.putAll(lastUsedOrderLoader.invoke(missing))
+                        loadedLastUsedAgentIds.addAll(missing)
+                    }
+                }
+                eligible.sortedWith(
+                    compareBy(nullsFirst()) { lastUsedOrderCache[it.agent.agentId] }
+                )
+            }
         }
     }
 
-    private fun matchAndTry(
+    private fun tryEligible(
         agents: List<AgentWithLoad>,
         nodeRule: NodeRule?,
         tryAgent: (ThirdPartyAgent, NodeRule?) -> TryAgentResult,
         lv: String
     ): ThirdPartyAgent? {
         for (al in agents) {
-            if (al.agent.agentId in hasTryAgents) continue
-
-            val matched = matchesNodeRule(
-                al.agent, nodeRule, input.isDockerBuilder, al.runningCnt, al.dockerRunningCnt
-            )
-
             val a = al.agent
-            val loadDesc = if (input.isDockerBuilder) {
-                "dockerJobs=${al.dockerRunningCnt}/${a.dockerParallelTaskCount ?: 0}"
-            } else {
-                "jobs=${al.runningCnt}/${a.parallelTaskCount ?: 0}"
-            }
-
-            if (!matched) {
-                pipelineLog(
-                    "$lv [${a.agentId}]${a.hostname}/${a.ip} " +
-                            "$loadDesc -> ${nodeRule?.name ?: "NULL"} not satisfied"
-                )
-                continue
-            }
-
+            val loadDesc = loadDescription(a, al.runningCnt, al.dockerRunningCnt)
             pipelineLog(
                 "$lv [${a.agentId}]${a.hostname}/${a.ip} " +
                         "$loadDesc -> ${nodeRule?.name ?: "NULL"} matched, trying to dispatch"
             )
 
-            when (tryAgent(al.agent, nodeRule)) {
-                TryAgentResult.SUCCESS -> return al.agent
-                TryAgentResult.REJECTED -> hasTryAgents.add(al.agent.agentId)
+            when (tryAgent(a, nodeRule)) {
+                TryAgentResult.SUCCESS -> return a
+                TryAgentResult.REJECTED -> hasTryAgents.add(a.agentId)
                 TryAgentResult.LOAD_CHANGED -> pipelineLog("$lv [${a.agentId}] load changed, recheck next rule")
             }
 
             pipelineLog("$lv [${a.agentId}] dispatch failed, try next")
         }
         return null
+    }
+
+    private fun loadDescription(agent: ThirdPartyAgent, runningCnt: Int, dockerRunningCnt: Int): String =
+        if (input.isDockerBuilder) {
+            "dockerJobs=$dockerRunningCnt/${agent.dockerParallelTaskCount ?: 0}"
+        } else {
+            "jobs=$runningCnt/${agent.parallelTaskCount ?: 0}"
+        }
+
+    private fun selectStrategyLabel(selectStrategy: NodeSelectStrategy): String {
+        val code = when (selectStrategy) {
+            NodeSelectStrategy.DEFAULT -> BK_STRATEGY_SELECT_DEFAULT
+            NodeSelectStrategy.RANDOM -> BK_STRATEGY_SELECT_RANDOM
+            NodeSelectStrategy.LEAST_RECENTLY_USED -> BK_STRATEGY_SELECT_LRU
+        }
+        return I18nUtil.getCodeLanMessage(
+            messageCode = code,
+            language = I18nUtil.getDefaultLocaleLanguage()
+        )
     }
 
     private fun pipelineLog(message: String) {

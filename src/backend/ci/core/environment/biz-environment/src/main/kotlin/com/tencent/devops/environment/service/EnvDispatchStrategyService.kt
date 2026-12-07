@@ -19,6 +19,7 @@ import com.tencent.devops.environment.pojo.LabelSelectorVO
 import com.tencent.devops.environment.pojo.ResourceRemaining
 import com.tencent.devops.environment.pojo.enums.EnvType
 import com.tencent.devops.environment.pojo.enums.NodeRule
+import com.tencent.devops.environment.pojo.enums.NodeSelectStrategy
 import com.tencent.devops.environment.pojo.enums.StrategyScope
 import com.tencent.devops.environment.pojo.enums.StrategyType
 import com.tencent.devops.environment.pojo.envOperate.EnvOperateContent
@@ -120,7 +121,8 @@ class EnvDispatchStrategyService @Autowired constructor(
         nodeRule: NodeRule?,
         labelSelector: List<LabelSelector>?,
         envOperateOrigin: EnvOperateOrigin,
-        resourceRemaining: ResourceRemaining? = null
+        resourceRemaining: ResourceRemaining? = null,
+        nodeSelectStrategy: NodeSelectStrategy = NodeSelectStrategy.DEFAULT
     ): Long {
         resourceRemaining?.validate()
         // 初始化前确认下是不是构建环境，只有构建环境有
@@ -186,7 +188,8 @@ class EnvDispatchStrategyService @Autowired constructor(
                 priority = maxPriority + 1,
                 createdUser = userId,
                 updatedUser = userId,
-                resourceRemaining = resourceRemaining
+                resourceRemaining = resourceRemaining,
+                nodeSelectStrategy = nodeSelectStrategy
             )
             val result = envDispatchStrategyDao.create(dslContext, config)
             envOperateLogService.addOperateLog(
@@ -218,7 +221,8 @@ class EnvDispatchStrategyService @Autowired constructor(
         envOperateOrigin: EnvOperateOrigin,
         resourceRemaining: ResourceRemaining? = null,
         clearResourceRemaining: Boolean = false,
-        expectedEnvId: Long? = null
+        expectedEnvId: Long? = null,
+        nodeSelectStrategy: NodeSelectStrategy? = null
     ) {
         val existing = envDispatchStrategyDao.getById(dslContext, id)
             ?: throw InvalidParamException("Strategy not found: $id")
@@ -226,16 +230,20 @@ class EnvDispatchStrategyService @Autowired constructor(
             throw InvalidParamException("Strategy not found: $id")
         }
         resourceRemaining?.validate()
-        if (existing.strategyType == StrategyType.DEFAULT) {
-            if (resourceRemaining != null || clearResourceRemaining) {
-                throw InvalidParamException("Default strategy only allows toggling enabled")
-            }
-            if (strategyName != null || scope != null || nodeRule != null || labelSelector != null) {
-                throw InvalidParamException("Default strategy only allows toggling enabled")
+        val isDefault = existing.strategyType == StrategyType.DEFAULT
+        if (isDefault) {
+            val nameChanged = strategyName != null && strategyName != existing.strategyName
+            val scopeChanged = scope != null && scope != existing.scope
+            val ruleChanged = nodeRule != null && nodeRule != existing.nodeRule
+            val labelChanged = !labelSelector.isNullOrEmpty()
+            if (nameChanged || scopeChanged || ruleChanged || labelChanged ||
+                resourceRemaining != null || clearResourceRemaining
+            ) {
+                throw InvalidParamException("Default strategy only allows updating enabled and nodeSelectStrategy")
             }
         }
         // 校验重名
-        if (!strategyName.isNullOrBlank() && envDispatchStrategyDao.checkDupName(
+        if (!isDefault && !strategyName.isNullOrBlank() && envDispatchStrategyDao.checkDupName(
                 dslContext = dslContext,
                 projectId = projectId,
                 envId = existing.envId,
@@ -245,7 +253,7 @@ class EnvDispatchStrategyService @Autowired constructor(
         ) {
             throw InvalidParamException("strategy name $strategyName repeat")
         }
-        if ((labelSelector?.size ?: 0) > globalStrategyLabelCount) {
+        if (!isDefault && (labelSelector?.size ?: 0) > globalStrategyLabelCount) {
             val projectCount =
                 redisOperation.get(genStrategyLabelCountKey(projectId), true)?.toIntOrNull()
                     ?: globalStrategyLabelCount
@@ -265,14 +273,15 @@ class EnvDispatchStrategyService @Autowired constructor(
         envDispatchStrategyDao.update(
             dslContext = dslContext,
             id = id,
-            strategyName = strategyName,
-            scope = scope,
-            nodeRule = nodeRule,
-            labelSelector = labelSelector,
+            strategyName = if (isDefault) null else strategyName,
+            scope = if (isDefault) null else scope,
+            nodeRule = if (isDefault) null else nodeRule,
+            labelSelector = if (isDefault) null else labelSelector,
             enabled = enabled,
             updatedUser = userId,
-            resourceRemaining = resourceRemaining,
-            clearResourceRemaining = clearResourceRemaining
+            resourceRemaining = if (isDefault) null else resourceRemaining,
+            clearResourceRemaining = if (isDefault) false else clearResourceRemaining,
+            nodeSelectStrategy = nodeSelectStrategy
         )
         envOperateLogService.addOperateLog(
             projectId = projectId,
@@ -280,7 +289,7 @@ class EnvDispatchStrategyService @Autowired constructor(
             operateOrigin = envOperateOrigin,
             operateName = EnvOperateName.UPDATE_DISPATCH_STRATEGY,
             operateContent = EnvOperateContent(
-                content = strategyName,
+                content = strategyName ?: existing.strategyName,
                 resourceCount = 1
             ),
             operator = userId

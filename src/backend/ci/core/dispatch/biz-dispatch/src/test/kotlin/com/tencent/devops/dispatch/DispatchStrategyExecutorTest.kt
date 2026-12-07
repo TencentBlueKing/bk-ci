@@ -10,12 +10,14 @@ import com.tencent.devops.environment.pojo.LabelSelector
 import com.tencent.devops.environment.pojo.ResourceRemaining
 import com.tencent.devops.environment.pojo.enums.LabelOp
 import com.tencent.devops.environment.pojo.enums.NodeRule
+import com.tencent.devops.environment.pojo.enums.NodeSelectStrategy
 import com.tencent.devops.environment.pojo.enums.StrategyScope
 import com.tencent.devops.environment.pojo.enums.StrategyType
 import com.tencent.devops.environment.pojo.thirdpartyagent.ThirdPartyAgent
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import kotlin.random.Random
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
@@ -78,7 +80,8 @@ class DispatchStrategyExecutorTest {
         dockerRunning: Map<String, Int> = emptyMap(),
         tags: Map<String, Map<Long, Set<String>>> = emptyMap(),
         tagKeys: Map<Long, String> = emptyMap(),
-        docker: Boolean = false
+        docker: Boolean = false,
+        lastUsedOrder: Map<String, Long> = emptyMap()
     ) = StrategyInput(
         allAgents = agents,
         preBuildAgentIds = preBuild,
@@ -86,7 +89,8 @@ class DispatchStrategyExecutorTest {
         dockerRunningCounts = dockerRunning,
         agentTagValues = tags,
         tagKeys = tagKeys,
-        isDockerBuilder = docker
+        isDockerBuilder = docker,
+        agentLastUsedOrder = lastUsedOrder
     )
 
     @Test
@@ -592,6 +596,136 @@ class DispatchStrategyExecutorTest {
             val r = DispatchStrategyExecutor(input(listOf(buildAgent("1"))))
                 .execute(listOf(buildStrategy(StrategyScope.ALL, NodeRule.IDLE))) { true }
             assertNotNull(r)
+        }
+    }
+
+    // ========== 多节点挑选方式 ==========
+
+    @Nested
+    @DisplayName("多节点挑选方式")
+    inner class NodeSelectionModes {
+        @Test
+        fun leastRecentlyUsedPrioritizesNeverUsedAndOlderOverLowerLoad() {
+            val agents = listOf(buildAgent("recent"), buildAgent("older"), buildAgent("never"))
+            // never 和 older 任务数更高，但更久未使用（或从未被选中），应优先于 recent
+            val inp = input(
+                agents = agents,
+                running = mapOf("recent" to 1, "older" to 3, "never" to 2),
+                lastUsedOrder = mapOf("recent" to 200L, "older" to 100L)
+            )
+            val strategy = buildStrategy(StrategyScope.ALL, NodeRule.AVAILABLE)
+                .copy(nodeSelectStrategy = NodeSelectStrategy.LEAST_RECENTLY_USED)
+            val tried = mutableListOf<String>()
+            val matched = DispatchStrategyExecutor(inp).execute(listOf(strategy)) { a ->
+                tried.add(a.agentId)
+                a.agentId == "recent"
+            }
+            assertEquals("recent", matched?.agentId)
+            assertEquals(listOf("never", "older", "recent"), tried)
+        }
+
+        @Test
+        fun randomSelectsAcrossEligibleNodesAndContinuesUntriedOnFailure() {
+            val agents = listOf(buildAgent("1"), buildAgent("2"), buildAgent("3"))
+            val strategy = buildStrategy(StrategyScope.ALL, NodeRule.IDLE)
+                .copy(nodeSelectStrategy = NodeSelectStrategy.RANDOM)
+            val picks = mutableSetOf<String>()
+            for (seed in 1..30) {
+                val matched = DispatchStrategyExecutor(input(agents), random = Random(seed))
+                    .execute(listOf(strategy)) { true }
+                picks.add(matched!!.agentId)
+            }
+            assertEquals(setOf("1", "2", "3"), picks)
+
+            // 失败后继续尝试其余未试节点，不重复尝试
+            val tried = mutableListOf<String>()
+            val matched = DispatchStrategyExecutor(input(agents), random = Random(7))
+                .execute(listOf(strategy)) { a ->
+                    tried.add(a.agentId)
+                    tried.size == 3
+                }
+            assertNotNull(matched)
+            assertEquals(3, tried.size)
+            assertEquals(setOf("1", "2", "3"), tried.toSet())
+        }
+
+        @Test
+        fun selectionDebugLogWrittenOnlyWhenAtLeastTwoNodesMatch() {
+            mockkObject(I18nUtil)
+            try {
+                every { I18nUtil.getDefaultLocaleLanguage() } returns "zh_CN"
+                every { I18nUtil.getCodeLanMessage(any(), any(), any(), any(), any(), any()) } answers {
+                    firstArg<String>() + (thirdArg<Array<String>?>()?.joinToString(",", "(", ")") ?: "")
+                }
+                val strategy = buildStrategy(StrategyScope.ALL, NodeRule.IDLE)
+                    .copy(nodeSelectStrategy = NodeSelectStrategy.LEAST_RECENTLY_USED)
+
+                // 3 台节点里只有 1 台空闲，不输出多节点挑选调试行
+                val singleLogs = mutableListOf<String>()
+                DispatchStrategyExecutor(
+                    input(
+                        listOf(buildAgent("1"), buildAgent("2"), buildAgent("3")),
+                        running = mapOf("1" to 0, "2" to 1, "3" to 2)
+                    ),
+                    logAction = { singleLogs.add(it) }
+                ).execute(listOf(strategy)) { true }
+                assertTrue(singleLogs.none { "bkStrategyNodeSelected" in it }, singleLogs.toString())
+
+                // 3 台节点里 2 台空闲，输出调试行且台数=2
+                val multiLogs = mutableListOf<String>()
+                DispatchStrategyExecutor(
+                    input(
+                        listOf(buildAgent("1"), buildAgent("2"), buildAgent("3")),
+                        running = mapOf("1" to 0, "2" to 0, "3" to 2),
+                        lastUsedOrder = mapOf("1" to 20L, "2" to 10L)
+                    ),
+                    logAction = { multiLogs.add(it) }
+                ).execute(listOf(strategy)) { true }
+                assertTrue(
+                    multiLogs.any {
+                        it.contains("bkStrategyNodeSelected(2,bkStrategySelectLru,[2]host_2/10.0.0.2)")
+                    },
+                    multiLogs.toString()
+                )
+            } finally {
+                unmockkObject(I18nUtil)
+            }
+        }
+
+        @Test
+        fun lastUsedOrderLoaderRunsLazilyOnlyForMultipleEligibleAgentsAndCachesWithinRound() {
+            val agents = listOf(buildAgent("1"), buildAgent("2"), buildAgent("3"))
+            val lruIdle = buildStrategy(StrategyScope.ALL, NodeRule.IDLE)
+                .copy(nodeSelectStrategy = NodeSelectStrategy.LEAST_RECENTLY_USED)
+            val lruAvailable = buildStrategy(StrategyScope.ALL, NodeRule.AVAILABLE)
+                .copy(nodeSelectStrategy = NodeSelectStrategy.LEAST_RECENTLY_USED)
+
+            // 前置 DEFAULT 策略直接命中时，不触发 LRU 加载
+            var calls = 0
+            DispatchStrategyExecutor(
+                input(agents, preBuild = setOf("1")),
+                lastUsedOrderLoader = { calls++; emptyMap() }
+            ).execute(listOf(buildStrategy(StrategyScope.PRE_BUILD, NodeRule.IDLE), lruIdle)) { true }
+            assertEquals(0, calls)
+
+            // 只有 1 台满足条件时，不触发 LRU 加载
+            DispatchStrategyExecutor(
+                input(agents, running = mapOf("1" to 0, "2" to 1, "3" to 2)),
+                lastUsedOrderLoader = { calls++; emptyMap() }
+            ).execute(listOf(lruIdle)) { true }
+            assertEquals(0, calls)
+
+            // 仅对满足条件的 2 台空闲节点触发 1 次加载，不查忙碌节点 "3"
+            val requestedBatches = mutableListOf<Set<String>>()
+            val matched = DispatchStrategyExecutor(
+                input(agents, running = mapOf("1" to 0, "2" to 0, "3" to 2)),
+                lastUsedOrderLoader = { ids ->
+                    requestedBatches.add(ids)
+                    mapOf("1" to 20L, "2" to 10L)
+                }
+            ).execute(listOf(lruIdle, lruAvailable)) { true }
+            assertEquals("2", matched?.agentId)
+            assertEquals(listOf(setOf("1", "2")), requestedBatches)
         }
     }
 }
