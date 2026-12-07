@@ -9,11 +9,12 @@ object AgentResourceParser {
     fun parse(data: String, workDir: String?, now: Long = System.currentTimeMillis()): AgentResourceSnapshot {
         val root = JsonUtil.getObjectMapper().readTree(data)
         val metrics = if (root.has("metrics")) root.path("metrics").toList() else listOf(root)
+        val maxSeconds = (now + AgentResourceSnapshot.MAX_FUTURE_SKEW_MILLIS) / 1000
         val valid = metrics.filter {
             val seconds = it.path("timestamp").takeIf {
                 value -> value.isIntegralNumber && value.canConvertToLong()
             }?.asLong()
-            seconds != null && seconds > 0 && seconds <= now / 1000 &&
+            seconds != null && seconds > 0 && seconds <= maxSeconds &&
                 now - seconds * 1000 <= AgentResourceSnapshot.MAX_AGE_MILLIS
         }
         val cpu = valid.filter {

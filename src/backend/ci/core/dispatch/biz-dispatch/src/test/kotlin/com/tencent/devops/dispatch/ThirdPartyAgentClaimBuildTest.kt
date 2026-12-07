@@ -96,6 +96,54 @@ class ThirdPartyAgentClaimBuildTest {
     }
 
     @Test
+    fun queueBuildLoadsEnvDockerConfigWhenReusedEnvAgentHasNoCachedConfig() {
+        val configs = mockk<ServiceDockerConfigResource>()
+        every { client.get(ServiceDockerConfigResource::class) } returns configs
+        every { configs.get("a", 42L) } returns Result(AgentDockerConfig(cpus = "2", memory = "1g"))
+        val capturedDocker = io.mockk.slot<com.tencent.devops.common.pipeline.type.agent.ThirdPartyAgentDockerInfoDispatch>()
+        every {
+            dao.add(
+                dslContext = any(), projectId = any(), agentId = any(), pipelineId = any(), buildId = any(),
+                vmSeqId = any(), thirdPartyAgentWorkspace = any(), pipelineName = any(), buildNum = any(),
+                taskName = any(), agentIp = any(), nodeId = any(), dockerInfo = capture(capturedDocker),
+                executeCount = any(), containerHashId = any(), envId = 42L, ignoreEnvAgentIds = any(),
+                jobId = any(), startUser = any(), stageId = any()
+            )
+        } returns 1
+
+        val reuseAgent = ThirdPartyAgent(
+            agentId = "a", projectId = "p", nodeId = com.tencent.devops.common.api.util.HashUtil.encodeLongId(1L),
+            status = AgentStatus.IMPORT_OK,
+            hostname = "h", os = "LINUX", ip = "127.0.0.1", secretKey = "s", createUser = "u",
+            createTime = 0L, parallelTaskCount = 4, dockerParallelTaskCount = 4, masterVersion = null,
+            dockerConfig = null
+        )
+        val dispatchType = com.tencent.devops.common.pipeline.type.agent.ThirdPartyAgentIDDispatchType(
+            displayName = "a",
+            workspace = "",
+            agentType = com.tencent.devops.common.pipeline.type.agent.AgentDispatchType.REUSE_JOB_ID,
+            dockerInfo = com.tencent.devops.common.pipeline.type.agent.ThirdPartyAgentDockerInfo(
+                image = "img", credential = null, options = null, imagePullPolicy = null, storeImage = null
+            ),
+            reusedInfo = null
+        )
+        val data = com.tencent.devops.dispatch.pojo.ThirdPartyAgentDispatchData(
+            id = "id", secretKey = "s", projectId = "p", pipelineId = "pipe", buildId = "b1",
+            vmSeqId = "1", pipelineName = "pn", buildNo = 1, taskName = "t", executeCount = 1,
+            containerHashId = "c1", ignoreEnvAgentIds = null, jobId = "j2", userId = "u", stageId = "s1",
+            os = "LINUX", dispatchType = dispatchType, channelCode = "BS", atoms = emptyMap(),
+            queueTimeoutMinutes = 10, jobTimeoutMinutes = 10, allNodeConcurrency = null,
+            singleNodeConcurrency = null, createMode = false
+        )
+
+        service.queueBuild(agent = reuseAgent, dispatchData = data, envId = 42L)
+
+        verify(exactly = 1) { configs.get("a", 42L) }
+        assertEquals("2", capturedDocker.captured.info.options?.cpus)
+        assertEquals("1g", capturedDocker.captured.info.options?.memory)
+    }
+
+    @Test
     fun lostClaimWaitsForTheNextAsk() {
         every { dao.fetchOneQueueBuild(any(), "a", BuildJobType.ALL) } returns record(1)
         every { dao.claimQueueBuild(any(), 1, "a") } returns false

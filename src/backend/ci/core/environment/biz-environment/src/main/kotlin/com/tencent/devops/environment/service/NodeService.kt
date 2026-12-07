@@ -132,6 +132,7 @@ class NodeService @Autowired constructor(
 ) {
     companion object {
         private val logger = LoggerFactory.getLogger(NodeService::class.java)
+        internal const val IN_MEMORY_MAX_CANDIDATES = 2000
     }
 
     /**
@@ -311,8 +312,8 @@ class NodeService @Autowired constructor(
             val candidates = nodeDao.listNodesWithPageLimitAndSearchCondition(
                 dslContext = dslContext,
                 projectId = projectId,
-                limit = null,
-                offset = null,
+                limit = IN_MEMORY_MAX_CANDIDATES,
+                offset = 0,
                 nodeIp = nodeIp,
                 displayName = displayName,
                 createdUser = createdUser,
@@ -437,8 +438,12 @@ class NodeService @Autowired constructor(
             }
         }
 
-        // 当前页节点批量加载完整运行信息（并发占用/上限、核数、内存）
-        val runtimeMap = nodeAgentRuntimeService.load(projectId = projectId, nodeRecords = nodeRecordList)
+        // 当前页节点批量加载完整运行信息（并发占用/上限、核数、内存）；page=-1 为全量列表，跳过避免触发全量心跳与监控查询
+        val runtimeMap = if (-1 != page) {
+            nodeAgentRuntimeService.load(projectId = projectId, nodeRecords = nodeRecordList)
+        } else {
+            emptyMap()
+        }
         val formatted = formatNodeWithPermissions(
             userId = userId,
             projectId = projectId,
