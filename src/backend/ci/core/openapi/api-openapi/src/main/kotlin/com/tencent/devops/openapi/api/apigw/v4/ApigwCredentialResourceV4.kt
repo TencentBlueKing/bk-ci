@@ -60,7 +60,10 @@ import jakarta.ws.rs.core.MediaType
 @BkApigwApi(version = "v4")
 interface ApigwCredentialResourceV4 {
 
-    @Operation(summary = "获取用户拥有对应权限凭据列表", tags = ["v4_app_credential_list", "v4_user_credential_list"])
+    @Operation(
+        summary = "获取用户拥有对应权限凭据列表",
+        tags = ["v4_app_credential_list", "v4_user_credential_list", "ai_user_credential_list"]
+    )
     @Path("/credential_list")
     @GET
     fun list(
@@ -90,7 +93,10 @@ interface ApigwCredentialResourceV4 {
         keyword: String?
     ): Result<Page<CredentialWithPermission>>
 
-    @Operation(summary = "新增凭据", tags = ["v4_app_credential_create", "v4_user_credential_create"])
+    @Operation(
+        summary = "新增凭据",
+        tags = ["v4_app_credential_create", "v4_user_credential_create", "ai_user_credential_create"]
+    )
     @Path("/credential")
     @POST
     fun create(
