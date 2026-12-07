@@ -51,12 +51,20 @@ class PathUtilTest {
     @Test
     fun normalizeAndValidateRepoPath_rejectsTraversalAndEncodedTraversal() {
         assertThrows<ErrorCodeException> { PathUtil.normalizeAndValidateRepoPath("../evil") }
+        assertThrows<ErrorCodeException> { PathUtil.normalizeAndValidateRepoPath("../../evil") }
+        assertThrows<ErrorCodeException> { PathUtil.normalizeAndValidateRepoPath("/../evil") }
+        assertThrows<ErrorCodeException> { PathUtil.normalizeAndValidateRepoPath("/../../evil") }
+        assertThrows<ErrorCodeException> { PathUtil.normalizeAndValidateRepoPath("/..%2f..%2fetc%2fpasswd") }
+        assertThrows<ErrorCodeException> { PathUtil.normalizeAndValidateRepoPath("%2e%2e/%2e%2e/etc/passwd") }
+        assertThrows<ErrorCodeException> { PathUtil.normalizeAndValidateRepoPath("/a/../../evil") }
+        assertThrows<ErrorCodeException> { PathUtil.normalizeAndValidateRepoPath("/a/../../../evil") }
         assertThrows<ErrorCodeException> { PathUtil.normalizeAndValidateRepoPath("foo/../../evil") }
         assertThrows<ErrorCodeException> { PathUtil.normalizeAndValidateRepoPath("%2e%2e%2fevil") }
         assertThrows<ErrorCodeException> { PathUtil.normalizeAndValidateRepoPath("%252e%252e%252fevil") }
         assertThrows<ErrorCodeException> { PathUtil.normalizeAndValidateRepoPath("C:/Windows/evil") }
         assertThrows<ErrorCodeException> { PathUtil.normalizeAndValidateRepoPath("C:\\Windows\\evil") }
         assertThrows<ErrorCodeException> { PathUtil.normalizeAndValidateRepoPath("") }
+        assertThrows<ErrorCodeException> { PathUtil.normalizeAndValidateRepoPath("/") }
         assertThrows<ErrorCodeException> { PathUtil.normalizeAndValidateRepoPath("foo\u0000.zip") }
     }
 
