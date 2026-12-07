@@ -197,14 +197,8 @@ class PipelineTemplateSettingDraftVersionDao {
                         JsonUtil.to(it, object : TypeReference<List<Subscription>>() {})
                             .map { s -> s.fixWeworkGroupType() }
                     },
-                    cancelSubscriptionList = r.cancelSubscription?.let {
-                        JsonUtil.to(it, object : TypeReference<List<Subscription>>() {})
-                            .map { s -> s.fixWeworkGroupType() }
-                    },
-                    publishSubscriptionList = r.publishSubscription?.let {
-                        JsonUtil.to(it, object : TypeReference<List<Subscription>>() {})
-                            .map { s -> s.fixWeworkGroupType() }
-                    },
+                    cancelSubscriptionList = parseSubscriptionColumn(r.cancelSubscription),
+                    publishSubscriptionList = parseSubscriptionColumn(r.publishSubscription),
                     runLockType = r.runLockType?.let { PipelineRunLockType.valueOf(it) },
                     waitQueueTimeSecond = DateTimeUtil.secondToMinute(r.waitQueueTimeSecond ?: 600000),
                     maxQueueSize = r.maxQueueSize,
