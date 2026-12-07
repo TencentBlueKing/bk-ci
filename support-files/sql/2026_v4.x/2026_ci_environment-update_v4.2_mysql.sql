@@ -53,6 +53,13 @@ BEGIN
             ADD COLUMN `RESOURCE_REMAINING` text DEFAULT NULL COMMENT '资源剩余阈值JSON';
     END IF;
 
+    IF NOT EXISTS(SELECT 1 FROM information_schema.COLUMNS
+                  WHERE TABLE_SCHEMA = db AND TABLE_NAME = 'T_ENV_DISPATCH_STRATEGY'
+                    AND COLUMN_NAME = 'NODE_SELECT_STRATEGY') THEN
+        ALTER TABLE `T_ENV_DISPATCH_STRATEGY`
+            ADD COLUMN `NODE_SELECT_STRATEGY` varchar(32) NOT NULL DEFAULT 'DEFAULT' COMMENT '多节点满足条件时的挑选方式：DEFAULT-默认,RANDOM-随机,LEAST_RECENTLY_USED-最久未使用';
+    END IF;
+
     -- 创作流环境节点类型：不改变原有 CREATE 大类，仅限定环境内节点来源 IEG_IMATE(数字分身)/CLOUD_DESKTOP_NODE(云桌面)
     IF NOT EXISTS(SELECT 1
                    FROM information_schema.COLUMNS

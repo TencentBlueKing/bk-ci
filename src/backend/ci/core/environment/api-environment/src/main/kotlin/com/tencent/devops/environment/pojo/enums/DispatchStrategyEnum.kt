@@ -17,6 +17,12 @@ enum class StrategyScope { PRE_BUILD, ALL }
 
 enum class NodeRule { IDLE, AVAILABLE }
 
+enum class NodeSelectStrategy {
+    DEFAULT,
+    RANDOM,
+    LEAST_RECENTLY_USED
+}
+
 enum class LabelOp(val symbol: String) {
     EQUAL("=="),
     GTE(">="),

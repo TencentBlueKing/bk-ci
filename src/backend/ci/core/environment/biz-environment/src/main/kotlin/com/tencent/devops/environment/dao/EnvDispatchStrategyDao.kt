@@ -7,12 +7,15 @@ import com.tencent.devops.environment.pojo.LabelSelector
 import com.tencent.devops.environment.pojo.ResourceRemaining
 import com.tencent.devops.environment.pojo.enums.DefaultStrategyCode
 import com.tencent.devops.environment.pojo.enums.NodeRule
+import com.tencent.devops.environment.pojo.enums.NodeSelectStrategy
 import com.tencent.devops.environment.pojo.enums.StrategyScope
 import com.tencent.devops.environment.pojo.enums.StrategyType
 import com.tencent.devops.model.environment.tables.TEnvDispatchStrategy
-import com.tencent.devops.model.environment.tables.records.TEnvDispatchStrategyRecord
 import org.jooq.DSLContext
+import org.jooq.Field
+import org.jooq.Record
 import org.jooq.RecordMapper
+import org.jooq.impl.DSL
 import org.springframework.stereotype.Repository
 import java.time.LocalDateTime
 
@@ -25,14 +28,16 @@ class EnvDispatchStrategyDao {
             return dslContext.insertInto(
                 this, PROJECT_ID, ENV_ID, STRATEGY_TYPE, DEFAULT_STRATEGY_CODE,
                 STRATEGY_NAME, SCOPE, NODE_RULE, LABEL_SELECTOR, ENABLED, PRIORITY,
-                CREATED_USER, UPDATED_USER, CREATED_TIME, UPDATED_TIME, RESOURCE_REMAINING
+                CREATED_USER, UPDATED_USER, CREATED_TIME, UPDATED_TIME, RESOURCE_REMAINING,
+                NODE_SELECT_STRATEGY_FIELD
             ).values(
                 config.projectId, config.envId, config.strategyType.name,
                 config.defaultStrategyCode?.name, config.strategyName,
                 config.scope.name, config.nodeRule?.name,
                 config.labelSelector?.let { JsonUtil.toJson(it) },
                 config.enabled, config.priority, config.createdUser, config.updatedUser, now, now,
-                config.resourceRemaining?.let { JsonUtil.toJson(it) }
+                config.resourceRemaining?.let { JsonUtil.toJson(it) },
+                config.nodeSelectStrategy.name
             ).returning(ID).fetchOne()!!.id
         }
     }
@@ -43,7 +48,8 @@ class EnvDispatchStrategyDao {
             val insert = dslContext.insertInto(
                 this, PROJECT_ID, ENV_ID, STRATEGY_TYPE, DEFAULT_STRATEGY_CODE,
                 STRATEGY_NAME, SCOPE, NODE_RULE, LABEL_SELECTOR, ENABLED, PRIORITY,
-                CREATED_USER, UPDATED_USER, CREATED_TIME, UPDATED_TIME, RESOURCE_REMAINING
+                CREATED_USER, UPDATED_USER, CREATED_TIME, UPDATED_TIME, RESOURCE_REMAINING,
+                NODE_SELECT_STRATEGY_FIELD
             )
             configs.forEach { config ->
                 insert.values(
@@ -52,7 +58,8 @@ class EnvDispatchStrategyDao {
                     config.scope.name, config.nodeRule?.name,
                     config.labelSelector?.let { JsonUtil.toJson(it) },
                     config.enabled, config.priority, config.createdUser, config.updatedUser, now, now,
-                    config.resourceRemaining?.let { JsonUtil.toJson(it) }
+                    config.resourceRemaining?.let { JsonUtil.toJson(it) },
+                    config.nodeSelectStrategy.name
                 )
             }
             insert.execute()
@@ -69,7 +76,8 @@ class EnvDispatchStrategyDao {
         enabled: Boolean?,
         updatedUser: String,
         resourceRemaining: ResourceRemaining? = null,
-        clearResourceRemaining: Boolean = false
+        clearResourceRemaining: Boolean = false,
+        nodeSelectStrategy: NodeSelectStrategy? = null
     ) {
         with(TEnvDispatchStrategy.T_ENV_DISPATCH_STRATEGY) {
             val step = dslContext.update(this)
@@ -84,6 +92,7 @@ class EnvDispatchStrategyDao {
             if (resourceRemaining != null || clearResourceRemaining) {
                 step.set(RESOURCE_REMAINING, resourceRemaining?.let { JsonUtil.toJson(it) })
             }
+            nodeSelectStrategy?.let { step.set(NODE_SELECT_STRATEGY_FIELD, it.name) }
             enabled?.let { step.set(ENABLED, it) }
             step.where(ID.eq(id)).execute()
         }
@@ -103,13 +112,13 @@ class EnvDispatchStrategyDao {
 
     fun getById(dslContext: DSLContext, id: Long): DispatchStrategyConfig? {
         with(TEnvDispatchStrategy.T_ENV_DISPATCH_STRATEGY) {
-            return dslContext.selectFrom(this).where(ID.eq(id)).fetchAny(strategyMapper)
+            return dslContext.select(selectFields()).from(this).where(ID.eq(id)).fetchAny(strategyMapper)
         }
     }
 
     fun getByIds(dslContext: DSLContext, ids: Set<Long>): List<DispatchStrategyConfig> {
         with(TEnvDispatchStrategy.T_ENV_DISPATCH_STRATEGY) {
-            return dslContext.selectFrom(this).where(ID.`in`(ids)).fetch(strategyMapper)
+            return dslContext.select(selectFields()).from(this).where(ID.`in`(ids)).fetch(strategyMapper)
         }
     }
 
@@ -119,7 +128,7 @@ class EnvDispatchStrategyDao {
         envId: Long
     ): List<DispatchStrategyConfig> {
         with(TEnvDispatchStrategy.T_ENV_DISPATCH_STRATEGY) {
-            return dslContext.selectFrom(this)
+            return dslContext.select(selectFields()).from(this)
                 .where(PROJECT_ID.eq(projectId)).and(ENV_ID.eq(envId))
                 .orderBy(PRIORITY.asc()).fetch(strategyMapper)
         }
@@ -166,31 +175,50 @@ class EnvDispatchStrategyDao {
         }
     }
 
+    private fun TEnvDispatchStrategy.selectFields(): List<Field<*>> {
+        val base = fields().toList()
+        return if (base.any { it.name.equals(NODE_SELECT_STRATEGY_COLUMN, ignoreCase = true) }) {
+            base
+        } else {
+            base + NODE_SELECT_STRATEGY_FIELD
+        }
+    }
+
     companion object {
+        private const val NODE_SELECT_STRATEGY_COLUMN = "NODE_SELECT_STRATEGY"
+        internal val NODE_SELECT_STRATEGY_FIELD: Field<String> =
+            DSL.field(DSL.name(NODE_SELECT_STRATEGY_COLUMN), String::class.java)
         private val strategyMapper = EnvDispatchStrategyRecordMapper()
     }
 }
 
 class EnvDispatchStrategyRecordMapper :
-    RecordMapper<TEnvDispatchStrategyRecord, DispatchStrategyConfig> {
-    override fun map(record: TEnvDispatchStrategyRecord?): DispatchStrategyConfig? {
+    RecordMapper<Record, DispatchStrategyConfig> {
+    override fun map(record: Record?): DispatchStrategyConfig? {
         return record?.let {
-            DispatchStrategyConfig(
-                id = it.id, projectId = it.projectId, envId = it.envId,
-                strategyType = StrategyType.valueOf(it.strategyType),
-                defaultStrategyCode = it.defaultStrategyCode?.let { code -> DefaultStrategyCode.valueOf(code) },
-                strategyName = it.strategyName,
-                scope = StrategyScope.valueOf(it.scope),
-                nodeRule = it.nodeRule?.let { rule -> NodeRule.valueOf(rule) },
-                labelSelector = it.labelSelector?.let { json ->
-                    JsonUtil.to(json, object : TypeReference<List<LabelSelector>>() {})
-                },
-                enabled = it.enabled, priority = it.priority,
-                createdUser = it.createdUser, updatedUser = it.updatedUser,
-                resourceRemaining = it.resourceRemaining?.let { json ->
-                    JsonUtil.to(json, ResourceRemaining::class.java)
-                }
-            )
+            with(TEnvDispatchStrategy.T_ENV_DISPATCH_STRATEGY) {
+                val selectStrategy = it.get(EnvDispatchStrategyDao.NODE_SELECT_STRATEGY_FIELD)
+                    ?.takeIf { value -> value.isNotBlank() }
+                    ?.let { value -> NodeSelectStrategy.valueOf(value) }
+                    ?: NodeSelectStrategy.DEFAULT
+                DispatchStrategyConfig(
+                    id = it.get(ID), projectId = it.get(PROJECT_ID), envId = it.get(ENV_ID),
+                    strategyType = StrategyType.valueOf(it.get(STRATEGY_TYPE)),
+                    defaultStrategyCode = it.get(DEFAULT_STRATEGY_CODE)?.let { code -> DefaultStrategyCode.valueOf(code) },
+                    strategyName = it.get(STRATEGY_NAME),
+                    scope = StrategyScope.valueOf(it.get(SCOPE)),
+                    nodeRule = it.get(NODE_RULE)?.let { rule -> NodeRule.valueOf(rule) },
+                    labelSelector = it.get(LABEL_SELECTOR)?.let { json ->
+                        JsonUtil.to(json, object : TypeReference<List<LabelSelector>>() {})
+                    },
+                    enabled = it.get(ENABLED), priority = it.get(PRIORITY),
+                    createdUser = it.get(CREATED_USER), updatedUser = it.get(UPDATED_USER),
+                    resourceRemaining = it.get(RESOURCE_REMAINING)?.let { json ->
+                        JsonUtil.to(json, ResourceRemaining::class.java)
+                    },
+                    nodeSelectStrategy = selectStrategy
+                )
+            }
         }
     }
 }
