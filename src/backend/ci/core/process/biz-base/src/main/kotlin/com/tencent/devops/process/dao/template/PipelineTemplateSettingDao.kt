@@ -12,6 +12,7 @@ import com.tencent.devops.common.pipeline.pojo.setting.Subscription
 import com.tencent.devops.common.pipeline.utils.PIPELINE_RES_NUM_MIN
 import com.tencent.devops.model.process.tables.TPipelineTemplateSettingVersion
 import com.tencent.devops.model.process.tables.records.TPipelineTemplateSettingVersionRecord
+import com.tencent.devops.process.dao.parseSubscriptionColumn
 import com.tencent.devops.process.pojo.template.v2.PipelineTemplateSettingCommonCondition
 import com.tencent.devops.process.pojo.template.v2.PipelineTemplateSettingUpdateInfo
 import org.jooq.Condition
@@ -278,12 +279,8 @@ class PipelineTemplateSettingDao {
         val failSubscriptionList = this.failureSubscription?.let {
             JsonUtil.to(it, object : TypeReference<List<Subscription>>() {})
         }
-        val cancelSubscriptionList = this.cancelSubscription?.let {
-            JsonUtil.to(it, object : TypeReference<List<Subscription>>() {})
-        }
-        val publishSubscriptionList = this.publishSubscription?.let {
-            JsonUtil.to(it, object : TypeReference<List<Subscription>>() {})
-        }
+        val cancelSubscriptionList = parseSubscriptionColumn(this.cancelSubscription)
+        val publishSubscriptionList = parseSubscriptionColumn(this.publishSubscription)
         return PipelineSetting(
             projectId = this.projectId,
             pipelineId = this.templateId,

@@ -560,7 +560,12 @@ class PipelineVersionFacadeService @Autowired constructor(
                     val notifyType = subscription.types.filter {
                         it != PipelineSubscriptionType.WEWORK_GROUP
                     }.map { it.name }.toMutableSet()
-                    val templateCode = PipelineNotifyTemplateEnum.PIPELINE_PUBLISH_VERSION_NOTIFY_TEMPLATE.templateCode
+                    val useDetailTemplate = subscription.detailFlag || channelCode == ChannelCode.CREATIVE_STREAM
+                    val templateCode = if (useDetailTemplate) {
+                        PipelineNotifyTemplateEnum.PIPELINE_PUBLISH_VERSION_NOTIFY_TEMPLATE_DETAIL.templateCode
+                    } else {
+                        PipelineNotifyTemplateEnum.PIPELINE_PUBLISH_VERSION_NOTIFY_TEMPLATE.templateCode
+                    }
                     if (notifyType.isNotEmpty() && receivers.isEmpty()) {
                         logger.warn(
                             "publish notify skipped, empty receivers|$projectId|$pipelineId|${result.version}" +
