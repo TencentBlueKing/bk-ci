@@ -120,10 +120,10 @@ class ThirdPartyAgentService @Autowired constructor(
     ) {
         with(dispatchData) {
             try {
-                // 直选节点时读取节点配置；选环境时 agent.dockerConfig 已在候选列表中按环境批量带回
-                // 入队前读取，失败直接抛出由调度重试，此时还未写入任务记录，不会产生中间状态
-                val containerConfig = if (dispatchType.dockerInfo != null && envId == null) {
-                    client.get(ServiceDockerConfigResource::class).get(agent.agentId).data
+                // 选环境时 agent.dockerConfig 已在候选列表中按环境批量带回；
+                // 直选节点或复用环境（通过单节点接口查出，未携带环境配置）时按 envId 补查，入队前失败直接抛出由调度重试
+                val containerConfig = if (dispatchType.dockerInfo != null && agent.dockerConfig == null) {
+                    client.get(ServiceDockerConfigResource::class).get(agent.agentId, envId).data
                 } else {
                     agent.dockerConfig
                 }
@@ -175,6 +175,10 @@ class ThirdPartyAgentService @Autowired constructor(
                 }
             }
         }
+    }
+
+    fun getEnvIdByJobId(buildId: String, jobId: String): Long? {
+        return thirdPartyAgentBuildDao.getEnvIdByJobId(dslContext, buildId, jobId)
     }
 
     fun getPreBuildAgentIds(projectId: String, pipelineId: String, vmSeqId: String, size: Int): List<String> {

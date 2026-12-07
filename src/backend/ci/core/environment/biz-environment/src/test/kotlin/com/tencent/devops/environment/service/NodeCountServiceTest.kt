@@ -59,7 +59,8 @@ class NodeCountServiceTest {
         every { agents.fetchCreateNodeIdsBySource(context, "project", source) } returns setOf(2L, 3L)
         every { permitted(AuthResourceType.CREATIVE_STREAM_NODE) } returns setOf(1L, 2L)
         fun queryCandidates() = nodes.listNodesWithPageLimitAndSearchCondition(
-            dslContext = context, projectId = "project", limit = null, offset = null, nodeIp = null,
+            dslContext = context, projectId = "project", limit = NodeService.IN_MEMORY_MAX_CANDIDATES, offset = 0,
+            nodeIp = null,
             displayName = null, createdUser = null, lastModifiedUser = null, keywords = null,
             nodeType = NodeType.CREATE, nodeStatus = null, agentVersion = null, osName = null,
             latestBuildPipelineId = null, latestBuildTimeStart = null, latestBuildTimeEnd = null,
@@ -77,6 +78,51 @@ class NodeCountServiceTest {
         assertEquals(0L, page.count)
         assertTrue(page.records.isEmpty())
         verify(exactly = 1) { queryCandidates() }
+    }
+
+    @Test
+    fun `full list page -1 skips runtime loading`() {
+        val runtime = mockk<NodeAgentRuntimeService>()
+        val svc = NodeService(
+            client = mockk(), dslContext = context, nodeDao = nodes, envDao = mockk(), envNodeDao = mockk(),
+            dockerConfigDao = mockk(),
+            thirdPartyAgentDao = agents, thirdPartyAgentActionDao = mockk(), slaveGatewayService = mockk(),
+            environmentPermissionService = permissions, slaveGatewayDao = mockk(), nodeTagDao = mockk(),
+            nodeTagService = mockk(), authProjectApi = mockk(), pipelineAuthServiceCode = mockk(),
+            nodeAgentRuntimeService = runtime
+        )
+        val record = com.tencent.devops.model.environment.tables.records.TNodeRecord().apply {
+            nodeId = 1L
+            nodeType = NodeType.CMDB.name
+        }
+        every { permitted(AuthResourceType.ENVIRONMENT_ENV_NODE) } returns setOf(1L)
+        every { nodes.listNodes(context, "project", null) } returns listOf(record)
+        every {
+            nodes.countForAuthWithSearchCondition(
+                dslContext = context, projectId = "project", nodeIp = null, displayName = null,
+                createdUser = null, lastModifiedUser = null, keywords = null, nodeType = null, nodeStatus = null,
+                agentVersion = null, osName = null, latestBuildPipelineId = null, latestBuildTimeStart = null,
+                latestBuildTimeEnd = null, sortType = null, collation = null, tagValueIds = null,
+                nodeIds = listOf(1L), operatorStatus = null, nodeIpList = null,
+                parallelTaskCount = null, dockerParallelTaskCount = null
+            )
+        } returns 1
+        every {
+            permissions.listNodePermission(
+                userId = "user", projectId = "project", nodeRecordList = listOf(record),
+                authPermission = AuthPermission.LIST, resourceType = AuthResourceType.ENVIRONMENT_ENV_NODE
+            )
+        } returns emptyList()
+
+        svc.listNew(
+            userId = "user", projectId = "project", page = -1, pageSize = 20, nodeIp = null, displayName = null,
+            createdUser = null, lastModifiedUser = null, keywords = null, nodeType = null, nodeStatus = null,
+            operatorStatus = null, agentVersion = null, osName = null, latestBuildPipelineId = null,
+            latestBuildTimeStart = null, latestBuildTimeEnd = null, sortType = null, collation = null,
+            createMode = null, data = null, nodeSource = null
+        )
+
+        verify(exactly = 0) { runtime.load(any(), any(), any(), any()) }
     }
 
     @Test

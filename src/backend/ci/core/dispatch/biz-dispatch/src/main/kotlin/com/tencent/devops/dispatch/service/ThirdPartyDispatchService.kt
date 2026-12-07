@@ -218,6 +218,10 @@ class ThirdPartyDispatchService @Autowired constructor(
                     )
                 }
 
+                val reusedEnvId = thirdPartyAgentBuildService.getEnvIdByJobId(
+                    buildId = dispatchMessage.event.buildId,
+                    jobId = dispatchType.envName
+                )
                 buildByAgentId(
                     dispatchMessage,
                     ThirdPartyAgentIDDispatchType(
@@ -226,7 +230,8 @@ class ThirdPartyDispatchService @Autowired constructor(
                         agentType = AgentDispatchType.REUSE_JOB_ID,
                         dockerInfo = dispatchType.dockerInfo,
                         reusedInfo = null
-                    )
+                    ),
+                    envId = reusedEnvId
                 )
                 return
             }

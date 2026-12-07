@@ -59,8 +59,10 @@ data class AgentResourceSnapshot(
 ) {
     companion object {
         const val MAX_AGE_MILLIS = 180_000L
+        const val MAX_FUTURE_SKEW_MILLIS = 30_000L
         fun fresh(value: Double?, time: Long?, now: Long): Double? = value?.takeIf {
-            it.isFinite() && it in 0.0..100.0 && time != null && time <= now && now - time <= MAX_AGE_MILLIS
+            it.isFinite() && it in 0.0..100.0 && time != null &&
+                time <= now + MAX_FUTURE_SKEW_MILLIS && now - time <= MAX_AGE_MILLIS
         }
     }
 }

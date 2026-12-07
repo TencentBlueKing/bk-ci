@@ -89,17 +89,21 @@ class EnvTagDao {
     fun fetchNodeTagValues(
         dslContext: DSLContext,
         projectId: String,
-        tagValueIds: Set<Long>
+        tagValueIds: Set<Long>,
+        nodeIds: Set<Long>? = null
     ): Map<Long, MutableSet<Long>> {
         val nodeTagValues = mutableMapOf<Long, MutableSet<Long>>()
-        if (tagValueIds.isEmpty()) {
+        if (tagValueIds.isEmpty() || (nodeIds != null && nodeIds.isEmpty())) {
             return nodeTagValues
         }
         with(TNodeTags.T_NODE_TAGS) {
-            dslContext.select(NODE_ID, TAG_VALUE_ID).from(this)
+            val query = dslContext.select(NODE_ID, TAG_VALUE_ID).from(this)
                 .where(PROJECT_ID.eq(projectId))
                 .and(TAG_VALUE_ID.`in`(tagValueIds))
-                .fetch()
+            if (nodeIds != null) {
+                query.and(NODE_ID.`in`(nodeIds))
+            }
+            query.fetch()
                 .forEach {
                     nodeTagValues.getOrPut(it[NODE_ID]) { mutableSetOf() }.add(it[TAG_VALUE_ID])
                 }

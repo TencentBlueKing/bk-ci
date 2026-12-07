@@ -2269,8 +2269,7 @@ class EnvService @Autowired constructor(
         val nodeIds = nodes.map { it.nodeId }.toSet()
         // <nodeId, 当前是否启用>，key 集合即为节点在环境中的成员
         val currentEnable: Map<Long, Boolean> = if (isTagEnv) {
-            val members = envTagService.batchEnvTagNode(projectId, setOf(envId))[envId]
-                ?.intersect(nodeIds) ?: emptySet()
+            val members = envTagService.batchEnvTagNode(projectId, setOf(envId), nodeIds)[envId] ?: emptySet()
             val enableRecords = envTagNodeEnableDao.listEnvNodeEnableByNodeIds(dslContext, projectId, envId, members)
             // 动态环境没有记录时默认为启用
             members.associateWith { enableRecords[it] ?: true }

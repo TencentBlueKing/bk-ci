@@ -8,6 +8,7 @@ import jakarta.ws.rs.GET
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
+import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 
 @Tag(name = "SERVICE_DOCKER_CONFIG", description = "服务-容器任务配置")
@@ -16,6 +17,9 @@ import jakarta.ws.rs.core.MediaType
 interface ServiceDockerConfigResource {
     @GET
     @Path("/{agentId}")
-    @Operation(summary = "实际分配/启动容器任务时读取节点配置，不用于Agent轮询")
-    fun get(@PathParam("agentId") agentId: String): Result<AgentDockerConfig>
+    @Operation(summary = "实际分配/启动容器任务时读取节点或环境配置，不用于Agent轮询")
+    fun get(
+        @PathParam("agentId") agentId: String,
+        @QueryParam("envId") envId: Long? = null
+    ): Result<AgentDockerConfig>
 }

@@ -44,9 +44,23 @@ class AgentResourceParserTest {
 
     @Test
     fun `expiry boundary future timestamps and partial metrics`() {
+        val maxSkewSeconds = AgentResourceSnapshot.MAX_FUTURE_SKEW_MILLIS / 1000
         assertEquals(50.0, parse(metric("mem", """{"available_percent":50}""", time = now / 1000 - 180)).memory)
         assertNull(parse(metric("mem", """{"available_percent":50}""", time = now / 1000 - 181)).memory)
-        assertNull(parse(metric("mem", """{"available_percent":50}""", time = now / 1000 + 1)).memory)
+        assertEquals(
+            50.0,
+            parse(metric("mem", """{"available_percent":50}""", time = now / 1000 + maxSkewSeconds)).memory
+        )
+        assertNull(
+            parse(metric("mem", """{"available_percent":50}""", time = now / 1000 + maxSkewSeconds + 1)).memory
+        )
+        assertEquals(
+            50.0,
+            AgentResourceSnapshot.fresh(50.0, now + AgentResourceSnapshot.MAX_FUTURE_SKEW_MILLIS, now)
+        )
+        assertNull(
+            AgentResourceSnapshot.fresh(50.0, now + AgentResourceSnapshot.MAX_FUTURE_SKEW_MILLIS + 1, now)
+        )
         assertNull(parse(metric("mem", """{"available_percent":101}""")).memory)
         assertNull(AgentResourceSnapshot.fresh(Double.NaN, now, now))
     }
