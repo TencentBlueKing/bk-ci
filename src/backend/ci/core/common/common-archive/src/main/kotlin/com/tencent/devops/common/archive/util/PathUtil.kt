@@ -115,14 +115,13 @@ object PathUtil {
                 // 连续斜杠产生空段，"." 表示当前目录，两者都不进入结果
                 seg.isEmpty() || seg == "." -> Unit
                 seg == ".." -> {
-                    if (parts.isNotEmpty()) {
+                    if (parts.isNotEmpty() && parts.last() != "..") {
                         // 有上级段时就地弹出，例如 a/b/../c → a/c
                         parts.removeAt(parts.lastIndex)
-                    } else if (!absolute) {
-                        // 相对路径越出起点时保留 ..，交给调用方判定非法
+                    } else {
+                        // 无论前导是否带 /，在根上继续 .. 均属于越出虚拟根，保留 .. 交给调用方判定非法
                         parts.add("..")
                     }
-                    // 绝对路径在根上再 .. 直接丢弃，避免 /../evil 变成 ../evil 后逃出虚拟根
                 }
                 else -> parts.add(seg)
             }
