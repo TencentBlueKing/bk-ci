@@ -350,7 +350,11 @@ class OpAtomServiceImpl @Autowired constructor(
             atomId = atomId,
             atomCode = atomCode
         ) ?: throw ErrorCodeException(errorCode = StoreMessageCode.STORE_ATOM_VERSION_LOG_MISSING)
-        val releaseType = ReleaseTypeEnum.getReleaseTypeObj(atomReleaseRecord.releaseType.toInt())!!
+        val releaseType = ReleaseTypeEnum.getReleaseTypeObj(atomReleaseRecord.releaseType.toInt())
+            ?: throw ErrorCodeException(
+                errorCode = CommonMessageCode.PARAMETER_IS_INVALID,
+                params = arrayOf(atomReleaseRecord.releaseType.toString())
+            )
         // 入库信息
         marketAtomDao.approveAtomFromOp(
             dslContext = dslContext,
