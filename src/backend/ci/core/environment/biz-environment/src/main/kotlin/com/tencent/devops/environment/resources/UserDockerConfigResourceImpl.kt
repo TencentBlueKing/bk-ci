@@ -16,11 +16,18 @@ class UserDockerConfigResourceImpl @Autowired constructor(
     private val service: DockerConfigService
 ) : UserDockerConfigResource {
     override fun get(
-        userId: String, projectId: String, scope: DockerConfigScope, resourceId: String
+        userId: String,
+        projectId: String,
+        scope: DockerConfigScope,
+        resourceId: String
     ): Result<AgentDockerConfig> = Result(service.get(userId, projectId, scope, HashUtil.decodeIdToLong(resourceId)))
 
     override fun save(
-        userId: String, projectId: String, scope: DockerConfigScope, resourceId: String, request: DockerConfigRequest
+        userId: String,
+        projectId: String,
+        scope: DockerConfigScope,
+        resourceId: String,
+        request: DockerConfigRequest
     ): Result<Boolean> {
         service.save(userId, projectId, scope, HashUtil.decodeIdToLong(resourceId), request)
         return Result(true)
