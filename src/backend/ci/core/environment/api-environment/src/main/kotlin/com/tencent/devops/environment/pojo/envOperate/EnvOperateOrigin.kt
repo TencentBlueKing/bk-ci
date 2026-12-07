@@ -65,7 +65,6 @@ enum class EnvOperateName {
     ;
 }
 
-
 @Schema(title = "操作环境内容")
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class EnvOperateContent(
