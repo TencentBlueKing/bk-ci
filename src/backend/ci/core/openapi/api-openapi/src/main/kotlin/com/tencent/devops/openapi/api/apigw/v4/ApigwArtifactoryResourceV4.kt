@@ -60,7 +60,11 @@ interface ApigwArtifactoryResourceV4 {
 
     @Operation(
         summary = "获取用户下载链接",
-        tags = ["v4_app_artifactory_userDownloadUrl", "v4_user_artifactory_userDownloadUrl"]
+        tags = [
+            "v4_app_artifactory_userDownloadUrl",
+            "v4_user_artifactory_userDownloadUrl",
+            "ai_user_artifactory_userDownloadUrl"
+        ]
     )
     @Path("/user_download_url")
     @GET
@@ -77,17 +81,24 @@ interface ApigwArtifactoryResourceV4 {
         @Parameter(description = "项目ID(项目英文名)", required = true)
         @PathParam("projectId")
         projectId: String,
-        @Parameter(description = "版本仓库类型", required = true)
+        @Parameter(
+            description = "版本仓库类型：PIPELINE(流水线仓库)、CUSTOM_DIR(自定义仓库)、IMAGE(镜像仓库)、REPORT(报告仓库)",
+            required = true
+        )
         @QueryParam("artifactoryType")
         artifactoryType: ArtifactoryType,
-        @Parameter(description = "路径", required = true)
+        @Parameter(description = "文件完整路径(fullPath，可通过构建产物列表接口获取)", required = true)
         @QueryParam("path")
         path: String
     ): Result<Url>
 
     @Operation(
         summary = "获取APP跳转链接",
-        tags = ["v4_app_artifactory_appDownloadUrl", "v4_user_artifactory_appDownloadUrl"]
+        tags = [
+            "v4_app_artifactory_appDownloadUrl",
+            "v4_user_artifactory_appDownloadUrl",
+            "ai_user_artifactory_appDownloadUrl"
+        ]
     )
     @Path("/app_download_url")
     @GET
@@ -101,20 +112,24 @@ interface ApigwArtifactoryResourceV4 {
         @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
         @HeaderParam(AUTH_HEADER_USER_ID)
         userId: String,
-        @Parameter(description = "项目ID", required = true)
+        @Parameter(description = "项目ID(项目英文名)", required = true)
         @PathParam("projectId")
         projectId: String,
-        @Parameter(description = "版本仓库类型", required = true)
+        @Parameter(
+            description = "版本仓库类型：PIPELINE(流水线仓库)、CUSTOM_DIR(自定义仓库)",
+            required = true
+        )
         @QueryParam("artifactoryType")
         artifactoryType: ArtifactoryType,
-        @Parameter(description = "路径", required = true)
+        @Parameter(description = "文件完整路径(fullPath，仅支持.apk/.apks/.ipa/.hap安装包)", required = true)
         @QueryParam("path")
         path: String
     ): Result<Url>
 
     @Operation(
-        summary = "根据元数据获取文件(注意: 如果需要构建产物的下载url，请单独调用下载接口，如 v4_app_artifactory_userDownloadUrl)",
-        tags = ["v4_app_artifactory_list", "v4_user_artifactory_list"]
+        summary = "根据元数据获取文件(注意: 如果需要构建产物的下载url，请单独调用下载接口，如 " +
+            "v4_app_artifactory_userDownloadUrl / ai_user_artifactory_userDownloadUrl)",
+        tags = ["v4_app_artifactory_list", "v4_user_artifactory_list", "ai_user_artifactory_list"]
     )
     @Path("/file_info")
     @GET
@@ -131,10 +146,10 @@ interface ApigwArtifactoryResourceV4 {
         @Parameter(description = "项目ID(项目英文名)", required = true)
         @PathParam("projectId")
         projectId: String,
-        @Parameter(description = "流水线ID", required = false)
+        @Parameter(description = "流水线ID(字符串p-开头)", required = false)
         @QueryParam("pipelineId")
         pipelineId: String?,
-        @Parameter(description = "构建ID", required = true)
+        @Parameter(description = "构建ID(字符串b-开头)", required = true)
         @QueryParam("buildId")
         buildId: String,
         @Parameter(description = "第几页", required = false, example = "1")
@@ -147,7 +162,11 @@ interface ApigwArtifactoryResourceV4 {
 
     @Operation(
         summary = "下载熔断归档的全量日志（开源版暂未实现）",
-        tags = ["v4_app_artifactory_log_download", "v4_user_artifactory_log_download"]
+        tags = [
+            "v4_app_artifactory_log_download",
+            "v4_user_artifactory_log_download",
+            "ai_user_artifactory_log_download"
+        ]
     )
     @GET
     @Path("/log")

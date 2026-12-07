@@ -510,7 +510,7 @@ object ProcessMessageCode {
     // 公共变量ID重复[{0}]，请检查引用的变量组
     const val ERROR_PIPELINE_COMMON_VAR_ID_DUPLICATE = "2101394"
 
-    // 构建执行相关错误码（2101400-2101499）
+    // 流水线基础相关错误码（2101400-2101499）
     // 运行环境操作系统已由{0}变更为{1}，编排中存在不适用于新系统的插件，暂不能保存，不适配插件明细：{2}
     const val ERROR_ATOM_RUN_ENV_OS_INCOMPATIBLE = "2101400"
     // 运行环境操作系统为{0}，编排中存在不适用该系统的插件，暂不能保存，不适配插件明细：{1}
@@ -529,6 +529,10 @@ object ProcessMessageCode {
     const val ERROR_IMATE_STAGE_REVIEW_NOT_CONFIGURED = "2101407"
     // 无效的创作流 Stage 审核 taskId：{0}
     const val ERROR_IMATE_STAGE_REVIEW_TASK_INVALID = "2101408"
+    // 运行环境操作系统不适配插件的明细项：{0} 需要 {1}（所选环境：{2}）
+    const val ERROR_ATOM_RUN_ENV_OS_INCOMPATIBLE_ITEM = "2101409"
+    // Job构建环境操作系统不适配插件的明细项：Job[{0}]（{1}）中的 {2} 需要 {3}
+    const val ERROR_ATOM_JOB_OS_INCOMPATIBLE_ITEM = "2101410"
 
     // 构建执行相关错误码（2101500-2101599）
     const val ERROR_PIPELINE_START_NODE_NO_PERMISSION = "2101500" // 用户[{0}]没有节点[{1}]的操作权限，无法启动流水线
@@ -539,6 +543,20 @@ object ProcessMessageCode {
     const val ERROR_ARTIFACT_TRIGGER_ROOT_PATH = "2101505" // [{0}]路径不能为仓库根目录[/]
     // 平台未配置制品到达触发的回调地址或密钥，插件[{0}]无法生效
     const val ERROR_ARTIFACT_TRIGGER_NOT_CONFIGURED = "2101506"
+    const val ERROR_RUNTIME_RESOURCE_NODE_REQUIRED = "2101508" // 运行资源为环境[{0}]，启动时必须指定运行节点
+    const val ERROR_RUNTIME_RESOURCE_NODE_UNRESOLVED = "2101509" // {0}[{1}]未找到可用的执行机器，请检查该资源是否已释放
+    // {0}[{1}]不属于{2}[{3}]，无法执行，请确认运行节点与运行资源是否匹配
+    const val ERROR_RUNTIME_RESOURCE_NODE_NOT_IN_ENV = "2101510"
+    // 绑定的运行资源已更换，无法重跑原构建
+    const val ERROR_RUNTIME_RESOURCE_ENV_CHANGED = "2101511"
+    // 运行资源环境[{0}]下没有可用的运行节点，请确认环境配置后再发布
+    const val ERROR_RUNTIME_RESOURCE_ENV_NO_NODE = "2101512"
+    // 定时触发选择的运行节点[{0}]不属于运行资源环境[{1}]，请重新选择运行节点后再发布
+    const val ERROR_TIMER_TRIGGER_NODE_NOT_IN_ENV = "2101513"
+    // 暂时无法确认运行节点是否仍在运行资源环境内，请稍后重试
+    const val ERROR_RUNTIME_RESOURCE_NODE_ENV_UNKNOWN = "2101514"
+    // 原构建运行的{0}[{1}]不在当前绑定的{2}[{3}]内，无法重跑原构建，请直接执行流水线
+    const val ERROR_RUNTIME_RESOURCE_ORIGIN_NODE_NOT_IN_ENV = "2101515"
 
     // 批量任务
     const val ERROR_PIPELINE_BATCH_TASK_NOT_EXISTS = "2101650" // 流水线批量任务{0}不存在
@@ -909,12 +927,18 @@ object ProcessMessageCode {
     // [{0}]创作环境下的创作节点为空
     const val BK_CREATIVE_STREAM_ENV_NODE_IS_EMPTY = "bkCreativeStreamEnvNodeIsEmpty"
 
-    // 运行环境操作系统不适配插件的明细项：{0} 需要 {1}（所选环境：{2}）
-    const val BK_ATOM_RUN_ENV_OS_INCOMPATIBLE_ITEM = "bkAtomRunEnvOsIncompatibleItem"
+    // 定时触发失败通知标题：定时触发失败：{0}
+    const val BK_TIMER_TRIGGER_FAILED_NOTIFY_TITLE = "bkTimerTriggerFailedNotifyTitle"
 
-    // Job构建环境操作系统不适配插件的明细项：Job[{0}]（{1}）中的 {2} 需要 {3}
-    const val BK_ATOM_JOB_OS_INCOMPATIBLE_ITEM = "bkAtomJobOsIncompatibleItem"
-
+    // 定时触发失败通知内容：流水线[{0}]的定时触发未能执行，原因：{1}
+    const val BK_TIMER_TRIGGER_FAILED_NOTIFY_BODY = "bkTimerTriggerFailedNotifyBody"
+    // 运行资源类型名，用于拼接重跑校验的报错文案
+    const val BK_RUNTIME_RESOURCE_AVATAR = "bkRuntimeResourceAvatar" // 数字分身
+    const val BK_RUNTIME_RESOURCE_DESKTOP = "bkRuntimeResourceDesktop" // 云桌面
+    const val BK_RUNTIME_RESOURCE_AVATAR_GROUP = "bkRuntimeResourceAvatarGroup" // 数字分身环境
+    const val BK_RUNTIME_RESOURCE_DESKTOP_GROUP = "bkRuntimeResourceDesktopGroup" // 云桌面环境
+    const val BK_RUNTIME_RESOURCE_NODE = "bkRuntimeResourceNode" // 运行节点
+    const val BK_RUNTIME_RESOURCE_ENV = "bkRuntimeResourceEnv" // 运行环境
     // 构建机容器发生重启，构建进程已中断
     const val BK_BUILD_CONTAINER_RESTARTED = "bkBuildContainerRestarted"
 
