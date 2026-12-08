@@ -28,9 +28,9 @@
 package com.tencent.devops.process.trigger.scm.condition
 
 import com.tencent.devops.common.api.pojo.I18Variable
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants
 import com.tencent.devops.common.webhook.service.code.filter.ListContainsFilter
 import com.tencent.devops.common.webhook.util.WebhookUtils.convert
+import com.tencent.devops.process.constant.TriggerMessageCode
 
 class LabelCondition : WebhookCondition {
     override fun match(context: WebhookConditionContext): Boolean {
@@ -43,13 +43,13 @@ class LabelCondition : WebhookCondition {
                 excluded = convert(webhookParams.excludeLabels),
                 includeFailedReason = { item ->
                     I18Variable(
-                        WebhookI18nConstants.MR_LABEL_NOT_MATCH,
+                        TriggerMessageCode.BK_REPO_TRIGGER_MR_LABEL_NOT_MATCH_V2,
                         params = listOf(item)
                     ).toJsonStr()
                 },
                 excludedFailedReason = { item ->
                     I18Variable(
-                        WebhookI18nConstants.MR_LABEL_IGNORED,
+                        TriggerMessageCode.BK_REPO_TRIGGER_MR_LABEL_IGNORED_V2,
                         params = listOf(item)
                     ).toJsonStr()
                 }

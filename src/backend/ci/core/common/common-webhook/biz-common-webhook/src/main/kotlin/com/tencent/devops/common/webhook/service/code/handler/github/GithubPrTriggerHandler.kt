@@ -97,6 +97,7 @@ import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
 import com.tencent.devops.common.webhook.service.code.handler.GitHookTriggerHandler
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
 import com.tencent.devops.common.webhook.util.WebhookUtils
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.process.utils.PIPELINE_BUILD_MSG
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.scm.utils.code.git.GitUtils
@@ -208,7 +209,7 @@ class GithubPrTriggerHandler @Autowired constructor(
                 triggerOn = getAction(event) ?: "",
                 filterName = "prActionFilter",
                 failedReason = I18Variable(
-                    code = WebhookI18nConstants.PR_ACTION_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_PR_ACTION_NOT_MATCH_V2,
                     params = listOf(getAction(event) ?: "")
                 ).toJsonStr()
             )
@@ -218,11 +219,11 @@ class GithubPrTriggerHandler @Autowired constructor(
                 includedUsers = WebhookUtils.convert(includeUsers),
                 excludedUsers = WebhookUtils.convert(excludeUsers),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_NOT_MATCH_V2,
                     params = listOf(getUsername(event))
                 ).toJsonStr(),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_IGNORED_V2,
                     params = listOf(getUsername(event))
                 ).toJsonStr()
             )
@@ -233,11 +234,11 @@ class GithubPrTriggerHandler @Autowired constructor(
                 includedBranches = WebhookUtils.convert(branchName),
                 excludedBranches = WebhookUtils.convert(excludeBranchName),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.TARGET_BRANCH_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_TARGET_BRANCH_NOT_MATCH_V2,
                     params = listOf(targetBranch)
                 ).toJsonStr(),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.TARGET_BRANCH_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_TARGET_BRANCH_IGNORED_V2,
                     params = listOf(targetBranch)
                 ).toJsonStr()
             )
@@ -249,7 +250,7 @@ class GithubPrTriggerHandler @Autowired constructor(
                     triggerOn = event.label!!.name,
                     included = WebhookUtils.convert(includeLabels),
                     failedReason = I18Variable(
-                        code = WebhookI18nConstants.MR_LABEL_NOT_MATCH,
+                        code = TriggerMessageCode.BK_REPO_TRIGGER_MR_LABEL_NOT_MATCH_V2,
                         params = listOf()
                     ).toJsonStr()
                 )
@@ -259,7 +260,7 @@ class GithubPrTriggerHandler @Autowired constructor(
                     triggerOn = event.label!!.name,
                     excluded = WebhookUtils.convert(excludeLabels),
                     failedReason = I18Variable(
-                        code = WebhookI18nConstants.MR_LABEL_IGNORED,
+                        code = TriggerMessageCode.BK_REPO_TRIGGER_MR_LABEL_IGNORED_V2,
                         params = listOf(event.label!!.name)
                     ).toJsonStr()
                 )
@@ -273,11 +274,11 @@ class GithubPrTriggerHandler @Autowired constructor(
                     includedUsers = WebhookUtils.convert(includeAssignees),
                     excludedUsers = WebhookUtils.convert(excludeAssignees),
                     includedFailedReason = I18Variable(
-                        code = WebhookI18nConstants.OWNER_NOT_MATCH,
+                        code = TriggerMessageCode.BK_REPO_TRIGGER_OWNER_NOT_MATCH_V2,
                         params = listOf(event.assignee!!.login)
                     ).toJsonStr(),
                     excludedFailedReason = I18Variable(
-                        code = WebhookI18nConstants.OWNER_IGNORED,
+                        code = TriggerMessageCode.BK_REPO_TRIGGER_OWNER_IGNORED_V2,
                         params = listOf(event.assignee!!.login)
                     ).toJsonStr(),
                     filterName = "mrAssignee"
@@ -396,6 +397,15 @@ class GithubPrTriggerHandler @Autowired constructor(
     }
 
     private fun getI18Code(event: GithubPullRequestEvent) = when (event.action) {
+        "opened" -> TriggerMessageCode.BK_GITHUB_PR_OPENED_EVENT_DESC
+        "edited" -> TriggerMessageCode.BK_GITHUB_PR_EDITED_EVENT_DESC
+        "closed" -> if (event.isMerged()) {
+            TriggerMessageCode.BK_GITHUB_PR_MERGED_EVENT_DESC
+        } else {
+            TriggerMessageCode.BK_GITHUB_PR_CLOSED_EVENT_DESC
+        }
+        "reopened" -> TriggerMessageCode.BK_GITHUB_PR_REOPENED_EVENT_DESC
+        "synchronize" -> TriggerMessageCode.BK_GITHUB_PR_PUSH_UPDATED_EVENT_DESC
         "assigned" -> WebhookI18nConstants.GITHUB_PR_ASSIGNED_EVENT_DESC
         "unassigned" -> WebhookI18nConstants.GITHUB_PR_UNASSIGNED_EVENT_DESC
         "labeled" -> WebhookI18nConstants.GITHUB_PR_LABELED_EVENT_DESC
