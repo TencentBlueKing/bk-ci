@@ -14,10 +14,6 @@ class CreateEnvService {
         return emptyList()
     }
 
-    fun getWorkspaceZoneName(projectId: String, workspaceId: String): String? {
-        return null
-    }
-
     fun getWorkspaceDisplayName(userId: String, projectId: String, workspaceId: String?): String? {
         return null
     }

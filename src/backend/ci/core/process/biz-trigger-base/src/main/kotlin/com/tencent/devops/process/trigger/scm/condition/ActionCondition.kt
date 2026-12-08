@@ -1,9 +1,9 @@
 package com.tencent.devops.process.trigger.scm.condition
 
 import com.tencent.devops.common.api.pojo.I18Variable
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants
 import com.tencent.devops.common.webhook.service.code.filter.ContainsFilter
 import com.tencent.devops.common.webhook.util.WebhookUtils.convert
+import com.tencent.devops.process.constant.TriggerMessageCode
 
 /**
  * 动作过滤条件
@@ -16,12 +16,12 @@ class ActionCondition(private val filterType: ActionFilterType) : WebhookConditi
     override fun match(context: WebhookConditionContext): Boolean {
         with(context.webhookParams) {
             val messageCode = when (filterType) {
-                ActionFilterType.PUSH -> WebhookI18nConstants.PUSH_ACTION_NOT_MATCH
-                ActionFilterType.PULL_REQUEST -> WebhookI18nConstants.MR_ACTION_NOT_MATCH
-                ActionFilterType.ISSUE -> WebhookI18nConstants.ISSUES_ACTION_NOT_MATCH
-                ActionFilterType.Note -> WebhookI18nConstants.NOTE_ACTION_NOT_MATCH
-                ActionFilterType.REVIEW -> WebhookI18nConstants.REVIEW_ACTION_NOT_MATCH
-                ActionFilterType.TAG -> WebhookI18nConstants.TAG_ACTION_NOT_MATCH
+                ActionFilterType.PUSH -> TriggerMessageCode.BK_REPO_TRIGGER_PUSH_ACTION_NOT_MATCH_V2
+                ActionFilterType.PULL_REQUEST -> TriggerMessageCode.BK_REPO_TRIGGER_MR_ACTION_NOT_MATCH_V2
+                ActionFilterType.ISSUE -> TriggerMessageCode.BK_REPO_TRIGGER_ISSUE_ACTION_NOT_MATCH_V2
+                ActionFilterType.Note -> TriggerMessageCode.BK_REPO_TRIGGER_NOTE_ACTION_NOT_MATCH_V2
+                ActionFilterType.REVIEW -> TriggerMessageCode.BK_REPO_TRIGGER_REVIEW_ACTION_NOT_MATCH_V2
+                ActionFilterType.TAG -> TriggerMessageCode.BK_REPO_TRIGGER_TAG_ACTION_NOT_MATCH_V2
             }
             val includedAction = when (filterType) {
                 ActionFilterType.PUSH -> convert(includePushAction)

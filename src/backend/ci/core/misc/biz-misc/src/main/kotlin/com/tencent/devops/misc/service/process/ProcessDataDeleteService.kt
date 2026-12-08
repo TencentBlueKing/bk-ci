@@ -301,6 +301,7 @@ class ProcessDataDeleteService @Autowired constructor(
             processDataDeleteDao::deleteTemplate,
             processDataDeleteDao::deletePipelineViewTop,
             processDataDeleteDao::deletePipelineYamlSync,
+            processDataDeleteDao::deletePipelineYamlVersionFailure,
             processDataDeleteDao::deletePipelineYamlBranchFile,
             processDataDeleteDao::deletePipelineYamlView,
             processDataDeleteDao::deletePipelineTriggerEvent,

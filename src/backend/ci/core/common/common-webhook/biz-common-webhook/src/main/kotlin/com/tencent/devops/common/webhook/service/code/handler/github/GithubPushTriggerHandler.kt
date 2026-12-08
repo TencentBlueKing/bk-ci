@@ -64,6 +64,7 @@ import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
 import com.tencent.devops.common.webhook.service.code.handler.GitHookTriggerHandler
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
 import com.tencent.devops.common.webhook.util.WebhookUtils
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.scm.utils.code.git.GitUtils
 import org.slf4j.LoggerFactory
@@ -131,6 +132,10 @@ class GithubPushTriggerHandler : GitHookTriggerHandler<GithubPushEvent> {
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GithubPushEvent): String? {
+        return getRevision(event)
+    }
+
     override fun getExternalId(event: GithubPushEvent): String {
         return event.repository.id.toString()
     }
@@ -158,11 +163,11 @@ class GithubPushTriggerHandler : GitHookTriggerHandler<GithubPushEvent> {
                 includedUsers = WebhookUtils.convert(includeUsers),
                 excludedUsers = WebhookUtils.convert(excludeUsers),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_NOT_MATCH_V2,
                     params = listOf(userId)
                 ).toJsonStr(),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_IGNORED_V2,
                     params = listOf(userId)
                 ).toJsonStr()
             )
@@ -173,11 +178,11 @@ class GithubPushTriggerHandler : GitHookTriggerHandler<GithubPushEvent> {
                 includedBranches = WebhookUtils.convert(branchName),
                 excludedBranches = WebhookUtils.convert(excludeBranchName),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.TARGET_BRANCH_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_BRANCH_NOT_MATCH_V2,
                     params = listOf(triggerOnBranchName)
                 ).toJsonStr(),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.TARGET_BRANCH_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_BRANCH_IGNORED_V2,
                     params = listOf(triggerOnBranchName)
                 ).toJsonStr()
             )

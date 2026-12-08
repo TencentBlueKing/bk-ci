@@ -45,13 +45,19 @@ class RegexContainFilter(
 
     companion object {
         private val logger = LoggerFactory.getLogger(RegexContainFilter::class.java)
+        private const val MAX_ACTUAL_LENGTH = 200
     }
 
     override fun doFilter(response: WebhookFilterResponse): Boolean {
         logger.info("$pipelineId|triggerOn:$triggerOn|included:$included|$filterName filter")
         val filterResult = filterAction()
         if (!filterResult && failedReason.isNotBlank()) {
-            response.failedReason = failedReason
+            val actual = if (triggerOn.length > MAX_ACTUAL_LENGTH) {
+                "${triggerOn.take(MAX_ACTUAL_LENGTH)}..."
+            } else {
+                triggerOn
+            }
+            response.failed(failedReason, actual, WebhookFilterResponse.joinParam(included))
         }
         return filterResult
     }

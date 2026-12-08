@@ -391,7 +391,11 @@ class ThirdPartyAgentBuildDao {
             }
     }
 
-    // 这个方法在有executeCount前就是按build维度的，需要聚合下
+    /**
+     * 这个方法在有executeCount前就是按build维度的，需要聚合下
+     * @param forceStatusIndex 强制走 IDX_AGENTID_STATUS_UPDATE。查排队中/运行中时使用：活跃行很少，
+     * 空闲的构建机一次定位即返回空，避免优化器为省排序改选 idx_agent_id 倒序扫完全部历史
+     */
     fun listAgentBuilds(
         dslContext: DSLContext,
         agentId: String,
@@ -399,7 +403,8 @@ class ThirdPartyAgentBuildDao {
         pipelineId: String?,
         jobId: String?,
         offset: Int,
-        limit: Int
+        limit: Int,
+        forceStatusIndex: Boolean = false
     ): List<TDispatchThirdpartyAgentBuildRecord> {
         val t = TDispatchThirdpartyAgentBuild.T_DISPATCH_THIRDPARTY_AGENT_BUILD.`as`("t")
         val statusValue = status?.let { PipelineTaskStatus.parse(it).status }
@@ -421,7 +426,7 @@ class ThirdPartyAgentBuildDao {
         // PIPELINE_ID / JOB_ID 在同一 (buildId, vmSeqId) 内不变，NOT EXISTS 里只需补上 STATUS 即可保持原口径。
         // 排序用 ID 而不是 CREATED_TIME：CREATED_TIME 只在插入时写入，与自增 ID 同序；按 ID 排序可直接沿
         // idx_agent_id(AGENT_ID, 隐含主键 ID) 倒序扫描，凑够 offset + limit 行就停止，且同一秒内的记录分页稳定。
-        return dslContext.selectFrom(t)
+        return dslContext.selectFrom(if (forceStatusIndex) t.forceIndex("IDX_AGENTID_STATUS_UPDATE") else t)
             .where(conditions)
             .and(notExistsNewerRecord(dslContext, t, statusValue))
             .orderBy(t.ID.desc())

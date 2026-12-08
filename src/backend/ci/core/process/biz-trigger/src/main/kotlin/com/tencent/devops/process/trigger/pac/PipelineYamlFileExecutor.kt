@@ -1,10 +1,12 @@
 package com.tencent.devops.process.trigger.pac
 
-import com.tencent.devops.process.constant.ProcessMessageCode
+import com.tencent.devops.process.constant.PacMessageCode
+import com.tencent.devops.process.pojo.pipeline.PipelineYamlVersion
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileActionType
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerDetailMessageCode
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerReason
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerReasonDetail
+import com.tencent.devops.process.service.pipeline.PipelineYamlVersionResolver
 import com.tencent.devops.process.trigger.event.PipelineYamlFileEvent
 import com.tencent.devops.process.trigger.scm.ScmWebhookTriggerBuildService
 import com.tencent.devops.process.trigger.scm.listener.WebhookTriggerContext
@@ -19,7 +21,8 @@ class PipelineYamlFileExecutor @Autowired constructor(
     private val pipelineYamlSyncService: PipelineYamlSyncService,
     private val scmWebhookTriggerBuildService: ScmWebhookTriggerBuildService,
     private val pipelineYamlFileManager: PipelineYamlFileManager,
-    private val webhookTriggerManager: WebhookTriggerManager
+    private val webhookTriggerManager: WebhookTriggerManager,
+    private val pipelineYamlVersionResolver: PipelineYamlVersionResolver
 ) {
 
     fun execute(event: PipelineYamlFileEvent) {
@@ -78,7 +81,18 @@ class PipelineYamlFileExecutor @Autowired constructor(
 
             YamlFileActionType.TRIGGER -> {
                 pipelineYamlFileManager.triggerYamlFile(this)
-                scmWebhookTriggerBuildService.yamlTrigger(this)
+                val pipelineYamlVersion = getYamlVersion()
+                if (pipelineYamlVersion != null) {
+                    scmWebhookTriggerBuildService.yamlTrigger(event = this, pipelineYamlVersion = pipelineYamlVersion)
+                } else if (pipelineYamlFileManager.fixYamlFile(this)) {
+                    scmWebhookTriggerBuildService.yamlTrigger(this)
+                }
+            }
+
+            YamlFileActionType.CHECK -> {
+                if (getYamlVersion() == null) {
+                    pipelineYamlFileManager.fixYamlFile(this)
+                }
             }
 
             YamlFileActionType.CLOSE -> {
@@ -89,6 +103,23 @@ class PipelineYamlFileExecutor @Autowired constructor(
         }
     }
 
+    /**
+     * yaml文件无变更时,当前yaml内容对应的版本
+     */
+    private fun PipelineYamlFileEvent.getYamlVersion(): PipelineYamlVersion? {
+        if (blobId.isNullOrBlank()) {
+            return null
+        }
+        return pipelineYamlVersionResolver.getPipelineYamlVersion(
+            projectId = projectId,
+            repoHashId = repoHashId,
+            filePath = filePath,
+            ref = ref,
+            blobId = blobId!!,
+            defaultBranch = defaultBranch
+        )
+    }
+
     private fun PipelineYamlFileEvent.sync() {
         try {
             if (!pipelineYamlFileManager.createOrUpdateYamlFile(this)) {
@@ -96,7 +127,7 @@ class PipelineYamlFileExecutor @Autowired constructor(
                 syncFailed(
                     reason = PipelineTriggerReason.TRIGGER_FAILED.name,
                     reasonDetail = PipelineTriggerDetailMessageCode(
-                        messageCode = ProcessMessageCode.BK_YAML_PIPELINE_CREATE_FAILED
+                        messageCode = PacMessageCode.BK_YAML_PIPELINE_CREATE_FAILED
                     )
                 )
                 return
