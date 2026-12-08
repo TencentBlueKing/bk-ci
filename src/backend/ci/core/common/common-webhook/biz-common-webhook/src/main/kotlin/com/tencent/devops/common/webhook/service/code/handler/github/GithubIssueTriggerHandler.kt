@@ -60,6 +60,7 @@ import com.tencent.devops.common.webhook.pojo.code.github.GithubIssuesEvent
 import com.tencent.devops.common.webhook.service.code.filter.ContainsFilter
 import com.tencent.devops.common.webhook.service.code.filter.EventTypeFilter
 import com.tencent.devops.common.webhook.service.code.filter.GitUrlFilter
+import com.tencent.devops.common.webhook.service.code.filter.ListContainsFilter
 import com.tencent.devops.common.webhook.service.code.filter.NotContainsFilter
 import com.tencent.devops.common.webhook.service.code.filter.UserFilter
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
@@ -195,21 +196,36 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
                 filters.add(labelFilter)
                 filters.add(excludeLabelFilter)
             }
-            if (event.assignee != null) {
-                val assigneeFilter = UserFilter(
+            val includedAssignees = WebhookUtils.convert(includeAssignees)
+            val excludedAssignees = WebhookUtils.convert(excludeAssignees)
+            if (includedAssignees.isNotEmpty() || excludedAssignees.isNotEmpty()) {
+                // assigned/unassigned 按本次变更的那个受理人过滤，其他动作按 issue 当前受理人列表过滤
+                val triggerOnAssignees = when (event.action) {
+                    GithubIssuesAction.ASSIGNED.value,
+                    GithubIssuesAction.UNASSIGNED.value -> listOfNotNull(event.assignee?.login)
+                    else -> event.issue.assignees.orEmpty().map { it.login }
+                }
+                val assigneeDisplay = triggerOnAssignees.distinct().joinToString(",")
+                    .ifEmpty { NO_ASSIGNEE_DISPLAY }
+                val assigneeFilter = ListContainsFilter(
                     pipelineId = pipelineId,
-                    triggerOnUser = event.assignee!!.login,
-                    includedUsers = WebhookUtils.convert(includeAssignees),
-                    excludedUsers = WebhookUtils.convert(excludeAssignees),
-                    includedFailedReason = I18Variable(
-                        code = TriggerMessageCode.BK_REPO_TRIGGER_OWNER_NOT_MATCH_V2,
-                        params = listOf(event.assignee!!.login)
-                    ).toJsonStr(),
-                    excludedFailedReason = I18Variable(
-                        code = TriggerMessageCode.BK_REPO_TRIGGER_OWNER_IGNORED_V2,
-                        params = listOf(event.assignee!!.login)
-                    ).toJsonStr(),
-                    filterName = "issueAssignee"
+                    filterName = "issueAssignee",
+                    triggerOn = triggerOnAssignees.toSet(),
+                    included = includedAssignees,
+                    excluded = excludedAssignees,
+                    includeFailedReason = { _ ->
+                        I18Variable(
+                            code = TriggerMessageCode.BK_REPO_TRIGGER_OWNER_NOT_MATCH_V2,
+                            params = listOf(assigneeDisplay)
+                        ).toJsonStr()
+                    },
+                    excludedFailedReason = { excludedAssignee ->
+                        I18Variable(
+                            code = TriggerMessageCode.BK_REPO_TRIGGER_OWNER_IGNORED_V2,
+                            params = listOf(excludedAssignee)
+                        ).toJsonStr()
+                    },
+                    exactMatch = true
                 )
                 filters.add(assigneeFilter)
             }
@@ -276,5 +292,10 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
 
     private fun buildIssuesUrl(event: GithubIssuesEvent) = with(event) {
         issue.htmlUrl ?: "${repository.getRepoUrl()}/issues/${issue.number}"
+    }
+
+    companion object {
+        // 没有可用受理人时的展示占位，避免失败原因渲染成「当前处理人[]不匹配」
+        private const val NO_ASSIGNEE_DISPLAY = "-"
     }
 }
