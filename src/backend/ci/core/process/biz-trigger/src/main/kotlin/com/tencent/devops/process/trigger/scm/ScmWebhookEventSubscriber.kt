@@ -29,14 +29,20 @@ package com.tencent.devops.process.trigger.scm
 
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
+import com.tencent.devops.scm.api.pojo.webhook.WebhookDelta
 import java.time.LocalDateTime
 
 interface ScmWebhookEventSubscriber {
+    /**
+     * @param webhook 本地解析的webhook, 需要增量数据时与delta合并
+     * @param delta 代码库授权获取的增量数据
+     */
     fun onEvent(
         eventId: Long,
         eventTime: LocalDateTime?,
         repository: Repository,
         webhook: Webhook,
+        delta: WebhookDelta?,
         replayPipelineId: String? = null
     )
 }

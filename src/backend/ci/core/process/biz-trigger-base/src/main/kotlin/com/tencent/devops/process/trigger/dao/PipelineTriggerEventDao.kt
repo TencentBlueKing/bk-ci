@@ -51,6 +51,7 @@ import com.tencent.devops.process.pojo.trigger.PipelineTriggerStatus
 import com.tencent.devops.process.pojo.trigger.RepoTriggerEventDetail
 import com.tencent.devops.process.pojo.trigger.ScmWebhookEventBody
 import com.tencent.devops.process.pojo.trigger.TriggerEventBody
+import com.tencent.devops.process.pojo.trigger.TriggerEventDelta
 import com.tencent.devops.process.trigger.EventSubjectUtils
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
 import org.jooq.Condition
@@ -75,6 +76,7 @@ class PipelineTriggerEventDao {
         triggerEvent: PipelineTriggerEvent
     ) {
         with(T_PIPELINE_TRIGGER_EVENT) {
+            val eventBody = triggerEvent.eventBody?.let { encodeEventBody(it) }
             val insert = dslContext.insertInto(
                 this,
                 REQUEST_ID,
@@ -89,7 +91,9 @@ class PipelineTriggerEventDao {
                 REQUEST_PARAMS,
                 CREATE_TIME,
                 EVENT_BODY,
-                EVENT_SUBJECT
+                EVENT_SUBJECT,
+                REQUEST_BODY,
+                EVENT_DELTA
             ).values(
                 triggerEvent.requestId,
                 triggerEvent.projectId,
@@ -102,14 +106,13 @@ class PipelineTriggerEventDao {
                 triggerEvent.replayRequestId,
                 triggerEvent.requestParams?.let { JsonUtil.toJson(it, false) },
                 triggerEvent.createTime,
-                triggerEvent.eventBody?.let { JsonUtil.toJson(it, false) },
-                EventSubjectUtils.ofValue(triggerEvent.eventSubject)
+                eventBody,
+                EventSubjectUtils.ofValue(triggerEvent.eventSubject),
+                triggerEvent.requestBody?.let { TriggerEventBodyCodec.encode(it) },
+                triggerEvent.eventDelta?.let { encodeEventDelta(it) }
             )
-            if (triggerEvent.eventBody != null) {
-                insert.onDuplicateKeyUpdate().set(
-                    EVENT_BODY,
-                    triggerEvent.eventBody?.let { JsonUtil.toJson(it, false) }
-                )
+            if (eventBody != null) {
+                insert.onDuplicateKeyUpdate().set(EVENT_BODY, eventBody)
             } else {
                 insert.onDuplicateKeyIgnore()
             }
@@ -117,18 +120,57 @@ class PipelineTriggerEventDao {
         }
     }
 
+    /**
+     * 更新事件体, 原始请求体和事件增量数据为空时不更新
+     */
     fun updateEventBody(
         dslContext: DSLContext,
         projectId: String,
         eventId: Long,
-        eventBody: TriggerEventBody
+        eventBody: TriggerEventBody,
+        requestBody: String? = null,
+        eventDelta: TriggerEventDelta? = null
     ) {
         with(T_PIPELINE_TRIGGER_EVENT) {
+            val updateFields = mutableMapOf<Field<*>, Any>(EVENT_BODY to encodeEventBody(eventBody))
+            requestBody?.let { updateFields[REQUEST_BODY] = TriggerEventBodyCodec.encode(it) }
+            eventDelta?.let { updateFields[EVENT_DELTA] = encodeEventDelta(it) }
             dslContext.update(this)
-                .set(EVENT_BODY, JsonUtil.toJson(eventBody, false))
+                .set(updateFields)
                 .where(PROJECT_ID.eq(projectId))
                 .and(EVENT_ID.eq(eventId))
                 .execute()
+        }
+    }
+
+    fun updateEventDelta(
+        dslContext: DSLContext,
+        projectId: String,
+        eventId: Long,
+        eventDelta: TriggerEventDelta
+    ) {
+        with(T_PIPELINE_TRIGGER_EVENT) {
+            dslContext.update(this)
+                .set(EVENT_DELTA, encodeEventDelta(eventDelta))
+                .where(PROJECT_ID.eq(projectId))
+                .and(EVENT_ID.eq(eventId))
+                .execute()
+        }
+    }
+
+    fun getRequestBody(
+        dslContext: DSLContext,
+        projectId: String,
+        eventId: Long
+    ): String? {
+        return with(T_PIPELINE_TRIGGER_EVENT) {
+            dslContext.select(REQUEST_BODY)
+                .from(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(EVENT_ID.eq(eventId))
+                .fetchAny()
+                ?.value1()
+                ?.let { TriggerEventBodyCodec.decode(it) }
         }
     }
 
@@ -791,6 +833,22 @@ class PipelineTriggerEventDao {
         return record?.let { convertEvent(it) }
     }
 
+    fun getTriggerEventWithoutRequestBody(
+        dslContext: DSLContext,
+        projectId: String,
+        eventId: Long
+    ): PipelineTriggerEvent? {
+        val record = with(T_PIPELINE_TRIGGER_EVENT) {
+            dslContext.select(eventFieldsWithout(REQUEST_BODY))
+                .from(this)
+                .where(EVENT_ID.eq(eventId))
+                .and(PROJECT_ID.eq(projectId))
+                .fetchAny()
+                ?.into(this)
+        }
+        return record?.let { convertEvent(it) }
+    }
+
     fun getEventByRequestId(
         dslContext: DSLContext,
         projectId: String,
@@ -798,13 +856,20 @@ class PipelineTriggerEventDao {
         eventSource: String
     ): PipelineTriggerEvent? {
         val record = with(T_PIPELINE_TRIGGER_EVENT) {
-            dslContext.selectFrom(this)
+            dslContext.select(eventFieldsWithout(REQUEST_BODY, EVENT_DELTA))
+                .from(this)
                 .where(PROJECT_ID.eq(projectId))
                 .and(REQUEST_ID.eq(requestId))
                 .and(EVENT_SOURCE.eq(eventSource))
                 .fetchAny()
+                ?.into(this)
         }
         return record?.let { convertEvent(it) }
+    }
+
+    private fun eventFieldsWithout(vararg excludeFields: Field<*>): List<Field<*>> {
+        val excludeNames = excludeFields.map { it.name }.toSet()
+        return T_PIPELINE_TRIGGER_EVENT.fields().filter { it.name !in excludeNames }
     }
 
     fun getTriggerDetail(
@@ -991,19 +1056,34 @@ class PipelineTriggerEventDao {
                         object : TypeReference<Map<String, String>>() {})
                 },
                 createTime = createTime,
-                eventBody = try {
-                    eventBody?.let {
-                        JsonUtil.to(it, TriggerEventBody::class.java)
-                    }
-                } catch (ignored: Exception) {
-                    logger.warn("convert event body failed, eventBody: $eventBody", ignored)
-                    eventBody?.let {
-                        ScmWebhookEventBody(
-                            webhook = JsonUtil.to(it, Webhook::class.java)
-                        )
-                    }
-                },
-                eventSubject = eventSubject
+                eventBody = eventBody?.let { convertEventBody(it) },
+                eventSubject = eventSubject,
+                requestBody = requestBody?.let { TriggerEventBodyCodec.decode(it) },
+                eventDelta = eventDelta?.let { convertEventDelta(it) }
+            )
+        }
+    }
+
+    private fun encodeEventBody(eventBody: TriggerEventBody): String {
+        return TriggerEventBodyCodec.encode(JsonUtil.toJson(eventBody, false))
+    }
+
+    private fun encodeEventDelta(eventDelta: TriggerEventDelta): String {
+        return TriggerEventBodyCodec.encode(JsonUtil.toJson(eventDelta, false))
+    }
+
+    private fun convertEventDelta(content: String): TriggerEventDelta {
+        return JsonUtil.to(TriggerEventBodyCodec.decode(content), TriggerEventDelta::class.java)
+    }
+
+    private fun convertEventBody(content: String): TriggerEventBody {
+        val eventBody = TriggerEventBodyCodec.decode(content)
+        return try {
+            JsonUtil.to(eventBody, TriggerEventBody::class.java)
+        } catch (ignored: Exception) {
+            logger.warn("convert event body failed, eventBody: $eventBody", ignored)
+            ScmWebhookEventBody(
+                webhook = JsonUtil.to(eventBody, Webhook::class.java)
             )
         }
     }

@@ -34,6 +34,7 @@ import com.tencent.devops.process.trigger.event.ScmWebhookTriggerEvent
 import com.tencent.devops.process.trigger.pac.PipelineYamlService
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
+import com.tencent.devops.scm.api.pojo.webhook.WebhookDelta
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
@@ -43,7 +44,7 @@ import java.time.LocalDateTime
  * 流水线webhook事件监听者
  */
 @Service
-class PipelineScmWebhookEventSubscriber @Autowired constructor(
+class PipelineWebhookEventSubscriber @Autowired constructor(
     private val pipelineWebhookService: PipelineWebhookService,
     private val pipelineYamlService: PipelineYamlService,
     private val webhookGrayService: WebhookGrayService,
@@ -55,6 +56,7 @@ class PipelineScmWebhookEventSubscriber @Autowired constructor(
         eventTime: LocalDateTime?,
         repository: Repository,
         webhook: Webhook,
+        delta: WebhookDelta?,
         replayPipelineId: String?
     ) {
         // 不是灰度仓库,不执行新逻辑
@@ -117,6 +119,6 @@ class PipelineScmWebhookEventSubscriber @Autowired constructor(
     }
 
     companion object {
-        private val logger = LoggerFactory.getLogger(PipelineScmWebhookEventSubscriber::class.java)
+        private val logger = LoggerFactory.getLogger(PipelineWebhookEventSubscriber::class.java)
     }
 }

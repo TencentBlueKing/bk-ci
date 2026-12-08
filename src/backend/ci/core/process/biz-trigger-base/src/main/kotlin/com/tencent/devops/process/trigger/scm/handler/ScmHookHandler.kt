@@ -28,7 +28,6 @@
 package com.tencent.devops.process.trigger.scm.handler
 
 import com.tencent.devops.common.api.pojo.I18Variable
-import com.tencent.devops.common.webhook.pojo.code.BK_REPO_SOURCE_WEBHOOK
 import com.tencent.devops.common.webhook.pojo.code.WebHookParams
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
@@ -55,15 +54,18 @@ interface ScmHookHandler {
 
     /**
      * 评估webhook事件是否触发
+     * @param eventId 触发事件ID, 第三方过滤器读取事件的原始请求体
      */
     fun evaluate(
         projectId: String,
         pipelineId: String,
         webHookParams: WebHookParams,
-        webhook: Webhook
+        webhook: Webhook,
+        eventId: Long? = null
     ): WebhookMatchResult
 
-    fun outputs(webhook: Webhook): Map<String, Any> {
-        return webhook.outputs().filter { it.key != BK_REPO_SOURCE_WEBHOOK }
-    }
+    /**
+     * 事件输出变量, 不包含提供者扩展的变量[Webhook.extras]
+     */
+    fun outputs(webhook: Webhook): Map<String, Any>
 }

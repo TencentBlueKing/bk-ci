@@ -35,6 +35,7 @@ import com.tencent.devops.process.pojo.pipeline.enums.YamlFileActionType.RENAME
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileActionType.UPDATE
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileType
 import com.tencent.devops.process.trigger.event.PipelineYamlFileEvent
+import com.tencent.devops.process.trigger.scm.ScmWebhookDeltaService
 import com.tencent.devops.process.trigger.scm.ScmWebhookEventSubscriber
 import com.tencent.devops.process.trigger.scm.listener.WebhookTriggerContext
 import com.tencent.devops.process.trigger.scm.listener.WebhookTriggerManager
@@ -44,6 +45,7 @@ import com.tencent.devops.process.trigger.pac.converter.WebhookYamlDiffConverter
 import com.tencent.devops.process.trigger.pac.resource.PipelineYamlViewResourceClient
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
+import com.tencent.devops.scm.api.pojo.webhook.WebhookDelta
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.LocalDateTime
@@ -52,7 +54,7 @@ import java.time.LocalDateTime
  * PAC流水线webhook事件监听者
  */
 @Service
-class PacScmWebhookEventSubscriber(
+class PacWebhookEventSubscriber(
     private val pipelineYamlViewResourceClient: PipelineYamlViewResourceClient,
     private val pipelineYamlService: PipelineYamlService,
     private val webhookTriggerManager: WebhookTriggerManager,
@@ -61,7 +63,7 @@ class PacScmWebhookEventSubscriber(
 ) : ScmWebhookEventSubscriber {
 
     companion object {
-        private val logger = LoggerFactory.getLogger(PacScmWebhookEventSubscriber::class.java)
+        private val logger = LoggerFactory.getLogger(PacWebhookEventSubscriber::class.java)
     }
 
     override fun onEvent(
@@ -69,6 +71,7 @@ class PacScmWebhookEventSubscriber(
         eventTime: LocalDateTime?,
         repository: Repository,
         webhook: Webhook,
+        delta: WebhookDelta?,
         replayPipelineId: String?
     ) {
         if (repository.enablePac != true) return
@@ -79,10 +82,11 @@ class PacScmWebhookEventSubscriber(
             eventId = eventId
         )
         try {
+            // yaml变更依赖增量数据中的变更文件和默认分支
             val yamlDiffs = webhookYamlDiffConverterManager.convert(
                 eventId = eventId,
                 repository = repository,
-                webhook = webhook
+                webhook = ScmWebhookDeltaService.merge(webhook, delta)
             )
             val finalYamlDiffs = filterReplayYamlFile(
                 projectId = projectId,

@@ -56,6 +56,7 @@ import com.tencent.devops.process.engine.service.PipelineRepositoryService
 import com.tencent.devops.process.pojo.PipelineNotifyTemplateEnum
 import com.tencent.devops.process.pojo.webhook.PipelineWebhook
 import com.tencent.devops.process.pojo.webhook.WebhookTriggerPipeline
+import com.tencent.devops.process.pojo.webhook.WebhookTriggerRepo
 import com.tencent.devops.process.service.scm.ScmProxyService
 import com.tencent.devops.process.trigger.pac.PipelineYamlService
 import com.tencent.devops.repository.api.ServiceRepositoryResource
@@ -396,6 +397,34 @@ class PipelineWebhookService @Autowired constructor(
         pipelineSet.addAll(exactResults)
         pipelineSet.addAll(fuzzyResults)
         return pipelineSet.toList()
+    }
+
+    /**
+     * 获取有触发器关联的代码库, 仓库名匹配规则与getTriggerPipelines一致
+     */
+    fun getTriggerRepos(
+        name: String,
+        repositoryType: ScmType,
+        eventType: String,
+        compatibilityRepoNames: Set<String>
+    ): List<WebhookTriggerRepo> {
+        val projectNames = compatibilityRepoNames.map { getProjectName(it) }.toMutableSet()
+        projectNames.add(getProjectName(name))
+        val needExactMatch = repositoryType in setOf(
+            ScmType.CODE_GIT,
+            ScmType.CODE_TGIT,
+            ScmType.CODE_GITLAB,
+            ScmType.GITHUB
+        )
+        if (needExactMatch) {
+            projectNames.add(name)
+        }
+        return pipelineWebhookDao.listTriggerRepo(
+            dslContext = dslContext,
+            projectNames = projectNames,
+            repositoryType = repositoryType.name,
+            eventType = eventType
+        )
     }
 
     fun listTriggerPipeline(

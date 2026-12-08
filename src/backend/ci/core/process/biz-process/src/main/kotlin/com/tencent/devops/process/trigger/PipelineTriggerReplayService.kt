@@ -193,7 +193,8 @@ class PipelineTriggerReplayService(
                 requestParams = requestParams,
                 createTime = LocalDateTime.now(),
                 eventBody = triggerEvent.eventBody,
-                eventSubject = eventSubject
+                eventSubject = eventSubject,
+                requestBody = requestBody
             )
         }
         pipelineTriggerEventDao.save(
