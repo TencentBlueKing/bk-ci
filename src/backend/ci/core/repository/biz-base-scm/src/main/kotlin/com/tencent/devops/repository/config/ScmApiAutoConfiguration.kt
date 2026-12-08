@@ -36,9 +36,21 @@ import org.springframework.context.annotation.Configuration
 @Configuration
 class ScmApiAutoConfiguration {
 
+    init {
+        // SVNKit 默认的 trilead 客户端无法解析 OPENSSH PRIVATE KEY 格式私钥, 使用 apache sshd 实现
+        if (System.getProperty(SVNKIT_SSH_CLIENT).isNullOrBlank()) {
+            System.setProperty(SVNKIT_SSH_CLIENT, APACHE_SSH_CLIENT)
+        }
+    }
+
     @Bean
     @ConditionalOnMissingBean
     fun scmApiManager(scmProviderManager: ScmProviderManager): ScmApiManager {
         return ScmApiManager(scmProviderManager)
+    }
+
+    companion object {
+        private const val SVNKIT_SSH_CLIENT = "svnkit.ssh.client"
+        private const val APACHE_SSH_CLIENT = "apache"
     }
 }

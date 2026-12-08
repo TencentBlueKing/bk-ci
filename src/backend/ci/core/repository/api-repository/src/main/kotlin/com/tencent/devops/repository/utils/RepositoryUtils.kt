@@ -38,8 +38,10 @@ import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.repository.pojo.ScmGitRepository
 import com.tencent.devops.repository.pojo.ScmSvnRepository
 import com.tencent.devops.repository.pojo.enums.RepoAuthType
+import com.tencent.devops.repository.pojo.enums.RepoCredentialType
 import com.tencent.devops.scm.utils.code.git.GitUtils
 import com.tencent.devops.scm.utils.code.svn.SvnUtils
+import java.net.URI
 
 @Suppress("ALL")
 object RepositoryUtils {
@@ -170,6 +172,46 @@ object RepositoryUtils {
                 )
             }
             else -> throw IllegalArgumentException("Unknown repository type")
+        }
+    }
+
+    /**
+     * 归一化通用 SVN 代码库的授权类型与地址
+     *
+     * 前端切换授权方式时可能只提交 credentialType, 后端需保证 svnType 与 url 协议一致
+     */
+    fun normalizeScmSvnRepository(repository: Repository): Repository {
+        if (repository !is ScmSvnRepository) {
+            return repository
+        }
+        val svnType = when (repository.credentialType) {
+            RepoCredentialType.USERNAME_PASSWORD.name,
+            RepoCredentialType.TOKEN_USERNAME_PASSWORD.name -> ScmSvnRepository.SVN_TYPE_HTTP
+
+            RepoCredentialType.SSH_PRIVATEKEY.name,
+            RepoCredentialType.TOKEN_SSH_PRIVATEKEY.name -> ScmSvnRepository.SVN_TYPE_SSH
+
+            else -> return repository
+        }
+        val scheme = if (svnType == ScmSvnRepository.SVN_TYPE_HTTP) "https" else "svn+ssh"
+        return repository.copy(svnType = svnType, url = normalizeSvnUrl(repository.url, scheme) ?: repository.url)
+    }
+
+    private fun normalizeSvnUrl(url: String, scheme: String): String? {
+        return try {
+            val uri = URI(url)
+            if (uri.host.isNullOrBlank() || uri.path.isNullOrBlank()) {
+                return null
+            }
+            val result = StringBuilder().append(scheme).append("://").append(uri.host)
+            if (uri.port > 0) {
+                result.append(":").append(uri.port)
+            }
+            result.append(uri.path)
+            uri.query?.let { result.append("?").append(it) }
+            result.toString()
+        } catch (ignored: Exception) {
+            null
         }
     }
 

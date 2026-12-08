@@ -28,11 +28,22 @@
 package com.tencent.devops.repository.service
 
 import com.tencent.devops.common.api.constant.CommonMessageCode
+import com.tencent.devops.common.api.constant.HTTP_400
+import com.tencent.devops.common.api.constant.HttpStatus
 import com.tencent.devops.common.api.enums.ScmType
+import com.tencent.devops.common.api.exception.ErrorCodeException
+import com.tencent.devops.common.api.exception.RemoteServiceException
 import com.tencent.devops.common.web.utils.I18nUtil
+import com.tencent.devops.repository.constant.RepositoryMessageCode
+import com.tencent.devops.repository.pojo.RepositoryScmConfig
 import com.tencent.devops.repository.pojo.credential.AuthRepository
+import com.tencent.devops.repository.pojo.credential.CredentialIdAuthCred
+import com.tencent.devops.repository.pojo.credential.UserOauthTokenAuthCred
 import com.tencent.devops.repository.service.hub.ScmProviderRepositoryFactory
+import com.tencent.devops.scm.api.enums.ScmProviderCodes
+import com.tencent.devops.scm.api.exception.ScmApiException
 import com.tencent.devops.scm.api.pojo.BranchListOptions
+import com.tencent.devops.scm.api.pojo.ListOptions
 import com.tencent.devops.scm.api.pojo.repository.ScmProviderRepository
 import com.tencent.devops.scm.exception.ScmException
 import com.tencent.devops.scm.spring.properties.ScmProviderProperties
@@ -53,10 +64,7 @@ class RepositoryCheckService @Autowired constructor(
             properties = scmConfig.providerProps,
             authRepository = authRepository
         )
-        checkApiCredential(
-            providerProperties = scmConfig.providerProps,
-            providerRepository = providerRepository
-        )
+        checkApiCredential(scmConfig, authRepository, providerRepository)
         checkClientCredential(
             providerProperties = scmConfig.providerProps,
             providerRepository = providerRepository
@@ -70,11 +78,37 @@ class RepositoryCheckService @Autowired constructor(
             properties = scmConfig.providerProps,
             authRepository = authRepository
         )
-        checkApiCredential(
-            providerProperties = scmConfig.providerProps,
-            providerRepository = providerRepository
-        )
+        checkApiCredential(scmConfig, authRepository, providerRepository)
+
+        // TSVN 代码源配置了 api 地址, 后续注册 webhook 会使用同一 api 通道, 关联时需校验该通道的凭据。
+        if (scmConfig.providerCode == ScmProviderCodes.TSVN.name &&
+            !scmConfig.providerProps.httpClientProperties?.apiUrl.isNullOrBlank()
+        ) {
+            checkWebhookApiCredential(scmConfig, providerRepository, authRepository)
+        }
+
         return providerRepository
+    }
+
+    /**
+     * 校验 webhook api 凭证有效性
+     *
+     * 与注册 webhook 使用同一个 api 通道, 保证关联时通过的凭据后续也能注册 webhook
+     */
+    private fun checkWebhookApiCredential(
+        scmConfig: RepositoryScmConfig,
+        providerRepository: ScmProviderRepository,
+        authRepository: AuthRepository
+    ) {
+        try {
+            scmApiManager.listHooks(
+                providerProperties = scmConfig.providerProps,
+                providerRepository = providerRepository,
+                opts = ListOptions(page = 1, pageSize = 1)
+            )
+        } catch (e: Exception) {
+            throw mapScmApiException(scmConfig, authRepository, e)
+        }
     }
 
     /**
@@ -83,17 +117,60 @@ class RepositoryCheckService @Autowired constructor(
      * 调用api接口验证
      */
     private fun checkApiCredential(
-        providerProperties: ScmProviderProperties,
+        scmConfig: RepositoryScmConfig,
+        authRepository: AuthRepository,
         providerRepository: ScmProviderRepository
     ) {
-        scmApiManager.listBranches(
-            providerProperties = providerProperties,
-            providerRepository = providerRepository,
-            opts = BranchListOptions(
-                page = 1,
-                pageSize = 1
+        try {
+            scmApiManager.listBranches(
+                providerProperties = scmConfig.providerProps,
+                providerRepository = providerRepository,
+                opts = BranchListOptions(
+                    page = 1,
+                    pageSize = 1
+                )
             )
-        )
+        } catch (e: Exception) {
+            throw mapScmApiException(scmConfig, authRepository, e)
+        }
+    }
+
+    /**
+     * 归一化 scm api 异常, 避免直接抛出原始异常导致 http 500 与不可读提示
+     */
+    private fun mapScmApiException(
+        scmConfig: RepositoryScmConfig,
+        authRepository: AuthRepository,
+        exception: Exception
+    ): Exception {
+        if (exception is ErrorCodeException) {
+            return exception
+        }
+        val httpStatus = when (exception) {
+            is ScmApiException -> exception.statusCode
+            is RemoteServiceException -> exception.httpStatus
+            else -> null
+        }
+        return if (httpStatus == HttpStatus.UNAUTHORIZED.value || httpStatus == HttpStatus.FORBIDDEN.value) {
+            ErrorCodeException(
+                statusCode = httpStatus,
+                errorCode = RepositoryMessageCode.ERROR_SCM_API_NOT_READ_PERMISSION,
+                params = arrayOf(
+                    when (val auth = authRepository.auth) {
+                        is CredentialIdAuthCred -> auth.credentialId
+                        is UserOauthTokenAuthCred -> auth.userId
+                        else -> authRepository.userName
+                    },
+                    authRepository.url
+                )
+            )
+        } else {
+            ErrorCodeException(
+                statusCode = httpStatus ?: HTTP_400,
+                errorCode = RepositoryMessageCode.ERROR_SCM_API_UNKNOWN_EXCEPTION,
+                params = arrayOf(scmConfig.name, exception.message ?: "")
+            )
+        }
     }
 
     /**

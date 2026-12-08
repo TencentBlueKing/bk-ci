@@ -534,44 +534,45 @@ class RepositoryService @Autowired constructor(
         projectId: String,
         userId: String
     ): Long {
-        if (!repository.isLegal()) {
-            logger.warn("The repository($repository) is illegal")
+        val normalized = RepositoryUtils.normalizeScmSvnRepository(repository)
+        if (!normalized.isLegal()) {
+            logger.warn("The repository($normalized) is illegal")
             throw ErrorCodeException(
                 errorCode = RepositoryMessageCode.REPO_PATH_WRONG_PARM,
-                params = arrayOf(repository.getStartPrefix())
+                params = arrayOf(normalized.getStartPrefix())
             )
         }
 
-        if (hasAliasName(projectId, null, repository.aliasName)) {
+        if (hasAliasName(projectId, null, normalized.aliasName)) {
             throw ErrorCodeException(
                 errorCode = RepositoryMessageCode.REPO_NAME_EXIST,
-                params = arrayOf(repository.aliasName)
+                params = arrayOf(normalized.aliasName)
             )
         }
         // OAUTH 关联是需校验操作人是否有权限使用OAUTH账号
-        val (isOauth, oauthUserId) = RepositoryUtils.getOauthUser(repository)
+        val (isOauth, oauthUserId) = RepositoryUtils.getOauthUser(normalized)
         if (isOauth) {
-            val operator = oauth2TokenStoreManager.get(userId = oauthUserId, scmCode = repository.scmCode)?.operator
+            val operator = oauth2TokenStoreManager.get(userId = oauthUserId, scmCode = normalized.scmCode)?.operator
             if (userId != operator) {
                 logger.warn("user [$userId] does not have permission to use the OAUTH account [$oauthUserId]")
             }
         }
-        if (repository.enablePac == true) {
+        if (normalized.enablePac == true) {
             repositoryPacManager.validateEnablePac(
                 userId = userId,
                 projectId = projectId,
-                repository = repository
+                repository = normalized
             )
         }
-        val repositoryService = CodeRepositoryServiceRegistrar.getService(repository = repository)
+        val repositoryService = CodeRepositoryServiceRegistrar.getService(repository = normalized)
         val repositoryId =
-            repositoryService.create(projectId = projectId, userId = userId, repository = repository)
+            repositoryService.create(projectId = projectId, userId = userId, repository = normalized)
         ActionAuditContext.current()
             .setInstanceId(repositoryId.toString())
-            .setInstanceName(repository.aliasName)
-            .setInstance(repository)
-        createResource(userId = userId, projectId = projectId, repositoryId = repositoryId, repository = repository)
-        if (repository.enablePac == true) {
+            .setInstanceName(normalized.aliasName)
+            .setInstance(normalized)
+        createResource(userId = userId, projectId = projectId, repositoryId = repositoryId, repository = normalized)
+        if (normalized.enablePac == true) {
             enablePac(userId = userId, projectId = projectId, repositoryId = repositoryId)
         }
         return repositoryId
@@ -651,6 +652,7 @@ class RepositoryService @Autowired constructor(
         content = ActionAuditContent.REPERTORY_EDIT_CONTENT
     )
     fun userEdit(userId: String, projectId: String, repositoryHashId: String, repository: Repository) {
+        val normalized = RepositoryUtils.normalizeScmSvnRepository(repository)
         if (userId.isBlank()) {
             throw ParamBlankException("Invalid userId")
         }
@@ -660,10 +662,10 @@ class RepositoryService @Autowired constructor(
         if (repositoryHashId.isBlank()) {
             throw ParamBlankException("Invalid repositoryHashId")
         }
-        if (repository.aliasName.isBlank()) {
+        if (normalized.aliasName.isBlank()) {
             throw ParamBlankException("Invalid repository aliasName")
         }
-        if (repository.url.isBlank()) {
+        if (normalized.url.isBlank()) {
             throw ParamBlankException("Invalid repository url")
         }
         val repositoryId = HashUtil.decodeOtherIdToLong(repositoryHashId)
@@ -683,22 +685,22 @@ class RepositoryService @Autowired constructor(
             throw NotFoundException("Repository is not part of the project")
         }
 
-        if (!repository.isLegal()) {
-            logger.warn("The repository($repository) is illegal")
+        if (!normalized.isLegal()) {
+            logger.warn("The repository($normalized) is illegal")
             throw OperationException(
                 MessageUtil.getMessageByLocale(
                     messageCode = RepositoryMessageCode.REPO_PATH_WRONG_PARM,
-                    params = arrayOf(repository.getStartPrefix()),
+                    params = arrayOf(normalized.getStartPrefix()),
                     language = I18nUtil.getLanguage(userId)
                 )
             )
         }
-        if (hasAliasName(projectId, repositoryHashId, repository.aliasName)) {
+        if (hasAliasName(projectId, repositoryHashId, normalized.aliasName)) {
             throw OperationException(
                 MessageUtil.getMessageByLocale(
                     RepositoryMessageCode.REPO_NAME_EXIST,
                     I18nUtil.getLanguage(userId),
-                    arrayOf(repository.aliasName)
+                    arrayOf(normalized.aliasName)
                 )
             )
         }
@@ -712,18 +714,18 @@ class RepositoryService @Autowired constructor(
         )
         ActionAuditContext.current()
             .setInstanceId(repositoryId.toString())
-            .setInstanceName(repository.aliasName)
+            .setInstanceName(normalized.aliasName)
             .setOriginInstance(repositoryInfo)
-            .setInstance(repository)
-        val codeRepositoryService = CodeRepositoryServiceRegistrar.getService(repository)
+            .setInstance(normalized)
+        val codeRepositoryService = CodeRepositoryServiceRegistrar.getService(normalized)
         codeRepositoryService.edit(
             userId = userId,
             projectId = projectId,
             repositoryHashId = repositoryHashId,
-            repository = repository,
+            repository = normalized,
             record = record
         )
-        editResource(projectId, repositoryId, repository.aliasName)
+        editResource(projectId, repositoryId, normalized.aliasName)
     }
 
     fun serviceList(
