@@ -140,4 +140,72 @@ class ListFilterTest {
         )
         Assertions.assertFalse(listFilter.doFilter(response))
     }
+
+    private fun exactListFilter(
+        triggerOn: Set<String>,
+        included: List<String> = emptyList(),
+        excluded: List<String> = emptyList()
+    ) = ListContainsFilter(
+        pipelineId = "p-8a49b34bfd834adda6e8dbaad01eedea",
+        filterName = "issueAssignee",
+        triggerOn = triggerOn,
+        included = included,
+        excluded = excluded,
+        includeFailedReason = { "included:$it" },
+        excludedFailedReason = { "excluded:$it" },
+        exactMatch = true
+    )
+
+    @Test
+    fun exactMatchIsLiteralAndCaseSensitive() {
+        Assertions.assertTrue(exactListFilter(setOf("alice"), included = listOf("alice")).doFilter(response))
+        Assertions.assertFalse(exactListFilter(setOf("alice"), included = listOf("al*")).doFilter(response))
+        Assertions.assertFalse(exactListFilter(setOf("alice"), included = listOf("Alice")).doFilter(response))
+        Assertions.assertFalse(exactListFilter(setOf("alice"), included = listOf(" alice ")).doFilter(response))
+    }
+
+    @Test
+    fun exactMatchAnyTriggerItemPasses() {
+        Assertions.assertTrue(
+            exactListFilter(setOf("alice", "bob"), included = listOf("carol", "bob")).doFilter(response)
+        )
+        val includeResponse = WebhookFilterResponse()
+        Assertions.assertFalse(
+            exactListFilter(setOf("alice", "bob"), included = listOf("carol")).doFilter(includeResponse)
+        )
+        Assertions.assertEquals("included:", includeResponse.failedReason)
+    }
+
+    @Test
+    fun exactMatchExcludeOverridesInclude() {
+        val excludeResponse = WebhookFilterResponse()
+        Assertions.assertFalse(
+            exactListFilter(
+                triggerOn = setOf("alice", "bob"),
+                included = listOf("alice"),
+                excluded = listOf("bob")
+            ).doFilter(excludeResponse)
+        )
+        Assertions.assertEquals("excluded:bob", excludeResponse.failedReason)
+    }
+
+    @Test
+    fun exactMatchWithoutTriggerItems() {
+        Assertions.assertFalse(exactListFilter(emptySet(), included = listOf("alice")).doFilter(response))
+        Assertions.assertTrue(exactListFilter(emptySet(), excluded = listOf("alice")).doFilter(response))
+    }
+
+    @Test
+    fun defaultMatchStillSupportsAntPatterns() {
+        val antFilter = ListContainsFilter(
+            pipelineId = "p-8a49b34bfd834adda6e8dbaad01eedea",
+            filterName = "labelFilter",
+            triggerOn = setOf("release/1.0"),
+            included = listOf("release/*"),
+            excluded = emptyList(),
+            includeFailedReason = { "" },
+            excludedFailedReason = { "" }
+        )
+        Assertions.assertTrue(antFilter.doFilter(response))
+    }
 }
