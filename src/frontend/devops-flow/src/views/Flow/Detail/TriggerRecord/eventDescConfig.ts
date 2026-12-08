@@ -274,6 +274,7 @@ export const EVENT_DESC_PARAM_MAPPERS: Record<string, ParamMapper> = {
   bkGitIssueUnassignedEventDesc: githubIssueChangeParams,
   bkGitIssueLabeledEventDesc: githubIssueChangeParams,
   bkGitIssueUnlabeledEventDesc: githubIssueChangeParams,
+  bkGithubIssueStatusChangedEventDesc: githubIssueChangeParams,
   bkGitPrCreatedEventDesc: tgitMrParams,
   bkGitPrUpdatedEventDesc: tgitMrParams,
   bkGitPrClosedEventDesc: tgitMrParams,

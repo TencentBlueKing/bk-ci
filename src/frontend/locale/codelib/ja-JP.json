@@ -260,6 +260,7 @@
     "bkGitIssueUnassignedEventDesc": "イシュー [{issue}] から {user} が担当者 {name} を解除しました",
     "bkGitIssueLabeledEventDesc": "イシュー [{issue}] に {user} がラベル {name} を追加しました",
     "bkGitIssueUnlabeledEventDesc": "イシュー [{issue}] から {user} がラベル {name} を削除しました",
+    "bkGithubIssueStatusChangedEventDesc": "イシュー [{issue}] のステータスが {user} により {name} に変更されました",
     "bkGitPrCreatedEventDesc": "マージリクエスト [{mr}] が {user} により作成されました",
     "bkGitPrUpdatedEventDesc": "マージリクエスト [{mr}] が {user} により編集されました",
     "bkGitPrClosedEventDesc": "マージリクエスト [{mr}] が {user} によりクローズされました",

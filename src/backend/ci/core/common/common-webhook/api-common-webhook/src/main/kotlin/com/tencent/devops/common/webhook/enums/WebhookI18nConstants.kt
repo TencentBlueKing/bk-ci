@@ -60,6 +60,7 @@ object WebhookI18nConstants {
     const val GITHUB_ISSUE_UNASSIGNED_EVENT_DESC = "bkGitIssueUnassignedEventDesc"
     const val GITHUB_ISSUE_LABELED_EVENT_DESC = "bkGitIssueLabeledEventDesc"
     const val GITHUB_ISSUE_UNLABELED_EVENT_DESC = "bkGitIssueUnlabeledEventDesc"
+    const val GITHUB_ISSUE_STATUS_CHANGED_EVENT_DESC = "bkGithubIssueStatusChangedEventDesc"
     const val GITHUB_PR_ASSIGNED_EVENT_DESC = "bkGitPrAssignedEventDesc"
     const val GITHUB_PR_UNASSIGNED_EVENT_DESC = "bkGitPrUnassignedEventDesc"
     const val GITHUB_PR_LABELED_EVENT_DESC = "bkGitPrLabeledEventDesc"
