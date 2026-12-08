@@ -193,6 +193,7 @@ export const EVENT_DESC_PARAM_MAPPERS = {
     bkGitIssueUnassignedEventDesc: githubIssueChangeParams,
     bkGitIssueLabeledEventDesc: githubIssueChangeParams,
     bkGitIssueUnlabeledEventDesc: githubIssueChangeParams,
+    bkGithubIssueStatusChangedEventDesc: githubIssueChangeParams,
     bkGitPrCreatedEventDesc: tgitMrParams,
     bkGitPrUpdatedEventDesc: tgitMrParams,
     bkGitPrClosedEventDesc: tgitMrParams,

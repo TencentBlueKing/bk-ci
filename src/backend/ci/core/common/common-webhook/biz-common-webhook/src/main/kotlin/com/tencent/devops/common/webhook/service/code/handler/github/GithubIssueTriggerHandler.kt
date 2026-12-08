@@ -255,6 +255,7 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
             GithubIssuesAction.UNASSIGNED.value -> event.assignee?.login ?: ""
             GithubIssuesAction.LABELED.value,
             GithubIssuesAction.UNLABELED.value -> event.label?.name ?: ""
+            GithubIssuesAction.STATUS_CHANGED.value -> event.issue.status?.name ?: ""
             else -> ""
         }
     }
@@ -268,6 +269,7 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
         GithubIssuesAction.UNASSIGNED.value -> WebhookI18nConstants.GITHUB_ISSUE_UNASSIGNED_EVENT_DESC
         GithubIssuesAction.LABELED.value -> WebhookI18nConstants.GITHUB_ISSUE_LABELED_EVENT_DESC
         GithubIssuesAction.UNLABELED.value -> WebhookI18nConstants.GITHUB_ISSUE_UNLABELED_EVENT_DESC
+        GithubIssuesAction.STATUS_CHANGED.value -> WebhookI18nConstants.GITHUB_ISSUE_STATUS_CHANGED_EVENT_DESC
         else -> ""
     }
 
