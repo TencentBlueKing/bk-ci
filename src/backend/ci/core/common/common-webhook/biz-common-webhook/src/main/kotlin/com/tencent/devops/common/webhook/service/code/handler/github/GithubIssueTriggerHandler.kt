@@ -174,7 +174,7 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
                     triggerOn = event.label!!.name,
                     included = WebhookUtils.convert(includeLabels),
                     failedReason = I18Variable(
-                        code = WebhookI18nConstants.BK_TRIGGER_LABEL_NOT_MATCH,
+                        code = TriggerMessageCode.BK_REPO_TRIGGER_LABEL_NOT_MATCH_V2,
                         params = listOf()
                     ).toJsonStr()
                 )
@@ -184,7 +184,7 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
                     triggerOn = event.label!!.name,
                     excluded = WebhookUtils.convert(excludeLabels),
                     failedReason = I18Variable(
-                        code = WebhookI18nConstants.BK_TRIGGER_LABEL_IGNORED,
+                        code = TriggerMessageCode.BK_REPO_TRIGGER_LABEL_IGNORED_V2,
                         params = listOf(event.label!!.name)
                     ).toJsonStr()
                 )

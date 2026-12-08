@@ -32,10 +32,6 @@ import com.tencent.devops.common.api.util.EnvUtils
 import com.tencent.devops.common.pipeline.enums.TapdEventType
 import com.tencent.devops.common.pipeline.pojo.element.trigger.TapdWebHookTriggerElement
 import com.tencent.devops.common.pipeline.pojo.element.trigger.TapdWebHookTriggerInput
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.BK_RIGGER_EVENT_FROM_NOT_MATCH
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.BK_TRIGGER_ACTION_NOT_MATCH
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.BK_TRIGGER_PRIORITY_NOT_MATCH
 import com.tencent.devops.common.webhook.service.code.filter.ContainsFilter
 import com.tencent.devops.common.webhook.service.code.filter.ListContainsFilter
 import com.tencent.devops.common.webhook.service.code.filter.UserFilter
@@ -47,10 +43,15 @@ import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_LABEL
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_OWNER
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_PRIORITY
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_PRIORITY_LABEL
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_LABEL_IGNORED_V2
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_LABEL_NOT_MATCH_V2
 import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_OWNER_IGNORED_V2
 import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_OWNER_NOT_MATCH_V2
 import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_USER_IGNORED_V2
 import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_USER_NOT_MATCH_V2
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_TAPD_TRIGGER_ACTION_NOT_MATCH
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_TAPD_TRIGGER_EVENT_FROM_NOT_MATCH
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_TAPD_TRIGGER_PRIORITY_NOT_MATCH
 import com.tencent.devops.process.trigger.enums.MatchStatus
 import com.tencent.devops.process.trigger.event.TapdWebhookTriggerEvent
 import com.tencent.devops.process.trigger.pojo.WebhookAtomResponse
@@ -125,7 +126,7 @@ class TapdEventTriggerMatcher {
             triggerOn = triggerEventFrom.ifBlank { "web" },
             included = input.includeEventFrom ?: emptyList(),
             failedReason = I18Variable(
-                code = BK_RIGGER_EVENT_FROM_NOT_MATCH,
+                code = BK_TAPD_TRIGGER_EVENT_FROM_NOT_MATCH,
                 params = listOf()
             ).toJsonStr()
         )
@@ -139,7 +140,7 @@ class TapdEventTriggerMatcher {
                 else -> listOf()
             }?.filter { it.isNotBlank() } ?: emptyList(),
             failedReason = I18Variable(
-                code = BK_TRIGGER_ACTION_NOT_MATCH,
+                code = BK_TAPD_TRIGGER_ACTION_NOT_MATCH,
                 params = listOf()
             ).toJsonStr()
         )
@@ -167,13 +168,13 @@ class TapdEventTriggerMatcher {
             excluded = WebhookUtils.convert(input.excludeLabels).parseEnv(variables),
             includeFailedReason = { item ->
                 I18Variable(
-                    WebhookI18nConstants.BK_TRIGGER_LABEL_NOT_MATCH,
+                    BK_REPO_TRIGGER_LABEL_NOT_MATCH_V2,
                     params = listOf(item)
                 ).toJsonStr()
             },
             excludedFailedReason = { item ->
                 I18Variable(
-                    WebhookI18nConstants.BK_TRIGGER_LABEL_IGNORED,
+                    BK_REPO_TRIGGER_LABEL_IGNORED_V2,
                     params = listOf(item)
                 ).toJsonStr()
             }
@@ -185,7 +186,7 @@ class TapdEventTriggerMatcher {
             triggerOn = triggerPriority,
             included = WebhookUtils.convert(input.includePriority).parseEnv(variables),
             failedReason = I18Variable(
-                code = BK_TRIGGER_PRIORITY_NOT_MATCH,
+                code = BK_TAPD_TRIGGER_PRIORITY_NOT_MATCH,
                 params = listOf()
             ).toJsonStr()
         )

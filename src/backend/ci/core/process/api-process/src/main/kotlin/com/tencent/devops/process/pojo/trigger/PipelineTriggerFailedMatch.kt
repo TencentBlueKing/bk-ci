@@ -32,7 +32,13 @@ data class PipelineTriggerFailedMatch(
             TriggerMessageCode.BK_REPO_TRIGGER_REVIEW_ACTION_NOT_MATCH_V2 to
                 TriggerMessageCode.BK_REPO_TRIGGER_REVIEW_STATE_LABEL_PREFIX,
             TriggerMessageCode.BK_REPO_TRIGGER_CR_TYPE_NOT_MATCH to
-                TriggerMessageCode.BK_REPO_TRIGGER_CR_TYPE_LABEL_PREFIX
+                TriggerMessageCode.BK_REPO_TRIGGER_CR_TYPE_LABEL_PREFIX,
+            TriggerMessageCode.BK_TAPD_TRIGGER_ACTION_NOT_MATCH to
+                TriggerMessageCode.BK_TAPD_TRIGGER_ACTION_LABEL_PREFIX,
+            TriggerMessageCode.BK_TAPD_TRIGGER_EVENT_FROM_NOT_MATCH to
+                TriggerMessageCode.BK_TAPD_TRIGGER_EVENT_FROM_LABEL_PREFIX,
+            TriggerMessageCode.BK_ARTIFACT_TRIGGER_REPO_TYPE_NOT_MATCH to
+                TriggerMessageCode.BK_ARTIFACT_TRIGGER_REPO_TYPE_LABEL_PREFIX
         )
     }
 

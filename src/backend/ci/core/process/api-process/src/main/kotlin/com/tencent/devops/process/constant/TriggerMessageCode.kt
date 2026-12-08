@@ -76,6 +76,21 @@ object TriggerMessageCode {
     // Merge request 关联标签被排除，实际：[{0}]，命中排除规则：[{1}]
     const val BK_REPO_TRIGGER_MR_LABEL_IGNORED_V2 = "bkRepoTriggerMrLabelIgnoredV2"
 
+    // 标签不匹配，期望：[{1}]，实际：[{0}]
+    const val BK_REPO_TRIGGER_LABEL_NOT_MATCH_V2 = "bkRepoTriggerLabelNotMatchV2"
+
+    // 标签被排除，实际：[{0}]，命中排除规则：[{1}]
+    const val BK_REPO_TRIGGER_LABEL_IGNORED_V2 = "bkRepoTriggerLabelIgnoredV2"
+
+    // TAPD 事件来源不匹配，期望：[{1}]，实际：[{0}]
+    const val BK_TAPD_TRIGGER_EVENT_FROM_NOT_MATCH = "bkTapdTriggerEventFromNotMatch"
+
+    // TAPD 事件动作不匹配，期望：[{1}]，实际：[{0}]
+    const val BK_TAPD_TRIGGER_ACTION_NOT_MATCH = "bkTapdTriggerActionNotMatch"
+
+    // TAPD 优先级不匹配，期望：[{1}]，实际：[{0}]
+    const val BK_TAPD_TRIGGER_PRIORITY_NOT_MATCH = "bkTapdTriggerPriorityNotMatch"
+
     // 提交信息包含 [skip ci]，跳过触发
     const val BK_REPO_TRIGGER_SKIP_CI = "bkRepoTriggerSkipCi"
 
@@ -96,6 +111,33 @@ object TriggerMessageCode {
 
     // 路径不匹配，变更路径为空，期望：[{0}]
     const val BK_REPO_TRIGGER_CHANGE_PATH_EMPTY = "bkRepoTriggerChangePathEmpty"
+
+    // 制品仓库类型不匹配，期望：[{1}]，实际：[{0}]
+    const val BK_ARTIFACT_TRIGGER_REPO_TYPE_NOT_MATCH = "bkArtifactTriggerRepoTypeNotMatch"
+
+    // 制品来源流水线不匹配，期望：[{1}]，实际：[{0}]
+    const val BK_ARTIFACT_TRIGGER_WATCH_PIPELINE_NOT_MATCH = "bkArtifactTriggerWatchPipelineNotMatch"
+
+    // 制品路径不在监听根路径下，监听根路径：[{1}]，实际：[{0}]
+    const val BK_ARTIFACT_TRIGGER_WATCH_ROOT_PATH_NOT_MATCH = "bkArtifactTriggerWatchRootPathNotMatch"
+
+    // 制品名称不匹配，期望：[{1}]，实际：[{0}]
+    const val BK_ARTIFACT_TRIGGER_NAME_NOT_MATCH = "bkArtifactTriggerNameNotMatch"
+
+    // 制品名称被排除，实际：[{0}]，命中排除规则：[{1}]
+    const val BK_ARTIFACT_TRIGGER_NAME_IGNORED = "bkArtifactTriggerNameIgnored"
+
+    // 镜像名不匹配，期望：[{1}]，实际：[{0}]
+    const val BK_ARTIFACT_TRIGGER_IMAGE_NAME_NOT_MATCH = "bkArtifactTriggerImageNameNotMatch"
+
+    // 镜像 Tag 不匹配，期望：[{1}]，实际：[{0}]
+    const val BK_ARTIFACT_TRIGGER_TAG_NOT_MATCH = "bkArtifactTriggerTagNotMatch"
+
+    // 镜像 Tag 被排除，实际：[{0}]，命中排除规则：[{1}]
+    const val BK_ARTIFACT_TRIGGER_TAG_IGNORED = "bkArtifactTriggerTagIgnored"
+
+    // 元数据不匹配，期望：[{1}]，实际：[{0}]
+    const val BK_ARTIFACT_TRIGGER_METADATA_NOT_MATCH = "bkArtifactTriggerMetadataNotMatch"
 
     // Pull request [!{1}] 由 {2} 创建
     const val BK_GITHUB_PR_OPENED_EVENT_DESC = "bkGithubPrOpenedEventDesc"
@@ -132,4 +174,13 @@ object TriggerMessageCode {
 
     // 评审对象类型名称，key 格式：前缀.选项值
     const val BK_REPO_TRIGGER_CR_TYPE_LABEL_PREFIX = "bkRepoTriggerCrType"
+
+    // TAPD 事件动作名称，key 格式：前缀.选项值
+    const val BK_TAPD_TRIGGER_ACTION_LABEL_PREFIX = "bkTapdTriggerAction"
+
+    // TAPD 事件来源名称，key 格式：前缀.选项值
+    const val BK_TAPD_TRIGGER_EVENT_FROM_LABEL_PREFIX = "bkTapdTriggerEventFrom"
+
+    // 制品仓库类型名称，key 格式：前缀.选项值
+    const val BK_ARTIFACT_TRIGGER_REPO_TYPE_LABEL_PREFIX = "bkArtifactTriggerRepoType"
 }
