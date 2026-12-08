@@ -41,7 +41,7 @@ import com.tencent.devops.process.trigger.event.SvnWebhookEvent
 import com.tencent.devops.process.trigger.event.TGitWebhookEvent
 import com.tencent.devops.process.trigger.scm.CodeWebhookEventDispatcher
 import com.tencent.devops.process.trigger.scm.ScmWebhookReplayService
-import com.tencent.devops.process.trigger.scm.WebhookRequestService
+import com.tencent.devops.process.trigger.scm.ScmWebhookRequestService
 import org.slf4j.LoggerFactory
 import org.slf4j.MDC
 import org.springframework.cloud.stream.function.StreamBridge
@@ -51,7 +51,7 @@ import org.springframework.stereotype.Component
 @Suppress("ComplexMethod")
 class CodeWebhookEventListener constructor(
     private val streamBridge: StreamBridge,
-    private val webhookRequestService: WebhookRequestService,
+    private val scmWebhookRequestService: ScmWebhookRequestService,
     private val scmWebhookReplayService: ScmWebhookReplayService
 ) {
 
@@ -73,7 +73,7 @@ class CodeWebhookEventListener constructor(
                     val request = WebhookRequest(
                         body = event.requestContent
                     )
-                    webhookRequestService.handleRequest(
+                    scmWebhookRequestService.handleRequest(
                         scmType = ScmType.CODE_SVN,
                         request = request
                     )
@@ -86,7 +86,7 @@ class CodeWebhookEventListener constructor(
                         ),
                         body = event.requestContent
                     )
-                    webhookRequestService.handleRequest(
+                    scmWebhookRequestService.handleRequest(
                         scmType = ScmType.CODE_GIT,
                         request = request
                     )
@@ -95,7 +95,7 @@ class CodeWebhookEventListener constructor(
                     val request = WebhookRequest(
                         body = event.requestContent
                     )
-                    webhookRequestService.handleRequest(
+                    scmWebhookRequestService.handleRequest(
                         scmType = ScmType.CODE_GITLAB,
                         request = request
                     )
@@ -108,7 +108,7 @@ class CodeWebhookEventListener constructor(
                         ),
                         body = event.requestContent
                     )
-                    webhookRequestService.handleRequest(
+                    scmWebhookRequestService.handleRequest(
                         scmType = ScmType.CODE_TGIT,
                         request = request
                     )
@@ -117,7 +117,7 @@ class CodeWebhookEventListener constructor(
                     val request = WebhookRequest(
                         body = event.requestContent
                     )
-                    webhookRequestService.handleRequest(
+                    scmWebhookRequestService.handleRequest(
                         scmType = ScmType.CODE_P4,
                         request = request
                     )
@@ -210,7 +210,7 @@ class CodeWebhookEventListener constructor(
                     body = thisGithubWebhook.body
                 )
             }
-            webhookRequestService.handleRequest(
+            scmWebhookRequestService.handleRequest(
                 scmType = ScmType.GITHUB,
                 request = request
             )

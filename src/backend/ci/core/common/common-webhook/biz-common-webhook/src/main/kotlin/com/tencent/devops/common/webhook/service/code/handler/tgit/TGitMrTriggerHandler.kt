@@ -183,6 +183,10 @@ class TGitMrTriggerHandler(
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GitMergeRequestEvent): String? {
+        return event.object_attributes.iid.toString()
+    }
+
     override fun getExternalId(event: GitMergeRequestEvent): String {
         return event.object_attributes.target_project_id.toString()
     }

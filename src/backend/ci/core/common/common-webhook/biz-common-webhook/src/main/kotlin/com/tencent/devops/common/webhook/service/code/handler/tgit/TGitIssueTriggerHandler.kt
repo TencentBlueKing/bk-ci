@@ -144,6 +144,10 @@ class TGitIssueTriggerHandler(
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GitIssueEvent): String? {
+        return event.objectAttributes.iid
+    }
+
     override fun getExternalId(event: GitIssueEvent): String {
         return event.objectAttributes.projectId.toString()
     }
