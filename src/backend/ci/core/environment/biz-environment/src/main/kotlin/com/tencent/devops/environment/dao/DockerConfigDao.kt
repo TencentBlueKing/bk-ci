@@ -110,33 +110,37 @@ class DockerConfigDao {
         }
     }
 
-    /** 清理节点已删除（或不存在）的节点容器配置，单次最多 [limit] 条 */
-    fun cleanDeletedNodeConfigs(context: DSLContext, limit: Int): Int {
+    /**
+     * 清理已删除节点（NODE_STATUS = DELETED）的节点容器配置，一次删完不分批。
+     * 只处理明确标记为已删除的节点；节点行不存在时的遗留配置不在此处理，避免把外部数据问题当成删除信号。
+     */
+    fun cleanDeletedNodeConfigs(context: DSLContext): Int {
         val config = TNodeDockerConfig.T_NODE_DOCKER_CONFIG
         val node = TNode.T_NODE
         return context.deleteFrom(config)
-            .whereNotExists(
-                DSL.selectOne().from(node)
-                    .where(node.NODE_ID.eq(config.RESOURCE_ID))
-                    .and(node.PROJECT_ID.eq(config.PROJECT_ID))
-                    .and(node.NODE_STATUS.ne(NodeStatus.DELETED.name))
+            .where(
+                config.RESOURCE_ID.`in`(
+                    DSL.select(node.NODE_ID).from(node)
+                        .where(node.NODE_STATUS.eq(NodeStatus.DELETED.name))
+                )
             )
-            .limit(limit)
             .execute()
     }
 
-    /** 清理环境已删除（或不存在）的环境容器配置，单次最多 [limit] 条 */
-    fun cleanDeletedEnvConfigs(context: DSLContext, limit: Int): Int {
+    /**
+     * 清理已删除环境（IS_DELETED = true）的环境容器配置，一次删完不分批。
+     * 只处理明确标记为已删除的环境；环境行不存在时的遗留配置不在此处理。
+     */
+    fun cleanDeletedEnvConfigs(context: DSLContext): Int {
         val config = TEnvDockerConfig.T_ENV_DOCKER_CONFIG
         val env = TEnv.T_ENV
         return context.deleteFrom(config)
-            .whereNotExists(
-                DSL.selectOne().from(env)
-                    .where(env.ENV_ID.eq(config.RESOURCE_ID))
-                    .and(env.PROJECT_ID.eq(config.PROJECT_ID))
-                    .and(env.IS_DELETED.eq(false))
+            .where(
+                config.RESOURCE_ID.`in`(
+                    DSL.select(env.ENV_ID).from(env)
+                        .where(env.IS_DELETED.eq(true))
+                )
             )
-            .limit(limit)
             .execute()
     }
 

@@ -175,7 +175,8 @@ class UserNodeResourceImpl @Autowired constructor(
                 collation = collation,
                 createMode = createMode,
                 nodeSource = nodeSource,
-                data = data
+                data = data,
+                includeRuntime = true
             )
         )
     }

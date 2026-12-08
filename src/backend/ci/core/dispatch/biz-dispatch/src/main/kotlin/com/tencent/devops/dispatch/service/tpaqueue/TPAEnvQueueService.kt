@@ -439,8 +439,7 @@ class TPAEnvQueueService @Autowired constructor(
                 tagKeys = strategyResult.tagKeys,
                 isDockerBuilder = isDocker
             ),
-            logAction = { msg -> commonUtil.logDebug(data, msg) },
-            lastUsedOrderLoader = { agentIds -> thirdPartyAgentService.getLastDispatchIdByAgents(agentIds) }
+            logAction = { msg -> commonUtil.logDebug(data, msg) }
         )
         val matched = executor.executeWithRule(strategyResult.strategies) { agent, nodeRule ->
             dataContext.buildAgent = agent

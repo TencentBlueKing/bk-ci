@@ -118,6 +118,8 @@ data class ThirdPartyAgentDockerInfoDispatch(
     val credential: Credential?,
     val options: DockerOptions?,
     val imagePullPolicy: String?,
+    // 入队持久化 DOCKER_INFO 时会带上这里的默认值 docker；领取任务时会被节点配置里的真实引擎覆盖，
+    // 因此库里的这个值仅作兜底，不代表实际使用的引擎，排查时以 Agent 侧领取到的配置为准
     val containerRuntime: String = "docker"
 ) {
     constructor(agentId: String, secretKey: String, info: ThirdPartyAgentDockerInfo) : this(

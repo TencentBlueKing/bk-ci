@@ -111,8 +111,9 @@ class DockerConfigService @Autowired constructor(
                 logger.info("$CLEAN_LOCK_KEY is locked, skip")
                 return
             }
-            val nodeCount = dao.cleanDeletedNodeConfigs(context, CLEAN_LIMIT)
-            val envCount = dao.cleanDeletedEnvConfigs(context, CLEAN_LIMIT)
+            // 只删明确标记为已删除的节点/环境对应的配置，一次删完不分批
+            val nodeCount = dao.cleanDeletedNodeConfigs(context)
+            val envCount = dao.cleanDeletedEnvConfigs(context)
             if (nodeCount > 0 || envCount > 0) {
                 logger.info("cleanDeletedResources|node=$nodeCount|env=$envCount")
             }
@@ -244,7 +245,6 @@ class DockerConfigService @Autowired constructor(
         private val logger = LoggerFactory.getLogger(DockerConfigService::class.java)
         private const val LINUX = "LINUX"
         private const val MAX_BATCH_SIZE = 500
-        private const val CLEAN_LIMIT = 500
         private const val CLEAN_LOCK_KEY = "environment:docker_config:clean_deleted"
         private const val CLEAN_LOCK_EXPIRED_SECONDS = 50L
         private val SUPPORTED_NODE_TYPES = setOf(NodeType.THIRDPARTY.name, NodeType.CREATE.name)

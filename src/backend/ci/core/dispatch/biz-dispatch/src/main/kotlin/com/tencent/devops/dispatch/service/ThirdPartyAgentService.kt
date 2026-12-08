@@ -200,13 +200,6 @@ class ThirdPartyAgentService @Autowired constructor(
     }
 
     /**
-     * 批量获取 agent 最近一次被选去执行构建的记录 ID（不限环境、不区分普通/Docker 构建），从未被选中过的 agent 不在结果中
-     */
-    fun getLastDispatchIdByAgents(agentIds: Set<String>): Map<String, Long> {
-        return thirdPartyAgentBuildDao.getLastDispatchIdByAgents(dslContext, agentIds)
-    }
-
-    /**
      * 批量获取 agent 负载，返回 agentId -> Pair(普通任务数, Docker 任务数)，无任务的 agent 不在结果中
      */
     fun countRunningAndQueueByAgents(agentIds: Set<String>): Map<String, Pair<Int, Int>> {

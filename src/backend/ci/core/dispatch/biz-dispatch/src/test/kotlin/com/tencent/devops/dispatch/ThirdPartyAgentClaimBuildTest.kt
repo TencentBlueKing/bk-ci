@@ -139,8 +139,8 @@ class ThirdPartyAgentClaimBuildTest {
         service.queueBuild(agent = reuseAgent, dispatchData = data, envId = 42L)
 
         verify(exactly = 1) { configs.get("a", 42L) }
-        assertEquals("2", capturedDocker.captured.info.options?.cpus)
-        assertEquals("1g", capturedDocker.captured.info.options?.memory)
+        assertEquals("2", capturedDocker.captured.options?.cpus)
+        assertEquals("1g", capturedDocker.captured.options?.memory)
     }
 
     @Test

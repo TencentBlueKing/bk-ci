@@ -132,7 +132,6 @@ class NodeService @Autowired constructor(
 ) {
     companion object {
         private val logger = LoggerFactory.getLogger(NodeService::class.java)
-        internal const val IN_MEMORY_MAX_CANDIDATES = 2000
     }
 
     /**
@@ -197,8 +196,9 @@ class NodeService @Autowired constructor(
             existNodeIdList.forEach {
                 environmentPermissionService.deleteNode(projectId, it)
             }
-            // 删除节点相关标签
+            // 删除节点相关标签与静态规格扩展记录
             nodeTagDao.deleteByNodes(dslContext, existNodeIdList)
+            nodeAgentRuntimeService.deleteNodeSpecs(context, projectId, existNodeIdList)
         }
     }
 
@@ -255,7 +255,8 @@ class NodeService @Autowired constructor(
         collation: String?,
         createMode: Boolean?,
         data: NodeFetchReq?,
-        nodeSource: AgentPropsSource? = null
+        nodeSource: AgentPropsSource? = null,
+        includeRuntime: Boolean = false
     ): Page<NodeWithPermission> {
         val tagValues = if (data?.tags.isNullOrEmpty()) {
             null
@@ -293,154 +294,88 @@ class NodeService @Autowired constructor(
         if (eligibleNodeIds.isEmpty()) {
             return Page(page ?: 1, pageSize ?: 20, 0, emptyList())
         }
-        val ncpusFilter = data?.ncpus
-        val memTotalFilter = data?.memTotal?.trim()?.takeIf { it.isNotEmpty() }
+        val ncpusFilter = if (includeRuntime) data?.ncpus else null
+        val memTotalFilter = if (includeRuntime) data?.memTotal?.trim()?.takeIf { it.isNotEmpty() } else null
         val parallelFilter = data?.parallelTaskCount?.trim()?.takeIf { it.isNotEmpty() }
         val dockerParallelFilter = data?.dockerParallelTaskCount?.trim()?.takeIf { it.isNotEmpty() }
-        val busyFilter = data?.busyTaskSize
-        val dockerBusyFilter = data?.dockerBusyTaskSize
-        val hostFilter = ncpusFilter != null || memTotalFilter != null
-        val heartbeatFilter = busyFilter != null || dockerBusyFilter != null
-        val runtimeSortType = sortType?.takeIf { it in NodeAgentRuntimeService.RUNTIME_SORT_TYPES }
-        // 核数/内存来自监控、当前占用来自心跳，无法在 SQL 中筛选排序，需在内存中处理后再分页
-        // page=-1 沿用全量列表的历史行为：记录按节点范围取回，跳过分页查询的搜索条件和指定排序。
-        val inMemory = -1 != page && (hostFilter || heartbeatFilter || runtimeSortType != null)
-
-        val nodeRecordList: List<TNodeRecord>
-        val count: Long
-        if (inMemory) {
-            val candidates = nodeDao.listNodesWithPageLimitAndSearchCondition(
-                dslContext = dslContext,
-                projectId = projectId,
-                limit = IN_MEMORY_MAX_CANDIDATES,
-                offset = 0,
-                nodeIp = nodeIp,
-                displayName = displayName,
-                createdUser = createdUser,
-                lastModifiedUser = lastModifiedUser,
-                keywords = keywords,
-                nodeType = queryNodeType,
-                nodeStatus = nodeStatus,
-                agentVersion = agentVersion,
-                osName = osName,
-                latestBuildPipelineId = latestBuildPipelineId,
-                latestBuildTimeStart = latestBuildTimeStart,
-                latestBuildTimeEnd = latestBuildTimeEnd,
-                sortType = if (runtimeSortType != null) null else sortType,
-                collation = collation,
-                tagValueIds = tagValues,
-                operatorStatus = operatorStatus,
-                nodeIpList = nodeIpList,
-                nodeIds = eligibleNodeIds.toList(),
-                parallelTaskCount = parallelFilter,
-                dockerParallelTaskCount = dockerParallelFilter
-            ).distinctBy { it.nodeId }
-            // 当前占用只有正常状态的节点才有，带该筛选时先剔除其他节点，减少 agent 与心跳查询
-            val loadTargets = if (heartbeatFilter) {
-                candidates.filter { it.nodeStatus == NodeStatus.NORMAL.name }
-            } else {
-                candidates
-            }
-            // 候选集只加载筛选/排序需要的信息，避免无谓的心跳与监控查询
-            val candidateRuntime = nodeAgentRuntimeService.load(
-                projectId = projectId,
-                nodeRecords = loadTargets,
-                needHeartbeat = heartbeatFilter ||
-                    runtimeSortType == NodeAgentRuntimeService.SORT_BUSY_TASK_SIZE ||
-                    runtimeSortType == NodeAgentRuntimeService.SORT_DOCKER_BUSY_TASK_SIZE,
-                needHostInfo = hostFilter || runtimeSortType in NodeAgentRuntimeService.HOST_INFO_SORT_TYPES
-            )
-            val filtered = if (hostFilter || heartbeatFilter) {
-                candidates.filter {
-                    nodeAgentRuntimeService.matchRuntimeFilter(
-                        runtime = candidateRuntime[it.nodeId],
-                        ncpus = ncpusFilter,
-                        memTotal = memTotalFilter,
-                        busyTaskSize = busyFilter,
-                        dockerBusyTaskSize = dockerBusyFilter
-                    )
-                }
-            } else {
-                candidates
-            }
-            val sorted = if (runtimeSortType != null) {
-                nodeAgentRuntimeService.sortByRuntime(filtered, runtimeSortType, collation) {
-                    candidateRuntime[it.nodeId]
-                }
-            } else {
-                filtered
-            }
-            val sqlLimit = PageUtil.convertPageSizeToSQLMAXLimit(page ?: 1, pageSize ?: 20, 200)
-            count = sorted.size.toLong()
-            nodeRecordList = sorted.drop(sqlLimit.offset).take(sqlLimit.limit)
-            if (nodeRecordList.isEmpty()) {
-                return Page(page ?: 1, pageSize ?: 20, count, emptyList())
-            }
+        // 核数/内存/当前并发占用均已落 T_NODE_SPEC 1:1 扩展表，统一走纯 SQL 筛选与排序（零 Redis 读、无候选截断）
+        val sqlSortType = if (!includeRuntime && sortType in NodeAgentRuntimeService.RUNTIME_SORT_TYPES) {
+            null
         } else {
-            nodeRecordList = if (-1 != page) {
-                val sqlLimit = PageUtil.convertPageSizeToSQLMAXLimit(page ?: 1, pageSize ?: 20, 200)
-                nodeDao.listNodesWithPageLimitAndSearchCondition(
-                    dslContext = dslContext,
-                    projectId = projectId,
-                    limit = sqlLimit.limit,
-                    offset = sqlLimit.offset,
-                    nodeIp = nodeIp,
-                    displayName = displayName,
-                    createdUser = createdUser,
-                    lastModifiedUser = lastModifiedUser,
-                    keywords = keywords,
-                    nodeType = queryNodeType,
-                    nodeStatus = nodeStatus,
-                    agentVersion = agentVersion,
-                    osName = osName,
-                    latestBuildPipelineId = latestBuildPipelineId,
-                    latestBuildTimeStart = latestBuildTimeStart,
-                    latestBuildTimeEnd = latestBuildTimeEnd,
-                    sortType = sortType,
-                    collation = collation,
-                    tagValueIds = tagValues,
-                    operatorStatus = operatorStatus,
-                    nodeIpList = nodeIpList,
-                    nodeIds = sourceNodeIds?.let { eligibleNodeIds.toList() },
-                    parallelTaskCount = parallelFilter,
-                    dockerParallelTaskCount = dockerParallelFilter
-                )
-            } else {
-                val allNodes = nodeDao.listNodes(dslContext, projectId, queryNodeType)
-                if (sourceNodeIds == null) allNodes else allNodes.filter { it.nodeId in eligibleNodeIds }
-            }
-            count = nodeDao.countForAuthWithSearchCondition(
-                dslContext = dslContext,
-                projectId = projectId,
-                nodeIp = nodeIp,
-                displayName = displayName,
-                createdUser = createdUser,
-                lastModifiedUser = lastModifiedUser,
-                keywords = keywords,
-                nodeType = queryNodeType,
-                nodeStatus = nodeStatus,
-                agentVersion = agentVersion,
-                osName = osName,
-                latestBuildPipelineId = latestBuildPipelineId,
-                latestBuildTimeStart = latestBuildTimeStart,
-                latestBuildTimeEnd = latestBuildTimeEnd,
-                sortType = sortType,
-                collation = collation,
-                tagValueIds = tagValues,
-                nodeIds = eligibleNodeIds.toList(),
-                operatorStatus = operatorStatus,
-                nodeIpList = nodeIpList,
-                parallelTaskCount = parallelFilter,
-                dockerParallelTaskCount = dockerParallelFilter
-            ).toLong()
-            if (nodeRecordList.isEmpty()) {
-                return Page(page ?: 1, pageSize ?: 20, count, emptyList())
-            }
+            sortType
         }
 
-        // 当前页节点批量加载完整运行信息（并发占用/上限、核数、内存）；page=-1 为全量列表，跳过避免触发全量心跳与监控查询
-        val runtimeMap = if (-1 != page) {
-            nodeAgentRuntimeService.load(projectId = projectId, nodeRecords = nodeRecordList)
+        val nodeRecordList = if (-1 != page) {
+            val sqlLimit = PageUtil.convertPageSizeToSQLMAXLimit(page ?: 1, pageSize ?: 20, 200)
+            nodeDao.listNodesWithPageLimitAndSearchCondition(
+                dslContext = dslContext,
+                projectId = projectId,
+                limit = sqlLimit.limit,
+                offset = sqlLimit.offset,
+                nodeIp = nodeIp,
+                displayName = displayName,
+                createdUser = createdUser,
+                lastModifiedUser = lastModifiedUser,
+                keywords = keywords,
+                nodeType = queryNodeType,
+                nodeStatus = nodeStatus,
+                agentVersion = agentVersion,
+                osName = osName,
+                latestBuildPipelineId = latestBuildPipelineId,
+                latestBuildTimeStart = latestBuildTimeStart,
+                latestBuildTimeEnd = latestBuildTimeEnd,
+                sortType = sqlSortType,
+                collation = collation,
+                tagValueIds = tagValues,
+                operatorStatus = operatorStatus,
+                nodeIpList = nodeIpList,
+                nodeIds = sourceNodeIds?.let { eligibleNodeIds.toList() },
+                parallelTaskCount = parallelFilter,
+                dockerParallelTaskCount = dockerParallelFilter,
+                ncpus = ncpusFilter,
+                memTotal = memTotalFilter
+            )
+        } else {
+            val allNodes = nodeDao.listNodes(dslContext, projectId, queryNodeType)
+            if (sourceNodeIds == null) allNodes else allNodes.filter { it.nodeId in eligibleNodeIds }
+        }
+        val count = nodeDao.countForAuthWithSearchCondition(
+            dslContext = dslContext,
+            projectId = projectId,
+            nodeIp = nodeIp,
+            displayName = displayName,
+            createdUser = createdUser,
+            lastModifiedUser = lastModifiedUser,
+            keywords = keywords,
+            nodeType = queryNodeType,
+            nodeStatus = nodeStatus,
+            agentVersion = agentVersion,
+            osName = osName,
+            latestBuildPipelineId = latestBuildPipelineId,
+            latestBuildTimeStart = latestBuildTimeStart,
+            latestBuildTimeEnd = latestBuildTimeEnd,
+            sortType = sqlSortType,
+            collation = collation,
+            tagValueIds = tagValues,
+            nodeIds = eligibleNodeIds.toList(),
+            operatorStatus = operatorStatus,
+            nodeIpList = nodeIpList,
+            parallelTaskCount = parallelFilter,
+            dockerParallelTaskCount = dockerParallelFilter,
+            ncpus = ncpusFilter,
+            memTotal = memTotalFilter
+        ).toLong()
+        if (nodeRecordList.isEmpty()) {
+            return Page(page ?: 1, pageSize ?: 20, count, emptyList())
+        }
+
+        // 列表接口（includeRuntime=true）批量加载运行信息（核数/内存与当前占用全部直读 T_NODE_SPEC，零 Redis 读）；
+        // 导出、下拉及 page=-1 全量列表跳过，避免触发额外查询
+        val runtimeMap = if (includeRuntime && -1 != page) {
+            nodeAgentRuntimeService.load(
+                projectId = projectId,
+                nodeRecords = nodeRecordList
+            )
         } else {
             emptyMap()
         }
@@ -450,11 +385,17 @@ class NodeService @Autowired constructor(
             nodeRecordList = nodeRecordList,
             resourceType = nodeResourceType,
             envId = null
-        ).map { node ->
-            nodeAgentRuntimeService.fillRuntime(node, node.nodeId.toLongOrNull()?.let { runtimeMap[it] })
+        ).let { list ->
+            if (runtimeMap.isEmpty()) {
+                list
+            } else {
+                list.map { node ->
+                    nodeAgentRuntimeService.fillRuntime(node, node.nodeId.toLongOrNull()?.let { runtimeMap[it] })
+                }
+            }
         }
-        val nodes = if (inMemory) {
-            // 保持内存排序后的顺序
+        val nodes = if (sqlSortType in NodeAgentRuntimeService.RUNTIME_SORT_TYPES) {
+            // 保持按占用或规格排序后的顺序
             val orderIndex = nodeRecordList.mapIndexed { index, record -> record.nodeId to index }.toMap()
             formatted.sortedBy { orderIndex[it.nodeId.toLongOrNull()] ?: Int.MAX_VALUE }
         } else {
@@ -609,6 +550,9 @@ class NodeService @Autowired constructor(
         val pageSize = 100
         var count = Long.MAX_VALUE
         val dataList = mutableListOf<Array<String?>>()
+        // 已知限制，本次不改：导出按页循环调用 listNew，每页都会重跑整套筛选（含内存过滤/排序）；
+        // 若按 busyTaskSize 等运行态字段排序，页与页之间心跳会变化，可能出现重复行或漏行。
+        // 后续如需修复，应改为一次性取全量计算后自行分页。
         while ((page - 1) * pageSize < count) {
             val res = listNew(
                 userId = userId,
@@ -1271,6 +1215,7 @@ class NodeService @Autowired constructor(
                 nodeId = nodeId
             )
             dockerConfigDao.transferNodeConfig(transactionContext, sourceProjectId, targetProjectId, nodeId)
+            nodeAgentRuntimeService.transferNodeSpec(transactionContext, sourceProjectId, targetProjectId, nodeId)
             if (sourceNode.nodeType == NodeType.THIRDPARTY.name) {
                 thirdPartyAgentDao.updateProjectIdByNodeId(
                     dslContext = transactionContext,

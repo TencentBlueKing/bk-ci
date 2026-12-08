@@ -107,6 +107,8 @@ class EnvDispatchStrategyService @Autowired constructor(
         }
         val enabled = all.filter { it.enabled }
         if (enabled.isEmpty()) {
+            // 兜底：仅为兼容"存量数据里策略已全部禁用"的环境（例如改库或历史数据）。
+            // 正常路径不可达——updateStrategy 禁用、deleteStrategy 删除最后一个启用策略时都会被 enforceProtection 拦住。
             return all.filter { it.strategyType == StrategyType.DEFAULT }.map { it.copy(enabled = true) }
         }
         return enabled
@@ -229,6 +231,8 @@ class EnvDispatchStrategyService @Autowired constructor(
         if (existing.projectId != projectId || (expectedEnvId != null && existing.envId != expectedEnvId)) {
             throw InvalidParamException("Strategy not found: $id")
         }
+        // 先校验阈值本身是否合法：阈值非法时无论策略类型都应报阈值错误（错误码统一）。
+        // 阈值合法但策略不允许修改阈值时，再走下面的内置策略判断，报"不允许修改"。
         resourceRemaining?.validate()
         val isDefault = existing.strategyType == StrategyType.DEFAULT
         if (isDefault) {
@@ -310,10 +314,16 @@ class EnvDispatchStrategyService @Autowired constructor(
         try {
             val existing = envDispatchStrategyDao.getById(dslContext, id)
                 ?: throw InvalidParamException("Strategy not found: $id")
+            if (existing.projectId != projectId || existing.envId != envId) {
+                throw InvalidParamException("Strategy not found: $id")
+            }
             if (existing.strategyType == StrategyType.DEFAULT) {
                 throw InvalidParamException("Cannot delete default strategy")
             }
-            envDispatchStrategyDao.delete(dslContext, id)
+            if (existing.enabled) {
+                enforceProtection(projectId, envId, removingEnabledCount = 1L, action = "delete")
+            }
+            envDispatchStrategyDao.delete(dslContext, projectId, envId, id)
             envOperateLogService.addOperateLog(
                 projectId = projectId,
                 envId = existing.envId,
@@ -344,11 +354,17 @@ class EnvDispatchStrategyService @Autowired constructor(
         }
         try {
             val existing = envDispatchStrategyDao.getByIds(dslContext, ids)
-                .ifEmpty { throw InvalidParamException("Strategy not found") }
+            if (existing.size != ids.size || existing.any { it.projectId != projectId || it.envId != envId }) {
+                throw InvalidParamException("Strategy not found")
+            }
             if (existing.any { it.strategyType == StrategyType.DEFAULT }) {
                 throw InvalidParamException("Cannot delete default strategy")
             }
-            envDispatchStrategyDao.batchDelete(dslContext, ids)
+            val removingEnabledCount = existing.count { it.enabled }.toLong()
+            if (removingEnabledCount > 0L) {
+                enforceProtection(projectId, envId, removingEnabledCount = removingEnabledCount, action = "delete")
+            }
+            envDispatchStrategyDao.batchDelete(dslContext, projectId, envId, ids)
             envOperateLogService.addOperateLog(
                 projectId = projectId,
                 envId = envId,
@@ -429,10 +445,15 @@ class EnvDispatchStrategyService @Autowired constructor(
         )
     }
 
-    private fun enforceProtection(projectId: String, envId: Long) {
-        val customEnabledCount = envDispatchStrategyDao.count(dslContext, projectId, envId, true)
-        if (customEnabledCount <= 1L) {
-            throw InvalidParamException("Cannot disable strategy when no strategy is enabled")
+    private fun enforceProtection(
+        projectId: String,
+        envId: Long,
+        removingEnabledCount: Long = 1L,
+        action: String = "disable"
+    ) {
+        val enabledCount = envDispatchStrategyDao.count(dslContext, projectId, envId, true)
+        if (enabledCount <= removingEnabledCount) {
+            throw InvalidParamException("Cannot $action strategy when no strategy is enabled")
         }
     }
 

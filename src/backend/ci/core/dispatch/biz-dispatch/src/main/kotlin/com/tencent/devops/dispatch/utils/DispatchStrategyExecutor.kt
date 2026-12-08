@@ -9,7 +9,6 @@ import com.tencent.devops.dispatch.constants.BK_STRATEGY_MEMORY_REMAINING_LOW
 import com.tencent.devops.dispatch.constants.BK_STRATEGY_MEMORY_REMAINING_MISSING
 import com.tencent.devops.dispatch.constants.BK_STRATEGY_NODE_SELECTED
 import com.tencent.devops.dispatch.constants.BK_STRATEGY_SELECT_DEFAULT
-import com.tencent.devops.dispatch.constants.BK_STRATEGY_SELECT_LRU
 import com.tencent.devops.dispatch.constants.BK_STRATEGY_SELECT_RANDOM
 import com.tencent.devops.environment.pojo.AgentResourceSnapshot
 import com.tencent.devops.environment.pojo.DispatchStrategyConfig
@@ -35,9 +34,7 @@ import org.slf4j.LoggerFactory
 class DispatchStrategyExecutor(
     private val input: StrategyInput,
     private val logAction: ((String) -> Unit)? = null,
-    private val random: Random = Random.Default,
-    /** 按需加载「最久未使用」排序所需的最近被选记录顺序号，仅在真正命中 LEAST_RECENTLY_USED 且候选 >= 2 时对候选子集触发 */
-    private val lastUsedOrderLoader: ((Set<String>) -> Map<String, Long>)? = null
+    private val random: Random = Random.Default
 ) {
 
     data class StrategyInput(
@@ -48,14 +45,10 @@ class DispatchStrategyExecutor(
         /** agentId -> 该 agent 拥有的标签键值: Map<tagKeyId, values> */
         val agentTagValues: Map<String, Map<Long, Set<String>>>,
         val tagKeys: Map<Long, String>,
-        val isDockerBuilder: Boolean,
-        /** agentId -> 最近一次被选去执行构建的顺序号（越小越久未使用，缺失表示从未被选中过） */
-        val agentLastUsedOrder: Map<String, Long> = emptyMap()
+        val isDockerBuilder: Boolean
     )
 
     private val hasTryAgents = mutableSetOf<String>()
-    private val lastUsedOrderCache = input.agentLastUsedOrder.toMutableMap()
-    private val loadedLastUsedAgentIds = input.agentLastUsedOrder.keys.toMutableSet()
 
     fun execute(
         strategies: List<DispatchStrategyConfig>,
@@ -314,19 +307,6 @@ arrayOf(agent.hostname.ifBlank { agent.agentId }, formatPercent(value), minimum.
                 if (input.isDockerBuilder) it.dockerRunningCnt else it.runningCnt
             }
             NodeSelectStrategy.RANDOM -> eligible.shuffled(random)
-            NodeSelectStrategy.LEAST_RECENTLY_USED -> {
-                if (lastUsedOrderLoader != null) {
-                    val missing = eligible.map { it.agent.agentId }
-                        .filterTo(mutableSetOf()) { it !in loadedLastUsedAgentIds }
-                    if (missing.isNotEmpty()) {
-                        lastUsedOrderCache.putAll(lastUsedOrderLoader.invoke(missing))
-                        loadedLastUsedAgentIds.addAll(missing)
-                    }
-                }
-                eligible.sortedWith(
-                    compareBy(nullsFirst()) { lastUsedOrderCache[it.agent.agentId] }
-                )
-            }
         }
     }
 
@@ -366,7 +346,6 @@ arrayOf(agent.hostname.ifBlank { agent.agentId }, formatPercent(value), minimum.
         val code = when (selectStrategy) {
             NodeSelectStrategy.DEFAULT -> BK_STRATEGY_SELECT_DEFAULT
             NodeSelectStrategy.RANDOM -> BK_STRATEGY_SELECT_RANDOM
-            NodeSelectStrategy.LEAST_RECENTLY_USED -> BK_STRATEGY_SELECT_LRU
         }
         return I18nUtil.getCodeLanMessage(
             messageCode = code,

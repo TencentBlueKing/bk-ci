@@ -941,8 +941,7 @@ class ThirdPartyDispatchService @Autowired constructor(
                 tagKeys = prepared.tagKeys,
                 isDockerBuilder = dispatchType.dockerInfo != null
             ),
-            logAction = { msg -> logDebug(dispatchMessage.event, msg) },
-            lastUsedOrderLoader = { agentIds -> thirdPartyAgentBuildService.getLastDispatchIdByAgents(agentIds) }
+            logAction = { msg -> logDebug(dispatchMessage.event, msg) }
         )
         return executor.executeWithRule(prepared.strategies) { agent, nodeRule ->
             // deferPost = true：收尾放到所有调度锁释放之后。

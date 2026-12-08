@@ -98,8 +98,6 @@ const val BK_STRATEGY_NODE_SELECTED = "bkStrategyNodeSelected"
 const val BK_STRATEGY_SELECT_DEFAULT = "bkStrategySelectDefault"
 // 随机
 const val BK_STRATEGY_SELECT_RANDOM = "bkStrategySelectRandom"
-// 最久未使用
-const val BK_STRATEGY_SELECT_LRU = "bkStrategySelectLru"
 
 // 私有构建机 Docker Job 不挂载工作空间时写入 workspace 的标记，与 Agent 端 constant.DockerNoMount 保持一致
 const val THIRD_PARTY_AGENT_DOCKER_NO_MOUNT_WORKSPACE = "__NO_MOUNT__"
