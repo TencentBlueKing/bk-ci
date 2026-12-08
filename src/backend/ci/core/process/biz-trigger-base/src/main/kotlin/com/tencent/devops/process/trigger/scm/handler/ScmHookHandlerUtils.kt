@@ -25,29 +25,29 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package com.tencent.devops.process.trigger.scm.rule
+package com.tencent.devops.process.trigger.scm.handler
 
-import com.tencent.devops.common.webhook.pojo.code.WebHookParams
-import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
-import com.tencent.devops.scm.api.pojo.webhook.Webhook
+import com.tencent.devops.scm.api.pojo.Change
 
-/**
- * webhook触发规则
- */
-interface WebhookRule {
+object ScmHookHandlerUtils {
 
-    /**
-     * 支持的webhook类型
-     */
-    fun support(webhook: Webhook): Boolean
+    @SuppressWarnings("NestedBlockDepth")
+    fun getChangeFiles(changes: List<Change>): List<String> {
+        val changedFiles = mutableListOf<String>()
+        changes.forEach {
+            with(it) {
+                when {
+                    deleted -> oldPath?.let { path -> changedFiles.add(path) }
+                    renamed -> {
+                        changedFiles.add(path)
+                        oldPath?.let { path -> changedFiles.add(path) }
+                    }
 
-    /**
-     * 评估webhook事件是否触发
-     */
-    fun evaluate(
-        projectId: String,
-        pipelineId: String,
-        webHookParams: WebHookParams,
-        webhook: Webhook
-    ): WebhookMatchResult
+                    else ->
+                        changedFiles.add(path)
+                }
+            }
+        }
+        return changedFiles
+    }
 }

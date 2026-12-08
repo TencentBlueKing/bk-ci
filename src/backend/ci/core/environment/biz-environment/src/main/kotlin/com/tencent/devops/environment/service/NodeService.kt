@@ -146,7 +146,8 @@ class NodeService @Autowired constructor(
             displayName = node.displayName,
             ip = agent.ip,
             workspaceName = agent.createWorkspaceName,
-            nodeId = nodeId
+            nodeId = nodeId,
+            os = agent.os
         )
     }
 

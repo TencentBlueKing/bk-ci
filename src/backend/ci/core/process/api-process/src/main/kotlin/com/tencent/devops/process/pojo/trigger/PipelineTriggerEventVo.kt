@@ -63,5 +63,7 @@ data class PipelineTriggerEventVo(
     @get:Schema(title = "原因")
     var reason: String? = null,
     @get:Schema(title = "失败原因详情", required = false)
-    var reasonDetailList: List<String>? = null
+    var reasonDetailList: List<String>? = null,
+    @get:Schema(title = "事件主体,如commitId/MR iid/issue iid/评论ID/tag/TAPD需求ID", required = false)
+    val eventSubject: String? = null
 )

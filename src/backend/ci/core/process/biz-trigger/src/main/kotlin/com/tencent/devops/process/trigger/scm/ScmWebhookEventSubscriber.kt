@@ -25,30 +25,18 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package com.tencent.devops.process.trigger.scm.rule
+package com.tencent.devops.process.trigger.scm
 
-import com.tencent.devops.common.webhook.pojo.code.WebHookParams
-import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
+import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
-import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.stereotype.Service
+import java.time.LocalDateTime
 
-@Service
-class WebhookRuleManager @Autowired constructor(
-    private val webhookRules: List<WebhookRule>
-) {
-
-    fun evaluate(
-        projectId: String,
-        pipelineId: String,
-        webHookParams: WebHookParams,
-        webhook: Webhook
-    ): WebhookMatchResult {
-        return webhookRules.find { it.support(webhook) }?.evaluate(
-            projectId = projectId,
-            pipelineId = pipelineId,
-            webHookParams = webHookParams,
-            webhook = webhook
-        ) ?: WebhookMatchResult(isMatch = false)
-    }
+interface ScmWebhookEventSubscriber {
+    fun onEvent(
+        eventId: Long,
+        eventTime: LocalDateTime?,
+        repository: Repository,
+        webhook: Webhook,
+        replayPipelineId: String? = null
+    )
 }

@@ -60,12 +60,14 @@ import com.tencent.devops.common.webhook.pojo.code.github.GithubIssuesEvent
 import com.tencent.devops.common.webhook.service.code.filter.ContainsFilter
 import com.tencent.devops.common.webhook.service.code.filter.EventTypeFilter
 import com.tencent.devops.common.webhook.service.code.filter.GitUrlFilter
+import com.tencent.devops.common.webhook.service.code.filter.ListContainsFilter
 import com.tencent.devops.common.webhook.service.code.filter.NotContainsFilter
 import com.tencent.devops.common.webhook.service.code.filter.UserFilter
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
 import com.tencent.devops.common.webhook.service.code.handler.CodeWebhookTriggerHandler
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
 import com.tencent.devops.common.webhook.util.WebhookUtils
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.repository.pojo.Repository
 
 @CodeWebhookHandler
@@ -121,6 +123,10 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GithubIssuesEvent): String? {
+        return event.issue.number.toString()
+    }
+
     override fun preMatch(event: GithubIssuesEvent): WebhookMatchResult {
         return WebhookMatchResult(true)
     }
@@ -150,7 +156,7 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
                 triggerOn = event.convertAction(),
                 included = WebhookUtils.convert(includeIssueAction),
                 failedReason = I18Variable(
-                    code = WebhookI18nConstants.ISSUES_ACTION_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_ISSUE_ACTION_NOT_MATCH_V2,
                     params = listOf()
                 ).toJsonStr()
             )
@@ -160,7 +166,7 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
                 includedUsers = emptyList(),
                 excludedUsers = WebhookUtils.convert(excludeUsers),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_IGNORED_V2,
                     params = listOf(event.sender.login)
                 ).toJsonStr(),
                 filterName = "issueActor"
@@ -173,7 +179,7 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
                     triggerOn = event.label!!.name,
                     included = WebhookUtils.convert(includeLabels),
                     failedReason = I18Variable(
-                        code = WebhookI18nConstants.BK_TRIGGER_LABEL_NOT_MATCH,
+                        code = TriggerMessageCode.BK_REPO_TRIGGER_LABEL_NOT_MATCH_V2,
                         params = listOf()
                     ).toJsonStr()
                 )
@@ -183,28 +189,43 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
                     triggerOn = event.label!!.name,
                     excluded = WebhookUtils.convert(excludeLabels),
                     failedReason = I18Variable(
-                        code = WebhookI18nConstants.BK_TRIGGER_LABEL_IGNORED,
+                        code = TriggerMessageCode.BK_REPO_TRIGGER_LABEL_IGNORED_V2,
                         params = listOf(event.label!!.name)
                     ).toJsonStr()
                 )
                 filters.add(labelFilter)
                 filters.add(excludeLabelFilter)
             }
-            if (event.assignee != null) {
-                val assigneeFilter = UserFilter(
+            val includedAssignees = WebhookUtils.convert(includeAssignees)
+            val excludedAssignees = WebhookUtils.convert(excludeAssignees)
+            if (includedAssignees.isNotEmpty() || excludedAssignees.isNotEmpty()) {
+                // assigned/unassigned 按本次变更的那个受理人过滤，其他动作按 issue 当前受理人列表过滤
+                val triggerOnAssignees = when (event.action) {
+                    GithubIssuesAction.ASSIGNED.value,
+                    GithubIssuesAction.UNASSIGNED.value -> listOfNotNull(event.assignee?.login)
+                    else -> event.issue.assignees.orEmpty().map { it.login }
+                }
+                val assigneeDisplay = triggerOnAssignees.distinct().joinToString(",")
+                    .ifEmpty { NO_ASSIGNEE_DISPLAY }
+                val assigneeFilter = ListContainsFilter(
                     pipelineId = pipelineId,
-                    triggerOnUser = event.assignee!!.login,
-                    includedUsers = WebhookUtils.convert(includeAssignees),
-                    excludedUsers = WebhookUtils.convert(excludeAssignees),
-                    includedFailedReason = I18Variable(
-                        code = WebhookI18nConstants.OWNER_NOT_MATCH,
-                        params = listOf(event.assignee!!.login)
-                    ).toJsonStr(),
-                    excludedFailedReason = I18Variable(
-                        code = WebhookI18nConstants.OWNER_IGNORED,
-                        params = listOf(event.assignee!!.login)
-                    ).toJsonStr(),
-                    filterName = "issueAssignee"
+                    filterName = "issueAssignee",
+                    triggerOn = triggerOnAssignees.toSet(),
+                    included = includedAssignees,
+                    excluded = excludedAssignees,
+                    includeFailedReason = { _ ->
+                        I18Variable(
+                            code = TriggerMessageCode.BK_REPO_TRIGGER_OWNER_NOT_MATCH_V2,
+                            params = listOf(assigneeDisplay)
+                        ).toJsonStr()
+                    },
+                    excludedFailedReason = { excludedAssignee ->
+                        I18Variable(
+                            code = TriggerMessageCode.BK_REPO_TRIGGER_OWNER_IGNORED_V2,
+                            params = listOf(excludedAssignee)
+                        ).toJsonStr()
+                    },
+                    exactMatch = true
                 )
                 filters.add(assigneeFilter)
             }
@@ -251,6 +272,7 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
             GithubIssuesAction.UNASSIGNED.value -> event.assignee?.login ?: ""
             GithubIssuesAction.LABELED.value,
             GithubIssuesAction.UNLABELED.value -> event.label?.name ?: ""
+            GithubIssuesAction.STATUS_CHANGED.value -> event.issue.status?.name ?: ""
             else -> ""
         }
     }
@@ -264,10 +286,16 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
         GithubIssuesAction.UNASSIGNED.value -> WebhookI18nConstants.GITHUB_ISSUE_UNASSIGNED_EVENT_DESC
         GithubIssuesAction.LABELED.value -> WebhookI18nConstants.GITHUB_ISSUE_LABELED_EVENT_DESC
         GithubIssuesAction.UNLABELED.value -> WebhookI18nConstants.GITHUB_ISSUE_UNLABELED_EVENT_DESC
+        GithubIssuesAction.STATUS_CHANGED.value -> WebhookI18nConstants.GITHUB_ISSUE_STATUS_CHANGED_EVENT_DESC
         else -> ""
     }
 
     private fun buildIssuesUrl(event: GithubIssuesEvent) = with(event) {
         issue.htmlUrl ?: "${repository.getRepoUrl()}/issues/${issue.number}"
+    }
+
+    companion object {
+        // 没有可用受理人时的展示占位，避免失败原因渲染成「当前处理人[]不匹配」
+        private const val NO_ASSIGNEE_DISPLAY = "-"
     }
 }

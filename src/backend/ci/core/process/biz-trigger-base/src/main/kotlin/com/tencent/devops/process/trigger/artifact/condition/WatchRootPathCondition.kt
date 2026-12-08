@@ -1,7 +1,7 @@
 package com.tencent.devops.process.trigger.artifact.condition
 
 import com.tencent.devops.common.api.pojo.I18Variable
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.process.trigger.artifact.ArtifactWebhookUtils
 import com.tencent.devops.process.trigger.artifact.pojo.ArtifactConditionContext
 
@@ -17,8 +17,8 @@ class WatchRootPathCondition : ArtifactCondition {
             ArtifactWebhookUtils.startsWithWatchPath(eventPath, watchRootPath)
         ) return true
         context.response.failedReason = I18Variable(
-            code = WebhookI18nConstants.BK_ARTIFACT_WATCH_ROOT_PATH_NOT_MATCH,
-            params = listOf()
+            code = TriggerMessageCode.BK_ARTIFACT_TRIGGER_WATCH_ROOT_PATH_NOT_MATCH,
+            params = listOf(eventPath, watchRootPath ?: "")
         ).toJsonStr()
         return false
     }

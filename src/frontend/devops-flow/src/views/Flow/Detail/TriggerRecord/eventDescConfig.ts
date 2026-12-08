@@ -146,6 +146,10 @@ const githubPrChangeParams = mapParams({
   user: userParam(2),
   name: textParam(3),
 })
+const githubPrParams = mapParams({
+  pr: linkParam(0, 1, '!'),
+  user: userParam(2),
+})
 const tgitMrParams = mapParams({
   mr: linkParam(0, 1, '!'),
   user: userParam(2),
@@ -225,6 +229,12 @@ export const EVENT_DESC_PARAM_MAPPERS: Record<string, ParamMapper> = {
     user: userParam(2),
     action: textParam(3),
   }),
+  bkGithubPrOpenedEventDesc: githubPrParams,
+  bkGithubPrEditedEventDesc: githubPrParams,
+  bkGithubPrClosedEventDesc: githubPrParams,
+  bkGithubPrReopenedEventDesc: githubPrParams,
+  bkGithubPrPushUpdatedEventDesc: githubPrParams,
+  bkGithubPrMergedEventDesc: githubPrParams,
 
   /* ===== P4 / SVN ===== */
   bkP4EventDesc: mapParams({
@@ -274,6 +284,7 @@ export const EVENT_DESC_PARAM_MAPPERS: Record<string, ParamMapper> = {
   bkGitIssueUnassignedEventDesc: githubIssueChangeParams,
   bkGitIssueLabeledEventDesc: githubIssueChangeParams,
   bkGitIssueUnlabeledEventDesc: githubIssueChangeParams,
+  bkGithubIssueStatusChangedEventDesc: githubIssueChangeParams,
   bkGitPrCreatedEventDesc: tgitMrParams,
   bkGitPrUpdatedEventDesc: tgitMrParams,
   bkGitPrClosedEventDesc: tgitMrParams,

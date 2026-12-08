@@ -71,6 +71,7 @@ import com.tencent.devops.process.engine.common.BS_MANUAL_ACTION_USERID
 import com.tencent.devops.process.engine.pojo.PipelineBuildTask
 import com.tencent.devops.process.engine.pojo.event.PipelineBuildNotifyEvent
 import com.tencent.devops.process.engine.pojo.event.PipelineBuildReviewReminderEvent
+import com.tencent.devops.process.engine.service.PipelineRuntimeService
 import com.tencent.devops.process.engine.service.record.ContainerBuildRecordService
 import com.tencent.devops.process.engine.service.record.TaskBuildRecordService
 import com.tencent.devops.process.pojo.PipelineNotifyTemplateEnum
@@ -78,6 +79,7 @@ import com.tencent.devops.process.service.BuildVariableService
 import com.tencent.devops.process.service.PipelineContextService
 import com.tencent.devops.process.utils.PIPELINE_BUILD_NUM
 import com.tencent.devops.process.utils.PIPELINE_NAME
+import com.tencent.devops.process.utils.PIPELINE_START_USER_NAME
 import com.tencent.devops.process.utils.PROJECT_NAME_CHINESE
 import java.time.LocalDateTime
 import java.util.Date
@@ -98,7 +100,8 @@ class ManualReviewTaskAtom(
     private val containerBuildRecordService: ContainerBuildRecordService,
     private val pipelineVariableService: BuildVariableService,
     private val pipelineContextService: PipelineContextService,
-    private val client: Client
+    private val client: Client,
+    private val pipelineRuntimeService: PipelineRuntimeService
 ) : IAtomTask<ManualReviewUserTaskElement> {
 
     @Value("\${esb.appSecret:#{null}}")
@@ -199,6 +202,7 @@ class ManualReviewTaskAtom(
         val pipelineName = runVariables[PIPELINE_NAME] ?: pipelineId
         val projectName = runVariables[PROJECT_NAME_CHINESE] ?: projectCode
         val buildNum = runVariables[PIPELINE_BUILD_NUM] ?: "1"
+        val triggerUser = reviewTriggerUser(projectCode, buildId, runVariables[PIPELINE_START_USER_NAME])
         val notifyType = NotifyUtils.checkNotifyType(param.notifyType)
         // 勾选企业微信群消息时，群通知通过 mentioned_list @审核人（receivers）
         val mentionReceivers = notifyType.contains(NotifyType.WEWORK_GROUP.name)
@@ -232,7 +236,7 @@ class ManualReviewTaskAtom(
                     "checkParams" to param.params.isNotEmpty().toString(),
                     "hasRequiredParams" to (param.params.any { it.required == true }).toString(),
                     "suggestRequired" to (param.suggestRequired == true).toString(),
-                    "triggerUser" to task.starter,
+                    "triggerUser" to triggerUser,
                     "reviewStage" to "[${task.taskSeq}]${param.name.ifBlank { "人工审核" }}",
                     // 企业微信组
                     NotifyUtils.WEWORK_GROUP_KEY to notifyGroup.joinToString(separator = ",")
@@ -458,6 +462,21 @@ class ManualReviewTaskAtom(
             tag = task.taskId, containerHashId = task.containerHashId, executeCount = task.executeCount ?: 1,
             jobId = null, stepId = task.stepId
         )
+    }
+
+    /**
+     * 卡片上的触发人。执行时已经带了构建变量，优先用 BK_CI_START_USER_NAME；
+     * 变量缺失时读构建记录上的触发人，避免展示成权限代持人。
+     */
+    private fun reviewTriggerUser(projectId: String, buildId: String, variableUser: String?): String {
+        val fromVariable = variableUser?.takeIf { it.isNotBlank() }
+        if (fromVariable != null) {
+            return fromVariable
+        }
+        return pipelineRuntimeService.getBuildInfo(projectId, buildId)
+            ?.triggerUser
+            ?.takeIf { it.isNotBlank() }
+            .orEmpty()
     }
 
     private fun parseVariable(value: List<String>?, runVariables: Map<String, String>): List<String> {

@@ -128,7 +128,10 @@ interface UserPipelineTriggerEventResource {
         page: Int?,
         @Parameter(description = "每页多少条", required = false, example = "20")
         @QueryParam("pageSize")
-        pageSize: Int?
+        pageSize: Int?,
+        @Parameter(description = "事件主体,如commitId/MR iid/issue iid/评论ID/tag/TAPD需求ID", required = false)
+        @QueryParam("eventSubject")
+        eventSubject: String?
     ): Result<SQLPage<PipelineTriggerEventVo>>
 
     @Operation(summary = "获取代码库webhook事件列表")
@@ -173,7 +176,10 @@ interface UserPipelineTriggerEventResource {
         page: Int?,
         @Parameter(description = "每页多少条", required = false, example = "20")
         @QueryParam("pageSize")
-        pageSize: Int?
+        pageSize: Int?,
+        @Parameter(description = "事件主体,如commitId/MR iid/issue iid/评论ID/tag", required = false)
+        @QueryParam("eventSubject")
+        eventSubject: String?
     ): Result<SQLPage<RepoTriggerEventVo>>
 
     @Operation(summary = "获取触发事件详情")

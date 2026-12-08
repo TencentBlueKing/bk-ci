@@ -11,8 +11,8 @@
  * Terms of the MIT License:
  * ---------------------------------------------------
  * Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
- * documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
- * rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+ * documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+ * the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
  * permit persons to whom the Software is furnished to do so, subject to the following conditions:
  *
  * The above copyright notice and this permission notice shall be included in all copies or substantial portions of
@@ -25,29 +25,25 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package com.tencent.devops.process.trigger.scm.rule
+package com.tencent.devops.repository.sdk.tapd.request
 
-import com.tencent.devops.scm.api.pojo.Change
+import com.fasterxml.jackson.annotation.JsonProperty
+import com.tencent.devops.repository.sdk.common.enums.HttpMethod
+import com.tencent.devops.repository.sdk.tapd.TapdRequest
+import com.tencent.devops.scm.pojo.tapd.TapdResult
+import com.tencent.devops.scm.pojo.tapd.TapdStoryFieldConfig
 
-object WebhookRuleUtils {
+/**
+ * 获取 TAPD 需求所有字段及候选值
+ *
+ * 接口：`GET /stories/get_fields_info?workspace_id=xx`
+ */
+data class GetStoryFieldRequest(
+    @JsonProperty("workspace_id")
+    val workspaceId: String
+) : TapdRequest<TapdResult<TapdStoryFieldConfig>>() {
 
-    @SuppressWarnings("NestedBlockDepth")
-    fun getChangeFiles(changes: List<Change>): List<String> {
-        val changedFiles = mutableListOf<String>()
-        changes.forEach {
-            with(it) {
-                when {
-                    deleted -> oldPath?.let { path -> changedFiles.add(path) }
-                    renamed -> {
-                        changedFiles.add(path)
-                        oldPath?.let { path -> changedFiles.add(path) }
-                    }
+    override fun getHttpMethod(): HttpMethod = HttpMethod.GET
 
-                    else ->
-                        changedFiles.add(path)
-                }
-            }
-        }
-        return changedFiles
-    }
+    override fun getApiPath(): String = "stories/get_fields_info"
 }
