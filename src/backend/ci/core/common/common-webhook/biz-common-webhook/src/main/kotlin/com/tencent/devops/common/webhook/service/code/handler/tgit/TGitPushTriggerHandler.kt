@@ -164,6 +164,10 @@ class TGitPushTriggerHandler(
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GitPushEvent): String? {
+        return event.checkout_sha
+    }
+
     override fun getExternalId(event: GitPushEvent): String {
         return event.project_id.toString()
     }

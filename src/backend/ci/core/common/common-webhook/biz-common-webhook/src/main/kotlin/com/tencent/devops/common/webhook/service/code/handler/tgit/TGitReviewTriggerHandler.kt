@@ -118,6 +118,10 @@ class TGitReviewTriggerHandler(
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GitReviewEvent): String? {
+        return event.iid
+    }
+
     override fun getExternalId(event: GitReviewEvent): String {
         return event.projectId.toString()
     }

@@ -25,30 +25,45 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package com.tencent.devops.process.trigger.scm.rule
+package com.tencent.devops.process.trigger.scm.handler
 
+import com.tencent.devops.common.api.pojo.I18Variable
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_SOURCE_WEBHOOK
 import com.tencent.devops.common.webhook.pojo.code.WebHookParams
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
-import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.stereotype.Service
 
-@Service
-class WebhookRuleManager @Autowired constructor(
-    private val webhookRules: List<WebhookRule>
-) {
+/**
+ * scm webhook事件处理器
+ *
+ * 每个实现负责一类webhook事件：先 [support] 判定是否受理，
+ * 再分别提供事件描述、事件主体、匹配评估和事件输出。
+ */
+interface ScmHookHandler {
 
+    /**
+     * 支持的webhook类型
+     */
+    fun support(webhook: Webhook): Boolean
+
+    fun getEventDesc(webhook: Webhook): I18Variable
+
+    /**
+     * 事件主体, 与事件描述中展示的ID保持一致
+     */
+    fun getEventSubject(webhook: Webhook): String?
+
+    /**
+     * 评估webhook事件是否触发
+     */
     fun evaluate(
         projectId: String,
         pipelineId: String,
         webHookParams: WebHookParams,
         webhook: Webhook
-    ): WebhookMatchResult {
-        return webhookRules.find { it.support(webhook) }?.evaluate(
-            projectId = projectId,
-            pipelineId = pipelineId,
-            webHookParams = webHookParams,
-            webhook = webhook
-        ) ?: WebhookMatchResult(isMatch = false)
+    ): WebhookMatchResult
+
+    fun outputs(webhook: Webhook): Map<String, Any> {
+        return webhook.outputs().filter { it.key != BK_REPO_SOURCE_WEBHOOK }
     }
 }

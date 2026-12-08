@@ -96,6 +96,10 @@ class GithubCreateTriggerHandler : GitHookTriggerHandler<GithubCreateEvent> {
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GithubCreateEvent): String? {
+        return getBranchName(event)
+    }
+
     override fun getExternalId(event: GithubCreateEvent): String {
         return event.repository.id.toString()
     }

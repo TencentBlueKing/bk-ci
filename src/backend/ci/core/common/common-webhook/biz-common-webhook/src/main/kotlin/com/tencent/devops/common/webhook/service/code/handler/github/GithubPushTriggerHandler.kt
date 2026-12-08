@@ -131,6 +131,10 @@ class GithubPushTriggerHandler : GitHookTriggerHandler<GithubPushEvent> {
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GithubPushEvent): String? {
+        return getRevision(event)
+    }
+
     override fun getExternalId(event: GithubPushEvent): String {
         return event.repository.id.toString()
     }

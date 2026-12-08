@@ -93,6 +93,10 @@ class P4ChangeTriggerHandler(
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: P4ChangeEvent): String? {
+        return getRevision(event)
+    }
+
     override fun getExternalId(event: P4ChangeEvent): String {
         return event.p4Port
     }
