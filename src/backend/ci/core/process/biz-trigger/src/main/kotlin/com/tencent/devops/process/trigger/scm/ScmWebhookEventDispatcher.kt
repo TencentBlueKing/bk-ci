@@ -27,7 +27,6 @@
 
 package com.tencent.devops.process.trigger.scm
 
-import com.tencent.devops.common.api.pojo.I18Variable
 import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.service.trace.TraceTag
@@ -35,6 +34,7 @@ import com.tencent.devops.process.pojo.trigger.PipelineTriggerEvent
 import com.tencent.devops.process.pojo.trigger.ScmWebhookEventBody
 import com.tencent.devops.process.trigger.PipelineTriggerEventService
 import com.tencent.devops.process.trigger.event.ScmWebhookRequestEvent
+import com.tencent.devops.process.trigger.scm.handler.ScmHookHandlerManager
 import com.tencent.devops.repository.api.ServiceRepositoryWebhookResource
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.repository.pojo.RepositoryWebhookRequest
@@ -48,10 +48,11 @@ import org.springframework.stereotype.Service
 import java.time.LocalDateTime
 
 @Service
-class WebhookManager @Autowired constructor(
+class ScmWebhookEventDispatcher @Autowired constructor(
     private val client: Client,
-    private val webhookHandlers: List<ScmWebhookHandler>,
-    private val pipelineTriggerEventService: PipelineTriggerEventService
+    private val webhookSubscribers: List<ScmWebhookEventSubscriber>,
+    private val pipelineTriggerEventService: PipelineTriggerEventService,
+    private val scmHookHandlerManager: ScmHookHandlerManager
 ) {
 
     fun handleRequestEvent(event: ScmWebhookRequestEvent) {
@@ -162,13 +163,7 @@ class WebhookManager @Autowired constructor(
             requestId = requestId,
             eventSource = repoHashId
         )
-        val eventDesc = with(webhook.eventDesc) {
-            I18Variable(
-                code = code,
-                params = params,
-                defaultMessage = defaultMessage
-            ).toJsonStr()
-        }
+        val eventDesc = scmHookHandlerManager.getEventDesc(webhook).toJsonStr()
         val request = event.request
         val eventBody = ScmWebhookEventBody(
             headers = request.headers,
@@ -187,7 +182,8 @@ class WebhookManager @Autowired constructor(
                 eventDesc = eventDesc,
                 requestId = requestId,
                 createTime = event.eventTime ?: LocalDateTime.now(),
-                eventBody = eventBody
+                eventBody = eventBody,
+                eventSubject = scmHookHandlerManager.getEventSubject(webhook)
             )
             pipelineTriggerEventService.saveTriggerEvent(triggerEvent = triggerEvent)
         } else {
@@ -214,9 +210,9 @@ class WebhookManager @Autowired constructor(
         webhook: Webhook,
         replayPipelineId: String? = null
     ) {
-        webhookHandlers.forEach { handler ->
+        webhookSubscribers.forEach { subscriber ->
             try {
-                handler.onEvent(
+                subscriber.onEvent(
                     eventId = eventId,
                     eventTime = eventTime,
                     repository = repository,
@@ -233,6 +229,6 @@ class WebhookManager @Autowired constructor(
     }
 
     companion object {
-        private val logger = LoggerFactory.getLogger(WebhookManager::class.java)
+        private val logger = LoggerFactory.getLogger(ScmWebhookEventDispatcher::class.java)
     }
 }

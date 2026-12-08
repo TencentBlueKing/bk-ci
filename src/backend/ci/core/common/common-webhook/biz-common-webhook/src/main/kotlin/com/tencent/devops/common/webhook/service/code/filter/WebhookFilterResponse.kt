@@ -27,6 +27,9 @@
 
 package com.tencent.devops.common.webhook.service.code.filter
 
+import com.tencent.devops.common.api.pojo.I18Variable
+import com.tencent.devops.common.api.util.JsonUtil
+
 /**
  * webhook过滤器返回结果
  */
@@ -37,5 +40,25 @@ data class WebhookFilterResponse(
 ) {
     fun addParam(key: String, value: String) {
         params[key] = value
+    }
+
+    /**
+     * 设置过滤失败原因,沿用调用方传入的国际化code,参数统一使用过滤时确定的值
+     */
+    fun failed(reason: String, vararg reasonParams: String) {
+        failedReason = if (reason.isBlank()) {
+            reason
+        } else {
+            runCatching {
+                I18Variable(
+                    code = JsonUtil.to(reason, I18Variable::class.java).code,
+                    params = reasonParams.toList()
+                ).toJsonStr()
+            }.getOrDefault(reason)
+        }
+    }
+
+    companion object {
+        fun joinParam(values: Collection<String>) = values.joinToString(", ")
     }
 }

@@ -101,6 +101,44 @@ BEGIN
     IF NOT EXISTS(SELECT 1
                   FROM information_schema.COLUMNS
                   WHERE TABLE_SCHEMA = db
+                    AND TABLE_NAME = 'T_PIPELINE_TRIGGER_EVENT'
+                    AND COLUMN_NAME = 'EVENT_SUBJECT') THEN
+        ALTER TABLE T_PIPELINE_TRIGGER_EVENT
+            ADD COLUMN `EVENT_SUBJECT` varchar(255) NULL
+            COMMENT '事件主体,如commitId/MR iid/issue iid/评论ID/tag/TAPD需求ID';
+    END IF;
+
+    IF NOT EXISTS(SELECT 1
+                  FROM information_schema.statistics
+                  WHERE TABLE_SCHEMA = db
+                    AND TABLE_NAME = 'T_PIPELINE_TRIGGER_EVENT'
+                    AND INDEX_NAME = 'IDX_PROJECT_SOURCE_SUBJECT') THEN
+        ALTER TABLE T_PIPELINE_TRIGGER_EVENT
+            ADD INDEX `IDX_PROJECT_SOURCE_SUBJECT` (`PROJECT_ID`, `EVENT_SOURCE`, `EVENT_SUBJECT`);
+    END IF;
+
+    IF NOT EXISTS(SELECT 1
+                  FROM information_schema.COLUMNS
+                  WHERE TABLE_SCHEMA = db
+                    AND TABLE_NAME = 'T_PIPELINE_TRIGGER_DETAIL'
+                    AND COLUMN_NAME = 'EVENT_SUBJECT') THEN
+        ALTER TABLE T_PIPELINE_TRIGGER_DETAIL
+            ADD COLUMN `EVENT_SUBJECT` varchar(255) NULL
+            COMMENT '事件主体,冗余自T_PIPELINE_TRIGGER_EVENT.EVENT_SUBJECT';
+    END IF;
+
+    IF NOT EXISTS(SELECT 1
+                  FROM information_schema.statistics
+                  WHERE TABLE_SCHEMA = db
+                    AND TABLE_NAME = 'T_PIPELINE_TRIGGER_DETAIL'
+                    AND INDEX_NAME = 'IDX_PROJECT_PIPELINE_SUBJECT') THEN
+        ALTER TABLE T_PIPELINE_TRIGGER_DETAIL
+            ADD INDEX `IDX_PROJECT_PIPELINE_SUBJECT` (`PROJECT_ID`, `PIPELINE_ID`, `EVENT_SUBJECT`);
+    END IF;
+
+    IF NOT EXISTS(SELECT 1
+                  FROM information_schema.COLUMNS
+                  WHERE TABLE_SCHEMA = db
                     AND TABLE_NAME = 'T_PIPELINE_EVENT_SUBSCRIPTION'
                     AND COLUMN_NAME = 'EVENT_SCOPE') THEN
         ALTER TABLE T_PIPELINE_EVENT_SUBSCRIPTION

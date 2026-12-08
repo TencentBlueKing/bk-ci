@@ -76,7 +76,8 @@ import com.tencent.devops.common.webhook.service.code.handler.GitHookTriggerHand
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
 import com.tencent.devops.common.webhook.util.WebhookUtils
 import com.tencent.devops.common.webhook.util.WebhookUtils.convert
-import com.tencent.devops.process.engine.service.code.filter.CommitMessageFilter
+import com.tencent.devops.common.webhook.service.code.filter.CommitMessageFilter
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.scm.pojo.WebhookCommit
 import com.tencent.devops.scm.utils.code.git.GitUtils
@@ -164,6 +165,10 @@ class TGitPushTriggerHandler(
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GitPushEvent): String? {
+        return event.checkout_sha
+    }
+
     override fun getExternalId(event: GitPushEvent): String {
         return event.project_id.toString()
     }
@@ -200,11 +205,11 @@ class TGitPushTriggerHandler(
                 includedUsers = convert(includeUsers),
                 excludedUsers = convert(excludeUsers),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_NOT_MATCH_V2,
                     params = listOf(userId)
                 ).toJsonStr(),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_IGNORED_V2,
                     params = listOf(userId)
                 ).toJsonStr()
             )
@@ -215,18 +220,19 @@ class TGitPushTriggerHandler(
                 includedBranches = convert(branchName),
                 excludedBranches = convert(excludeBranchName),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.BRANCH_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_BRANCH_NOT_MATCH_V2,
                     params = listOf(triggerOnBranchName)
                 ).toJsonStr(),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.BRANCH_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_BRANCH_IGNORED_V2,
                     params = listOf(triggerOnBranchName)
                 ).toJsonStr()
             )
             val skipCiFilter = KeywordSkipFilter(
                 pipelineId = pipelineId,
                 keyWord = KEYWORD_SKIP_CI,
-                triggerOnMessage = event.commits?.firstOrNull()?.message ?: ""
+                triggerOnMessage = event.commits?.firstOrNull()?.message ?: "",
+                failedReason = I18Variable(code = TriggerMessageCode.BK_REPO_TRIGGER_SKIP_CI).toJsonStr()
             )
             val commits = event.commits
             val commitMessageFilter = CommitMessageFilter(
@@ -255,11 +261,11 @@ class TGitPushTriggerHandler(
                             includedPaths = convert(includePaths),
                             excludedPaths = convert(excludePaths),
                             includedFailedReason = I18Variable(
-                                code = WebhookI18nConstants.PATH_NOT_MATCH,
+                                code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_NOT_MATCH_V2,
                                 params = listOf()
                             ).toJsonStr(),
                             excludedFailedReason = I18Variable(
-                                code = WebhookI18nConstants.PATH_IGNORED,
+                                code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_IGNORED_V2,
                                 params = listOf()
                             ).toJsonStr()
                         )
@@ -276,7 +282,7 @@ class TGitPushTriggerHandler(
                 } ?: TGitPushActionType.PUSH_FILE.value,
                 filterName = "pushActionFilter",
                 failedReason = I18Variable(
-                    code = WebhookI18nConstants.PUSH_ACTION_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_PUSH_ACTION_NOT_MATCH_V2,
                     params = listOf(getAction(event) ?: "")
                 ).toJsonStr()
             )

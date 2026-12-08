@@ -68,10 +68,11 @@ import com.tencent.devops.common.service.trace.TraceTag
 import com.tencent.devops.common.service.utils.CommonUtils
 import com.tencent.devops.common.service.utils.HomeHostUtil
 import com.tencent.devops.common.web.utils.I18nUtil
+import com.tencent.devops.process.constant.PacMessageCode
+import com.tencent.devops.process.constant.PacMessageCode.ERROR_PIPELINE_IS_NOT_PAC
 import com.tencent.devops.notify.api.service.ServiceNotifyMessageTemplateResource
 import com.tencent.devops.notify.pojo.SendNotifyMessageTemplateRequest
 import com.tencent.devops.process.constant.ProcessMessageCode
-import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_PIPELINE_IS_NOT_PAC
 import com.tencent.devops.process.engine.pojo.PipelineVersionWithInfo
 import com.tencent.devops.process.engine.service.PipelineRepositoryService
 import com.tencent.devops.process.engine.service.PipelineRepositoryVersionService
@@ -742,7 +743,7 @@ class PipelineVersionFacadeService @Autowired constructor(
                 }
                 if (repoHashId.isNullOrEmpty()) {
                     throw ErrorCodeException(
-                        errorCode = ProcessMessageCode.ERROR_REPO_HASH_ID_IS_NOT_EMPTY
+                        errorCode = PacMessageCode.ERROR_REPO_HASH_ID_IS_NOT_EMPTY
                     )
                 }
                 val repositoryConfig = RepositoryConfig(
@@ -1031,7 +1032,8 @@ class PipelineVersionFacadeService @Autowired constructor(
         includeDraft: Boolean? = true,
         versionName: String? = null,
         creator: String? = null,
-        description: String? = null
+        description: String? = null,
+        version: Int? = null
     ): Page<PipelineVersionWithInfo> {
         var slqLimit: SQLLimit? = null
         if (pageSize != -1) slqLimit = PageUtil.convertPageSizeToSQLLimit(page, pageSize)
@@ -1060,7 +1062,8 @@ class PipelineVersionFacadeService @Autowired constructor(
             includeDraft = includeDraft,
             excludeVersion = fromVersion,
             offset = offset,
-            limit = limit
+            limit = limit,
+            version = version
         )
         fromResource?.let { pipelines.add(it) }
         return Page(
@@ -1100,7 +1103,8 @@ class PipelineVersionFacadeService @Autowired constructor(
         creator: String? = null,
         description: String? = null,
         buildOnly: Boolean? = false,
-        archiveFlag: Boolean? = false
+        archiveFlag: Boolean? = false,
+        version: Int? = null
     ): Page<PipelineVersionSimple> {
         var slqLimit: SQLLimit? = null
         if (pageSize != -1) slqLimit = PageUtil.convertPageSizeToSQLLimit(page, pageSize)
@@ -1115,7 +1119,7 @@ class PipelineVersionFacadeService @Autowired constructor(
                 projectId = projectId,
                 pipelineId = pipelineId,
                 archiveFlag = archiveFlag
-            )?.toSimple()?.apply {
+            )?.takeIf { version == null || it.version == version }?.toSimple()?.apply {
                 baseVersionName = baseVersion?.let {
                     repositoryVersionService.getPipelineVersionSimple(
                         projectId = projectId, pipelineId = pipelineId, version = it, archiveFlag = archiveFlag
@@ -1149,7 +1153,8 @@ class PipelineVersionFacadeService @Autowired constructor(
             offset = offset,
             limit = limit,
             buildOnly = buildOnly,
-            archiveFlag = archiveFlag
+            archiveFlag = archiveFlag,
+            version = version
         )
         draftResource?.let {
             size++
@@ -1411,7 +1416,7 @@ class PipelineVersionFacadeService @Autowired constructor(
         ).let {
             if (it !is GitScmServerRepository) {
                 throw ErrorCodeException(
-                    errorCode = ProcessMessageCode.ERROR_NOT_SUPPORT_REPOSITORY_TYPE_ENABLE_PAC
+                    errorCode = PacMessageCode.ERROR_NOT_SUPPORT_REPOSITORY_TYPE_ENABLE_PAC
                 )
             }
             it.defaultBranch

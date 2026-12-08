@@ -41,7 +41,10 @@ import com.tencent.devops.scm.pojo.tapd.TapdBugFieldConfig
 data class GetBugFieldRequest(
     /** TAPD 项目 ID */
     @JsonProperty("workspace_id")
-    val workspaceId: String
+    val workspaceId: String,
+    /** 是否返回全部候选值（1 表示包含自定义工作流状态） */
+    @JsonProperty("all_options")
+    val allOptions: Int? = null
 ) : TapdRequest<TapdResult<TapdBugFieldConfig>>() {
 
     override fun getHttpMethod(): HttpMethod = HttpMethod.GET

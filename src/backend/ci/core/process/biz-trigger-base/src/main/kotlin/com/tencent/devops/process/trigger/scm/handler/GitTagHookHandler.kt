@@ -25,28 +25,52 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package com.tencent.devops.process.trigger.scm.rule
+package com.tencent.devops.process.trigger.scm.handler
 
+import com.tencent.devops.common.api.pojo.I18Variable
+import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.GIT_TAG_DELETE_EVENT_DESC
+import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.GIT_TAG_PUSH_EVENT_DESC
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_TAG_CREATE_FROM
 import com.tencent.devops.common.webhook.pojo.code.WebHookParams
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilterResponse
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
-import com.tencent.devops.process.trigger.scm.condition.PathCondition
-import com.tencent.devops.process.trigger.scm.condition.PathType
+import com.tencent.devops.process.trigger.scm.condition.ActionCondition
+import com.tencent.devops.process.trigger.scm.condition.ActionFilterType
+import com.tencent.devops.process.trigger.scm.condition.BranchCondition
+import com.tencent.devops.process.trigger.scm.condition.BranchFilterType
 import com.tencent.devops.process.trigger.scm.condition.UserCondition
 import com.tencent.devops.process.trigger.scm.condition.WebhookConditionChain
 import com.tencent.devops.process.trigger.scm.condition.WebhookConditionContext
 import com.tencent.devops.process.trigger.scm.condition.WebhookFactParam
+import com.tencent.devops.scm.api.enums.EventAction
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
-import com.tencent.devops.scm.api.pojo.webhook.svn.PostCommitHook
+import com.tencent.devops.scm.api.pojo.webhook.git.GitTagHook
 import org.springframework.stereotype.Service
 
 /**
- * git push事件触发规则
+ * git tag事件处理器
  */
 @Service
-class SvnPostCommitHookRule : WebhookRule {
+class GitTagHookHandler : ScmHookHandler {
     override fun support(webhook: Webhook): Boolean {
-        return webhook is PostCommitHook
+        return webhook is GitTagHook
+    }
+
+    override fun getEventDesc(webhook: Webhook): I18Variable {
+        return with(webhook as GitTagHook) {
+            I18Variable(
+                code = if (action == EventAction.DELETE) {
+                    GIT_TAG_DELETE_EVENT_DESC
+                } else {
+                    GIT_TAG_PUSH_EVENT_DESC
+                },
+                params = listOf("$createFrom", ref.linkUrl, ref.name, userName)
+            )
+        }
+    }
+
+    override fun getEventSubject(webhook: Webhook): String? {
+        return (webhook as GitTagHook).ref.name
     }
 
     override fun evaluate(
@@ -55,11 +79,14 @@ class SvnPostCommitHookRule : WebhookRule {
         webHookParams: WebHookParams,
         webhook: Webhook
     ): WebhookMatchResult {
-        val factParam = with(webhook as PostCommitHook) {
+        val factParam = with(webhook as GitTagHook) {
             WebhookFactParam(
                 userId = userName,
                 eventType = eventType,
-                changes = WebhookRuleUtils.getChangeFiles(changes)
+                action = action.value,
+                branch = ref.name,
+                sourceBranch = webhook.extras[BK_REPO_GIT_WEBHOOK_TAG_CREATE_FROM]?.toString() ?: "",
+                changes = listOf()
             )
         }
         val context = WebhookConditionContext(
@@ -70,8 +97,10 @@ class SvnPostCommitHookRule : WebhookRule {
             response = WebhookFilterResponse()
         )
         val conditions = listOf(
-            UserCondition(),
-            PathCondition(PathType.SVN)
+            ActionCondition(ActionFilterType.TAG),
+            BranchCondition(BranchFilterType.TAG_NAME),
+            BranchCondition(BranchFilterType.TAG_CREATE_FROM),
+            UserCondition()
         )
         return WebhookConditionChain(conditions).match(context)
     }
