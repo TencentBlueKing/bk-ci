@@ -34,6 +34,9 @@
 <script>
     import environmentUrl from '@/scss/logo/environment.svg'
     import {
+        ALLNODE,
+        CREATE_NODE_SOURCE_FILTERS,
+        ENV_TYPE_MAP,
         SERVICE_RESOURCE_TYPE,
         RES_TYPE_STORAGE_KEY,
         isCreativeStreamServiceEnabled
@@ -71,6 +74,16 @@
                         icon: 'devops-icon icon-node'
                     }
                 ]
+            }
+        },
+        watch: {
+            '$route.params.resType' (resType) {
+                if (resType && !this.isAllowedResType(resType)) {
+                    this.handleResTypeChange(SERVICE_RESOURCE_TYPE.PIPELINE, true)
+                    this.currentResType = SERVICE_RESOURCE_TYPE.PIPELINE
+                } else if (resType) {
+                    this.currentResType = resType
+                }
             }
         },
         created () {
@@ -137,25 +150,38 @@
                 }
 
                 // 4. 如果上述条件都不成立，默认选中pipeline
-                this.handleResTypeChange(SERVICE_RESOURCE_TYPE.PIPELINE)
+                this.handleResTypeChange(SERVICE_RESOURCE_TYPE.PIPELINE, true)
                 this.currentResType = SERVICE_RESOURCE_TYPE.PIPELINE
             },
 
             /**
              * 处理资源类型切换
              */
-            handleResTypeChange (resType) {
+            handleResTypeChange (resType, useReplace = false) {
                 // 保存选择到localStorage
                 localStorage.setItem(RES_TYPE_STORAGE_KEY, resType)
-                
-                // 更新路由参数
-                this.$router.push({
-                    name: this.$route.name || 'envList',
-                    params: {
-                        ...this.$route.params,
-                        resType: resType
+
+                const nextParams = {
+                    ...this.$route.params,
+                    resType: resType
+                }
+                if (resType === SERVICE_RESOURCE_TYPE.PIPELINE) {
+                    if (CREATE_NODE_SOURCE_FILTERS.includes(nextParams.envType) || nextParams.envType === ENV_TYPE_MAP.CREATE) {
+                        nextParams.envType = ENV_TYPE_MAP.ALL
+                        nextParams.envId = undefined
                     }
-                })
+                    if (CREATE_NODE_SOURCE_FILTERS.includes(nextParams.nodeType)) {
+                        nextParams.nodeType = ALLNODE
+                    }
+                }
+
+                // 更新路由参数
+                const navigate = useReplace ? this.$router.replace.bind(this.$router) : this.$router.push.bind(this.$router)
+                navigate({
+                    name: this.$route.name || 'envList',
+                    params: nextParams,
+                    query: this.$route.query
+                }).catch(() => {})
             },
             handleChangeTab (name) {
                 if (this.activePanel === name) return

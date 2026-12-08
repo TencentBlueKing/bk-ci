@@ -734,28 +734,32 @@
             
             const projectId = computed(() => proxy.$route.params?.projectId)
 
+            const getRoutePrefix = () => (typeof window.getRoutePrefix === 'function' ? window.getRoutePrefix() : '/console')
+
             // 流水线编排页
             const getPipelineHistoryUrl = (task) => {
+                const routePrefix = getRoutePrefix()
                 if (isCreateResType.value) {
-                    return `/console/creative-stream/${projectId.value}/flow/${task.pipelineId}`
+                    return `${routePrefix}/creative-stream/${projectId.value}/flow/${task.pipelineId}`
                 }
-                return `/console/pipeline/${projectId.value}/${task.pipelineId}/history/pipeline`
+                return `${routePrefix}/pipeline/${projectId.value}/${task.pipelineId}/history/pipeline`
             }
 
             // 构建执行详情页（明细行接口未返回 pipelineId，回退取所属任务头部的 pipelineId）
             const getBuildDetailUrl = (row, task) => {
                 const pipelineId = row.pipelineId || task?.pipelineId
+                const routePrefix = getRoutePrefix()
                 if (isCreateResType.value) {
-                    return `/console/creative-stream/${row.projectId}/flow/${pipelineId}/execute/${row.buildId}/execute-detail`
+                    return `${routePrefix}/creative-stream/${row.projectId}/flow/${pipelineId}/execute/${row.buildId}/execute-detail`
                 }
-                return `/console/pipeline/${row.projectId || projectId.value}/${pipelineId}/detail/${row.buildId}/executeDetail`
+                return `${routePrefix}/pipeline/${row.projectId || projectId.value}/${pipelineId}/detail/${row.buildId}/executeDetail`
             }
 
             // 工作节点详情页（resType 区分流水线资源/创作流资源）
             const getNodeDetailUrl = (row) => {
                 const nodeHashId = row.nodeInfo?.nodeHashId || ''
                 const displayName = row.nodeInfo?.displayName || ''
-                return `/console/environment/${projectId.value}/${resType.value || SERVICE_RESOURCE_TYPE.PIPELINE}/node/allNode?nodeHashId=${nodeHashId}&displayName=${displayName}`
+                return `${getRoutePrefix()}/environment/${projectId.value}/${resType.value || SERVICE_RESOURCE_TYPE.PIPELINE}/node/allNode?nodeHashId=${nodeHashId}&displayName=${displayName}`
             }
             
             // 获取任务信息项（右侧统计），按视图区分

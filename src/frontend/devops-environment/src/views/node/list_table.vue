@@ -648,7 +648,7 @@
         CREATIVE_STREAM_NODE_RESOURCE_ACTION,
         CREATIVE_NODE_RESOURCE_TYPE
     } from '@/utils/permission'
-    import { ENV_ACTIVE_NODE_TYPE, ALLNODE, SERVICE_RESOURCE_TYPE, CREATE_WORKSPACE_TYPE } from '@/store/constants'
+    import { ENV_ACTIVE_NODE_TYPE, ALLNODE, CREATE_WORKSPACE_TYPE, isCreateResourceType } from '@/store/constants'
     import { mapActions } from 'vuex'
     import useEnvDetail from '@/hooks/useEnvDetail'
     import useResourceType from '@/hooks/useResourceType'
@@ -817,7 +817,7 @@
                 return this.$route.params.resType
             },
             isCreateResType () {
-                return this.currentResType === SERVICE_RESOURCE_TYPE.CREATE
+                return isCreateResourceType(this.currentResType)
             },
             tableColumn () {
                 const columns = [

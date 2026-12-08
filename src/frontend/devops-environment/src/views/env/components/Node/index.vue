@@ -603,7 +603,8 @@
 
             const handleToNodeDetail = (row) => {
                 if (row.nodeType === 'CMDB') return
-                window.open(`${location.origin}/console/environment/${projectId.value}/${resType.value}/node/allNode?keywords=${row.displayName}&nodeHashId=${row.nodeHashId}`, '_blank')
+                const routePrefix = typeof window.getRoutePrefix === 'function' ? window.getRoutePrefix() : '/console'
+                window.open(`${location.origin}${routePrefix}/environment/${projectId.value}/${resType.value}/node/allNode?keywords=${row.displayName}&nodeHashId=${row.nodeHashId}`, '_blank')
             }
 
             onMounted(() => {
