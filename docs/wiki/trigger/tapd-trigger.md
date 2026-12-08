@@ -93,11 +93,11 @@ PAC v3.0 中，每个 TAPD 项目对应 `on` 列表里的一项，用 `type: tap
 | `users` / `users-ignore` | 包含 / 排除以下操作人 |
 | `owners` / `owners-ignore` | 包含 / 排除以下处理人 |
 | `labels` / `labels-ignore` | 包含 / 排除以下标签 |
-| `statuses` / `statuses-ignore` | 监听的状态 / 排除的状态（**中文状态名**） |
+| `states` / `states-ignore` | 监听的状态 / 排除的状态（**中文状态名**） |
 | `priorities` | 监听以下优先级 |
 
 > - **省略 `action` = 监听全部动作**，与可视化新建时的默认值（`create,update,delete`）不同，建议显式写出。
-> - `statuses` / `statuses-ignore` 的值为中文状态名，与界面输入框填写的值一致（界面用英文逗号分隔，YAML 用数组）；省略 = 不限制，两者同时配置时 `statuses-ignore` 优先。
+> - `states` / `states-ignore` 的值为中文状态名，与界面输入框填写的值一致（界面用英文逗号分隔，YAML 用数组）；省略 = 不限制，两者同时配置时 `states-ignore` 优先。
 > - PAC 不支持「监听的事件来源」，所有来源的事件都会参与匹配。
 > - 同一个 `workspace-id` 下 `story`、`bug` **各只能配置一个**。可视化里同一项目配了多个需求触发器时，转成 YAML 只会保留最后一个。
 
@@ -115,19 +115,19 @@ on:
         - zhangsan
       labels:
         - 前端
-      statuses:
+      states:
         - 实现中
         - 已实现
-      statuses-ignore:
+      states-ignore:
         - 已拒绝
       priorities:
         - High
     bug:
       action:
         - create
-      statuses:
+      states:
         - 新
-      statuses-ignore:
+      states-ignore:
         - 已关闭
       users-ignore:
         - robot
@@ -165,7 +165,7 @@ on:
     story:
       action:
         - status_change
-      statuses:
+      states:
         - 已实现
 ```
 

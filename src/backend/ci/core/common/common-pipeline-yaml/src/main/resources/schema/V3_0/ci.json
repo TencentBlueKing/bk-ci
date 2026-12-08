@@ -1020,13 +1020,13 @@
                     "type" : "string"
                   }
                 },
-                "statuses" : {
+                "states" : {
                   "type" : "array",
                   "items" : {
                     "type" : "string"
                   }
                 },
-                "statuses-ignore" : {
+                "states-ignore" : {
                   "type" : "array",
                   "items" : {
                     "type" : "string"
@@ -1098,13 +1098,13 @@
                     "type" : "string"
                   }
                 },
-                "statuses" : {
+                "states" : {
                   "type" : "array",
                   "items" : {
                     "type" : "string"
                   }
                 },
-                "statuses-ignore" : {
+                "states-ignore" : {
                   "type" : "array",
                   "items" : {
                     "type" : "string"
@@ -2112,13 +2112,13 @@
                   "type" : "string"
                 }
               },
-              "statuses" : {
+              "states" : {
                 "type" : "array",
                 "items" : {
                   "type" : "string"
                 }
               },
-              "statuses-ignore" : {
+              "states-ignore" : {
                 "type" : "array",
                 "items" : {
                   "type" : "string"
@@ -2190,13 +2190,13 @@
                   "type" : "string"
                 }
               },
-              "statuses" : {
+              "states" : {
                 "type" : "array",
                 "items" : {
                   "type" : "string"
                 }
               },
-              "statuses-ignore" : {
+              "states-ignore" : {
                 "type" : "array",
                 "items" : {
                   "type" : "string"

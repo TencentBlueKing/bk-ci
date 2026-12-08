@@ -14,9 +14,9 @@ on:
       id: trigger_story
       action:
         - create
-      statuses:
+      states:
         - 实现中
-      statuses-ignore:
+      states-ignore:
         - 已拒绝
   - type: artifact
     arrived:
