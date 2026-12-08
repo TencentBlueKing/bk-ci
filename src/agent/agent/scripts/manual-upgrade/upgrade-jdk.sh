@@ -40,11 +40,14 @@ control() (
 
 # Beta.96's scripts use these PID files and can return success even after a failed stop/start.
 alive() {
-    local pid file="$root/runtime/$1.pid" name=devopsAgent
+    local pid file="$root/runtime/$1.pid" name=devopsAgent comm
     [[ $1 != daemon ]] || name=devopsDaemon
     [[ -f $file ]] && pid=$(cat "$file") && [[ $pid =~ ^[1-9][0-9]*$ ]] || return 1
     if [[ $os == Linux ]]; then [[ /proc/$pid/exe -ef $root/$name ]]
-    else [[ $(ps -ww -p "$pid" -o comm= 2>/dev/null) == "$root/$name" ]]; fi
+    else
+        comm=$(ps -ww -p "$pid" -o comm= 2>/dev/null) || return 1
+        [[ -n $comm && $comm -ef $root/$name ]]
+    fi
 }
 wait_for() {
     local i
@@ -58,14 +61,16 @@ wait_for() {
 }
 
 target() {
-    local key=jdk17 name value
+    local key=jdk17 name value parent
     [[ $1 != 8 ]] || key=jdk
     value=$(property "devops.agent.$key.dir.path")
     value=${value:-$root/$key}
+    [[ $value == / ]] || value=${value%/}
     name=${value##*/}
-    [[ $value == "$root/$name" && ! -L $value ]] || die "Expected an Agent-private JDK path: $value"
-    if [[ $1 == 8 ]]; then [[ $name =~ ^(jdk|jre)(-[0-9]+)?$ ]]
-    else [[ $name =~ ^jdk17(-[0-9]+)?$ ]]; fi || die "Unexpected JDK directory: $value"
+    parent=${value%/*}
+    [[ $value == */* && -d ${parent:-/} && ${parent:-/} -ef $root && ! -L "$root/$name" ]] || die "Expected an Agent-private JDK path: $value"
+    if [[ $1 == 8 ]]; then [[ $name =~ ^(jdk|jre)([-_]?[0-9]+)?$ && $name != jdk17 ]]
+    else [[ $name =~ ^jdk17([-_]?[0-9]+)?$ ]]; fi || die "Unexpected JDK directory: $value"
     echo "$name"
 }
 
@@ -118,6 +123,7 @@ trap 'exit 130' INT TERM HUP
 prepare 8 "$jdk8"
 prepare 17 "$jdk17"
 for v in 8 17; do names[$v]=$(target "$v"); echo "JDK $v -> $root/${names[$v]}"; done
+[[ ${names[8]} != "${names[17]}" ]] || die "JDK 8 and JDK 17 resolve to the same directory: ${names[8]}"
 printf '%s\n' "${names[8]}" "${names[17]}" > "$work/targets"
 # Legacy stop.sh kills the PID from disk. Reject a stale PID that now belongs to another program.
 for role in daemon agent; do
