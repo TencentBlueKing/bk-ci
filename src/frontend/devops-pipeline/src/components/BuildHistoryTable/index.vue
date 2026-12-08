@@ -692,6 +692,7 @@
         encodeArtifactDownloadUrl
     } from '@/utils/util'
     import webSocketMessage from '@/utils/webSocketMessage'
+    import { watchRealtime } from '../../../../common-lib/websocket/bridge'
     import { mapActions, mapGetters, mapState } from 'vuex'
 
     import {
@@ -993,9 +994,15 @@
             },
             archiveFlag () {
                 return this.$route.query.archiveFlag
+            },
+            historyTopic () {
+                return this.projectId && this.pipelineId ? `ph:${this.projectId}:${this.pipelineId}` : ''
             }
         },
         watch: {
+            historyTopic () {
+                this.startRealtimeHistory()
+            },
             'activePipelineVersion.version' (newVersion) {
                 if ((newVersion !== this.routePipelineVersion)) {
                     this.handlePageChange(1)
@@ -1023,17 +1030,30 @@
             }
         },
         mounted () {
-            webSocketMessage.installWsMessage(() => this.requestHistory())
-            webSocketMessage.registeOnReconnect(() => this.requestHistory())
+            this.startRealtimeHistory()
+            webSocketMessage.installWsMessage(() => this.realtimeHistory?.refresh())
+            webSocketMessage.registeOnReconnect(() => this.realtimeHistory?.refresh())
             window.addEventListener('resize', this.updateTableHeight)
         },
 
         beforeDestroy () {
+            this.realtimeHistory?.dispose()
+            this.historyRequestVersion = (this.historyRequestVersion || 0) + 1
             webSocketMessage.unInstallWsMessage()
             window.removeEventListener('resize', this.updateTableHeight)
         },
 
         methods: {
+            startRealtimeHistory () {
+                this.realtimeHistory?.dispose()
+                if (!this.historyTopic) return
+                this.realtimeHistory = watchRealtime({
+                    topics: [this.historyTopic],
+                    interval: 3000,
+                    immediate: false,
+                    load: () => this.requestHistory(true)
+                })
+            },
             ...mapActions('pipelines', [
                 'updateBuildRemark',
                 'requestPipelinesHistory',
@@ -1067,12 +1087,17 @@
                 localStorage.setItem(LS_COLUMN_VERSION_KEY, COLUMN_CONFIG_VERSION)
                 this.$refs.tableSetting.$parent.instance?.hide()
             },
-            async requestHistory () {
+            async requestHistory (silent = false) {
+                const requestVersion = (this.historyRequestVersion || 0) + 1
+                this.historyRequestVersion = requestVersion
+                const routeKey = this.$route.fullPath
                 try {
                     const version = this.routePipelineVersion
                     if (!version) return
-                    this.isLoading = true
-                    this.resetRemark()
+                    if (!silent) {
+                        this.isLoading = true
+                        this.resetRemark()
+                    }
                     const {
                         projectId,
                         pipelineId
@@ -1083,6 +1108,7 @@
                         isDebug: this.isDebug,
                         archiveFlag: this.archiveFlag
                     })
+                    if (requestVersion !== this.historyRequestVersion || routeKey !== this.$route.fullPath) return
                     this.setHistoryPageStatus({
                         count: res.count
                     })
@@ -1102,7 +1128,9 @@
                         }
                     }
                 } finally {
-                    this.isLoading = false
+                    if (!silent && requestVersion === this.historyRequestVersion) {
+                        this.isLoading = false
+                    }
                 }
             },
             handlePageChange (page) {

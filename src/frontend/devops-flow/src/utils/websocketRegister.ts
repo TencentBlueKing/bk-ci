@@ -2,8 +2,10 @@ import SockJS from 'sockjs-client'
 import { Stomp } from 'stompjs/lib/stomp.js'
 import type { RouteLocationNormalized, Router } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { watchRealtime } from '../../../common-lib/websocket/bridge'
 
 type MessageCallback = (data: any) => void
+type RealtimeRefreshCallback = (dirtyTopics?: string[] | null) => unknown
 
 interface WebSocketMessage {
   webSocketType?: string
@@ -24,10 +26,16 @@ function getWebSocketPage(route: RouteLocationNormalized) {
   return `/console/creative-stream${route.fullPath}`
 }
 
+function isRealtimeV2Enabled() {
+  return (window as { BK_CI_WEBSOCKET_V2?: boolean }).BK_CI_WEBSOCKET_V2 !== false
+}
+
 class FlowWebSocket {
   private readonly sessionId = createSessionId()
   private readonly callbacks: Record<string, MessageCallback> = {}
   private readonly reconnectCallbacks: Record<string, () => void> = {}
+  private readonly realtimeCallbacks: Record<string, RealtimeRefreshCallback> = {}
+  private socket?: InstanceType<typeof SockJS>
   private stompClient?: import('stompjs/lib/stomp.js').StompClient
   private currentRoute?: RouteLocationNormalized
   private reconnectTimes = 0
@@ -36,10 +44,53 @@ class FlowWebSocket {
   private hasConnected = false
   private shouldReconnect = true
   private isRegistered = false
+  private readonly realtimeTasks: Record<string, { dispose: () => void }> = {}
+  private readonly explicitTopics: Record<string, string[]> = {}
+
+  private refreshTask(id: string) {
+    this.realtimeTasks[id]?.dispose()
+    delete this.realtimeTasks[id]
+    const route = this.currentRoute
+    const callback = this.realtimeCallbacks[id] || this.reconnectCallbacks[id]
+    if (!route || !callback || !isRealtimeV2Enabled()) return
+    const { projectId, flowId, buildNo } = route.params
+    const count = Number(route.query.executeCount)
+    const topics =
+      this.explicitTopics[id] ||
+      (buildNo
+        ? [`pr:${projectId}:${flowId}:${buildNo}:${count > 0 ? `attempt:${count}` : 'latest'}`]
+        : flowId
+          ? [`ph:${projectId}:${flowId}`]
+          : [])
+    if (!topics.length) return
+    this.realtimeTasks[id] = watchRealtime({
+      topics,
+      load: (dirtyTopics) => callback(dirtyTopics),
+      interval: buildNo ? 1000 : 3000,
+      immediate: false,
+    })
+    this.disconnect(false)
+  }
+
+  setTopics(id: string, topics: string[]) {
+    this.explicitTopics[id] = topics
+    this.refreshTask(id)
+    if (!Object.keys(this.realtimeTasks).length && this.currentRoute?.meta.websocket) {
+      this.shouldReconnect = true
+      this.connect()
+      this.registerCurrentRoute()
+    }
+  }
 
   initialize(router: Router) {
-    router.afterEach((to, from) => this.syncRoute(to, from))
-    router.isReady().then(() => this.syncRoute(router.currentRoute.value))
+    let initialSynced = false
+    router.afterEach((to, from) => {
+      initialSynced = true
+      this.syncRoute(to, from)
+    })
+    router.isReady().then(() => {
+      if (!initialSynced) this.syncRoute(router.currentRoute.value)
+    })
 
     window.addEventListener('beforeunload', () => this.disconnect(true))
     window.addEventListener('offline', () => this.disconnect(false))
@@ -55,29 +106,50 @@ class FlowWebSocket {
 
   registerOnReconnect(callback: () => void, id: string) {
     this.reconnectCallbacks[id] = callback
+    this.refreshTask(id)
+  }
+
+  registerRealtimeRefresh(callback: RealtimeRefreshCallback, id: string) {
+    this.realtimeCallbacks[id] = callback
+    this.refreshTask(id)
   }
 
   unInstallWsMessage(id: string) {
+    this.realtimeTasks[id]?.dispose()
+    delete this.realtimeTasks[id]
+    delete this.explicitTopics[id]
     delete this.callbacks[id]
     delete this.reconnectCallbacks[id]
+    delete this.realtimeCallbacks[id]
   }
 
   private syncRoute(to: RouteLocationNormalized, from?: RouteLocationNormalized) {
     if (to.meta.websocket) {
       this.currentRoute = to
-      this.shouldReconnect = true
-      this.connect()
-      this.registerCurrentRoute()
+      const ids = new Set([
+        ...Object.keys(this.reconnectCallbacks),
+        ...Object.keys(this.realtimeCallbacks),
+      ])
+      ids.forEach((id) => this.refreshTask(id))
+      if (!Object.keys(this.realtimeTasks).length) {
+        this.shouldReconnect = true
+        this.connect()
+        this.registerCurrentRoute()
+      }
       return
     }
 
     if (from?.meta.websocket) this.logout(from)
     this.currentRoute = undefined
+    Object.values(this.realtimeTasks).forEach((task) => task.dispose())
+    Object.keys(this.realtimeTasks).forEach((id) => delete this.realtimeTasks[id])
+    this.disconnect(false)
     this.isRegistered = false
   }
 
   private connect() {
     if (
+      Object.keys(this.realtimeTasks).length > 0 ||
       this.isConnecting ||
       this.stompClient?.connected ||
       !this.shouldReconnect ||
@@ -89,17 +161,13 @@ class FlowWebSocket {
     const socket = new SockJS(`/websocket/ws/user?sessionId=${this.sessionId}`)
     const client = Stomp.over(socket)
     client.debug = null
+    this.socket = socket
     this.stompClient = client
-
-    socket.onclose = () => {
-      this.isConnecting = false
-      if (this.stompClient === client) this.stompClient = undefined
-      this.scheduleReconnect()
-    }
 
     client.connect(
       {},
       () => {
+        if (this.stompClient !== client) return
         const isReconnect = this.hasConnected
         this.hasConnected = true
         this.isConnecting = false
@@ -111,10 +179,23 @@ class FlowWebSocket {
         if (isReconnect) Object.values(this.reconnectCallbacks).forEach((callback) => callback())
       },
       () => {
+        if (this.stompClient !== client) return
         this.isConnecting = false
+        this.socket = undefined
+        this.stompClient = undefined
         this.scheduleReconnect()
       },
     )
+
+    const stompOnClose = socket.onclose
+    socket.onclose = (event) => {
+      stompOnClose?.call(socket, event)
+      if (this.stompClient !== client) return
+      this.isConnecting = false
+      this.socket = undefined
+      this.stompClient = undefined
+      this.scheduleReconnect()
+    }
   }
 
   private scheduleReconnect() {
@@ -130,36 +211,53 @@ class FlowWebSocket {
 
   private async registerCurrentRoute() {
     const route = this.currentRoute
-    if (!route || !this.stompClient?.connected) return
+    const client = this.stompClient
+    if (!route || !client?.connected) return
 
     const userId = await this.getUserId()
-    if (!userId || route !== this.currentRoute || !this.stompClient?.connected) return
+    if (!userId || route !== this.currentRoute || client !== this.stompClient || !client.connected)
+      return
 
-    this.stompClient.send(
-      '/app/changePage',
-      {},
-      JSON.stringify({
-        sessionId: this.sessionId,
-        userId,
-        page: getWebSocketPage(route),
-        showProjectList: false,
-        projectId: route.params.projectId,
-      }),
-    )
-    this.isRegistered = true
+    try {
+      client.send(
+        '/app/changePage',
+        {},
+        JSON.stringify({
+          sessionId: this.sessionId,
+          userId,
+          page: getWebSocketPage(route),
+          showProjectList: false,
+          projectId: route.params.projectId,
+        }),
+      )
+      this.isRegistered = true
+    } catch {
+      this.isRegistered = false
+    }
   }
 
   private async logout(route: RouteLocationNormalized) {
-    if (!this.isRegistered || !this.stompClient?.connected) return
+    const client = this.stompClient
+    if (!this.isRegistered || !client?.connected) return
 
     const userId = await this.getUserId()
-    if (!userId || !this.stompClient?.connected || this.currentRoute?.meta.websocket) return
-
-    this.stompClient.send(
-      '/app/loginOut',
-      {},
-      JSON.stringify({ sessionId: this.sessionId, userId, page: getWebSocketPage(route) }),
+    if (
+      !userId ||
+      client !== this.stompClient ||
+      !client.connected ||
+      this.currentRoute?.meta.websocket
     )
+      return
+
+    try {
+      client.send(
+        '/app/loginOut',
+        {},
+        JSON.stringify({ sessionId: this.sessionId, userId, page: getWebSocketPage(route) }),
+      )
+    } catch {
+      // Ignore send errors when socket is closing
+    }
     this.isRegistered = false
   }
 
@@ -187,6 +285,8 @@ class FlowWebSocket {
 
   private disconnect(isPageClosing: boolean) {
     this.shouldReconnect = false
+    this.isConnecting = false
+    this.isRegistered = false
     if (this.retryTimer) window.clearTimeout(this.retryTimer)
     this.retryTimer = undefined
 
@@ -199,9 +299,24 @@ class FlowWebSocket {
       }
     }
 
-    this.stompClient?.disconnect()
+    const client = this.stompClient
+    const socket = this.socket
     this.stompClient = undefined
-    this.isRegistered = false
+    this.socket = undefined
+
+    try {
+      if (client?.connected) {
+        client.disconnect()
+      } else {
+        socket?.close()
+      }
+    } catch {
+      try {
+        socket?.close()
+      } catch {
+        // Ignore close errors when socket is not yet open or already closed
+      }
+    }
   }
 }
 
@@ -214,10 +329,13 @@ const flowWebSocket = new FlowWebSocket()
  * @param id        Unique key so the registration can be removed later.
  */
 export const websocketRegister = {
+  setTopics: (id: string, topics: string[]) => flowWebSocket.setTopics(id, topics),
   initialize: (router: Router) => flowWebSocket.initialize(router),
   installWsMessage: (callback: MessageCallback, id: string) =>
     flowWebSocket.installWsMessage(callback, id),
   registerOnReconnect: (callback: () => void, id: string) =>
     flowWebSocket.registerOnReconnect(callback, id),
+  registerRealtimeRefresh: (callback: RealtimeRefreshCallback, id: string) =>
+    flowWebSocket.registerRealtimeRefresh(callback, id),
   unInstallWsMessage: (id: string) => flowWebSocket.unInstallWsMessage(id),
 }

@@ -4,6 +4,7 @@ import {
   deleteContent,
   disableContent,
   getContentTableData,
+  getFlowRealtimeStatus,
   getRecycleTableData,
   restoreContent,
   getMatchDynamicView,
@@ -393,13 +394,16 @@ export const useFlowHomeContentStore = defineStore('flowContentList', () => {
   /**
    * 加载内容表格数据
    */
+  let listRequestGeneration = 0
   async function fetchFlowList(params: ContentTableParams,  isRecycleBin = false) {
+    const generation = ++listRequestGeneration
     tableLoading.value = true
     try {
       const response = isRecycleBin
         ? await getRecycleTableData(params)
         : await getContentTableData(params)
 
+      if (generation !== listRequestGeneration) return response
       flowTableList.value = response.records.map(processContentItem)
       pagination.value = {
         count: response.count,
@@ -412,7 +416,7 @@ export const useFlowHomeContentStore = defineStore('flowContentList', () => {
       console.error('Failed to load content table data:', error)
       throw error
     } finally {
-      tableLoading.value = false
+      if (generation === listRequestGeneration) tableLoading.value = false
     }
   }
 
@@ -548,17 +552,45 @@ export const useFlowHomeContentStore = defineStore('flowContentList', () => {
       const existing = flowTableList.value.find((f) => f.pipelineId === pipelineId)
       if (!existing) return
 
-      const wsItem = data[pipelineId] as ContentTableItem
+      const wsItem = data[pipelineId] as Partial<ContentTableItem>
+      const merged = { ...existing, ...wsItem } as ContentTableItem
       Object.assign(existing, {
         ...wsItem,
+        hasCollect: existing.hasCollect,
         latestBuildStartDate: wsItem.latestBuildStartTime
           ? convertTime(wsItem.latestBuildStartTime)
           : existing.latestBuildStartDate,
-        duration: calcDuration(wsItem),
-        progress: calcProgress(wsItem),
-        latestBuildStageStatus: getLatestBuildStageStatus(wsItem),
+        latestBuildRoute: existing.latestBuildRoute
+          ? {
+              ...existing.latestBuildRoute,
+              params: {
+                ...(existing.latestBuildRoute as any).params,
+                buildNo: merged.latestBuildId,
+              },
+            }
+          : existing.latestBuildRoute,
+        duration: calcDuration(merged),
+        progress: calcProgress(merged),
+        disabled: isDisabledPipeline(merged),
+        tooltips: disabledTips(merged),
+        flowAction: getFlowActions(merged, Boolean(merged.onlyDraftVersion)),
+        latestBuildStageStatus:
+          wsItem.latestBuildStageStatus === undefined
+            ? existing.latestBuildStageStatus
+            : getLatestBuildStageStatus(merged),
       })
     })
+  }
+
+  /**
+   * Silently refresh runtime statuses for specified pipelines without triggering tableLoading.
+   */
+  async function silentRefreshPipelineStatus(projectId: string, pipelineIds: string[]) {
+    if (!projectId || !pipelineIds.length) return
+    const data = await getFlowRealtimeStatus(projectId, pipelineIds)
+    if ((route.params.projectId as string) === projectId) {
+      updatePipelineStatusFromWs(data)
+    }
   }
 
   return {
@@ -586,5 +618,6 @@ export const useFlowHomeContentStore = defineStore('flowContentList', () => {
     getProjectTagList,
     updateCollect,
     updatePipelineStatusFromWs,
+    silentRefreshPipelineStatus,
   }
 })

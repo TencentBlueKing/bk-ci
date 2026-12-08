@@ -28,13 +28,18 @@
 
 package com.tencent.devops.process.api.service
 
+import com.tencent.devops.common.api.context.ChannelContext
 import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.common.auth.api.AuthPermission
 import com.tencent.devops.common.web.RestResource
+import com.tencent.devops.process.engine.dao.PipelineInfoDao
 import com.tencent.devops.process.permission.PipelinePermissionService
+import org.jooq.DSLContext
 
 @RestResource
 class ServicePipelinePermissionResourceImpl(
+    private val dslContext: DSLContext,
+    private val pipelineInfoDao: PipelineInfoDao,
     private val pipelinePermissionService: PipelinePermissionService
 ) : ServicePipelinePermissionResource {
 
@@ -52,5 +57,42 @@ class ServicePipelinePermissionResourceImpl(
                 permission = permission
             )
         )
+    }
+
+    override fun filterPipelines(
+        userId: String,
+        projectId: String,
+        permission: AuthPermission,
+        pipelineIds: Set<String>
+    ): Result<Set<String>> {
+        if (pipelineIds.isEmpty()) return Result(emptySet())
+        val existingByChannel = pipelineInfoDao.listInfoByPipelineIds(
+            dslContext = dslContext,
+            projectId = projectId,
+            pipelineIds = pipelineIds
+        ).groupBy({ it.channel.orEmpty() }, { it.pipelineId })
+        if (existingByChannel.isEmpty()) return Result(emptySet())
+        val allowed = linkedSetOf<String>()
+        existingByChannel.forEach { (channel, ids) ->
+            val filtered = if (channel.isNotBlank()) {
+                ChannelContext.withChannel(channel) {
+                    pipelinePermissionService.filterPipelines(
+                        userId = userId,
+                        projectId = projectId,
+                        authPermissions = setOf(permission),
+                        pipelineIds = ids
+                    )[permission].orEmpty()
+                }
+            } else {
+                pipelinePermissionService.filterPipelines(
+                    userId = userId,
+                    projectId = projectId,
+                    authPermissions = setOf(permission),
+                    pipelineIds = ids
+                )[permission].orEmpty()
+            }
+            allowed.addAll(filtered)
+        }
+        return Result(allowed)
     }
 }
