@@ -15,10 +15,10 @@ on:
       labels:
         - label1
         - label2
-      statuses:
+      states:
         - 实现中
         - 已实现
-      statuses-ignore:
+      states-ignore:
         - 已拒绝
       priorities:
         - high
@@ -26,9 +26,9 @@ on:
       id: trigger_bug
       action:
         - create
-      statuses:
+      states:
         - 新
-      statuses-ignore:
+      states-ignore:
         - 已关闭
 stages:
   - name: stage-1

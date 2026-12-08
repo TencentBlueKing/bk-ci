@@ -339,8 +339,8 @@ class ElementTransfer @Autowired(required = false) constructor(
             ownersIgnore = input.excludeOwner.nonEmptyOrNull(),
             labels = input.includeLabels?.takeIf { it.isNotBlank() }?.split(","),
             labelsIgnore = input.excludeLabels?.takeIf { it.isNotBlank() }?.split(","),
-            statuses = WebhookUtils.convert(input.includeStatuses).ifEmpty { null },
-            statusesIgnore = WebhookUtils.convert(input.excludeStatuses).ifEmpty { null },
+            states = WebhookUtils.convert(input.includeStatuses).ifEmpty { null },
+            statesIgnore = WebhookUtils.convert(input.excludeStatuses).ifEmpty { null },
             priorities = input.includePriority?.takeIf { it.isNotBlank() }?.split(",")
         )
         val current = acc[workspaceId] ?: TriggerOn(workspaceId = workspaceId)

@@ -127,17 +127,17 @@ class TriggerTransferTest {
         assertEquals(listOf("u1"), tapd.story?.users)
         assertEquals(listOf("o1"), tapd.story?.owners)
         assertEquals(listOf("label1", "label2"), tapd.story?.labels)
-        assertEquals(listOf("实现中", "已实现"), tapd.story?.statuses)
-        assertEquals(listOf("已拒绝"), tapd.story?.statusesIgnore)
+        assertEquals(listOf("实现中", "已实现"), tapd.story?.states)
+        assertEquals(listOf("已拒绝"), tapd.story?.statesIgnore)
         assertEquals(listOf("high"), tapd.story?.priorities)
         assertEquals("trigger_bug", tapd.bug?.id)
         assertEquals(listOf("create"), tapd.bug?.action)
-        assertEquals(listOf("新"), tapd.bug?.statuses)
-        assertEquals(listOf("已关闭"), tapd.bug?.statusesIgnore)
+        assertEquals(listOf("新"), tapd.bug?.states)
+        assertEquals(listOf("已关闭"), tapd.bug?.statesIgnore)
     }
 
     @Test
-    fun `tapd statuses convert between comma separated input and yaml list`() {
+    fun `tapd states convert between comma separated input and yaml list`() {
         val triggerOn = parseTriggers("trigger/tapd.yml")
             .single { it.first == TriggerType.TAPD }.second
         val elements = mutableListOf<Element>()
@@ -161,10 +161,10 @@ class TriggerTransferTest {
             transferCache = mockk(relaxed = true),
             triggerTransfer = mockk(relaxed = true)
         ).tapdTriggers2Yaml(elements, aspectWrapper).single()
-        assertEquals(listOf("实现中", "已实现"), back.story?.statuses)
-        assertEquals(listOf("已拒绝"), back.story?.statusesIgnore)
-        assertEquals(listOf("新"), back.bug?.statuses)
-        assertEquals(listOf("已关闭"), back.bug?.statusesIgnore)
+        assertEquals(listOf("实现中", "已实现"), back.story?.states)
+        assertEquals(listOf("已拒绝"), back.story?.statesIgnore)
+        assertEquals(listOf("新"), back.bug?.states)
+        assertEquals(listOf("已关闭"), back.bug?.statesIgnore)
     }
 
     @Test
@@ -264,8 +264,8 @@ class TriggerTransferTest {
         val tapd = triggers.single { it.first == TriggerType.TAPD }.second
         assertEquals("12345", tapd.workspaceId)
         assertEquals(listOf("create"), tapd.story?.action)
-        assertEquals(listOf("实现中"), tapd.story?.statuses)
-        assertEquals(listOf("已拒绝"), tapd.story?.statusesIgnore)
+        assertEquals(listOf("实现中"), tapd.story?.states)
+        assertEquals(listOf("已拒绝"), tapd.story?.statesIgnore)
 
         val artifacts = triggers
             .filter { it.second.type == ArtifactTriggerConverter.TYPE }
