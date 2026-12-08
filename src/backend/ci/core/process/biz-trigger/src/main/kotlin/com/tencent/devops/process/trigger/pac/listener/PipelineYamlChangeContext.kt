@@ -47,5 +47,7 @@ data class PipelineYamlChangeContext(
     @get:Schema(title = "流水线名称")
     var pipelineName: String? = null,
     @get:Schema(title = "流水线版本号名称")
-    var versionName: String? = null
+    var versionName: String? = null,
+    @get:Schema(title = "yaml文件无变更,因当前内容未生成版本而重新生成")
+    val retry: Boolean = false
 )

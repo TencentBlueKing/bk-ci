@@ -43,11 +43,13 @@ import com.tencent.devops.common.service.utils.LogUtils
 import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.TRIGGER_CONDITION_NOT_MATCH
 import com.tencent.devops.process.api.service.ServiceWebhookBuildResource
 import com.tencent.devops.process.constant.MeasureConstant
+import com.tencent.devops.process.constant.PacMessageCode
 import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.engine.compatibility.BuildParametersCompatibilityTransformer
 import com.tencent.devops.process.engine.pojo.PipelineInfo
 import com.tencent.devops.process.engine.service.PipelineRepositoryService
 import com.tencent.devops.process.pojo.pipeline.PipelineResourceVersion
+import com.tencent.devops.process.pojo.pipeline.PipelineYamlVersion
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerFailedMatchElement
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerReason
 import com.tencent.devops.process.pojo.trigger.ScmWebhookEventBody
@@ -250,7 +252,10 @@ class ScmWebhookTriggerBuildService @Autowired constructor(
         return context.toTriggerResult()
     }
 
-    fun yamlTrigger(event: PipelineYamlFileEvent) {
+    /**
+     * @param pipelineYamlVersion 调用方已解析的触发版本,为空时按事件解析
+     */
+    fun yamlTrigger(event: PipelineYamlFileEvent, pipelineYamlVersion: PipelineYamlVersion? = null) {
         with(event) {
             val context = WebhookTriggerContext(
                 projectId = projectId,
@@ -272,7 +277,7 @@ class ScmWebhookTriggerBuildService @Autowired constructor(
                     errorCode = ProcessMessageCode.ERROR_TRIGGER_EVENT_BODY_NOT_FOUND,
                     params = arrayOf(eventId.toString())
                 )
-                val pipelineYamlVersion = pipelineYamlVersionResolver.getPipelineYamlVersion(
+                val triggerVersion = pipelineYamlVersion ?: pipelineYamlVersionResolver.getPipelineYamlVersion(
                     projectId = projectId,
                     repoHashId = repoHashId,
                     filePath = filePath,
@@ -280,18 +285,18 @@ class ScmWebhookTriggerBuildService @Autowired constructor(
                     blobId = blobId!!,
                     defaultBranch = defaultBranch
                 ) ?: throw ErrorCodeException(
-                    errorCode = ProcessMessageCode.ERROR_NOT_FOUND_PIPELINE_VERSION_EXISTS_BY_BRANCH,
+                    errorCode = PacMessageCode.ERROR_NOT_FOUND_PIPELINE_VERSION_EXISTS_BY_BRANCH,
                     params = arrayOf(ref)
                 )
                 logger.info(
                     "[PAC_PIPELINE]|find yaml pipeline trigger version|$eventId|" +
                         "$projectId|$repoHashId|$filePath|$ref|$blobId|" +
-                        "${pipelineYamlVersion.pipelineId}|${pipelineYamlVersion.version}"
+                        "${triggerVersion.pipelineId}|${triggerVersion.version}"
                 )
                 trigger(
                     projectId = projectId,
-                    pipelineId = pipelineYamlVersion.pipelineId,
-                    version = pipelineYamlVersion.version,
+                    pipelineId = triggerVersion.pipelineId,
+                    version = triggerVersion.version,
                     eventId = eventId,
                     repository = repository,
                     webhook = (eventBody as ScmWebhookEventBody).webhook,
