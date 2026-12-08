@@ -83,15 +83,15 @@
                         description: this.$t('eventSubjectDesc')
                     },
                     {
-                        name: this.$t('triggerType'),
-                        id: 'triggerType',
-                        children: this.triggerTypeList
-                    },
-                    {
                         name: this.$t('eventType'),
                         id: 'eventType',
                         multiable: true,
                         children: this.eventTypeList
+                    },
+                    {
+                        name: this.$t('triggerType'),
+                        id: 'triggerType',
+                        children: this.triggerTypeList
                     },
                     {
                         name: this.$t('details.trigger'),

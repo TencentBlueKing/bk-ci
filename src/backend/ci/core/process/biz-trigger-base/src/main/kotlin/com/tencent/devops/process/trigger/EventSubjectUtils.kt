@@ -10,6 +10,8 @@ object EventSubjectUtils {
     // 与T_PIPELINE_TRIGGER_EVENT.EVENT_SUBJECT字段长度一致
     const val MAX_LENGTH = 255
 
+    private val SHORT_COMMIT_ID_REGEX = Regex("[0-9a-fA-F]{7,39}")
+
     /**
      * 写入时使用,超长的值不落库,避免插入失败影响事件记录
      */
@@ -32,5 +34,12 @@ object EventSubjectUtils {
             )
         }
         return value
+    }
+
+    /**
+     * 查询时使用,短commitId按前缀匹配,其他精确匹配
+     */
+    fun isPrefixMatch(eventSubject: String): Boolean {
+        return SHORT_COMMIT_ID_REGEX.matches(eventSubject)
     }
 }

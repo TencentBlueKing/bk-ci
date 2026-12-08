@@ -2176,7 +2176,7 @@
   "editCurDraft": "编辑草稿",
   "eventID": "事件ID",
   "eventSubject": "事件源ID",
-  "eventSubjectDesc": "事件描述中的ID，如commitId、MR/issue编号、评论ID、tag、TAPD需求ID，按前缀匹配",
+  "eventSubjectDesc": "事件描述中的ID，如commitId、MR/issue编号、评论ID、tag、TAPD需求ID，commitId支持短ID前缀匹配，其余精确匹配",
   "runningSteps": "正在运行的步骤：",
   "completeness": "完成度：",
   "progressDetail": {

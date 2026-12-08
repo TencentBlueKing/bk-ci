@@ -2173,7 +2173,7 @@
   "editCurDraft": "ドラフトを編集",
   "eventID": "イベントID",
   "eventSubject": "イベントソースID",
-  "eventSubjectDesc": "イベント説明に表示されるID（commitId、MR/issue番号、コメントID、tag、TAPDストーリーIDなど）。前方一致",
+  "eventSubjectDesc": "イベント説明に表示されるID（commitId、MR/issue番号、コメントID、tag、TAPDストーリーIDなど）。commitIdは短縮ID（前方一致）に対応、その他は完全一致",
   "runningSteps": "実行中のステップ：",
   "completeness": "完了度：",
   "progressDetail": {
