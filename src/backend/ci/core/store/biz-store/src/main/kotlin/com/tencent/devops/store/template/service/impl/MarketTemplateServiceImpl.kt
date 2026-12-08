@@ -300,7 +300,8 @@ abstract class MarketTemplateServiceImpl @Autowired constructor() : MarketTempla
                 desc = desc,
                 excludeProjectCode = excludeProjectCode,
                 page = page,
-                pageSize = pageSize
+                pageSize = pageSize,
+                tenantId = tenantId
             )
                 ?: return@Callable MarketTemplateResp(0, page, pageSize, canInstallTemplates)
             val tTemplate = TTemplate.T_TEMPLATE
@@ -918,12 +919,18 @@ abstract class MarketTemplateServiceImpl @Autowired constructor() : MarketTempla
     override fun installTemplateV2(
         userId: String,
         channelCode: ChannelCode,
-        installTemplateReq: InstallTemplateReq
+        installTemplateReq: InstallTemplateReq,
+        tenantId: String?
     ): Result<InstallTemplateResp> {
         with(installTemplateReq) {
-            logger.info("install Template v2 userId={}, channel={}, req={}", userId, channelCode, this)
+            logger.info(
+                "install Template v2 userId={}, channel={}, tenantId={}, req={}",
+                userId,
+                channelCode,
+                tenantId,
+                this
+            )
             // 获取模板并校验存在性
-            val tenantId = TenantUtils.getTenantId()
             val template = marketTemplateDao.getLatestTemplateByCode(dslContext, templateCode, tenantId) ?: run {
                 val language = I18nUtil.getLanguage(userId)
                 throw ErrorCodeException(
@@ -956,13 +963,18 @@ abstract class MarketTemplateServiceImpl @Autowired constructor() : MarketTempla
                 channelCode = channelCode,
                 tenantId = tenantId
             ).takeIf { it.isNotOk() }?.let {
-                return Result(InstallTemplateResp(result = false, installProjectTemplateDTO = emptyList()))
+                return Result(
+                    status = it.status,
+                    message = it.message,
+                    data = InstallTemplateResp(result = false, installProjectTemplateDTO = emptyList())
+                )
             }
 
             val successProjects = mutableSetOf<String>()
             val projectTemplateMap = mutableMapOf<String, String>()
+            var firstErrorResult: Result<*>? = null
             projectCodeList.forEach { projectCode ->
-                client.get(ServicePipelineTemplateV2Resource::class)
+                val createResult = client.get(ServicePipelineTemplateV2Resource::class)
                     .createByMarket(
                         userId = userId,
                         projectId = projectCode,
@@ -972,23 +984,40 @@ abstract class MarketTemplateServiceImpl @Autowired constructor() : MarketTempla
                             marketTemplateId = templateCode,
                             copySetting = true
                         )
-                    ).data?.run {
-                        successProjects += projectId
-                        projectTemplateMap[projectId] = templateId
+                    )
+                logger.info("installTemplateV2 createByMarket projectCode={}, result={}", projectCode, createResult)
+                if (createResult.isNotOk()) {
+                    if (firstErrorResult == null) {
+                        firstErrorResult = createResult
                     }
+                    return@forEach
+                }
+                createResult.data?.run {
+                    successProjects += projectId
+                    projectTemplateMap[projectId] = templateId
+                }
             }
-            storeProjectService.installStoreComponent(
-                userId = userId,
-                storeId = template.id,
-                installStoreReq = InstallStoreReq(
-                    projectCodes = projectCodeList,
-                    storeCode = templateCode,
-                    storeType = StoreTypeEnum.TEMPLATE
-                ),
-                publicFlag = template.publicFlag,
-                channelCode = channelCode,
-                tenantId = tenantId
-            )
+            if (successProjects.isEmpty() && firstErrorResult != null) {
+                return Result(
+                    status = firstErrorResult!!.status,
+                    message = firstErrorResult!!.message.orEmpty(),
+                    data = InstallTemplateResp(result = false, installProjectTemplateDTO = emptyList())
+                )
+            }
+            if (successProjects.isNotEmpty()) {
+                storeProjectService.installStoreComponent(
+                    userId = userId,
+                    storeId = template.id,
+                    installStoreReq = InstallStoreReq(
+                        projectCodes = ArrayList(successProjects),
+                        storeCode = templateCode,
+                        storeType = StoreTypeEnum.TEMPLATE
+                    ),
+                    publicFlag = template.publicFlag,
+                    channelCode = channelCode,
+                    tenantId = tenantId
+                )
+            }
             // 结果处理
             val templateInfos = client.get(ServicePTemplateResource::class)
                 .getTemplateIdBySrcCode(

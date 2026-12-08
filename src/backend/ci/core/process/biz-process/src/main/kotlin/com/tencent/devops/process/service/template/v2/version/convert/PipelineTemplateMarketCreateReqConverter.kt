@@ -35,6 +35,7 @@ import com.tencent.devops.common.pipeline.enums.PipelineVersionAction
 import com.tencent.devops.common.pipeline.enums.PublicVarGroupReferenceTypeEnum
 import com.tencent.devops.common.pipeline.enums.VersionStatus
 import com.tencent.devops.common.pipeline.template.UpgradeStrategyEnum
+import com.tencent.devops.common.service.tenant.TenantUtils
 import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.pojo.template.TemplateType
 import com.tencent.devops.process.pojo.template.v2.PTemplateResourceWithoutVersion
@@ -85,7 +86,12 @@ class PipelineTemplateMarketCreateReqConverter @Autowired constructor(
             )
             val marketTemplateDetails = client.get(ServiceTemplateResource::class).getTemplateDetailByCode(
                 userId = userId,
-                templateCode = marketTemplateId
+                templateCode = marketTemplateId,
+                tenantId = if (TenantUtils.isMultiTenantMode()) {
+                    TenantUtils.getTenantIdByEnglishName(projectId)
+                } else {
+                    null
+                }
             ).data ?: throw ErrorCodeException(errorCode = ProcessMessageCode.ERROR_SOURCE_TEMPLATE_NOT_EXISTS)
             val marketTemplateInfo = pipelineTemplateInfoService.get(
                 projectId = marketTemplateProjectId,

@@ -122,7 +122,8 @@ interface MarketTemplateService {
     fun installTemplateV2(
         userId: String,
         channelCode: ChannelCode,
-        installTemplateReq: InstallTemplateReq
+        installTemplateReq: InstallTemplateReq,
+        tenantId: String? = null
     ): Result<InstallTemplateResp>
 
     /**

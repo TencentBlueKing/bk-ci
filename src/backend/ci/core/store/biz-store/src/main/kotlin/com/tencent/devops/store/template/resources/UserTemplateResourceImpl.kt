@@ -152,12 +152,14 @@ class UserTemplateResourceImpl @Autowired constructor(
 
     override fun installTemplateV2(
         userId: String,
+        tenantId: String?,
         installTemplateReq: InstallTemplateReq
     ): Result<InstallTemplateResp> {
         return marketTemplateService.installTemplateV2(
             userId = userId,
             channelCode = ChannelCode.getRequestChannelCode(),
-            installTemplateReq = installTemplateReq
+            installTemplateReq = installTemplateReq,
+            tenantId = tenantId
         )
     }
 

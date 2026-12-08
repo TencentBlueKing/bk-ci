@@ -123,7 +123,10 @@ interface ServiceTemplateResource {
         userId: String,
         @Parameter(description = "模板代码", required = true)
         @PathParam("templateCode")
-        templateCode: String
+        templateCode: String,
+        @Parameter(description = "租户ID", required = false)
+        @HeaderParam(AUTH_HEADER_BK_TENANT_ID)
+        tenantId: String? = null
     ): Result<TemplateDetail?>
 
     @Operation(summary = "获取研发商店模板状态")
