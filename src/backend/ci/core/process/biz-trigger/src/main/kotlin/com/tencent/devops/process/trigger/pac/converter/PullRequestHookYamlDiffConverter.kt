@@ -31,7 +31,7 @@ import com.tencent.devops.common.api.constant.HTTP_401
 import com.tencent.devops.common.api.constant.HTTP_403
 import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.api.exception.RemoteServiceException
-import com.tencent.devops.process.constant.ProcessMessageCode
+import com.tencent.devops.process.constant.PacMessageCode
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlDiff
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileActionType
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileType
@@ -253,16 +253,16 @@ class PullRequestHookYamlDiffConverter @Autowired constructor(
                 }
                 // 源分支没有，目标分支有，删除列表没有，说明是目标分支新增的,需要触发
                 targetPath !in sourceFilePaths && targetPath !in changeFiles.deletedFiles -> {
-                    // 如果文件类型不能执行,那么没有变更时,直接跳过,比如模版文件,只需要变更,不需要执行
-                    if (!YamlFileType.getFileType(targetPath).canExecute()) {
+                    // 模版文件没有变更时不需要触发
+                    if (YamlFileUtils.isTemplateFile(targetPath)) {
                         return@forEach
                     }
                     yamlDiffs.add(baseYamlDiff)
                 }
                 // 源分支有，目标分支有，变更列表无，以目标分支为主，不需要校验版本
                 targetPath in sourceFilePaths && targetPath !in changeFiles.allFiles -> {
-                    // 如果文件类型不能执行,那么没有变更时,直接跳过,比如模版文件,只需要变更,不需要执行
-                    if (!YamlFileType.getFileType(targetPath).canExecute()) {
+                    // 模版文件没有变更时不需要触发
+                    if (YamlFileUtils.isTemplateFile(targetPath)) {
                         return@forEach
                     }
                     yamlDiffs.add(baseYamlDiff)
@@ -368,8 +368,8 @@ class PullRequestHookYamlDiffConverter @Autowired constructor(
                 }
 
                 else -> {
-                    // 如果文件类型不能执行,那么没有变更时,直接跳过,比如模版文件,只需要变更,不需要执行
-                    if (!YamlFileType.getFileType(targetPath).canExecute()) {
+                    // 模版文件没有变更时不需要触发
+                    if (YamlFileUtils.isTemplateFile(targetPath)) {
                         return@forEach
                     }
                     yamlDiffs.add(baseYamlDiff)
@@ -578,7 +578,7 @@ class PullRequestHookYamlDiffConverter @Autowired constructor(
         } catch (ignored: Exception) {
             if (fork && isForkYamlAuthError(ignored)) {
                 throw ErrorCodeException(
-                    errorCode = ProcessMessageCode.ERROR_PAC_FORK_YAML_OAUTH,
+                    errorCode = PacMessageCode.ERROR_PAC_FORK_YAML_OAUTH,
                     params = arrayOf(hook.userName, sourceRepo.httpUrl)
                 )
             }

@@ -80,6 +80,9 @@ object WebhookConverterUtils {
         )
     }
 
+    /**
+     * 获取yaml文件操作类型,文件没有变更时,模版不需要触发,只检查版本是否已生成
+     */
     fun getYamlActionType(filePath: String, changeFiles: WebhookChangeFiles): YamlFileActionType {
         return with(changeFiles) {
             when {
@@ -87,6 +90,7 @@ object WebhookConverterUtils {
                 updatedFiles.contains(filePath) -> YamlFileActionType.UPDATE
                 deletedFiles.contains(filePath) -> YamlFileActionType.DELETE
                 renamedFiles.contains(filePath) -> YamlFileActionType.RENAME
+                YamlFileUtils.isTemplateFile(filePath) -> YamlFileActionType.CHECK
                 else -> YamlFileActionType.TRIGGER
             }
         }

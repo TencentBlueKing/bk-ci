@@ -46,6 +46,25 @@ BEGIN
     ALTER TABLE `T_ENV` ADD COLUMN `OS` varchar(16) NULL COMMENT '环境节点系统类型';
     END IF;
 
+    -- 创作流环境节点类型：不改变原有 CREATE 大类，仅限定环境内节点来源 IEG_IMATE(数字分身)/CLOUD_DESKTOP_NODE(云桌面)
+    IF NOT EXISTS(SELECT 1
+                   FROM information_schema.COLUMNS
+                   WHERE TABLE_SCHEMA = db
+                     AND TABLE_NAME = 'T_ENV'
+                     AND COLUMN_NAME = 'NODE_SOURCE') THEN
+    ALTER TABLE `T_ENV`
+            ADD COLUMN `NODE_SOURCE` varchar(32) NULL COMMENT '创作流环境节点类型：IEG_IMATE 数字分身/CLOUD_DESKTOP_NODE 云桌面，为空表示存量环境不限制';
+    END IF;
+
+    IF NOT EXISTS(SELECT 1
+                   FROM information_schema.statistics
+                   WHERE TABLE_SCHEMA = db
+                     AND TABLE_NAME = 'T_ENV'
+                     AND INDEX_NAME = 'PROJECT_ID_ENV_TYPE_NODE_SOURCE') THEN
+    ALTER TABLE `T_ENV`
+        ADD INDEX `PROJECT_ID_ENV_TYPE_NODE_SOURCE` (`PROJECT_ID`, `ENV_TYPE`, `NODE_SOURCE`);
+    END IF;
+
     COMMIT;
 END <CI_UBF>
 DELIMITER ;

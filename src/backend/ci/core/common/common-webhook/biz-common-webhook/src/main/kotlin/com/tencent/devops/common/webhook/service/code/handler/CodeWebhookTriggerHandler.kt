@@ -78,6 +78,11 @@ interface CodeWebhookTriggerHandler<T : CodeWebhookEvent> {
     fun getEventDesc(event: T): String = ""
 
     /**
+     * 获取事件主体,即事件描述中展示的ID,如commitId/MR iid/issue iid/评论ID/tag
+     */
+    fun getEventSubject(event: T): String? = null
+
+    /**
      * 获取webhook事件生产者ID,工蜂-工蜂ID,github-github id,svn-svn path,p4-p4port
      */
     fun getExternalId(event: T): String = ""

@@ -27,7 +27,6 @@
 
 package com.tencent.devops.environment.resources.thirdpartyagent
 
-import com.tencent.devops.common.api.pojo.OS
 import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.common.web.RestResource
 import com.tencent.devops.environment.api.thirdpartyagent.OpThirdPartyAgentResource
@@ -39,7 +38,6 @@ import com.tencent.devops.environment.pojo.thirdpartyagent.pipeline.PipelineResp
 import com.tencent.devops.environment.pojo.thirdpartyagent.pipeline.PipelineSeqId
 import com.tencent.devops.environment.service.slave.SlaveGatewayService
 import com.tencent.devops.environment.service.thirdpartyagent.AgentShareService
-import com.tencent.devops.environment.service.thirdpartyagent.BatchInstallAgentService
 import com.tencent.devops.environment.service.thirdpartyagent.ThirdPartyAgentMgrService
 import com.tencent.devops.environment.service.thirdpartyagent.ThirdPartyAgentPipelineService
 import org.springframework.beans.factory.annotation.Autowired
@@ -49,8 +47,7 @@ class OpThirdPartyAgentResourceImpl @Autowired constructor(
     private val thirdPartyAgentService: ThirdPartyAgentMgrService,
     private val thirdPartyAgentPipelineService: ThirdPartyAgentPipelineService,
     private val slaveGatewayService: SlaveGatewayService,
-    private val agentShareProjectService: AgentShareService,
-    private val batchInstallAgentService: BatchInstallAgentService
+    private val agentShareProjectService: AgentShareService
 ) : OpThirdPartyAgentResource {
 
     override fun listEnableProjects(): Result<List<String>> {
@@ -102,18 +99,5 @@ class OpThirdPartyAgentResourceImpl @Autowired constructor(
 
     override fun deleteAgentShared(shares: AgentShared): Result<Boolean> {
         return Result(agentShareProjectService.deleteSharedAgent(shares))
-    }
-
-    override fun addCreateNode(
-        userId: String,
-        projectId: String,
-        workspaceName: String
-    ): String {
-        return batchInstallAgentService.genCreateAgentId(
-            userId = userId,
-            projectId = projectId,
-            workspaceName = workspaceName,
-            os = OS.WINDOWS
-        )
     }
 }

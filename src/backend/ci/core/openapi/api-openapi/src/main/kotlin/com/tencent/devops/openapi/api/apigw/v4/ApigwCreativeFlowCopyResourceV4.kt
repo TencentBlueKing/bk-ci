@@ -29,7 +29,7 @@ interface ApigwCreativeFlowCopyResourceV4 {
 
     @Operation(
         summary = "按分享授权跨空间复制创作流",
-        tags = ["v4_user_creative_flow_copy_across_project"]
+        tags = ["v4_user_creative_flow_copy_across_project", "ai_user_creative_flow_copy_across_project"]
     )
     @POST
     @Path("/copy_across_project")
@@ -50,7 +50,7 @@ interface ApigwCreativeFlowCopyResourceV4 {
         request: CreativeFlowCopyRequest
     ): Result<CreativeFlowCopyResult>
 
-    @Operation(summary = "查询复制溯源记录", tags = ["v4_user_creative_flow_copy_traces"])
+    @Operation(summary = "查询复制溯源记录", tags = ["v4_user_creative_flow_copy_traces", "ai_user_creative_flow_copy_traces"])
     @GET
     @Path("/copy_traces")
     fun listCopyTraces(
