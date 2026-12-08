@@ -89,7 +89,7 @@ class PipelineYamlSyncService @Autowired constructor(
             filePath = filePath,
             syncStatus = RepoYamlSyncStatusEnum.FAILED,
             reason = reason,
-            reasonDetail = JsonUtil.toJson(reasonDetail)
+            reasonDetail = JsonUtil.toJson(reasonDetail, false)
         )
         updateYamlSyncStatus(projectId = projectId, repoHashId = repoHashId, syncFileInfo = syncFileInfo)
     }
@@ -110,7 +110,7 @@ class PipelineYamlSyncService @Autowired constructor(
             filePath = filePath,
             syncStatus = RepoYamlSyncStatusEnum.SUCCEED,
             reason = "YAML_BRANCH_SCHEDULE_SKIPPED",
-            reasonDetail = JsonUtil.toJson(PipelineTriggerFailedMsg(notes.joinToString("；")))
+            reasonDetail = JsonUtil.toJson(PipelineTriggerFailedMsg(notes.joinToString("；")), false)
         )
         updateYamlSyncStatus(projectId = projectId, repoHashId = repoHashId, syncFileInfo = syncFileInfo)
     }

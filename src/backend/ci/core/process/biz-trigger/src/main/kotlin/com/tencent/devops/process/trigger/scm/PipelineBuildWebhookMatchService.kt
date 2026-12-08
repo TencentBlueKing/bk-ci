@@ -71,7 +71,8 @@ class PipelineBuildWebhookMatchService @Autowired constructor(
             eventType = matcher.getEventType().name,
             triggerUser = matcher.getUsername(),
             eventDesc = matcher.getEventDesc(),
-            createTime = eventTime
+            createTime = eventTime,
+            eventSubject = matcher.getEventSubject()
         )
         // yaml流水线在yaml触发时触发
         val yamlPipelineIds = getYamlPipelineIds(matcher, scmType)

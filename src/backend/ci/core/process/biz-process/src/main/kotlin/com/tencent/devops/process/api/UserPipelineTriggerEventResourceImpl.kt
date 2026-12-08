@@ -94,7 +94,8 @@ class UserPipelineTriggerEventResourceImpl(
         startTime: Long?,
         endTime: Long?,
         page: Int?,
-        pageSize: Int?
+        pageSize: Int?,
+        eventSubject: String?
     ): Result<SQLPage<PipelineTriggerEventVo>> {
         return Result(
             pipelineTriggerEventService.listPipelineTriggerEvent(
@@ -109,7 +110,8 @@ class UserPipelineTriggerEventResourceImpl(
                 startTime = startTime,
                 endTime = endTime,
                 page = page,
-                pageSize = pageSize
+                pageSize = pageSize,
+                eventSubject = eventSubject
             )
         )
     }
@@ -127,7 +129,8 @@ class UserPipelineTriggerEventResourceImpl(
         startTime: Long?,
         endTime: Long?,
         page: Int?,
-        pageSize: Int?
+        pageSize: Int?,
+        eventSubject: String?
     ): Result<SQLPage<RepoTriggerEventVo>> {
         return Result(
             pipelineTriggerEventService.listRepoTriggerEvent(
@@ -143,7 +146,8 @@ class UserPipelineTriggerEventResourceImpl(
                 endTime = endTime,
                 page = page,
                 pageSize = pageSize,
-                userId = userId
+                userId = userId,
+                eventSubject = eventSubject
             )
         )
     }

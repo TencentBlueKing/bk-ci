@@ -16,6 +16,7 @@ import com.tencent.devops.process.trigger.PipelineTriggerEventService
 import com.tencent.devops.process.trigger.event.PipelineYamlFileEvent
 import com.tencent.devops.process.trigger.pac.PipelineYamlService
 import com.tencent.devops.process.trigger.pac.PipelineYamlSyncService
+import com.tencent.devops.process.trigger.pac.PipelineYamlVersionFailureService
 import com.tencent.devops.process.trigger.pac.common.YamlFileUtils
 import com.tencent.devops.scm.api.enums.ContentKind
 import org.slf4j.LoggerFactory
@@ -33,6 +34,7 @@ import java.time.LocalDateTime
 class PipelineYamlPacManager @Autowired constructor(
     private val pipelineYamlService: PipelineYamlService,
     private val pipelineYamlSyncService: PipelineYamlSyncService,
+    private val pipelineYamlVersionFailureService: PipelineYamlVersionFailureService,
     private val pipelineYamlViewService: PipelineYamlViewService,
     private val pipelineTriggerEventService: PipelineTriggerEventService,
     private val sampleEventDispatcher: SampleEventDispatcher
@@ -154,6 +156,7 @@ class PipelineYamlPacManager @Autowired constructor(
         )
         if (yamlPipelines.isEmpty()) {
             pipelineYamlSyncService.delete(projectId = projectId, repoHashId = repoHashId)
+            pipelineYamlVersionFailureService.deleteByRepo(projectId = projectId, repoHashId = repoHashId)
             return
         }
 
@@ -215,5 +218,6 @@ class PipelineYamlPacManager @Autowired constructor(
             )
         }
         pipelineYamlSyncService.delete(projectId = projectId, repoHashId = repoHashId)
+        pipelineYamlVersionFailureService.deleteByRepo(projectId = projectId, repoHashId = repoHashId)
     }
 }
