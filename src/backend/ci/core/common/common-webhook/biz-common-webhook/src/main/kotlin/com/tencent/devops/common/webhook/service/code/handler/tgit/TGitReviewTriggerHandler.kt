@@ -61,6 +61,7 @@ import com.tencent.devops.common.webhook.service.code.filter.GitUrlFilter
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
 import com.tencent.devops.common.webhook.service.code.handler.CodeWebhookTriggerHandler
 import com.tencent.devops.common.webhook.util.WebhookUtils
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.scm.utils.code.git.GitUtils
 
@@ -241,7 +242,7 @@ class TGitReviewTriggerHandler(
                 triggerOn = event.state,
                 included = WebhookUtils.convert(includeCrState),
                 failedReason = I18Variable(
-                    code = WebhookI18nConstants.REVIEW_ACTION_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_REVIEW_ACTION_NOT_MATCH_V2,
                     params = listOf()
                 ).toJsonStr()
             )
@@ -249,7 +250,8 @@ class TGitReviewTriggerHandler(
                 pipelineId = pipelineId,
                 filterName = "crType",
                 triggerOn = event.reviewableType ?: "",
-                included = WebhookUtils.convert(includeCrTypes)
+                included = WebhookUtils.convert(includeCrTypes),
+                failedReason = I18Variable(code = TriggerMessageCode.BK_REPO_TRIGGER_CR_TYPE_NOT_MATCH).toJsonStr()
             )
             return listOf(urlFilter, eventTypeFilter, crStateFilter, crTypeFilter)
         }

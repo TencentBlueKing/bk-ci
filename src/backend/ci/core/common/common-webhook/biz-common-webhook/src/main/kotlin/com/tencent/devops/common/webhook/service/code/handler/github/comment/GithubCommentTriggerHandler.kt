@@ -55,6 +55,7 @@ import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
 import com.tencent.devops.common.webhook.service.code.handler.CodeWebhookTriggerHandler
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
 import com.tencent.devops.common.webhook.util.WebhookUtils
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.repository.pojo.Repository
 
 /**
@@ -140,7 +141,7 @@ interface GithubCommentTriggerHandler<T : GithubCommentEvent> : CodeWebhookTrigg
                 triggerOn = event.getCommentType(),
                 included = WebhookUtils.convert(includeNoteTypes),
                 failedReason = I18Variable(
-                    code = WebhookI18nConstants.NOTE_ACTION_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_NOTE_ACTION_NOT_MATCH_V2,
                     params = listOf()
                 ).toJsonStr()
             )
@@ -150,7 +151,7 @@ interface GithubCommentTriggerHandler<T : GithubCommentEvent> : CodeWebhookTrigg
                 triggerOn = event.comment.body,
                 included = WebhookUtils.convert(includeNoteComment),
                 failedReason = I18Variable(
-                    code = WebhookI18nConstants.NOTE_CONTENT_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_NOTE_CONTENT_NOT_MATCH_V2,
                     params = listOf()
                 ).toJsonStr()
             )
