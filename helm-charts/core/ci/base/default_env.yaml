@@ -57,14 +57,22 @@ bkCiSm4Key: s31^dDjd!3k
 bkCiSm4Enabled: false
 bkCiAesRefreshEnabled: false
 bkCiStoreAesKey: ""
+bkCiStoreUsedAesKeys: ""
 bkCiRepositoryAesGit: ""
+bkCiRepositoryUsedAesGit: ""
 bkCiRepositoryAesGithub: ""
+bkCiRepositoryUsedAesGithub: ""
 bkCiRepositoryAesScmProps: ""
 bkCiTicketCertAesKey: ""
+bkCiTicketCertUsedAesKeys: ""
 bkCiTicketCredentialAesKey: ""
+bkCiTicketCredentialUsedAesKeys: ""
 bkCiProcessCallbackAesKey: ""
+bkCiProcessCallbackUsedAesKeys: project_callback_aes_key
 bkCiAuthAesAuthKey: ""
+bkCiAuthUsedAesAuthKeys: ""
 bkCiAiAesKey: ""
+bkCiAiUsedAesKeys: ""
 bkCiMonitorRegister: false
 bkCiBuildDataClearSwitch: false
 # 蓝鲸网关 JWT 解析默认关闭。开启时两个开关都设为 true，并在部署 values 中设置
