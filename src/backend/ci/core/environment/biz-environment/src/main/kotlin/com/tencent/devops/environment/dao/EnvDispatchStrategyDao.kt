@@ -98,15 +98,23 @@ class EnvDispatchStrategyDao {
         }
     }
 
-    fun delete(dslContext: DSLContext, id: Long) {
+    fun delete(dslContext: DSLContext, projectId: String, envId: Long, id: Long) {
         with(TEnvDispatchStrategy.T_ENV_DISPATCH_STRATEGY) {
-            dslContext.deleteFrom(this).where(ID.eq(id)).execute()
+            dslContext.deleteFrom(this)
+                .where(ID.eq(id))
+                .and(PROJECT_ID.eq(projectId))
+                .and(ENV_ID.eq(envId))
+                .execute()
         }
     }
 
-    fun batchDelete(dslContext: DSLContext, ids: Set<Long>) {
+    fun batchDelete(dslContext: DSLContext, projectId: String, envId: Long, ids: Set<Long>) {
         with(TEnvDispatchStrategy.T_ENV_DISPATCH_STRATEGY) {
-            dslContext.deleteFrom(this).where(ID.`in`(ids)).execute()
+            dslContext.deleteFrom(this)
+                .where(ID.`in`(ids))
+                .and(PROJECT_ID.eq(projectId))
+                .and(ENV_ID.eq(envId))
+                .execute()
         }
     }
 

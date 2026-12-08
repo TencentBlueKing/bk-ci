@@ -103,6 +103,7 @@ import com.tencent.devops.environment.pojo.thirdpartyagent.UpdateAgentRequest
 import com.tencent.devops.environment.service.AgentUrlService
 import com.tencent.devops.environment.service.DockerConfigService
 import com.tencent.devops.environment.service.EnvService
+import com.tencent.devops.environment.service.NodeSpecService
 import com.tencent.devops.environment.service.NodeWebsocketService
 import com.tencent.devops.environment.service.slave.SlaveGatewayService
 import com.tencent.devops.environment.service.thirdpartyagent.AgentMetricService.Companion.AGENT_TELEGRAF_HEARTBEAT
@@ -149,7 +150,8 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
     private val agentShareProjectDao: AgentShareProjectDao,
     private val thirdPartyAgentActionDao: ThirdPartyAgentActionDao,
     private val thirdPartAgentService: ThirdPartAgentService,
-    private val envService: EnvService
+    private val envService: EnvService,
+    private val nodeSpecService: NodeSpecService
 ) {
 
     fun getAgentDetailById(
@@ -1552,6 +1554,14 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
             )
         }
         thirdPartyAgentHeartbeatUtils.saveNewHeartbeat(agentRecord.projectId, agentId, newHeartbeatInfo)
+        nodeSpecService.saveBusyIfChanged(
+            projectId = agentRecord.projectId,
+            nodeId = nodeRecord.nodeId,
+            agentId = agentId,
+            busyTaskSize = newHeartbeatInfo.busyTaskSize,
+            dockerBusyTaskSize = newHeartbeatInfo.dockerBusyTaskSize,
+            forceRefresh = online != null
+        )
         online?.let {
             thirdPartAgentService.addAgentAction(
                 agentRecord.projectId,

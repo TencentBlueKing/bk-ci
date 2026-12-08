@@ -19,8 +19,7 @@ enum class NodeRule { IDLE, AVAILABLE }
 
 enum class NodeSelectStrategy {
     DEFAULT,
-    RANDOM,
-    LEAST_RECENTLY_USED
+    RANDOM
 }
 
 enum class LabelOp(val symbol: String) {

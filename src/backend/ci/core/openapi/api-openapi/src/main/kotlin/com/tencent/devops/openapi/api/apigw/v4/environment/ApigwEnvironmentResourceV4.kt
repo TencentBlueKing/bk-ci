@@ -540,7 +540,11 @@ interface ApigwEnvironmentResourceV4 {
         @Parameter(description = "最近构建执行时间 (结束)", required = false)
         @QueryParam("latestBuildTimeEnd")
         latestBuildTimeEnd: Long?,
-        @Parameter(description = "排序字段", required = false)
+        @Parameter(
+            description = "排序字段，支持 busyTaskSize(构建并发占用)/dockerBusyTaskSize(Docker并发占用)/" +
+                "ncpus(CPU核数)/memTotal(内存)，无值的行始终排在最后",
+            required = false
+        )
         @QueryParam("sortType")
         sortType: String?,
         @Parameter(description = "正序ASC/倒序DESC (默认倒序)", required = false)

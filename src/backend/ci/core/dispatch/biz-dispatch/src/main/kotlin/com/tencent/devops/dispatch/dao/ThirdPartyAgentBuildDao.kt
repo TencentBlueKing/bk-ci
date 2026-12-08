@@ -376,37 +376,6 @@ class ThirdPartyAgentBuildDao {
     }
 
     /**
-     * 批量查询各 agent 最近一次被选去执行构建的自增记录 ID（不限环境、不区分普通/Docker 构建）。
-     * 利用 idx_agent_id (AGENT_ID, ID) 覆盖索引，避免回表扫描历史行；从未被选中过的 agent 不在结果中。
-     */
-    fun getLastDispatchIdByAgents(
-        dslContext: DSLContext,
-        agentIds: Set<String>
-    ): Map<String, Long> {
-        if (agentIds.isEmpty()) {
-            return emptyMap()
-        }
-        val result = mutableMapOf<String, Long>()
-        with(TDispatchThirdpartyAgentBuild.T_DISPATCH_THIRDPARTY_AGENT_BUILD) {
-            val maxId = DSL.max(ID).`as`("MAX_ID")
-            agentIds.chunked(500).forEach { chunk ->
-                dslContext.select(AGENT_ID, maxId)
-                    .from(this.forceIndex("idx_agent_id"))
-                    .where(AGENT_ID.`in`(chunk))
-                    .groupBy(AGENT_ID)
-                    .fetch()
-                    .forEach { record ->
-                        val id = record.value2()
-                        if (id != null) {
-                            result[record.value1()] = id
-                        }
-                    }
-            }
-        }
-        return result
-    }
-
-    /**
      * 批量统计多个 agent 当前 运行中+排队中 的任务数，一次 SQL 代替按 agent 循环调用 [getRunningAndQueueBuilds]。
      * 统计口径与 [getRunningAndQueueBuilds] 保持一致：每个 (agentId, buildId, vmSeqId) 只取最新一行。
      * @return agentId -> Pair(普通任务数, Docker 任务数)；没有任务的 agent 不会出现在结果中，调用方按 0 处理

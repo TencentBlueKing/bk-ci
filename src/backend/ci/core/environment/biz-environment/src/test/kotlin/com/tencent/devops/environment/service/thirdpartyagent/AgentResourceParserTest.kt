@@ -100,4 +100,135 @@ class AgentResourceParserTest {
         val empty = assertThrows(InvalidParamException::class.java) { ResourceRemaining().validate() }
         assertEquals(ERROR_ENV_RESOURCE_REMAINING_EMPTY, empty.errorCode)
     }
+
+    @Test
+    fun `windows drive tag with leading backslash matches windows agent install path`() {
+        val data = parse(
+            metric("disk", """{"total":100,"free":25}""", """{"path":"\\C:"}"""),
+            metric("disk", """{"total":100,"free":90}""", """{"path":"\\D:"}"""),
+            metric("disk", """{"total":100,"free":99}""", """{"path":"/"}"""),
+            path = """C:\bkci\agent"""
+        )
+        assertEquals(25.0, data.disk)
+
+        val lowerCaseWorkDir = parse(
+            metric("disk", """{"total":100,"free":42}""", """{"path":"\\C:"}"""),
+            path = "c:/agent"
+        )
+        assertEquals(42.0, lowerCaseWorkDir.disk)
+
+        val driveRootWorkDir = parse(
+            metric("disk", """{"total":100,"free":18}""", """{"path":"\\C:"}"""),
+            path = """C:\"""
+        )
+        assertEquals(18.0, driveRootWorkDir.disk)
+
+        val subMount = parse(
+            metric("disk", """{"total":100,"free":80}""", """{"path":"\\C:"}"""),
+            metric("disk", """{"total":100,"free":12}""", """{"path":"C:\\data"}"""),
+            path = """C:\data\agent"""
+        )
+        assertEquals(12.0, subMount.disk)
+
+        val unmatchedDrive = parse(
+            metric("disk", """{"total":100,"free":50}""", """{"path":"\\C:"}"""),
+            metric("disk", """{"total":100,"free":99}""", """{"path":"/"}"""),
+            path = """D:\bkci\agent"""
+        )
+        assertNull(unmatchedDrive.disk)
+    }
+
+    @Test
+    fun `parseWithSpec extracts ncpus from system or per-core fallback and formats total memory`() {
+        val withSystem = AgentResourceParser.parseWithSpec(
+            """{"metrics":[${
+                listOf(
+                    metric("system", """{"n_cpus":8}"""),
+                    metric("mem", """{"total":17179869184,"available":8589934592}""")
+                ).joinToString(",")
+            }]}""",
+            "/data/agent",
+            now
+        )
+        assertEquals(8, withSystem.second?.ncpus)
+        assertEquals(17179869184L, withSystem.second?.memTotalBytes)
+        assertEquals("16.0 GB", withSystem.second?.memTotalDisplay)
+        assertEquals("16.0", withSystem.second?.memTotalNum?.toPlainString())
+
+        val perCoreFallback = AgentResourceParser.parseWithSpec(
+            """{"metrics":[${
+                listOf(
+                    metric("cpu_detail", """{"idle":20}""", """{"cpu":"cpu-total"}"""),
+                    metric("cpu_detail", """{"idle":20}""", """{"cpu":"cpu0"}"""),
+                    metric("cpu_detail", """{"idle":20}""", """{"cpu":"cpu1"}""")
+                ).joinToString(",")
+            }]}""",
+            "/data/agent",
+            now
+        )
+        assertEquals(2, perCoreFallback.second?.ncpus)
+        assertNull(perCoreFallback.second?.memTotalBytes)
+    }
+
+    @Test
+    fun `extractNcpus fallback handles multi-core linux and windows tags and ignores malformed instance tags`() {
+        // system 缺失 + Linux 多核 cpu tag（含重复样本与 cpu-total）
+        val linuxMultiCore = AgentResourceParser.parseWithSpec(
+            """{"metrics":[${
+                listOf(
+                    metric("cpu", """{"usage_idle":10}""", """{"cpu":"cpu-total"}"""),
+                    metric("cpu", """{"usage_idle":10}""", """{"cpu":"cpu0"}"""),
+                    metric("cpu", """{"usage_idle":20}""", """{"cpu":"cpu1"}"""),
+                    metric("cpu", """{"usage_idle":30}""", """{"cpu":"cpu2"}"""),
+                    metric("cpu", """{"usage_idle":40}""", """{"cpu":"cpu3"}"""),
+                    metric("cpu", """{"usage_idle":50}""", """{"cpu":"cpu0"}""")
+                ).joinToString(",")
+            }]}""",
+            "/data/agent",
+            now
+        )
+        assertEquals(4, linuxMultiCore.second?.ncpus)
+
+        // system 缺失 + Windows win_cpu instance tag（纯数字与 NUMA 形态，排除 _Total）
+        val windowsMultiCore = AgentResourceParser.parseWithSpec(
+            """{"metrics":[${
+                listOf(
+                    metric("win_cpu", """{"Percent_Idle_Time":80}""", """{"instance":"_Total"}"""),
+                    metric("win_cpu", """{"Percent_Idle_Time":80}""", """{"instance":"0,0"}"""),
+                    metric("win_cpu", """{"Percent_Idle_Time":80}""", """{"instance":"0,1"}"""),
+                    metric("win_cpu", """{"Percent_Idle_Time":80}""", """{"instance":"0,2"}""")
+                ).joinToString(",")
+            }]}""",
+            """C:\agent""",
+            now
+        )
+        assertEquals(3, windowsMultiCore.second?.ncpus)
+
+        // system 缺失 + 非标准 instance tag（如带端口 host:port），不应误算为 CPU 核数
+        val malformedInstance = AgentResourceParser.parseWithSpec(
+            """{"metrics":[${
+                listOf(
+                    metric("win_cpu", """{"Percent_Idle_Time":80}""", """{"instance":"127.0.0.1:9100"}"""),
+                    metric("cpu", """{"usage_idle":80}""", """{"instance":"node-a:8080"}""")
+                ).joinToString(",")
+            }]}""",
+            "/data/agent",
+            now
+        )
+        assertNull(malformedInstance.second)
+    }
+
+    @Test
+    fun `parseMemFilterNum matches T_NODE_SPEC HALF_UP 1-decimal rounding`() {
+        assertEquals("16.0", AgentResourceParser.NodeHostSpec.parseMemFilterNum("16")?.toPlainString())
+        assertEquals("16.5", AgentResourceParser.NodeHostSpec.parseMemFilterNum("16.5")?.toPlainString())
+        assertEquals("16.1", AgentResourceParser.NodeHostSpec.parseMemFilterNum("16.05")?.toPlainString())
+        assertEquals("16.5", AgentResourceParser.NodeHostSpec.parseMemFilterNum("16.49")?.toPlainString())
+        assertNull(AgentResourceParser.NodeHostSpec.parseMemFilterNum(null))
+        assertNull(AgentResourceParser.NodeHostSpec.parseMemFilterNum(" "))
+        assertNull(AgentResourceParser.NodeHostSpec.parseMemFilterNum("0"))
+        assertNull(AgentResourceParser.NodeHostSpec.parseMemFilterNum("-16"))
+        assertNull(AgentResourceParser.NodeHostSpec.parseMemFilterNum("0.01"))
+        assertNull(AgentResourceParser.NodeHostSpec.parseMemFilterNum("16 GB"))
+    }
 }

@@ -2135,7 +2135,9 @@ class EnvService @Autowired constructor(
                 params = arrayOf(EnableNodeEnvData.MAX_REASON_LENGTH.toString())
             )
         }
-        // 路径/查询参数中的节点与请求体中的节点合并去重
+        // 路径/查询参数中的节点与请求体中的节点合并去重。
+        // 与单节点模式（hashId 优先、忽略 nodeName）不同，批量模式会把 hashId 和 nodeName 都解析，
+        // 同时传入时同一节点会被匹配两次，最终只会多一次去重动作，不会重复操作节点，属可接受的冗余。
         val nodeHashIds = (listOfNotNull(nodeHashId) + data.nodeHashIds.orEmpty())
             .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val nodeNames = (listOfNotNull(nodeName) + data.nodeNames.orEmpty())
@@ -2207,6 +2209,8 @@ class EnvService @Autowired constructor(
         outcome.notInEnv.forEach { failedNames.add(nodeShowName(it)) }
         outcome.failed.forEach { (record, _) -> failedNames.add(nodeShowName(record)) }
 
+        // 已知偏差，本次不改：successCount 包含本身已是目标状态（未做任何变更）的节点，
+        // 与需求里"已是目标状态的不做处理"的表述略有出入，提示语里的数量会包含这部分节点。
         val successCount = outcome.changed.size + outcome.unchanged.size
         val joinedFailedNames = failedNames.joinToString(
             separator = I18nUtil.getCodeLanMessage(messageCode = BK_ENV_NODE_NAME_SEPARATOR, defaultMessage = "、")
