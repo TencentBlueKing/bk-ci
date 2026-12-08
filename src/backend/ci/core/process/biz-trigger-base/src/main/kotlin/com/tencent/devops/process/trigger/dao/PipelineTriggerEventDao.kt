@@ -55,6 +55,7 @@ import com.tencent.devops.process.trigger.EventSubjectUtils
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
 import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.Field
 import org.jooq.Record
 import org.jooq.impl.DSL.count
 import org.jooq.impl.DSL.countDistinct
@@ -863,7 +864,7 @@ class PipelineTriggerEventDao {
                 conditions.add(REASON.eq(reason))
             }
             if (!eventSubject.isNullOrBlank()) {
-                conditions.add(EVENT_SUBJECT.like("$eventSubject%"))
+                conditions.add(eventSubjectCondition(EVENT_SUBJECT, eventSubject))
             }
             if (startTime != null) {
                 conditions.add(CREATE_TIME.ge(Timestamp(startTime).toLocalDateTime()))
@@ -896,7 +897,7 @@ class PipelineTriggerEventDao {
                 conditions.add(EVENT_SOURCE.eq(eventSource))
             }
             if (!eventSubject.isNullOrBlank()) {
-                conditions.add(EVENT_SUBJECT.like("$eventSubject%"))
+                conditions.add(eventSubjectCondition(EVENT_SUBJECT, eventSubject))
             }
             if (projectId.isNotBlank()) {
                 conditions.add(PROJECT_ID.eq(projectId))
@@ -918,6 +919,14 @@ class PipelineTriggerEventDao {
             }
         }
         return conditions
+    }
+
+    private fun eventSubjectCondition(field: Field<String>, eventSubject: String): Condition {
+        return if (EventSubjectUtils.isPrefixMatch(eventSubject)) {
+            field.like("$eventSubject%")
+        } else {
+            field.eq(eventSubject)
+        }
     }
 
     private fun buildConditions(

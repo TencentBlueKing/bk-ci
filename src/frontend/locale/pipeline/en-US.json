@@ -2180,7 +2180,7 @@
   "editCurDraft": "Edit Draft",
   "eventID": "Event ID",
   "eventSubject": "Event Source ID",
-  "eventSubjectDesc": "ID shown in the event description, such as commitId, MR/issue number, comment ID, tag or TAPD story ID. Prefix match",
+  "eventSubjectDesc": "ID shown in the event description, such as commitId, MR/issue number, comment ID, tag or TAPD story ID. Short commitId supported (prefix match); others exact match",
   "runningSteps": "Running steps: ",
   "completeness": "Completeness: ",
   "progressDetail": {
