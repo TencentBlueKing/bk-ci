@@ -61,7 +61,11 @@ interface ApigwAuthAuthorizationResourceV4 {
     @Path("/{resourceType}/{resourceCode}/get_resource_authorization")
     @Operation(
         summary = "获取资源授予记录",
-        tags = ["v4_app_get_resource_authorization", "v4_user_get_resource_authorization"]
+        tags = [
+            "v4_app_get_resource_authorization",
+            "v4_user_get_resource_authorization",
+            "ai_user_get_resource_authorization"
+        ]
     )
     fun getResourceAuthorization(
         @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -85,7 +89,11 @@ interface ApigwAuthAuthorizationResourceV4 {
     @Path("/pipelines/{pipelineId}/reset_authorization")
     @Operation(
         summary = "重置流水线授权人",
-        tags = ["v4_app_reset_pipeline_authorization", "v4_user_reset_pipeline_authorization"]
+        tags = [
+            "v4_app_reset_pipeline_authorization",
+            "v4_user_reset_pipeline_authorization",
+            "ai_user_reset_pipeline_authorization"
+        ]
     )
     fun resetPipelineAuthorization(
         @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -108,7 +116,11 @@ interface ApigwAuthAuthorizationResourceV4 {
     @Path("/pipelines/list_authorization")
     @Operation(
         summary = "获取流水线代持人列表",
-        tags = ["v4_app_list_pipeline_authorization", "v4_user_list_pipeline_authorization"]
+        tags = [
+            "v4_app_list_pipeline_authorization",
+            "v4_user_list_pipeline_authorization",
+            "ai_user_list_pipeline_authorization"
+        ]
     )
     fun listPipelineAuthorization(
         @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)

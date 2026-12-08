@@ -66,6 +66,7 @@ import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
 import com.tencent.devops.common.webhook.service.code.handler.CodeWebhookTriggerHandler
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
 import com.tencent.devops.common.webhook.util.WebhookUtils
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.repository.pojo.Repository
 
 @CodeWebhookHandler
@@ -121,6 +122,10 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GithubIssuesEvent): String? {
+        return event.issue.number.toString()
+    }
+
     override fun preMatch(event: GithubIssuesEvent): WebhookMatchResult {
         return WebhookMatchResult(true)
     }
@@ -150,7 +155,7 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
                 triggerOn = event.convertAction(),
                 included = WebhookUtils.convert(includeIssueAction),
                 failedReason = I18Variable(
-                    code = WebhookI18nConstants.ISSUES_ACTION_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_ISSUE_ACTION_NOT_MATCH_V2,
                     params = listOf()
                 ).toJsonStr()
             )
@@ -160,7 +165,7 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
                 includedUsers = emptyList(),
                 excludedUsers = WebhookUtils.convert(excludeUsers),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_IGNORED_V2,
                     params = listOf(event.sender.login)
                 ).toJsonStr(),
                 filterName = "issueActor"
@@ -173,7 +178,7 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
                     triggerOn = event.label!!.name,
                     included = WebhookUtils.convert(includeLabels),
                     failedReason = I18Variable(
-                        code = WebhookI18nConstants.BK_TRIGGER_LABEL_NOT_MATCH,
+                        code = TriggerMessageCode.BK_REPO_TRIGGER_LABEL_NOT_MATCH_V2,
                         params = listOf()
                     ).toJsonStr()
                 )
@@ -183,7 +188,7 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
                     triggerOn = event.label!!.name,
                     excluded = WebhookUtils.convert(excludeLabels),
                     failedReason = I18Variable(
-                        code = WebhookI18nConstants.BK_TRIGGER_LABEL_IGNORED,
+                        code = TriggerMessageCode.BK_REPO_TRIGGER_LABEL_IGNORED_V2,
                         params = listOf(event.label!!.name)
                     ).toJsonStr()
                 )
@@ -197,11 +202,11 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
                     includedUsers = WebhookUtils.convert(includeAssignees),
                     excludedUsers = WebhookUtils.convert(excludeAssignees),
                     includedFailedReason = I18Variable(
-                        code = WebhookI18nConstants.OWNER_NOT_MATCH,
+                        code = TriggerMessageCode.BK_REPO_TRIGGER_OWNER_NOT_MATCH_V2,
                         params = listOf(event.assignee!!.login)
                     ).toJsonStr(),
                     excludedFailedReason = I18Variable(
-                        code = WebhookI18nConstants.OWNER_IGNORED,
+                        code = TriggerMessageCode.BK_REPO_TRIGGER_OWNER_IGNORED_V2,
                         params = listOf(event.assignee!!.login)
                     ).toJsonStr(),
                     filterName = "issueAssignee"
@@ -251,6 +256,7 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
             GithubIssuesAction.UNASSIGNED.value -> event.assignee?.login ?: ""
             GithubIssuesAction.LABELED.value,
             GithubIssuesAction.UNLABELED.value -> event.label?.name ?: ""
+            GithubIssuesAction.STATUS_CHANGED.value -> event.issue.status?.name ?: ""
             else -> ""
         }
     }
@@ -264,6 +270,7 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
         GithubIssuesAction.UNASSIGNED.value -> WebhookI18nConstants.GITHUB_ISSUE_UNASSIGNED_EVENT_DESC
         GithubIssuesAction.LABELED.value -> WebhookI18nConstants.GITHUB_ISSUE_LABELED_EVENT_DESC
         GithubIssuesAction.UNLABELED.value -> WebhookI18nConstants.GITHUB_ISSUE_UNLABELED_EVENT_DESC
+        GithubIssuesAction.STATUS_CHANGED.value -> WebhookI18nConstants.GITHUB_ISSUE_STATUS_CHANGED_EVENT_DESC
         else -> ""
     }
 

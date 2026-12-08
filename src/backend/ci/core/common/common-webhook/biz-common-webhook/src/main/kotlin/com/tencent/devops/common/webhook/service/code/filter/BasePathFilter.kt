@@ -27,7 +27,9 @@
 
 package com.tencent.devops.common.webhook.service.code.filter
 
+import com.tencent.devops.common.api.pojo.I18Variable
 import com.tencent.devops.common.webhook.pojo.code.MATCH_PATHS
+import com.tencent.devops.process.constant.TriggerMessageCode
 import org.slf4j.LoggerFactory
 
 abstract class BasePathFilter(
@@ -91,16 +93,21 @@ abstract class BasePathFilter(
             }
         }
 
-        // 1. 包含不为空，过滤为空,判断matchIncludePaths是否为空
+        // 1. 包含不为空,判断matchIncludePaths是否为空
         // 2. 包含为空，过滤不为空,matchIncludePaths与triggerOnPath相同,判断matchIncludePaths与matchExcludedPaths大小
         return when {
-            excludedPaths.isEmpty() && includedPaths.isNotEmpty() && matchIncludePaths.isEmpty() -> {
-                response.failedReason = includedFailedReason
+            includedPaths.isNotEmpty() && matchIncludePaths.isEmpty() -> {
+                val failedReason = if (triggerOnPath.isEmpty() && includedFailedReason.isNotBlank()) {
+                    I18Variable(code = TriggerMessageCode.BK_REPO_TRIGGER_CHANGE_PATH_EMPTY).toJsonStr()
+                } else {
+                    includedFailedReason
+                }
+                response.failed(failedReason, WebhookFilterResponse.joinParam(includedPaths))
                 false
             }
 
             matchIncludePaths.size == matchExcludedPaths.size -> {
-                response.failedReason = excludedFailedReason
+                response.failed(excludedFailedReason, WebhookFilterResponse.joinParam(excludedPaths))
                 false
             }
 

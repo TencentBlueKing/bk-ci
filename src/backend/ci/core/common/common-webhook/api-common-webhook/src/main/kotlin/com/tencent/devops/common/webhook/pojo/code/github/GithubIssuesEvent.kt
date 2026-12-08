@@ -96,7 +96,9 @@ data class GithubIssue(
     @JsonProperty("pull_request")
     @Schema(title = "issues 关联的pull request信息，为空时代表仅在issue上操作")
     val pullRequest: GithubPullRequestUrl?,
-    val milestone: GithubMilestone?
+    val milestone: GithubMilestone?,
+    @Schema(title = "issues 工作流状态")
+    val status: GithubIssueStatus? = null
 ) : GithubBaseInfo(
     id = id,
     url = url,
@@ -104,6 +106,15 @@ data class GithubIssue(
     nodeId = nodeId,
     updatedAt = updatedAt,
     createdAt = createdAt
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class GithubIssueStatus(
+    val id: Long?,
+    @get:Schema(title = "状态名称")
+    val name: String,
+    @get:Schema(title = "状态分类, 如: planned/completed")
+    val category: String?
 )
 
 data class GithubPullRequestUrl(
@@ -150,4 +161,7 @@ enum class GithubIssuesAction(val value: String) {
 
     @Schema(title = "修改")
     EDITED("edited"),
+
+    @Schema(title = "修改状态")
+    STATUS_CHANGED("status_changed"),
 }

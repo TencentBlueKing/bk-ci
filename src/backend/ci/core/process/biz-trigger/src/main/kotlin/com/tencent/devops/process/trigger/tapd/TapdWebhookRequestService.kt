@@ -413,7 +413,8 @@ class TapdWebhookRequestService(
             triggerUser = ctx.triggerUser,
             eventDesc = eventDesc,
             createTime = LocalDateTime.now(),
-            eventBody = eventBody
+            eventBody = eventBody,
+            eventSubject = ctx.objectId
         )
     }
 }

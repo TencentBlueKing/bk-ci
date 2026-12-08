@@ -66,7 +66,10 @@ interface ApigwProjectResourceV4 {
 
     @POST
     @Path("/project_create")
-    @Operation(summary = "创建项目", tags = ["v4_app_project_create", "v4_user_project_create"])
+    @Operation(
+        summary = "创建项目",
+        tags = ["v4_app_project_create", "v4_user_project_create", "ai_user_project_create"]
+    )
     @BkApigwApi(version = "v4", apigwPathTail = "/projects/project_create")
     fun create(
         @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -84,7 +87,10 @@ interface ApigwProjectResourceV4 {
 
     @PUT
     @Path("/{projectId}")
-    @Operation(summary = "修改项目", tags = ["v4_user_project_edit", "v4_app_project_edit"])
+    @Operation(
+        summary = "修改项目",
+        tags = ["v4_user_project_edit", "v4_app_project_edit", "ai_user_project_edit"]
+    )
     @BkApigwApi(version = "v4", apigwPathTail = "/projects/{projectId}")
     fun update(
         @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -127,7 +133,10 @@ interface ApigwProjectResourceV4 {
 
     @GET
     @Path("/{projectId}")
-    @Operation(summary = "获取项目信息", tags = ["v4_user_project_get", "v4_app_project_get"])
+    @Operation(
+        summary = "获取项目信息",
+        tags = ["v4_user_project_get", "v4_app_project_get", "ai_user_project_get"]
+    )
     @BkApigwApi(version = "v4", apigwPathTail = "/projects/{projectId}")
     fun get(
         @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -146,7 +155,10 @@ interface ApigwProjectResourceV4 {
 
     @GET
     @Path("/project_list")
-    @Operation(summary = "查询当前用户有权限的项目列表", tags = ["v4_user_project_list", "v4_app_project_list"])
+    @Operation(
+        summary = "查询当前用户有权限的项目列表",
+        tags = ["v4_user_project_list", "v4_app_project_list", "ai_user_project_list"]
+    )
     @BkApigwApi(version = "v4", apigwPathTail = "/projects/project_list")
     fun list(
         @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -158,13 +170,13 @@ interface ApigwProjectResourceV4 {
         @Parameter(description = "userId", required = true)
         @HeaderParam(AUTH_HEADER_DEVOPS_USER_ID)
         userId: String,
-        @Parameter(description = "产品Id,多个Id之间以,分隔", required = true)
+        @Parameter(description = "产品Id,多个Id之间以,分隔", required = false)
         @QueryParam("productIds")
         productIds: String? = null,
-        @Parameter(description = "渠道号,多个Id之间以,分隔", required = true)
+        @Parameter(description = "渠道号,多个Id之间以,分隔", required = false)
         @QueryParam("channelCodes")
         channelCodes: String? = null,
-        @Parameter(description = "排序字段(支持PROJECT_NAME、ENGLISH_NAME)", required = true)
+        @Parameter(description = "排序字段(支持PROJECT_NAME、ENGLISH_NAME)", required = false)
         @QueryParam("sort")
         sort: ProjectSortType? = null,
         @Parameter(description = "第几页", required = false, example = "1")

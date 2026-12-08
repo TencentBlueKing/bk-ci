@@ -33,6 +33,7 @@ import com.tencent.devops.common.api.exception.PermissionForbiddenException
 import com.tencent.devops.common.api.util.HashUtil
 import com.tencent.devops.common.auth.api.AuthPermission
 import com.tencent.devops.common.auth.api.AuthProjectApi
+import com.tencent.devops.common.auth.api.AuthResourceType
 import com.tencent.devops.common.auth.code.PipelineAuthServiceCode
 import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.environment.constant.EnvironmentMessageCode
@@ -45,6 +46,7 @@ import com.tencent.devops.environment.permission.EnvironmentPermissionService
 import com.tencent.devops.environment.pojo.EnvCreateInfo
 import com.tencent.devops.environment.pojo.EnvironmentId
 import com.tencent.devops.environment.pojo.enums.EnvNodeType
+import com.tencent.devops.environment.pojo.enums.EnvType
 import com.tencent.devops.environment.pojo.enums.NodeSource
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
@@ -72,6 +74,7 @@ class ExistNodeEnvCreatorImpl @Autowired constructor(
             throw IllegalArgumentException("wrong nodeSourceType [${envCreateInfo.source}] in [${id()}]")
         }
 
+        // TODO：收敛标签环境、含节点环境和空环境的公共创建代码，保留各分支校验与事务边界；当前分支互斥，不会重复执行。
         if (envCreateInfo.envNodeType == EnvNodeType.TAG && !envCreateInfo.nodeTags.isNullOrEmpty()) {
             if (!authProjectApi.checkProjectManager(userId, pipelineAuthServiceCode, projectId)) {
                 throw PermissionForbiddenException(
@@ -93,7 +96,8 @@ class ExistNodeEnvCreatorImpl @Autowired constructor(
                     envType = envCreateInfo.envType.name,
                     envNodeType = envCreateInfo.envNodeType,
                     envVars = ObjectMapper().writeValueAsString(envCreateInfo.envVars),
-                    os = envCreateInfo.os
+                    os = envCreateInfo.os,
+                    nodeSource = envCreateInfo.nodeSource
                 )
                 envTagDao.batchStoreEnvTag(
                     dslContext = context,
@@ -113,9 +117,14 @@ class ExistNodeEnvCreatorImpl @Autowired constructor(
 
         if (envCreateInfo.envNodeType == EnvNodeType.NODE && !envCreateInfo.nodeHashIds.isNullOrEmpty()) {
             val nodeLongIds = envCreateInfo.nodeHashIds!!.map { HashUtil.decodeIdToLong(it) }
-            // 检查 node 权限
+            // 检查 node 权限，创作流环境的节点按创作流节点（CREATIVE_STREAM_NODE）鉴权
             val canUseNodeIds =
-                environmentPermissionService.listNodeByPermission(userId, projectId, AuthPermission.USE)
+                environmentPermissionService.listNodeByPermission(
+                    userId, projectId, AuthPermission.USE,
+                    resourceType = if (envCreateInfo.envType == EnvType.CREATE) {
+                        AuthResourceType.CREATIVE_STREAM_NODE
+                    } else AuthResourceType.ENVIRONMENT_ENV_NODE
+                )
             val unauthorizedNodeIds = nodeLongIds.filterNot { canUseNodeIds.contains(it) }
             if (unauthorizedNodeIds.isNotEmpty()) {
                 throw ErrorCodeException(
@@ -147,9 +156,12 @@ class ExistNodeEnvCreatorImpl @Autowired constructor(
                     envType = envCreateInfo.envType.name,
                     envNodeType = envCreateInfo.envNodeType,
                     envVars = ObjectMapper().writeValueAsString(envCreateInfo.envVars),
-                    os = envCreateInfo.os
+                    os = envCreateInfo.os,
+                    nodeSource = envCreateInfo.nodeSource
                 )
-                envNodeDao.batchStoreEnvNode(context, nodeLongIds, envId, projectId)
+                envNodeDao.batchStoreEnvNode(
+                    context, nodeLongIds, envId, projectId, envCreateInfo.nodeSource?.name
+                )
                 environmentPermissionService.createEnv(userId, projectId, envId, envCreateInfo.name)
             }
             return EnvironmentId(HashUtil.encodeLongId(envId))
@@ -167,7 +179,8 @@ class ExistNodeEnvCreatorImpl @Autowired constructor(
                 envType = envCreateInfo.envType.name,
                 envNodeType = envCreateInfo.envNodeType,
                 envVars = ObjectMapper().writeValueAsString(envCreateInfo.envVars),
-                os = envCreateInfo.os
+                os = envCreateInfo.os,
+                nodeSource = envCreateInfo.nodeSource
             )
             environmentPermissionService.createEnv(userId, projectId, envId, envCreateInfo.name)
         }
