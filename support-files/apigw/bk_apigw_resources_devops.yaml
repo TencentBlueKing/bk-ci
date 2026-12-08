@@ -5013,7 +5013,7 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
-  /v4/apigw-app/repositories/projects/{projectId}/repository/branches:
+  /v4/apigw-app/repositories/ref/projects/{projectId}/branches:
     get:
       operationId: "v4_app_repository_list_branches"
       description: "获取代码库分支列表"
@@ -5029,12 +5029,12 @@ paths:
           matchSubpath: false
           method: "get"
           name: "backend-1"
-          path: "/openapi/api/apigw-app/v4/repositories/projects/{projectId}/repository/branches"
+          path: "/openapi/api/apigw-app/v4/repositories/ref/projects/{projectId}/branches"
           timeout: 30
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
-  /v4/apigw-app/repositories/projects/{projectId}/repository/tags:
+  /v4/apigw-app/repositories/ref/projects/{projectId}/tags:
     get:
       operationId: "v4_app_repository_list_tags"
       description: "获取代码库Tag列表"
@@ -5050,7 +5050,7 @@ paths:
           matchSubpath: false
           method: "get"
           name: "backend-1"
-          path: "/openapi/api/apigw-app/v4/repositories/projects/{projectId}/repository/tags"
+          path: "/openapi/api/apigw-app/v4/repositories/ref/projects/{projectId}/tags"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -10041,7 +10041,7 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
-  /v4/apigw-user/repositories/projects/{projectId}/repository/branches:
+  /v4/apigw-user/repositories/ref/projects/{projectId}/branches:
     get:
       operationId: "v4_user_repository_list_branches"
       description: "获取代码库分支列表"
@@ -10057,12 +10057,12 @@ paths:
           matchSubpath: false
           method: "get"
           name: "backend-1"
-          path: "/openapi/api/apigw-user/v4/repositories/projects/{projectId}/repository/branches"
+          path: "/openapi/api/apigw-user/v4/repositories/ref/projects/{projectId}/branches"
           timeout: 30
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
-  /v4/apigw-user/repositories/projects/{projectId}/repository/tags:
+  /v4/apigw-user/repositories/ref/projects/{projectId}/tags:
     get:
       operationId: "v4_user_repository_list_tags"
       description: "获取代码库Tag列表"
@@ -10078,7 +10078,7 @@ paths:
           matchSubpath: false
           method: "get"
           name: "backend-1"
-          path: "/openapi/api/apigw-user/v4/repositories/projects/{projectId}/repository/tags"
+          path: "/openapi/api/apigw-user/v4/repositories/ref/projects/{projectId}/tags"
           timeout: 30
         enableWebsocket: false
         isPublic: true
