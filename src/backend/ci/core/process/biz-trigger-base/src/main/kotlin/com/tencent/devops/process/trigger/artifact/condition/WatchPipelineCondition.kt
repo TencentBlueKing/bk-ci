@@ -1,7 +1,7 @@
 package com.tencent.devops.process.trigger.artifact.condition
 
 import com.tencent.devops.common.api.pojo.I18Variable
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.process.trigger.artifact.pojo.ArtifactConditionContext
 
 /**
@@ -13,8 +13,8 @@ class WatchPipelineCondition : ArtifactCondition {
         if (watch.isNullOrBlank()) return true
         if (context.factParam.sourcePipelineId == watch) return true
         context.response.failedReason = I18Variable(
-            code = WebhookI18nConstants.BK_ARTIFACT_WATCH_PIPELINE_NOT_MATCH,
-            params = listOf()
+            code = TriggerMessageCode.BK_ARTIFACT_TRIGGER_WATCH_PIPELINE_NOT_MATCH,
+            params = listOf(context.factParam.sourcePipelineId ?: "", watch)
         ).toJsonStr()
         return false
     }

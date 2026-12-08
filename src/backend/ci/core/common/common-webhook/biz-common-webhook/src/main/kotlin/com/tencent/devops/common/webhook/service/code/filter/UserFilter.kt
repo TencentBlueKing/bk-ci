@@ -61,7 +61,7 @@ class UserFilter(
         excludedUsers.forEach { excludeUser ->
             if (excludeUser == triggerOnUser) {
                 logger.warn("$pipelineId|$excludeUser|the exclude user match the git event user")
-                response.failedReason = excludedFailedReason
+                response.failed(excludedFailedReason, triggerOnUser, excludeUser)
                 return false
             }
         }
@@ -77,7 +77,7 @@ class UserFilter(
         }
         val userIncluded = includedUsers.isEmpty()
         if (!userIncluded) {
-            response.failedReason = includedFailedReason
+            response.failed(includedFailedReason, triggerOnUser, WebhookFilterResponse.joinParam(includedUsers))
         }
         return userIncluded
     }

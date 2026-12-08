@@ -32,16 +32,12 @@ import com.tencent.devops.common.api.util.EnvUtils
 import com.tencent.devops.common.pipeline.enums.TapdEventType
 import com.tencent.devops.common.pipeline.pojo.element.trigger.TapdWebHookTriggerElement
 import com.tencent.devops.common.pipeline.pojo.element.trigger.TapdWebHookTriggerInput
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.BK_RIGGER_EVENT_FROM_NOT_MATCH
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.BK_TRIGGER_ACTION_NOT_MATCH
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.BK_TRIGGER_PRIORITY_NOT_MATCH
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.OWNER_IGNORED
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.OWNER_NOT_MATCH
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.USER_IGNORED
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.USER_NOT_MATCH
+import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.BK_TAPD_STATUS_IGNORED
+import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.BK_TAPD_STATUS_MAPPING_FAILED
+import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.BK_TAPD_STATUS_NOT_MATCH
 import com.tencent.devops.common.webhook.service.code.filter.ContainsFilter
 import com.tencent.devops.common.webhook.service.code.filter.ListContainsFilter
+import com.tencent.devops.common.webhook.service.code.filter.NotContainsFilter
 import com.tencent.devops.common.webhook.service.code.filter.UserFilter
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilterResponse
 import com.tencent.devops.common.webhook.util.WebhookUtils
@@ -51,10 +47,22 @@ import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_LABEL
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_OWNER
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_PRIORITY
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_PRIORITY_LABEL
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_LABEL_IGNORED_V2
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_LABEL_NOT_MATCH_V2
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_OWNER_IGNORED_V2
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_OWNER_NOT_MATCH_V2
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_USER_IGNORED_V2
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_USER_NOT_MATCH_V2
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_TAPD_TRIGGER_ACTION_NOT_MATCH
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_TAPD_TRIGGER_EVENT_FROM_NOT_MATCH
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_TAPD_TRIGGER_PRIORITY_NOT_MATCH
 import com.tencent.devops.process.trigger.enums.MatchStatus
 import com.tencent.devops.process.trigger.event.TapdWebhookTriggerEvent
 import com.tencent.devops.process.trigger.pojo.WebhookAtomResponse
+import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.getCurrentStatus
+import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.getCurrentStatusName
 import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.getHookField
+import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.isStatusMappingFailed
 import org.springframework.stereotype.Service
 
 /**
@@ -82,7 +90,17 @@ class TapdEventTriggerMatcher {
         if (input.eventType != event.eventType) {
             return WebhookAtomResponse(matchStatus = MatchStatus.SKIP)
         }
-        // 3. 其他过滤条件
+        // 3. 状态中英文映射失败：记录触发失败事件，判定不触发
+        if (body.isStatusMappingFailed()) {
+            return WebhookAtomResponse(
+                matchStatus = MatchStatus.CONDITION_NOT_MATCH,
+                failedReason = I18Variable(
+                    code = BK_TAPD_STATUS_MAPPING_FAILED,
+                    params = listOf(body.getCurrentStatus())
+                ).toJsonStr()
+            )
+        }
+        // 4. 其他过滤条件
         getEventFilters(
             input = input,
             taskId = taskId,
@@ -125,7 +143,7 @@ class TapdEventTriggerMatcher {
             triggerOn = triggerEventFrom.ifBlank { "web" },
             included = input.includeEventFrom ?: emptyList(),
             failedReason = I18Variable(
-                code = BK_RIGGER_EVENT_FROM_NOT_MATCH,
+                code = BK_TAPD_TRIGGER_EVENT_FROM_NOT_MATCH,
                 params = listOf()
             ).toJsonStr()
         )
@@ -139,7 +157,7 @@ class TapdEventTriggerMatcher {
                 else -> listOf()
             }?.filter { it.isNotBlank() } ?: emptyList(),
             failedReason = I18Variable(
-                code = BK_TRIGGER_ACTION_NOT_MATCH,
+                code = BK_TAPD_TRIGGER_ACTION_NOT_MATCH,
                 params = listOf()
             ).toJsonStr()
         )
@@ -150,11 +168,11 @@ class TapdEventTriggerMatcher {
             includedUsers = input.includeUsers?.parseEnv(variables) ?: listOf(),
             excludedUsers = input.excludeUsers?.parseEnv(variables) ?: listOf(),
             includedFailedReason = I18Variable(
-                code = USER_NOT_MATCH,
+                code = BK_REPO_TRIGGER_USER_NOT_MATCH_V2,
                 params = listOf(triggerUser)
             ).toJsonStr(),
             excludedFailedReason = I18Variable(
-                code = USER_IGNORED,
+                code = BK_REPO_TRIGGER_USER_IGNORED_V2,
                 params = listOf(triggerUser)
             ).toJsonStr()
         )
@@ -167,13 +185,13 @@ class TapdEventTriggerMatcher {
             excluded = WebhookUtils.convert(input.excludeLabels).parseEnv(variables),
             includeFailedReason = { item ->
                 I18Variable(
-                    WebhookI18nConstants.BK_TRIGGER_LABEL_NOT_MATCH,
+                    BK_REPO_TRIGGER_LABEL_NOT_MATCH_V2,
                     params = listOf(item)
                 ).toJsonStr()
             },
             excludedFailedReason = { item ->
                 I18Variable(
-                    WebhookI18nConstants.BK_TRIGGER_LABEL_IGNORED,
+                    BK_REPO_TRIGGER_LABEL_IGNORED_V2,
                     params = listOf(item)
                 ).toJsonStr()
             }
@@ -185,8 +203,34 @@ class TapdEventTriggerMatcher {
             triggerOn = triggerPriority,
             included = WebhookUtils.convert(input.includePriority).parseEnv(variables),
             failedReason = I18Variable(
-                code = BK_TRIGGER_PRIORITY_NOT_MATCH,
+                code = BK_TAPD_TRIGGER_PRIORITY_NOT_MATCH,
                 params = listOf()
+            ).toJsonStr()
+        )
+        // 状态过滤：排除优先，空监听等价监听全部状态；triggerOn 与配置值均为中文状态名
+        val currentStatus = body.getCurrentStatusName()
+        // 表单中状态为中文名，多个用英文逗号分隔；先拆分再去空白并解析流水线变量
+        val includedStatuses = WebhookUtils.convert(input.includeStatuses).parseEnv(variables)
+        val excludedStatuses = WebhookUtils.convert(input.excludeStatuses).parseEnv(variables)
+        // 先执行排除过滤，命中排除状态后由过滤器链短路，保证排除优先且失败原因不被覆盖
+        val statusExcludeFilter = NotContainsFilter(
+            pipelineId = taskId,
+            filterName = "tapdStatusExclude",
+            triggerOn = currentStatus,
+            excluded = excludedStatuses,
+            failedReason = I18Variable(
+                code = BK_TAPD_STATUS_IGNORED,
+                params = listOf(currentStatus)
+            ).toJsonStr()
+        )
+        val statusIncludeFilter = ContainsFilter(
+            pipelineId = taskId,
+            filterName = "tapdStatusInclude",
+            triggerOn = currentStatus,
+            included = includedStatuses,
+            failedReason = I18Variable(
+                code = BK_TAPD_STATUS_NOT_MATCH,
+                params = listOf(currentStatus)
             ).toJsonStr()
         )
         // 当前处理人过滤
@@ -198,17 +242,19 @@ class TapdEventTriggerMatcher {
             includedUsers = input.includeOwner?.parseEnv(variables) ?: listOf(),
             excludedUsers = input.excludeOwner?.parseEnv(variables) ?: listOf(),
             includedFailedReason = I18Variable(
-                code = OWNER_NOT_MATCH,
+                code = BK_REPO_TRIGGER_OWNER_NOT_MATCH_V2,
                 params = listOf(finalTriggerOwner)
             ).toJsonStr(),
             excludedFailedReason = I18Variable(
-                code = OWNER_IGNORED,
+                code = BK_REPO_TRIGGER_OWNER_IGNORED_V2,
                 params = listOf(finalTriggerOwner)
             ).toJsonStr()
         )
         listOf(
             eventFromFilter, actionFilter, userFilter,
-            labelFilter, priorityFilter, ownerFilter
+            labelFilter, priorityFilter,
+            statusExcludeFilter, statusIncludeFilter,
+            ownerFilter
         )
     }
 

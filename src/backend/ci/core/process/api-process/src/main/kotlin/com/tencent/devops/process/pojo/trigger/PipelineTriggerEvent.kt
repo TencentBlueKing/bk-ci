@@ -56,5 +56,7 @@ data class PipelineTriggerEvent(
     @get:Schema(title = "触发时间")
     val createTime: LocalDateTime,
     @get:Schema(title = "事件体")
-    val eventBody: TriggerEventBody? = null
+    val eventBody: TriggerEventBody? = null,
+    @get:Schema(title = "事件主体,如commitId/MR iid/issue iid/评论ID/tag/TAPD需求ID", required = false)
+    val eventSubject: String? = null
 )

@@ -32,7 +32,6 @@ import com.tencent.devops.common.api.enums.RepositoryType
 import com.tencent.devops.common.pipeline.pojo.element.trigger.WebHookTriggerElement
 import com.tencent.devops.common.pipeline.pojo.element.trigger.enums.CodeEventType
 import com.tencent.devops.common.web.utils.I18nUtil
-import com.tencent.devops.common.webhook.pojo.code.BK_REPO_SOURCE_WEBHOOK
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_WEBHOOK_HASH_ID
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_WEBHOOK_REPO_ALIAS_NAME
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_WEBHOOK_REPO_NAME
@@ -50,7 +49,7 @@ import com.tencent.devops.common.webhook.service.code.loader.WebhookStartParamsR
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
 import com.tencent.devops.process.trigger.enums.MatchStatus
 import com.tencent.devops.process.trigger.pojo.WebhookAtomResponse
-import com.tencent.devops.process.trigger.scm.rule.WebhookRuleManager
+import com.tencent.devops.process.trigger.scm.handler.ScmHookHandlerManager
 import com.tencent.devops.process.utils.PIPELINE_BUILD_MSG
 import com.tencent.devops.process.utils.PIPELINE_START_TASK_ID
 import com.tencent.devops.repository.pojo.Repository
@@ -63,7 +62,7 @@ import org.springframework.stereotype.Service
  */
 @Service
 class ScmWebhookTriggerMatcher @Autowired constructor(
-    private val webhookRuleManager: WebhookRuleManager
+    private val scmHookHandlerManager: ScmHookHandlerManager
 ) {
 
     fun matches(
@@ -102,7 +101,7 @@ class ScmWebhookTriggerMatcher @Autowired constructor(
             }
             // 保存代码库关联时的url
             sourceRepoUrl = repository.url
-            webhookRuleManager.evaluate(
+            scmHookHandlerManager.evaluate(
                 projectId = projectId,
                 pipelineId = pipelineId,
                 webHookParams = webHookParams,
@@ -187,8 +186,7 @@ class ScmWebhookTriggerMatcher @Autowired constructor(
         startParams: MutableMap<String, Any>,
         webhook: Webhook
     ) {
-        val webhookOutputs = webhook.outputs().filter { it.key != BK_REPO_SOURCE_WEBHOOK }
-        startParams.putAll(webhookOutputs)
+        startParams.putAll(scmHookHandlerManager.outputs(webhook))
     }
 
     companion object {

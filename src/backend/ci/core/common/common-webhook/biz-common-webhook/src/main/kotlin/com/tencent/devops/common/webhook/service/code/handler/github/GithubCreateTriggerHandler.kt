@@ -46,6 +46,7 @@ import com.tencent.devops.common.webhook.service.code.filter.UserFilter
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
 import com.tencent.devops.common.webhook.service.code.handler.GitHookTriggerHandler
 import com.tencent.devops.common.webhook.util.WebhookUtils
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.scm.utils.code.git.GitUtils
 
@@ -96,6 +97,10 @@ class GithubCreateTriggerHandler : GitHookTriggerHandler<GithubCreateEvent> {
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GithubCreateEvent): String? {
+        return getBranchName(event)
+    }
+
     override fun getExternalId(event: GithubCreateEvent): String {
         return event.repository.id.toString()
     }
@@ -131,19 +136,21 @@ class GithubCreateTriggerHandler : GitHookTriggerHandler<GithubCreateEvent> {
                 includedUsers = WebhookUtils.convert(includeUsers),
                 excludedUsers = WebhookUtils.convert(excludeUsers),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_NOT_MATCH_V2,
                     params = listOf(userId)
                 ).toJsonStr(),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_IGNORED_V2,
                     params = listOf(userId)
                 ).toJsonStr()
             )
             val triggerOnBranchName = getBranchName(event)
             val (includedFailedCode, excludedFailedCode) = if (event.createType() == GithubCreateRefType.TAG) {
-                WebhookI18nConstants.TAG_NAME_NOT_MATCH to WebhookI18nConstants.TAG_NAME_IGNORED
+                TriggerMessageCode.BK_REPO_TRIGGER_TAG_NAME_NOT_MATCH_V2 to
+                    TriggerMessageCode.BK_REPO_TRIGGER_TAG_NAME_IGNORED_V2
             } else {
-                WebhookI18nConstants.BRANCH_NOT_MATCH to WebhookI18nConstants.BRANCH_IGNORED
+                TriggerMessageCode.BK_REPO_TRIGGER_BRANCH_NOT_MATCH_V2 to
+                    TriggerMessageCode.BK_REPO_TRIGGER_BRANCH_IGNORED_V2
             }
             val branchFilter = BranchFilter(
                 pipelineId = pipelineId,

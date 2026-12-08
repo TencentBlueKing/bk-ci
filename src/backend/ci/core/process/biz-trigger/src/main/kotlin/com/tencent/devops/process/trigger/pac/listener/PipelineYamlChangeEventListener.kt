@@ -1,33 +1,31 @@
 package com.tencent.devops.process.trigger.pac.listener
 
-import com.tencent.devops.common.api.exception.ErrorCodeException
-import com.tencent.devops.common.api.exception.PermissionForbiddenException
-import com.tencent.devops.process.constant.ProcessMessageCode.BK_YAML_PIPELINE_CLOSE_FAILED
-import com.tencent.devops.process.constant.ProcessMessageCode.BK_YAML_PIPELINE_CREATE_FAILED
-import com.tencent.devops.process.constant.ProcessMessageCode.BK_YAML_PIPELINE_CREATE_SUCCESS
-import com.tencent.devops.process.constant.ProcessMessageCode.BK_YAML_PIPELINE_DELETE_FAILED
-import com.tencent.devops.process.constant.ProcessMessageCode.BK_YAML_PIPELINE_DELETE_SUCCESS
-import com.tencent.devops.process.constant.ProcessMessageCode.BK_YAML_PIPELINE_DELETE_VERSION_FAILED
-import com.tencent.devops.process.constant.ProcessMessageCode.BK_YAML_PIPELINE_DELETE_VERSION_SUCCESS
-import com.tencent.devops.process.constant.ProcessMessageCode.BK_YAML_PIPELINE_DEPENDENCY_UPGRADE_FAILED
-import com.tencent.devops.process.constant.ProcessMessageCode.BK_YAML_PIPELINE_RENAME_FAILED
-import com.tencent.devops.process.constant.ProcessMessageCode.BK_YAML_PIPELINE_RENAME_SUCCESS
-import com.tencent.devops.process.constant.ProcessMessageCode.BK_YAML_PIPELINE_UPDATE_FAILED
-import com.tencent.devops.process.constant.ProcessMessageCode.BK_YAML_PIPELINE_UPDATE_SUCCESS
+import com.tencent.devops.common.api.util.JsonUtil
+import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_CLOSE_FAILED
+import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_CREATE_FAILED
+import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_CREATE_SUCCESS
+import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_DELETE_FAILED
+import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_DELETE_SUCCESS
+import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_DELETE_VERSION_FAILED
+import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_DELETE_VERSION_SUCCESS
+import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_DEPENDENCY_UPGRADE_FAILED
+import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_RENAME_FAILED
+import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_RENAME_SUCCESS
+import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_RETRY_SUCCESS
+import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_UPDATE_FAILED
+import com.tencent.devops.process.constant.PacMessageCode.BK_YAML_PIPELINE_UPDATE_SUCCESS
+import com.tencent.devops.process.pojo.pipeline.PipelineYamlVersionFailure
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileType
-import com.tencent.devops.process.pojo.trigger.PipelineTransferFailed
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerDetail
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerDetailCombination
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerDetailMessageCode
-import com.tencent.devops.process.pojo.trigger.PipelineTriggerFailedErrorCode
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerFailedMsg
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerReason
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerReasonDetail
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerStatus
-import com.tencent.devops.process.pojo.trigger.PipelineTriggerValidateDetail
 import com.tencent.devops.process.trigger.PipelineTriggerEventService
+import com.tencent.devops.process.trigger.pac.common.YamlExceptionUtil
 import com.tencent.devops.process.trigger.pac.pojo.YamlPipelineActionType
-import com.tencent.devops.process.yaml.transfer.PipelineTransferException
 import org.springframework.stereotype.Service
 
 /**
@@ -56,38 +54,44 @@ class PipelineYamlChangeEventListener(
     }
 
     override fun onChangeError(context: PipelineYamlChangeContext, exception: java.lang.Exception) {
-        val exceptionReasonDetail: PipelineTriggerReasonDetail = when {
-            exception is PipelineTransferException && !exception.validateDetails.isNullOrEmpty() ->
-                PipelineTransferFailed(
-                    errorCode = exception.errorCode,
-                    // 明细已由 validateDetails 独立承载并按语言渲染，
-                    // 此处 params 传空占位符以避免落库时重复保存明细文本
-                    params = listOf(""),
-                    details = exception.validateDetails!!.map { detail ->
-                        PipelineTriggerValidateDetail(
-                            messageCode = detail.messageCode,
-                            params = detail.params
-                        )
-                    }
-                )
-            // 无权限异常的完整信息在 defaultMessage 中，直接存储，避免错误码模板{0}无值渲染
-            exception is PermissionForbiddenException ->
-                PipelineTriggerFailedMsg(exception.defaultMessage ?: exception.message ?: "unknown error")
-            exception is ErrorCodeException -> PipelineTriggerFailedErrorCode(
-                errorCode = exception.errorCode,
-                params = exception.params?.toList()
-            )
-            else -> PipelineTriggerFailedMsg(exception.message ?: "unknown error")
-        }
+        val exceptionReasonDetail = YamlExceptionUtil.getChangeFailedReasonDetail(exception)
 
         val triggerDetail = with(context) {
-            val msgReasonDetail = getChangeFailedMsg() ?: return
-            val reasonDetail = PipelineTriggerDetailCombination(
-                details = listOf(
-                    msgReasonDetail,
-                    exceptionReasonDetail
+            // 自动修复时yaml文件没有修改,只展示失败原因
+            val reasonDetail = if (retry) {
+                exceptionReasonDetail
+            } else {
+                val msgReasonDetail = getChangeFailedMsg() ?: return
+                PipelineTriggerDetailCombination(
+                    details = listOf(
+                        msgReasonDetail,
+                        exceptionReasonDetail
+                    )
                 )
+            }
+            PipelineTriggerDetail(
+                detailId = pipelineTriggerEventService.getDetailId(),
+                projectId = projectId,
+                eventId = eventId,
+                status = PipelineTriggerStatus.FAILED.name,
+                pipelineId = pipelineId ?: filePath,
+                pipelineName = filePath,
+                reason = PipelineTriggerReason.TRIGGER_FAILED.name,
+                reasonDetail = reasonDetail
             )
+        }
+        pipelineTriggerEventService.saveTriggerDetail(triggerDetail)
+    }
+
+    override fun onVersionFailure(context: PipelineYamlChangeContext, failure: PipelineYamlVersionFailure) {
+        val reasonDetail = failure.reasonDetail?.let {
+            try {
+                JsonUtil.to(it, PipelineTriggerReasonDetail::class.java)
+            } catch (ignored: Exception) {
+                PipelineTriggerFailedMsg(it)
+            }
+        } ?: return
+        val triggerDetail = with(context) {
             PipelineTriggerDetail(
                 detailId = pipelineTriggerEventService.getDetailId(),
                 projectId = projectId,
@@ -108,6 +112,12 @@ class PipelineYamlChangeEventListener(
     private fun PipelineYamlChangeContext.getChangeSuccessMsg(): PipelineTriggerReasonDetail? {
         val fileType = YamlFileType.getFileType(filePath)
         val linkUrl = getPipelineUrl(fileType = fileType, projectId = projectId, pipelineId = pipelineId)
+        if (retry && actionType in RETRY_SUCCESS_ACTION_TYPES) {
+            return PipelineTriggerDetailMessageCode(
+                messageCode = BK_YAML_PIPELINE_RETRY_SUCCESS,
+                params = listOf(linkUrl, pipelineName ?: "", versionName ?: "")
+            )
+        }
         return when (actionType) {
             YamlPipelineActionType.CREATE -> {
                 PipelineTriggerDetailMessageCode(
@@ -219,5 +229,13 @@ class PipelineYamlChangeEventListener(
                 "/console/pipeline/$projectId/$pipelineId"
             }
         }
+    }
+
+    companion object {
+        private val RETRY_SUCCESS_ACTION_TYPES = setOf(
+            YamlPipelineActionType.CREATE,
+            YamlPipelineActionType.UPDATE,
+            YamlPipelineActionType.RENAME
+        )
     }
 }
