@@ -18,6 +18,7 @@ import com.tencent.devops.environment.pojo.LabelSelector
 import com.tencent.devops.environment.pojo.LabelSelectorVO
 import com.tencent.devops.environment.pojo.enums.EnvType
 import com.tencent.devops.environment.pojo.enums.NodeRule
+import com.tencent.devops.environment.pojo.enums.NodeSelectStrategy
 import com.tencent.devops.environment.pojo.enums.StrategyScope
 import com.tencent.devops.environment.pojo.enums.StrategyType
 import com.tencent.devops.environment.pojo.envOperate.EnvOperateContent
@@ -118,7 +119,8 @@ class EnvDispatchStrategyService @Autowired constructor(
         scope: StrategyScope,
         nodeRule: NodeRule?,
         labelSelector: List<LabelSelector>?,
-        envOperateOrigin: EnvOperateOrigin
+        envOperateOrigin: EnvOperateOrigin,
+        nodeSelectStrategy: NodeSelectStrategy = NodeSelectStrategy.DEFAULT
     ): Long {
         // 初始化前确认下是不是构建环境，只有构建环境有
         if (envDao.get(dslContext, projectId, envId).envType != EnvType.BUILD.name) {
@@ -182,7 +184,8 @@ class EnvDispatchStrategyService @Autowired constructor(
                 enabled = true,
                 priority = maxPriority + 1,
                 createdUser = userId,
-                updatedUser = userId
+                updatedUser = userId,
+                nodeSelectStrategy = nodeSelectStrategy
             )
             val result = envDispatchStrategyDao.create(dslContext, config)
             envOperateLogService.addOperateLog(
@@ -211,17 +214,27 @@ class EnvDispatchStrategyService @Autowired constructor(
         nodeRule: NodeRule? = null,
         labelSelector: List<LabelSelector>? = null,
         enabled: Boolean? = null,
-        envOperateOrigin: EnvOperateOrigin
+        envOperateOrigin: EnvOperateOrigin,
+        expectedEnvId: Long? = null,
+        nodeSelectStrategy: NodeSelectStrategy? = null
     ) {
         val existing = envDispatchStrategyDao.getById(dslContext, id)
             ?: throw InvalidParamException("Strategy not found: $id")
-        if (existing.strategyType == StrategyType.DEFAULT) {
-            if (strategyName != null || scope != null || nodeRule != null || labelSelector != null) {
-                throw InvalidParamException("Default strategy only allows toggling enabled")
+        if (existing.projectId != projectId || (expectedEnvId != null && existing.envId != expectedEnvId)) {
+            throw InvalidParamException("Strategy not found: $id")
+        }
+        val isDefault = existing.strategyType == StrategyType.DEFAULT
+        if (isDefault) {
+            val nameChanged = strategyName != null && strategyName != existing.strategyName
+            val scopeChanged = scope != null && scope != existing.scope
+            val ruleChanged = nodeRule != null && nodeRule != existing.nodeRule
+            val labelChanged = !labelSelector.isNullOrEmpty()
+            if (nameChanged || scopeChanged || ruleChanged || labelChanged) {
+                throw InvalidParamException("Default strategy only allows updating enabled and nodeSelectStrategy")
             }
         }
         // 校验重名
-        if (!strategyName.isNullOrBlank() && envDispatchStrategyDao.checkDupName(
+        if (!isDefault && !strategyName.isNullOrBlank() && envDispatchStrategyDao.checkDupName(
                 dslContext = dslContext,
                 projectId = projectId,
                 envId = existing.envId,
@@ -231,7 +244,7 @@ class EnvDispatchStrategyService @Autowired constructor(
         ) {
             throw InvalidParamException("strategy name $strategyName repeat")
         }
-        if ((labelSelector?.size ?: 0) > globalStrategyLabelCount) {
+        if (!isDefault && (labelSelector?.size ?: 0) > globalStrategyLabelCount) {
             val projectCount =
                 redisOperation.get(genStrategyLabelCountKey(projectId), true)?.toIntOrNull()
                     ?: globalStrategyLabelCount
@@ -251,12 +264,13 @@ class EnvDispatchStrategyService @Autowired constructor(
         envDispatchStrategyDao.update(
             dslContext = dslContext,
             id = id,
-            strategyName = strategyName,
-            scope = scope,
-            nodeRule = nodeRule,
-            labelSelector = labelSelector,
+            strategyName = if (isDefault) null else strategyName,
+            scope = if (isDefault) null else scope,
+            nodeRule = if (isDefault) null else nodeRule,
+            labelSelector = if (isDefault) null else labelSelector,
             enabled = enabled,
-            updatedUser = userId
+            updatedUser = userId,
+            nodeSelectStrategy = nodeSelectStrategy
         )
         envOperateLogService.addOperateLog(
             projectId = projectId,
@@ -264,7 +278,7 @@ class EnvDispatchStrategyService @Autowired constructor(
             operateOrigin = envOperateOrigin,
             operateName = EnvOperateName.UPDATE_DISPATCH_STRATEGY,
             operateContent = EnvOperateContent(
-                content = strategyName,
+                content = strategyName ?: existing.strategyName,
                 resourceCount = 1
             ),
             operator = userId

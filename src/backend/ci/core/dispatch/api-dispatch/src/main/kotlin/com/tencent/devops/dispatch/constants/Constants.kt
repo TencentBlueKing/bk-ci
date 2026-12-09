@@ -80,3 +80,9 @@ const val AGENT_REUSE_MUTEX_RESERVE_REDISPATCH = "agentReuseMutexReserveRedispat
 const val BK_ENV_DISPATCH_AGENT = "bkEnvDispatchAgent"
 // 尝试下发任务至节点 {0}
 const val TRY_AGENT_DISPATCH = "tryAgentDispatch"
+// 满足条件节点共 {0} 台，按「{1}」方式选中节点 {2}。
+const val BK_STRATEGY_NODE_SELECTED = "bkStrategyNodeSelected"
+// 默认
+const val BK_STRATEGY_SELECT_DEFAULT = "bkStrategySelectDefault"
+// 随机
+const val BK_STRATEGY_SELECT_RANDOM = "bkStrategySelectRandom"

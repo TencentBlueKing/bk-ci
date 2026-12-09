@@ -1,15 +1,21 @@
 package com.tencent.devops.dispatch
 
 import com.tencent.devops.common.api.enums.AgentStatus
+import com.tencent.devops.common.web.utils.I18nUtil
+import com.tencent.devops.dispatch.utils.DispatchStrategyExecutor
+import com.tencent.devops.dispatch.utils.DispatchStrategyExecutor.StrategyInput
 import com.tencent.devops.environment.pojo.DispatchStrategyConfig
 import com.tencent.devops.environment.pojo.LabelSelector
 import com.tencent.devops.environment.pojo.enums.LabelOp
 import com.tencent.devops.environment.pojo.enums.NodeRule
+import com.tencent.devops.environment.pojo.enums.NodeSelectStrategy
 import com.tencent.devops.environment.pojo.enums.StrategyScope
 import com.tencent.devops.environment.pojo.enums.StrategyType
-import com.tencent.devops.dispatch.utils.DispatchStrategyExecutor
-import com.tencent.devops.dispatch.utils.DispatchStrategyExecutor.StrategyInput
 import com.tencent.devops.environment.pojo.thirdpartyagent.ThirdPartyAgent
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import kotlin.random.Random
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
@@ -535,6 +541,79 @@ class DispatchStrategyExecutorTest {
             val r = DispatchStrategyExecutor(input(listOf(buildAgent("1"))))
                 .execute(listOf(buildStrategy(StrategyScope.ALL, NodeRule.IDLE))) { true }
             assertNotNull(r)
+        }
+    }
+
+    // ========== 多节点挑选方式 ==========
+
+    @Nested
+    @DisplayName("多节点挑选方式")
+    inner class NodeSelectionModes {
+        @Test
+        fun randomSelectsAcrossEligibleNodesAndContinuesUntriedOnFailure() {
+            val agents = listOf(buildAgent("1"), buildAgent("2"), buildAgent("3"))
+            val strategy = buildStrategy(StrategyScope.ALL, NodeRule.IDLE)
+                .copy(nodeSelectStrategy = NodeSelectStrategy.RANDOM)
+            val picks = mutableSetOf<String>()
+            for (seed in 1..30) {
+                val matched = DispatchStrategyExecutor(input(agents), random = Random(seed))
+                    .execute(listOf(strategy)) { true }
+                picks.add(matched!!.agentId)
+            }
+            assertEquals(setOf("1", "2", "3"), picks)
+
+            // 失败后继续尝试其余未试节点，不重复尝试
+            val tried = mutableListOf<String>()
+            val matched = DispatchStrategyExecutor(input(agents), random = Random(7))
+                .execute(listOf(strategy)) { a ->
+                    tried.add(a.agentId)
+                    tried.size == 3
+                }
+            assertNotNull(matched)
+            assertEquals(3, tried.size)
+            assertEquals(setOf("1", "2", "3"), tried.toSet())
+        }
+
+        @Test
+        fun selectionDebugLogWrittenOnlyWhenAtLeastTwoNodesMatch() {
+            mockkObject(I18nUtil)
+            try {
+                every { I18nUtil.getDefaultLocaleLanguage() } returns "zh_CN"
+                every { I18nUtil.getCodeLanMessage(any(), any(), any(), any(), any(), any()) } answers {
+                    firstArg<String>() + (thirdArg<Array<String>?>()?.joinToString(",", "(", ")") ?: "")
+                }
+                val strategy = buildStrategy(StrategyScope.ALL, NodeRule.IDLE)
+                    .copy(nodeSelectStrategy = NodeSelectStrategy.DEFAULT)
+
+                // 3 台节点里只有 1 台空闲，不输出多节点挑选调试行
+                val singleLogs = mutableListOf<String>()
+                DispatchStrategyExecutor(
+                    input(
+                        listOf(buildAgent("1"), buildAgent("2"), buildAgent("3")),
+                        running = mapOf("1" to 0, "2" to 1, "3" to 2)
+                    ),
+                    logAction = { singleLogs.add(it) }
+                ).execute(listOf(strategy)) { true }
+                assertTrue(singleLogs.none { "bkStrategyNodeSelected" in it }, singleLogs.toString())
+
+                // 3 台节点里 2 台空闲，输出调试行且台数=2
+                val multiLogs = mutableListOf<String>()
+                DispatchStrategyExecutor(
+                    input(
+                        listOf(buildAgent("1"), buildAgent("2"), buildAgent("3")),
+                        running = mapOf("1" to 0, "2" to 0, "3" to 2)
+                    ),
+                    logAction = { multiLogs.add(it) }
+                ).execute(listOf(strategy)) { true }
+                assertTrue(
+                    multiLogs.any {
+                        it.contains("bkStrategyNodeSelected(2,bkStrategySelectDefault,[1]host_1/10.0.0.1)")
+                    },
+                    multiLogs.toString()
+                )
+            } finally {
+                unmockkObject(I18nUtil)
+            }
         }
     }
 }
