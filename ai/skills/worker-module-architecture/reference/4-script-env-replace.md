@@ -25,7 +25,8 @@
 
 这里的变量是构建已经准备好的运行时变量，不是脚本里的 `setEnv`。公共变量会先并进来，名字过不了过滤的整条丢掉，值里的引号、换行和 `&` 保留。
 
-- Linux 普通运行时变量不写进包装脚本的 `export`，直接并进子 shell 进程环境；Bash 保留名（如 `RANDOM`）整条丢弃，不进进程环境也不写 export
+- Linux 和 macOS 的普通运行时变量不写进包装脚本的 `export`，直接并进子 shell 进程环境。Bash 保留名（如 `RANDOM`）整条丢弃，不进进程环境，也不写 export
+- 子进程环境按 exec 的总量上限装载：Linux 2MiB，macOS 1MiB。统计构建机原有环境、平台路径和业务变量的 UTF-8 字节，并留出 64KiB 给工具 `PATH` 和后续命令的参数。装不下时从最大的业务变量开始改写到值文件，目录由 `BK_CI_ENV_VALUE_DIR` 交给脚本，不自动 export。这些文件不写回当前 shell，否则下一条外部命令仍会因总量启动失败
 - 仍写在脚本里的只有构建机工具的 `export`（名字须合法且不在保留名列表），以及带单引号的 `PATH` 前缀
 - Windows 不把这些变量写进 bat。过滤后的值并进 cmd 进程环境，进程一开始就已存在。bat 里的 `call :taskEnvSet` 是空调用，不再做赋值
 - Windows 只丢掉空名字、带 `=`、带换行的名字，以及 `variables.`、`settings.`、`envs.`、`ci.`、`job.`、`jobs.`、`steps.`、`matrix.` 这些上下文键。值可以带换行和 `&`
@@ -37,11 +38,11 @@
 - 跨步骤不靠当前 shell 里的变量，靠结果文件
 - 新结果行是 `KEY`、`=`、一个不可见标记，再加上编码后的值
 - 只编码百分号、回车、换行；没有标记的旧行只去掉首尾空白
-- 运行时变量放进进程环境，不写进脚本正文
+- 放得进 exec 上限的运行时变量在进程环境里，不写进脚本正文。Linux 和 macOS 上装不下的在 `BK_CI_ENV_VALUE_DIR` 的同名文件里
 
 ## Linux 和 Windows 差在哪
 
-- Linux 会把换行留在当前 shell 变量里，也会写入结果文件
+- Linux 和 macOS 会把放得进 exec 上限的换行留在当前 shell 变量里，也会写入结果文件。装不下的留在值文件里
 - Windows 只有不含换行的值才写回当前 cmd；带换行的值只进结果文件
 - Windows 同一条脚本里，单行值可以用 `%KEY%` 看到；多行值看不到
 - Windows 不在整段脚本上打开延迟扩展
@@ -64,7 +65,7 @@
 - 看到 `%KEY%` 把 `&` 执行掉，就认为回写那一行有注入；那是 cmd 展开变量时的规则
 - 为了同脚本看到多行，再把换行写回当前 cmd
 - 用保留名黑名单拦住 `PATH`；改 `PATH` 是合法用法，旧实现也允许
-- 把 Linux 的运行时变量或 Bash 保留名写进 `export`；应走进程环境或保留名过滤
+- 把 Linux 或 macOS 的运行时变量、Bash 保留名写进 `export`。普通变量走进程环境，装不下的留在值文件里；保留名整条丢弃。写进 shell 躲不开 exec 总量，下一条外部命令仍会启动失败
 - 把 Windows flag 路径字面嵌进 bat 的 `set`；应只通过 `BK_CI_FLAG_FILE` 进程变量引用
 - 在平台 `ciTaskSetFlag` 里不设局部 `DisableDelayedExpansion`；延迟展开开启时路径里的 `!变量!` 可能污染下一条平台命令
 - 把 Linux 的工具路径不加引号写进 `export`

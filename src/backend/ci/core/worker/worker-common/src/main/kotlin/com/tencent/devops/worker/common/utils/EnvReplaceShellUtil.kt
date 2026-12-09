@@ -40,6 +40,7 @@ import com.tencent.devops.worker.common.logger.LoggerService
 import com.tencent.devops.worker.common.task.script.ScriptEnvUtils
 import java.io.File
 import java.nio.file.Files
+import org.slf4j.LoggerFactory
 
 /**
  * 环境变量替换开启后的 shell 实现。
@@ -47,6 +48,8 @@ import java.nio.file.Files
  */
 @Suppress("ALL")
 object EnvReplaceShellUtil {
+
+    private val logger = LoggerFactory.getLogger(EnvReplaceShellUtil::class.java)
 
     private val setEnv = """
         setEnv() {
@@ -175,23 +178,57 @@ object EnvReplaceShellUtil {
             buildId = buildId,
             stepId = stepId,
             taskId = taskId,
-            extraEnv = startupShellEnv(runtimeVariables, workspace, wrapper)
+            environment = startupShellEnv(
+                runtimeVariables = runtimeVariables,
+                workspace = workspace,
+                wrapperFile = wrapper,
+                baseEnv = System.getenv()
+            )
         )
     }
 
     /**
-     * 脚本开始前交给子 shell 进程的环境。运行时变量不写 export，避免 Bash 特殊名字在赋值时执行命令。
+     * 子 shell 的完整环境。业务变量不写 export。
+     * 总量超过 Linux 2MiB 或 macOS 1MiB 时，最大的变量改写到值文件，目录放在 [EnvReplaceRules.VALUE_DIR_ENV]。
+     * 返回值要整份交给子进程，不能再叠到一份未裁剪的环境上，否则溢出的旧值还在。
      */
     internal fun startupShellEnv(
         runtimeVariables: Map<String, String>,
         workspace: File,
-        wrapperFile: File
+        wrapperFile: File,
+        baseEnv: Map<String, String> = emptyMap(),
+        blockLimit: Int = EnvReplaceRules.posixExecEnvLimit(AgentEnv.getOS()),
+        margin: Int = EnvReplaceRules.POSIX_EXEC_ENV_MARGIN
     ): Map<String, String> {
-        val env = EnvReplaceRules.shellRuntimeEnv(runtimeVariables).toMutableMap()
-        env[WORKSPACE_ENV] = workspace.absolutePath
-        env["DEVOPS_BUILD_SCRIPT_FILE"] = wrapperFile.absolutePath
-        return env
+        val valueDir = valueDir(wrapperFile)
+        val plan = EnvReplaceRules.planPosixStartupEnv(
+            runtimeVariables = runtimeVariables,
+            baseEnv = baseEnv,
+            reservedEnv = linkedMapOf(
+                WORKSPACE_ENV to workspace.absolutePath,
+                "DEVOPS_BUILD_SCRIPT_FILE" to wrapperFile.absolutePath
+            ),
+            valueDirPath = valueDir.absolutePath,
+            blockLimit = blockLimit,
+            margin = margin
+        )
+        if (plan.files.isNotEmpty()) {
+            valueDir.mkdirs()
+            valueDir.deleteOnExit()
+            plan.files.forEach { (name, value) ->
+                val out = File(valueDir, name)
+                out.writeText(value, Charsets.UTF_8)
+                out.deleteOnExit()
+            }
+            logger.info(
+                "Stored ${plan.files.size} runtime variables as files under ${valueDir.absolutePath} " +
+                    "because the process environment would exceed the exec limit"
+            )
+        }
+        return plan.environment
     }
+
+    internal fun valueDir(scriptFile: File): File = File(scriptFile.parentFile, "${scriptFile.name}.values")
 
     /* internal：仅为同模块的 ShellUtilTest 可见 */
     internal fun getCommandFile(
@@ -314,7 +351,8 @@ object EnvReplaceShellUtil {
         jobId: String? = null,
         stepId: String? = null,
         taskId: String? = null,
-        extraEnv: Map<String, String>? = null
+        extraEnv: Map<String, String>? = null,
+        environment: Map<String, String>? = null
     ): String {
         try {
             return CommandLineUtils.execute(
@@ -327,7 +365,8 @@ object EnvReplaceShellUtil {
                 jobId = jobId,
                 stepId = stepId,
                 taskId = taskId,
-                extraEnv = extraEnv
+                extraEnv = extraEnv,
+                environment = environment
             )
         } catch (ignored: Throwable) {
             val errorInfo = errorMessage ?: "Fail to run the command $command"

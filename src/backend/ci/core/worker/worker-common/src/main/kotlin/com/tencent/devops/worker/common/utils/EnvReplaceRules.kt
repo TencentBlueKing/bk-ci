@@ -27,6 +27,7 @@
 
 package com.tencent.devops.worker.common.utils
 
+import com.tencent.devops.common.api.enums.OSType
 import com.tencent.devops.worker.common.CommonEnv
 
 /**
@@ -110,4 +111,149 @@ object EnvReplaceRules {
         }
         return batContextPrefixes.none { name.startsWith(it) }
     }
+
+    const val VALUE_DIR_ENV = "BK_CI_ENV_VALUE_DIR"
+
+    /**
+     * Linux 一次 exec 的参数加环境默认上限，等于 8MiB 栈的 1/4。
+     * 单条变量远小于 128KiB 的单字符串上限，这里限制的是总量。
+     */
+    const val LINUX_EXEC_ENV_LIMIT = 2 * 1024 * 1024
+
+    /** macOS 一次 exec 的参数加环境上限。 */
+    const val MAC_EXEC_ENV_LIMIT = 1 * 1024 * 1024
+
+    /**
+     * 不把上限用满。包装脚本还会追加工具 PATH，子进程自己的参数也算进同一次 exec。
+     */
+    const val POSIX_EXEC_ENV_MARGIN = 64 * 1024
+
+    private const val PATH_ENV = "PATH"
+
+    /** 值文件的文件名。拒绝 `.` 和 `..`，避免写成目录跳转。 */
+    private val safeValueFileName = Regex("^[A-Za-z0-9_.-]{1,200}$")
+
+    fun posixExecEnvLimit(os: OSType): Int = when (os) {
+        OSType.MAC_OS -> MAC_EXEC_ENV_LIMIT
+        else -> LINUX_EXEC_ENV_LIMIT
+    }
+
+    /** `NAME=value\0` 的 UTF-8 字节数。Linux 和 macOS 的 exec 上限按字节计。 */
+    fun posixEnvEntryBytes(name: String, value: String): Long {
+        return utf8Bytes(name) + utf8Bytes(value) + 2
+    }
+
+    fun posixEnvBlockBytes(env: Map<String, String>): Long {
+        var size = 0L
+        env.forEach { (name, value) ->
+            size += posixEnvEntryBytes(name, value)
+        }
+        return size
+    }
+
+    /**
+     * 组装子 shell 的完整环境。
+     * 构建机原有环境、平台路径和业务变量的 UTF-8 总量不超过 [blockLimit] 减去 [margin]。
+     * 装不下时从最大的业务变量开始改放到值文件，避免 exec 因 E2BIG 失败。
+     * 溢出的名字会从环境里去掉，避免子进程还看到构建机上的旧值；`PATH` 除外，溢出时保留构建机原有的 `PATH`。
+     * [reservedEnv] 最后写入，覆盖同名业务变量。
+     */
+    fun planPosixStartupEnv(
+        runtimeVariables: Map<String, String>,
+        baseEnv: Map<String, String> = emptyMap(),
+        reservedEnv: Map<String, String> = emptyMap(),
+        valueDirPath: String? = null,
+        blockLimit: Int,
+        margin: Int = POSIX_EXEC_ENV_MARGIN
+    ): PosixStartupPlan {
+        val reservedNames = reservedEnv.keys
+        val candidates = LinkedHashMap<String, String>()
+        shellRuntimeEnv(runtimeVariables).forEach { (name, value) ->
+            if (name in reservedNames || name == VALUE_DIR_ENV) {
+                return@forEach
+            }
+            candidates[name] = value
+        }
+        val kept = LinkedHashMap(candidates)
+        val spilled = LinkedHashMap<String, String>()
+        val ordered = candidates.entries.sortedWith(
+            compareByDescending<Map.Entry<String, String>> { posixEnvEntryBytes(it.key, it.value) }
+                .thenByDescending { it.key }
+        )
+        if (!fits(kept, baseEnv, candidates, reservedEnv, valueDirPath, withDir = false, blockLimit, margin)) {
+            var index = 0
+            while (index < ordered.size &&
+                !fits(kept, baseEnv, candidates, reservedEnv, valueDirPath, withDir = true, blockLimit, margin)
+            ) {
+                val victim = ordered[index]
+                index += 1
+                kept.remove(victim.key)
+                if (isSafeValueFileName(victim.key)) {
+                    spilled[victim.key] = victim.value
+                }
+            }
+        }
+        val environment = snapshot(
+            kept = kept,
+            baseEnv = baseEnv,
+            candidates = candidates,
+            reservedEnv = reservedEnv,
+            valueDirPath = valueDirPath,
+            withDir = spilled.isNotEmpty()
+        )
+        return PosixStartupPlan(environment, spilled)
+    }
+
+    private fun isSafeValueFileName(name: String): Boolean {
+        return name != "." && name != ".." && safeValueFileName.matches(name)
+    }
+
+    private fun fits(
+        kept: Map<String, String>,
+        baseEnv: Map<String, String>,
+        candidates: Map<String, String>,
+        reservedEnv: Map<String, String>,
+        valueDirPath: String?,
+        withDir: Boolean,
+        blockLimit: Int,
+        margin: Int
+    ): Boolean {
+        val budget = blockLimit.toLong() - margin.toLong()
+        if (budget < 0) {
+            return false
+        }
+        return posixEnvBlockBytes(
+            snapshot(kept, baseEnv, candidates, reservedEnv, valueDirPath, withDir)
+        ) <= budget
+    }
+
+    private fun snapshot(
+        kept: Map<String, String>,
+        baseEnv: Map<String, String>,
+        candidates: Map<String, String>,
+        reservedEnv: Map<String, String>,
+        valueDirPath: String?,
+        withDir: Boolean
+    ): Map<String, String> {
+        val env = LinkedHashMap(baseEnv)
+        candidates.keys.forEach { name ->
+            if (name !in kept && name != PATH_ENV) {
+                env.remove(name)
+            }
+        }
+        env.putAll(kept)
+        env.putAll(reservedEnv)
+        if (withDir && !valueDirPath.isNullOrEmpty()) {
+            env[VALUE_DIR_ENV] = valueDirPath
+        }
+        return env
+    }
+
+    private fun utf8Bytes(text: String): Long = text.toByteArray(Charsets.UTF_8).size.toLong()
 }
+
+/** 子 shell 的完整启动环境，以及因 exec 总量放不下而写出的值文件。 */
+class PosixStartupPlan(
+    val environment: Map<String, String>,
+    val files: Map<String, String>
+)
