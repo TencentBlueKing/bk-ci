@@ -32,7 +32,6 @@ import com.tencent.devops.artifactory.constant.REALM_LOCAL
 import com.tencent.devops.common.api.util.FileUtil
 import java.io.File
 import java.io.InputStream
-import java.net.URLDecoder
 import jakarta.servlet.http.HttpServletResponse
 import org.apache.commons.io.FileUtils
 import org.glassfish.jersey.media.multipart.FormDataContentDisposition
@@ -53,9 +52,9 @@ class ArchiveAtomToLocalServiceImpl : ArchiveAtomServiceImpl() {
 
     override fun getAtomFileContent(filePath: String): String {
         logger.info("getAtomFileContent, filePath: $filePath")
-        val file = FileUtil.resolveSafeChildFile(
+        val file = FileUtil.resolveSafeDecodedChildFile(
             "$atomArchiveLocalBasePath/$BK_CI_ATOM_DIR",
-            URLDecoder.decode(filePath, "UTF-8")
+            filePath
         )
         val content = if (file.exists()) FileUtils.readFileToString(file) else ""
         logger.info("getAtomFileContent content: $content")

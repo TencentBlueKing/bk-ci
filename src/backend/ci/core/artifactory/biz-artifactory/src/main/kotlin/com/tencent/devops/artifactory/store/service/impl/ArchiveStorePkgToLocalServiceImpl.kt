@@ -42,7 +42,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.stereotype.Service
 import org.springframework.util.FileSystemUtils
 import java.io.File
-import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
@@ -98,9 +97,9 @@ class ArchiveStorePkgToLocalServiceImpl : ArchiveStorePkgServiceImpl() {
         val fileRepoName = repoName ?: getPkgFileTypeDir(storeType)
         // 弱字符串匹配（如 contains("../")）易被 .. \、URL 二次编码绕过，
         // 改用 canonical-path 校验，确保最终落点严格位于 $storeArchiveLocalBasePath/$fileRepoName 之下
-        val file = FileUtil.resolveSafeChildFile(
+        val file = FileUtil.resolveSafeDecodedChildFile(
             "$storeArchiveLocalBasePath/$fileRepoName",
-            URLDecoder.decode(filePath, charSet)
+            filePath
         )
         return if (file.exists()) {
             FileUtils.readFileToString(file, charSet)
@@ -140,11 +139,10 @@ class ArchiveStorePkgToLocalServiceImpl : ArchiveStorePkgServiceImpl() {
     }
 
     override fun getStoreFileSize(filePath: String, storeType: StoreTypeEnum, repoName: String?): Long? {
-        val charSet = Charsets.UTF_8.name()
         val fileRepoName = repoName ?: getPkgFileTypeDir(storeType)
-        val file = FileUtil.resolveSafeChildFile(
+        val file = FileUtil.resolveSafeDecodedChildFile(
             "$storeArchiveLocalBasePath/$fileRepoName",
-            URLDecoder.decode(filePath, charSet)
+            filePath
         )
         return if (file.exists()) {
             file.length()
