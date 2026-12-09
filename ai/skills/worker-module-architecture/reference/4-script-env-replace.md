@@ -29,6 +29,7 @@
 - 子进程环境按 exec 的总量上限装载：Linux 2MiB，macOS 1MiB。统计构建机原有环境、平台路径和业务变量的 UTF-8 字节，并留出 64KiB 给工具 `PATH` 和后续命令的参数。装不下时从最大的业务变量开始改写到值文件，目录由 `BK_CI_ENV_VALUE_DIR` 交给脚本，不自动 export。这些文件不写回当前 shell，否则下一条外部命令仍会因总量启动失败
 - 仍写在脚本里的只有构建机工具的 `export`（名字须合法且不在保留名列表），以及带单引号的 `PATH` 前缀
 - Windows 不把这些变量写进 bat。过滤后的值并进 cmd 进程环境，进程一开始就已存在。bat 里的 `call :taskEnvSet` 是空调用，不再做赋值
+- Windows 环境名不区分大小写。`System.getenv()` 复制成普通 Map 之后会区分大小写，合并时要把 `path`、`temp` 收到系统原来的 `Path`、`TEMP` 上，只留一条。名字用系统里先出现的，值用运行时变量的
 - Windows 只丢掉空名字、带 `=`、带换行的名字，以及 `variables.`、`settings.`、`envs.`、`ci.`、`job.`、`jobs.`、`steps.`、`matrix.` 这些上下文键。值可以带换行和 `&`
 - 工作区路径、脚本文件路径、Windows 的 flag 文件路径都在脚本开始前放进进程环境，不嵌进脚本文本
 - 构建机工具的变量名必须是合法 shell 名字，值用单引号。工具目录拼进 `PATH` 时，新增目录用单引号包住，再接原来的 `PATH`
@@ -66,6 +67,7 @@
 - 为了同脚本看到多行，再把换行写回当前 cmd
 - 用保留名黑名单拦住 `PATH`；改 `PATH` 是合法用法，旧实现也允许
 - 把 Linux 或 macOS 的运行时变量、Bash 保留名写进 `export`。普通变量走进程环境，装不下的留在值文件里；保留名整条丢弃。写进 shell 躲不开 exec 总量，下一条外部命令仍会启动失败
+- 在 Windows 上把 `path`、`temp` 和系统的 `Path`、`TEMP` 当作两条变量一起放进环境块；进程会丢掉其中一条，`PATH` 可能指向错误目录
 - 把 Windows flag 路径字面嵌进 bat 的 `set`；应只通过 `BK_CI_FLAG_FILE` 进程变量引用
 - 在平台 `ciTaskSetFlag` 里不设局部 `DisableDelayedExpansion`；延迟展开开启时路径里的 `!变量!` 可能污染下一条平台命令
 - 把 Linux 的工具路径不加引号写进 `export`

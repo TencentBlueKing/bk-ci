@@ -210,7 +210,8 @@ object EnvReplaceShellUtil {
             ),
             valueDirPath = valueDir.absolutePath,
             blockLimit = blockLimit,
-            margin = margin
+            margin = margin,
+            ignoreCase = AgentEnv.getOS() == OSType.WINDOWS
         )
         if (plan.files.isNotEmpty()) {
             valueDir.mkdirs()

@@ -164,7 +164,8 @@ object EnvReplaceRules {
         reservedEnv: Map<String, String> = emptyMap(),
         valueDirPath: String? = null,
         blockLimit: Int,
-        margin: Int = POSIX_EXEC_ENV_MARGIN
+        margin: Int = POSIX_EXEC_ENV_MARGIN,
+        ignoreCase: Boolean = false
     ): PosixStartupPlan {
         val reservedNames = reservedEnv.keys
         val candidates = LinkedHashMap<String, String>()
@@ -180,10 +181,17 @@ object EnvReplaceRules {
             compareByDescending<Map.Entry<String, String>> { posixEnvEntryBytes(it.key, it.value) }
                 .thenByDescending { it.key }
         )
-        if (!fits(kept, baseEnv, candidates, reservedEnv, valueDirPath, withDir = false, blockLimit, margin)) {
+        if (!fits(
+                kept, baseEnv, candidates, reservedEnv, valueDirPath,
+                withDir = false, blockLimit, margin, ignoreCase
+            )
+        ) {
             var index = 0
             while (index < ordered.size &&
-                !fits(kept, baseEnv, candidates, reservedEnv, valueDirPath, withDir = true, blockLimit, margin)
+                !fits(
+                    kept, baseEnv, candidates, reservedEnv, valueDirPath,
+                    withDir = true, blockLimit, margin, ignoreCase
+                )
             ) {
                 val victim = ordered[index]
                 index += 1
@@ -199,9 +207,22 @@ object EnvReplaceRules {
             candidates = candidates,
             reservedEnv = reservedEnv,
             valueDirPath = valueDirPath,
-            withDir = spilled.isNotEmpty()
+            withDir = spilled.isNotEmpty(),
+            ignoreCase = ignoreCase
         )
         return PosixStartupPlan(environment, spilled)
+    }
+
+    /**
+     * Windows 环境名不区分大小写。把 [System.getenv] 复制成普通 Map 之后会区分大小写，
+     * 这里把只差大小写的名字收成一条：保留先出现的名字，值用后出现的。
+     */
+    fun collapseEnvKeys(env: Map<String, String>): LinkedHashMap<String, String> {
+        val collapsed = LinkedHashMap<String, String>()
+        env.forEach { (name, value) ->
+            putIgnoringCase(collapsed, name, value)
+        }
+        return collapsed
     }
 
     private fun isSafeValueFileName(name: String): Boolean {
@@ -216,14 +237,15 @@ object EnvReplaceRules {
         valueDirPath: String?,
         withDir: Boolean,
         blockLimit: Int,
-        margin: Int
+        margin: Int,
+        ignoreCase: Boolean
     ): Boolean {
         val budget = blockLimit.toLong() - margin.toLong()
         if (budget < 0) {
             return false
         }
         return posixEnvBlockBytes(
-            snapshot(kept, baseEnv, candidates, reservedEnv, valueDirPath, withDir)
+            snapshot(kept, baseEnv, candidates, reservedEnv, valueDirPath, withDir, ignoreCase)
         ) <= budget
     }
 
@@ -233,20 +255,52 @@ object EnvReplaceRules {
         candidates: Map<String, String>,
         reservedEnv: Map<String, String>,
         valueDirPath: String?,
-        withDir: Boolean
+        withDir: Boolean,
+        ignoreCase: Boolean
     ): Map<String, String> {
         val env = LinkedHashMap(baseEnv)
         candidates.keys.forEach { name ->
-            if (name !in kept && name != PATH_ENV) {
-                env.remove(name)
+            if (name !in kept && !name.equals(PATH_ENV, ignoreCase = ignoreCase)) {
+                removeEnvKey(env, name, ignoreCase)
             }
         }
-        env.putAll(kept)
-        env.putAll(reservedEnv)
+        putAllEnv(env, kept, ignoreCase)
+        putAllEnv(env, reservedEnv, ignoreCase)
         if (withDir && !valueDirPath.isNullOrEmpty()) {
-            env[VALUE_DIR_ENV] = valueDirPath
+            putEnv(env, VALUE_DIR_ENV, valueDirPath, ignoreCase)
         }
         return env
+    }
+
+    private fun putAllEnv(env: MutableMap<String, String>, entries: Map<String, String>, ignoreCase: Boolean) {
+        entries.forEach { (name, value) ->
+            putEnv(env, name, value, ignoreCase)
+        }
+    }
+
+    private fun putEnv(env: MutableMap<String, String>, name: String, value: String, ignoreCase: Boolean) {
+        if (ignoreCase) {
+            putIgnoringCase(env, name, value)
+        } else {
+            env[name] = value
+        }
+    }
+
+    private fun removeEnvKey(env: MutableMap<String, String>, name: String, ignoreCase: Boolean) {
+        if (!ignoreCase) {
+            env.remove(name)
+            return
+        }
+        env.keys.filter { it.equals(name, ignoreCase = true) }.forEach { env.remove(it) }
+    }
+
+    private fun putIgnoringCase(env: MutableMap<String, String>, name: String, value: String) {
+        val existing = env.keys.firstOrNull { it.equals(name, ignoreCase = true) }
+        if (existing == null) {
+            env[name] = value
+        } else {
+            env[existing] = value
+        }
     }
 
     private fun utf8Bytes(text: String): Long = text.toByteArray(Charsets.UTF_8).size.toLong()
