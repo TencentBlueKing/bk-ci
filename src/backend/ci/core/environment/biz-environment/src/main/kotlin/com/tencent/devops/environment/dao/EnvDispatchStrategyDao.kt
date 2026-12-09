@@ -189,10 +189,7 @@ class EnvDispatchStrategyRecordMapper :
     override fun map(record: Record?): DispatchStrategyConfig? {
         return record?.let {
             with(TEnvDispatchStrategy.T_ENV_DISPATCH_STRATEGY) {
-                val selectStrategy = it.get(EnvDispatchStrategyDao.NODE_SELECT_STRATEGY_FIELD)
-                    ?.takeIf { value -> value.isNotBlank() }
-                    ?.let { value -> NodeSelectStrategy.valueOf(value) }
-                    ?: NodeSelectStrategy.DEFAULT
+                val selectStrategy = NodeSelectStrategy.parse(it.get(EnvDispatchStrategyDao.NODE_SELECT_STRATEGY_FIELD))
                 DispatchStrategyConfig(
                     id = it.get(ID), projectId = it.get(PROJECT_ID), envId = it.get(ENV_ID),
                     strategyType = StrategyType.valueOf(it.get(STRATEGY_TYPE)),
