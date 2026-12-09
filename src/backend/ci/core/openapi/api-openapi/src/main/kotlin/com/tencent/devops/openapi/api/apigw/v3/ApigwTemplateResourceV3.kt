@@ -97,9 +97,7 @@ interface ApigwTemplateResourceV3 {
 
     @Operation(summary = "获取流水线模板详情", tags = ["v3_user_template_get", "v3_app_template_get"])
     @GET
-    // 路径参数名必须比 allTemplates 短：网关(lua-resty-radixtree)对同前缀的参数路由按路径长度优先匹配，
-    // 参数名过长会导致 /allTemplates 请求被本接口命中
-    @Path("/{id}")
+    @Path("/{templateId}")
     fun getTemplate(
         @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
         @HeaderParam(AUTH_HEADER_DEVOPS_APP_CODE)
@@ -114,7 +112,7 @@ interface ApigwTemplateResourceV3 {
         @PathParam("projectId")
         projectId: String,
         @Parameter(description = "模板ID", required = true)
-        @PathParam("id")
+        @PathParam("templateId")
         templateId: String,
         @Parameter(description = "模板版本", required = false)
         @QueryParam("version")
@@ -180,7 +178,7 @@ interface ApigwTemplateResourceV3 {
 
     @Operation(summary = "删除流水线模板", tags = [])
     @DELETE
-    @Path("/{id}")
+    @Path("/{templateId}")
     fun deleteTemplate(
         @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
         @HeaderParam(AUTH_HEADER_DEVOPS_APP_CODE)
@@ -195,7 +193,7 @@ interface ApigwTemplateResourceV3 {
         @PathParam("projectId")
         projectId: String,
         @Parameter(description = "模板ID", required = true)
-        @PathParam("id")
+        @PathParam("templateId")
         templateId: String
     ): Result<Boolean>
 
@@ -225,7 +223,7 @@ interface ApigwTemplateResourceV3 {
 
     @Operation(summary = "更新流水线模板", tags = ["v3_user_template_update", "v3_app_template_update"])
     @PUT
-    @Path("/{id}")
+    @Path("/{templateId}")
     fun updateTemplate(
         @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
         @HeaderParam(AUTH_HEADER_DEVOPS_APP_CODE)
@@ -240,7 +238,7 @@ interface ApigwTemplateResourceV3 {
         @PathParam("projectId")
         projectId: String,
         @Parameter(description = "模板ID", required = true)
-        @PathParam("id")
+        @PathParam("templateId")
         templateId: String,
         @Parameter(description = "版本名", required = true)
         @QueryParam("versionName")
