@@ -85,6 +85,8 @@ object ScmHookHandlerUtils {
 
     const val PR_DESC_MAX_LENGTH = 2000
 
+    const val TAG_DESC_MAX_LENGTH = 2000
+
     // 评论事件没有前一次提交, 历史变量值固定为该占位符
     const val NOTE_BEFORE_SHA = "----------"
 
@@ -145,25 +147,21 @@ object ScmHookHandlerUtils {
             outputs[BK_REPO_GIT_WEBHOOK_MR_UPDATE_TIME] = updated?.let { formatUtcTime(it) } ?: ""
             outputs[BK_REPO_GIT_WEBHOOK_MR_UPDATE_TIMESTAMP] = updated?.let { toTimestamp(it) } ?: 0L
             outputs[BK_REPO_GIT_WEBHOOK_MR_ASSIGNEE] = assignee?.firstOrNull()?.username ?: ""
-            milestone?.let {
-                outputs[BK_REPO_GIT_WEBHOOK_MR_MILESTONE] = it.title
-                outputs[BK_REPO_GIT_WEBHOOK_MR_MILESTONE_ID] = it.id.toString()
-                it.dueDate?.let { dueDate ->
-                    outputs[BK_REPO_GIT_WEBHOOK_MR_MILESTONE_DUE_DATE] = DUE_DATE_FORMATTER.format(dueDate)
-                }
-            }
+            outputs[BK_REPO_GIT_WEBHOOK_MR_MILESTONE] = milestone?.title ?: ""
+            outputs[BK_REPO_GIT_WEBHOOK_MR_MILESTONE_ID] = milestone?.id?.toString() ?: ""
+            outputs[BK_REPO_GIT_WEBHOOK_MR_MILESTONE_DUE_DATE] = milestone?.dueDate?.let {
+                DUE_DATE_FORMATTER.format(it)
+            } ?: ""
             outputs[BK_REPO_GIT_WEBHOOK_MR_LABELS] = labels?.joinToString(",") ?: ""
             outputs[BK_REPO_GIT_WEBHOOK_MR_BASE_COMMIT] = baseCommit ?: ""
             outputs[BK_REPO_GIT_WEBHOOK_MR_TARGET_COMMIT] = targetCommit ?: ""
             outputs[BK_REPO_GIT_WEBHOOK_MR_SOURCE_COMMIT] = sourceCommit ?: ""
             outputs[BK_REPO_GIT_WEBHOOK_MR_REVIEWERS] = reviewers?.joinToString(",") { it.username } ?: ""
         }
-        review?.let {
-            outputs[BK_REPO_GIT_WEBHOOK_REVIEW_STATE] = it.state?.value ?: ""
-            outputs[BK_REPO_GIT_WEBHOOK_REVIEW_OWNER] = it.author?.username ?: ""
-            outputs[BK_REPO_GIT_WEBHOOK_REVIEW_ID] = it.id
-            outputs[BK_REPO_GIT_WEBHOOK_REVIEW_IID] = it.iid
-        }
+        outputs[BK_REPO_GIT_WEBHOOK_REVIEW_STATE] = review?.state?.value ?: ""
+        outputs[BK_REPO_GIT_WEBHOOK_REVIEW_OWNER] = review?.author?.username ?: ""
+        outputs[BK_REPO_GIT_WEBHOOK_REVIEW_ID] = review?.id ?: ""
+        outputs[BK_REPO_GIT_WEBHOOK_REVIEW_IID] = review?.iid ?: ""
         return outputs
     }
 
