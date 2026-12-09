@@ -212,7 +212,8 @@ class EnvDispatchStrategyRecordMapper :
                 DispatchStrategyConfig(
                     id = it.get(ID), projectId = it.get(PROJECT_ID), envId = it.get(ENV_ID),
                     strategyType = StrategyType.valueOf(it.get(STRATEGY_TYPE)),
-                    defaultStrategyCode = it.get(DEFAULT_STRATEGY_CODE)?.let { code -> DefaultStrategyCode.valueOf(code) },
+                    defaultStrategyCode = it.get(DEFAULT_STRATEGY_CODE)
+                        ?.let { code -> DefaultStrategyCode.valueOf(code) },
                     strategyName = it.get(STRATEGY_NAME),
                     scope = StrategyScope.valueOf(it.get(SCOPE)),
                     nodeRule = it.get(NODE_RULE)?.let { rule -> NodeRule.valueOf(rule) },

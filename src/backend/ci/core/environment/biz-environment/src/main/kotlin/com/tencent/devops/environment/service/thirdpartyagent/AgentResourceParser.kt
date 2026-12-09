@@ -77,23 +77,57 @@ object AgentResourceParser {
         val root = JsonUtil.getObjectMapper().readTree(data)
         val metrics = if (root.has("metrics")) root.path("metrics").toList() else listOf(root)
         val maxSeconds = (now + AgentResourceSnapshot.MAX_FUTURE_SKEW_MILLIS) / 1000
-        val valid = metrics.filter {
-            val seconds = it.path("timestamp").takeIf {
-                value -> value.isIntegralNumber && value.canConvertToLong()
-            }?.asLong()
-            seconds != null && seconds > 0 && seconds <= maxSeconds &&
-                now - seconds * 1000 <= AgentResourceSnapshot.MAX_AGE_MILLIS
+        val valid = validMetrics(metrics, now, maxSeconds)
+        val cpu = latestCpuMetric(valid)
+        val memory = latestMetric(valid, "mem")
+        val disk = matchedDiskMetric(valid, workDir)
+        fun number(metric: JsonNode?, vararg keys: String): Double? = keys.firstNotNullOfOrNull { key ->
+            metric?.path("fields")?.get(key)?.takeIf(JsonNode::isNumber)?.asDouble()?.takeIf(Double::isFinite)
         }
-        val cpu = valid.filter {
-            it.path("name").asText() in setOf("cpu", "cpu_detail", "win_cpu") &&
-                (it.path("tags").path("cpu").asText() == "cpu-total" ||
-                    it.path("tags").path("instance").asText() in setOf("_Total", "cpu-total"))
-        }.maxByOrNull { it.path("timestamp").asLong() }
-        val memory = valid.filter { it.path("name").asText() == "mem" }
-            .maxByOrNull { it.path("timestamp").asLong() }
+        fun ratio(metric: JsonNode?, key: String): Double? {
+            val total = number(metric, "total")?.takeIf { it > 0 } ?: return null
+            return number(metric, key)?.let { 100 * it / total }
+        }
+        fun percentage(value: Double?) = value?.takeIf { it.isFinite() && it in 0.0..100.0 }
+        fun time(metric: JsonNode?, value: Double?) =
+            value?.let { metric?.path("timestamp")?.asLong()?.times(1000) }
+        val cpuValue = percentage(number(cpu, "idle", "usage_idle", "Percent_Idle_Time"))
+        val memoryValue = percentage(number(memory, "available_percent") ?: ratio(memory, "available"))
+        val diskValue = percentage(ratio(disk, "free"))
+        val snapshot = AgentResourceSnapshot(
+            cpuValue, time(cpu, cpuValue), memoryValue, time(memory, memoryValue), diskValue, time(disk, diskValue)
+        )
+        val ncpus = extractNcpus(valid, ::number)
+        val memTotalBytes = number(memory, "total")
+        val hostSpec = NodeHostSpec.fromRaw(ncpus, memTotalBytes)
+        return snapshot to hostSpec
+    }
+
+    private fun validMetrics(metrics: List<JsonNode>, now: Long, maxSeconds: Long): List<JsonNode> = metrics.filter {
+        val seconds = it.path("timestamp").takeIf { value ->
+            value.isIntegralNumber && value.canConvertToLong()
+        }?.asLong()
+        seconds != null && seconds > 0 && seconds <= maxSeconds &&
+            now - seconds * 1000 <= AgentResourceSnapshot.MAX_AGE_MILLIS
+    }
+
+    private fun latestCpuMetric(valid: List<JsonNode>): JsonNode? = valid.filter {
+        it.path("name").asText() in setOf("cpu", "cpu_detail", "win_cpu") &&
+            (it.path("tags").path("cpu").asText() == "cpu-total" ||
+                it.path("tags").path("instance").asText() in setOf("_Total", "cpu-total"))
+    }.maxByOrNull { it.path("timestamp").asLong() }
+
+    private fun latestMetric(valid: List<JsonNode>, name: String): JsonNode? = valid.filter {
+        it.path("name").asText() == name
+    }.maxByOrNull { it.path("timestamp").asLong() }
+
+    private fun matchedDiskMetric(valid: List<JsonNode>, workDir: String?): JsonNode? {
         val path = workDir?.let(::normalizePath)
-        val isWindowsPath = path != null && isWindowsDrivePath(path)
-        val disk = if (path.isNullOrBlank()) null else valid.mapNotNull { metric ->
+        if (path.isNullOrBlank()) {
+            return null
+        }
+        val isWindowsPath = isWindowsDrivePath(path)
+        return valid.mapNotNull { metric ->
             if (metric.path("name").asText() != "disk") return@mapNotNull null
             val mount = normalizePath(metric.path("tags").path("path").asText())
             if (mount.isBlank()) return@mapNotNull null
@@ -105,25 +139,6 @@ object AgentResourceParser {
             if (matched) metric to mount.length else null
         }.maxWithOrNull(compareBy<Pair<JsonNode, Int>> { it.second }
             .thenBy { it.first.path("timestamp").asLong() })?.first
-        fun number(metric: JsonNode?, vararg keys: String): Double? = keys.firstNotNullOfOrNull { key ->
-            metric?.path("fields")?.get(key)?.takeIf(JsonNode::isNumber)?.asDouble()?.takeIf(Double::isFinite)
-        }
-        fun ratio(metric: JsonNode?, key: String): Double? {
-            val total = number(metric, "total")?.takeIf { it > 0 } ?: return null
-            return number(metric, key)?.let { 100 * it / total }
-        }
-        fun percentage(value: Double?) = value?.takeIf { it.isFinite() && it in 0.0..100.0 }
-        val cpuValue = percentage(number(cpu, "idle", "usage_idle", "Percent_Idle_Time"))
-        val memoryValue = percentage(number(memory, "available_percent") ?: ratio(memory, "available"))
-        val diskValue = percentage(ratio(disk, "free"))
-        fun time(metric: JsonNode?, value: Double?) = value?.let { metric?.path("timestamp")?.asLong()?.times(1000) }
-        val snapshot = AgentResourceSnapshot(
-            cpuValue, time(cpu, cpuValue), memoryValue, time(memory, memoryValue), diskValue, time(disk, diskValue)
-        )
-        val ncpus = extractNcpus(valid, ::number)
-        val memTotalBytes = number(memory, "total")
-        val hostSpec = NodeHostSpec.fromRaw(ncpus, memTotalBytes)
-        return snapshot to hostSpec
     }
 
     /**
