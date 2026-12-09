@@ -192,4 +192,6 @@ object WorkerMessageCode {
     const val BK_PROGRESS_RATE_INVALID_NUMBER_RANGE = "bkProgressRateInvalidNumberRange"
     const val BK_PROGRESS_RATE_INVALID_JSON_OR_SCHEMA = "bkProgressRateInvalidJsonOrSchema"
     const val BK_PROGRESS_RATE_INVALID_FORMAT = "bkProgressRateInvalidFormat"
+    // 环境块超过 exec 上限，变量改写到 BK_CI_ENV_VALUE_DIR 同名文件。{0} 个数，{1} 目录，{2} 变量名
+    const val BK_ENV_VALUE_FILE_HINT = "bkEnvValueFileHint"
 }

@@ -51,6 +51,8 @@ object EnvReplaceShellUtil {
 
     private val logger = LoggerFactory.getLogger(EnvReplaceShellUtil::class.java)
 
+    private const val VALUE_FILE_LOG_LIMIT = 20
+
     private val setEnv = """
         setEnv() {
             local key="${'$'}1"
@@ -225,11 +227,35 @@ object EnvReplaceShellUtil {
                 "Stored ${plan.files.size} runtime variables as files under ${valueDir.absolutePath} " +
                     "because the process environment would exceed the exec limit"
             )
+            warnValueFiles(valueDir.absolutePath, plan.files.keys)
         }
         return plan.environment
     }
 
     internal fun valueDir(scriptFile: File): File = File(scriptFile.parentFile, "${scriptFile.name}.values")
+
+    /**
+     * 溢出的变量不在进程环境里。构建日志告诉用户按文件名去 BK_CI_ENV_VALUE_DIR 读取，且不要再 export。
+     */
+    private fun warnValueFiles(dir: String, names: Collection<String>) {
+        val shown = if (names.size <= VALUE_FILE_LOG_LIMIT) {
+            names.joinToString(", ")
+        } else {
+            names.take(VALUE_FILE_LOG_LIMIT).joinToString(", ") + " ..."
+        }
+        try {
+            val message = MessageUtil.getMessageByLocale(
+                messageCode = WorkerMessageCode.BK_ENV_VALUE_FILE_HINT,
+                language = AgentEnv.getLocaleLanguage(),
+                params = arrayOf(names.size.toString(), dir, shown)
+            )
+            if (message.isNotBlank()) {
+                LoggerService.addWarnLine(message)
+            }
+        } catch (ignored: Throwable) {
+            logger.warn("Fail to print env value file hint", ignored)
+        }
+    }
 
     /* internal：仅为同模块的 ShellUtilTest 可见 */
     internal fun getCommandFile(
