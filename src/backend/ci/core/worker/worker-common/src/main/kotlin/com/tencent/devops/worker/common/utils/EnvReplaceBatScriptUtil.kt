@@ -125,6 +125,7 @@ object EnvReplaceBatScriptUtil {
         "    set \"BK_VALUE_REF=%~4\"\r\n" +
         "    set \"BK_DUMP=\"\r\n" +
         "    set \"BK_ANSI=\"\r\n" +
+        "    set \"BK_HITS=\"\r\n" +
         "    set \"BK_NAME_BAD=1\"\r\n" +
         "    for /f \"delims=0123456789\" %%A in (\"%BK_ENV_KEY:~0,1%\") do set \"BK_NAME_BAD=\"\r\n" +
         "    if defined BK_NAME_BAD goto bkEnvBadName\r\n" +
@@ -145,17 +146,18 @@ object EnvReplaceBatScriptUtil {
         "    set \"%BK_VALUE_REF%${'\u0001'}=%BK_SENTINEL%\"\r\n" +
         "    cmd /d /u /v:off /c \"set %BK_VALUE_REF%\">\"%BK_DUMP%\"\r\n" +
         "    cmd /d /v:off /c \"set %BK_VALUE_REF%\">\"%BK_ANSI%\"\r\n" +
-        "    findstr /b /c:\"%BK_VALUE_REF%=\" \"%BK_ANSI%\" >nul\r\n" +
+        "    >nul findstr /b /c:\"%BK_VALUE_REF%=\" \"%BK_ANSI%\"\r\n" +
         "    if errorlevel 1 goto bkEnvCommitFail\r\n" +
         "    set \"BK_DO_SET=0\"\r\n" +
         "    set \"BK_SET_MODE=env\"\r\n" +
-        "    findstr /c:\"%%\" \"%BK_ANSI%\" >nul\r\n" +
+        "    >nul findstr /c:\"%%\" \"%BK_ANSI%\"\r\n" +
         "    if not errorlevel 1 goto bkEnvWriteRec\r\n" +
-        "    findstr /c:\"\\\"\" \"%BK_ANSI%\" >nul\r\n" +
+        "    >nul findstr /c:\"\\\"\" \"%BK_ANSI%\"\r\n" +
         "    if not errorlevel 1 goto bkEnvWriteRec\r\n" +
         "    for %%F in (\"%BK_ANSI%\") do set \"BK_ANSI_SIZE=%%~zF\"\r\n" +
         "    if %BK_ANSI_SIZE% GTR 7000 goto bkEnvWriteRec\r\n" +
-        "    findstr /n /c:\"%BK_SENTINEL%\" \"%BK_ANSI%\" | findstr /b \"2:\" >nul\r\n" +
+        "    findstr /n /c:\"%BK_SENTINEL%\" \"%BK_ANSI%\" > \"%BK_HITS%\"\r\n" +
+        "    >nul findstr /b /c:\"2:\" \"%BK_HITS%\"\r\n" +
         "    if errorlevel 1 goto bkEnvWriteRec\r\n" +
         "    set \"BK_DO_SET=1\"\r\n" +
         "    goto bkEnvWriteRec\r\n" +
@@ -170,12 +172,14 @@ object EnvReplaceBatScriptUtil {
         "    set \"BK_SENTINEL=-\"\r\n" +
         "    for %%F in (\"%BK_SRC_FILE%\") do set \"BK_FILE_SIZE=%%~zF\"\r\n" +
         "    if %BK_FILE_SIZE% GTR 7000 goto bkEnvWriteRec\r\n" +
-        "    findstr /n \"^\" \"%BK_SRC_FILE%\" | findstr /b \"2:\" >nul\r\n" +
+        "    findstr /n /r \".*\" \"%BK_SRC_FILE%\" > \"%BK_HITS%\"\r\n" +
+        "    >nul findstr /b /c:\"2:\" \"%BK_HITS%\"\r\n" +
         "    if not errorlevel 1 goto bkEnvWriteRec\r\n" +
         "    set \"BK_DO_SET=1\"\r\n" +
         "    goto bkEnvWriteRec\r\n" +
         ":bkEnvWriteRec\r\n" +
         "    if exist \"%BK_ANSI%\" del /q \"%BK_ANSI%\"\r\n" +
+        "    if exist \"%BK_HITS%\" del /q \"%BK_HITS%\"\r\n" +
         "    >>\"%BK_RESULT_FILE%\" echo ${ScriptEnvUtils.ENV_DUMP_MARK} " +
         "%BK_ENV_KEY% %BK_ID% %BK_SET_MODE% %BK_SENTINEL%\r\n" +
         "    if errorlevel 1 goto bkEnvCommitFail\r\n" +
@@ -189,6 +193,7 @@ object EnvReplaceBatScriptUtil {
         "    set \"BK_ID=%RANDOM%%RANDOM%%RANDOM%\"\r\n" +
         "    set \"BK_DUMP=%BK_DUMP_ROOT%\\%BK_ID%.dmp\"\r\n" +
         "    set \"BK_ANSI=%BK_DUMP_ROOT%\\%BK_ID%.ansi\"\r\n" +
+        "    set \"BK_HITS=%BK_DUMP_ROOT%\\%BK_ID%.hit\"\r\n" +
         "    exit /b 0\r\n" +
         ":bkEnvBadName\r\n" +
         "    echo invalid variable name 1>&2\r\n" +
@@ -199,6 +204,7 @@ object EnvReplaceBatScriptUtil {
         "    exit /b\r\n" +
         ":bkEnvCommitFail\r\n" +
         "    if exist \"%BK_ANSI%\" del /q \"%BK_ANSI%\"\r\n" +
+        "    if exist \"%BK_HITS%\" del /q \"%BK_HITS%\"\r\n" +
         "    if exist \"%BK_DUMP%\" del /q \"%BK_DUMP%\"\r\n" +
         "    endlocal & exit /b 1\r\n" +
         ":bkEnvPostCommit\r\n" +
