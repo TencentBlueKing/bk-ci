@@ -67,6 +67,7 @@ import com.tencent.devops.process.trigger.scm.condition.WebhookFactParam
 import com.tencent.devops.scm.api.enums.EventAction
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
 import com.tencent.devops.scm.api.pojo.webhook.git.GitTagHook
+import org.apache.commons.lang3.StringUtils
 import org.springframework.stereotype.Service
 
 /**
@@ -98,7 +99,8 @@ class GitTagHookHandler : ScmHookHandler {
     override fun outputs(webhook: Webhook): Map<String, Any> {
         val outputs = mutableMapOf<String, Any>()
         with(webhook as GitTagHook) {
-            val tagVersion = commit?.sha ?: ""
+            // 删除标签时没有提交点, 与历史逻辑保持一致输出空值
+            val tagVersion = if (action == EventAction.DELETE) "" else commit?.sha ?: ""
             outputs[PIPELINE_WEBHOOK_REVISION] = tagVersion
             outputs[PIPELINE_REPO_NAME] = repo.fullName
             outputs[PIPELINE_WEBHOOK_EVENT_TYPE] = eventType
@@ -107,6 +109,8 @@ class GitTagHookHandler : ScmHookHandler {
 
             outputs[BK_REPO_GIT_WEBHOOK_TAG_NAME] = ref.name
             outputs[BK_REPO_GIT_WEBHOOK_TAG_USERNAME] = sender.name
+            // 提供者扩展变量中有创建来源时会覆盖
+            outputs[BK_REPO_GIT_WEBHOOK_TAG_CREATE_FROM] = ""
             outputs[BK_REPO_GIT_WEBHOOK_BRANCH] = ref.name
             outputs[BK_REPO_GIT_WEBHOOK_COMMIT_ID] = tagVersion
 
@@ -123,7 +127,9 @@ class GitTagHookHandler : ScmHookHandler {
             outputs[PIPELINE_GIT_ACTION] = action.value
             // 与历史逻辑保持一致, tag事件触发人取的是sender.name
             outputs[PIPELINE_START_WEBHOOK_USER_ID] = sender.name
-            description?.let { outputs[PIPELINE_GIT_TAG_DESC] = it }
+            description?.takeIf { it.isNotEmpty() }?.let {
+                outputs[PIPELINE_GIT_TAG_DESC] = StringUtils.substring(it, 0, ScmHookHandlerUtils.TAG_DESC_MAX_LENGTH)
+            }
         }
         return outputs
     }

@@ -5,6 +5,8 @@ import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_BASE_REF
 import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_EVENT
 import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_EVENT_URL
 import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_HEAD_REF
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_MR_IID
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_MR_PROPOSER
 import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_REPO
 import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_REPO_GROUP
 import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_REPO_ID
@@ -15,12 +17,17 @@ import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.GIT_REVIEW_A
 import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.GIT_REVIEW_CHANGE_DENIED_EVENT_DESC
 import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.GIT_REVIEW_CHANGE_REQUIRED_EVENT_DESC
 import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.GIT_REVIEW_CLOSED_EVENT_DESC
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_MR_AUTHOR
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_MR_NUMBER
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_REVIEW_ID
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_REVIEW_IID
 import com.tencent.devops.common.webhook.pojo.code.PIPELINE_REPO_NAME
 import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_COMMIT_MESSAGE
 import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_EVENT_TYPE
+import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_MR_COMMITTER
 import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_REVISION
+import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_SOURCE_PROJECT_ID
+import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_TARGET_PROJECT_ID
 import com.tencent.devops.common.webhook.pojo.code.WebHookParams
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilterResponse
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
@@ -63,8 +70,6 @@ class ReviewHookHandler : ScmHookHandler {
     override fun outputs(webhook: Webhook): Map<String, Any> {
         val outputs = mutableMapOf<String, Any>()
         with(webhook as PullRequestReviewHook) {
-            outputs[BK_REPO_GIT_WEBHOOK_REVIEW_ID] = review.id.toString()
-            outputs[BK_REPO_GIT_WEBHOOK_REVIEW_IID] = review.iid.toString()
             outputs[PIPELINE_WEBHOOK_EVENT_TYPE] = eventType
             outputs[PIPELINE_GIT_EVENT_URL] = review.link
             outputs[PIPELINE_GIT_REPO_URL] = repo.httpUrl
@@ -83,7 +88,13 @@ class ReviewHookHandler : ScmHookHandler {
                 // 历史遗留问题, Review事件HEAD_REF和BASE_REF分别代表[源分支]和[目标分支]
                 outputs[PIPELINE_GIT_HEAD_REF] = it.sourceRef.name
                 outputs[PIPELINE_GIT_BASE_REF] = it.targetRef.name
+                // 没有获取到MR详情时只有webhook中的占位MR, 编号、作者和仓库ID不是真实值
+                if (it.number <= 0) {
+                    PLACEHOLDER_PULL_REQUEST_OUTPUTS.forEach { key -> outputs[key] = "" }
+                }
             }
+            outputs[BK_REPO_GIT_WEBHOOK_REVIEW_ID] = review.id.toString()
+            outputs[BK_REPO_GIT_WEBHOOK_REVIEW_IID] = review.iid.toString()
             outputs.putAll(
                 ScmHookHandlerUtils.defaultBranchOutputs(
                     defaultBranch = repo.defaultBranch,
@@ -120,5 +131,17 @@ class ReviewHookHandler : ScmHookHandler {
             ActionCondition(ActionFilterType.REVIEW)
         )
         return WebhookConditionChain(conditions).match(context)
+    }
+
+    companion object {
+        private val PLACEHOLDER_PULL_REQUEST_OUTPUTS = listOf(
+            PIPELINE_GIT_MR_IID,
+            BK_REPO_GIT_WEBHOOK_MR_NUMBER,
+            PIPELINE_WEBHOOK_MR_COMMITTER,
+            BK_REPO_GIT_WEBHOOK_MR_AUTHOR,
+            PIPELINE_GIT_MR_PROPOSER,
+            PIPELINE_WEBHOOK_SOURCE_PROJECT_ID,
+            PIPELINE_WEBHOOK_TARGET_PROJECT_ID
+        )
     }
 }

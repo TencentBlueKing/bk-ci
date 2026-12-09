@@ -400,7 +400,9 @@ class PipelineWebhookService @Autowired constructor(
     }
 
     /**
-     * 获取有触发器关联的代码库, 仓库名匹配规则与getTriggerPipelines一致
+     * 获取有触发器关联的代码库, 按仓库全名和截取后的仓库名一起查询
+     *
+     * 只有CODE_SVN保存的是截取后的仓库名, 其他类型保存的是仓库全名, 三层仓库名(如gitlab子组)需要用全名匹配
      */
     fun getTriggerRepos(
         name: String,
@@ -410,15 +412,7 @@ class PipelineWebhookService @Autowired constructor(
     ): List<WebhookTriggerRepo> {
         val projectNames = compatibilityRepoNames.map { getProjectName(it) }.toMutableSet()
         projectNames.add(getProjectName(name))
-        val needExactMatch = repositoryType in setOf(
-            ScmType.CODE_GIT,
-            ScmType.CODE_TGIT,
-            ScmType.CODE_GITLAB,
-            ScmType.GITHUB
-        )
-        if (needExactMatch) {
-            projectNames.add(name)
-        }
+        projectNames.add(name)
         return pipelineWebhookDao.listTriggerRepo(
             dslContext = dslContext,
             projectNames = projectNames,

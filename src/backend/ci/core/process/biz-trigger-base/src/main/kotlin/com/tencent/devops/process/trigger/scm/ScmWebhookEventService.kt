@@ -1,5 +1,6 @@
 package com.tencent.devops.process.trigger.scm
 
+import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerEvent
 import com.tencent.devops.process.pojo.trigger.ScmWebhookEventBody
 import com.tencent.devops.process.pojo.trigger.ScmWebhookEventDelta
@@ -163,4 +164,18 @@ class ScmWebhookEventContext(
     var fetched = false
     var delta: WebhookDelta? = null
     val authStatus = mutableMapOf<IAuthCred, WebhookDeltaStatus>()
+    private var mergedWebhook: Webhook? = null
+
+    /**
+     * 获取合并增量数据后的webhook, 同一请求的代码库共用一份增量数据, 只合并一次
+     *
+     * 合并会修改入参, 在拷贝上合并, 原始webhook用于保存触发事件和没有权限的代码库
+     */
+    fun getMergedWebhook(): Webhook {
+        val currentDelta = delta ?: return webhook
+        return mergedWebhook ?: ScmWebhookDeltaService.merge(
+            webhook = JsonUtil.to(JsonUtil.toJson(webhook, false), Webhook::class.java),
+            delta = currentDelta
+        ).also { mergedWebhook = it }
+    }
 }

@@ -63,6 +63,7 @@ import org.jooq.impl.DSL.countDistinct
 import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.`when`
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Repository
 import java.sql.Timestamp
 import java.time.LocalDateTime
@@ -71,12 +72,22 @@ import java.time.LocalDateTime
 @Repository
 class PipelineTriggerEventDao {
 
+    /**
+     * 大字段写入时是否压缩, 读取时始终兼容压缩和未压缩的数据
+     *
+     * 开启后回滚到不支持解压的版本会读不到数据, 需要确认不再回滚后再开启
+     */
+    @Value("\${trigger.event.compress.enabled:false}")
+    private var compressEnabled: Boolean = false
+
     fun save(
         dslContext: DSLContext,
         triggerEvent: PipelineTriggerEvent
     ) {
         with(T_PIPELINE_TRIGGER_EVENT) {
             val eventBody = triggerEvent.eventBody?.let { encodeEventBody(it) }
+            val requestBody = triggerEvent.requestBody?.let { encodeContent(it) }
+            val eventDelta = triggerEvent.eventDelta?.let { encodeEventDelta(it) }
             val insert = dslContext.insertInto(
                 this,
                 REQUEST_ID,
@@ -108,11 +119,14 @@ class PipelineTriggerEventDao {
                 triggerEvent.createTime,
                 eventBody,
                 EventSubjectUtils.ofValue(triggerEvent.eventSubject),
-                triggerEvent.requestBody?.let { TriggerEventBodyCodec.encode(it) },
-                triggerEvent.eventDelta?.let { encodeEventDelta(it) }
+                requestBody,
+                eventDelta
             )
             if (eventBody != null) {
-                insert.onDuplicateKeyUpdate().set(EVENT_BODY, eventBody)
+                val updateFields = mutableMapOf<Field<*>, Any>(EVENT_BODY to eventBody)
+                requestBody?.let { updateFields[REQUEST_BODY] = it }
+                eventDelta?.let { updateFields[EVENT_DELTA] = it }
+                insert.onDuplicateKeyUpdate().set(updateFields)
             } else {
                 insert.onDuplicateKeyIgnore()
             }
@@ -133,7 +147,7 @@ class PipelineTriggerEventDao {
     ) {
         with(T_PIPELINE_TRIGGER_EVENT) {
             val updateFields = mutableMapOf<Field<*>, Any>(EVENT_BODY to encodeEventBody(eventBody))
-            requestBody?.let { updateFields[REQUEST_BODY] = TriggerEventBodyCodec.encode(it) }
+            requestBody?.let { updateFields[REQUEST_BODY] = encodeContent(it) }
             eventDelta?.let { updateFields[EVENT_DELTA] = encodeEventDelta(it) }
             dslContext.update(this)
                 .set(updateFields)
@@ -1065,11 +1079,15 @@ class PipelineTriggerEventDao {
     }
 
     private fun encodeEventBody(eventBody: TriggerEventBody): String {
-        return TriggerEventBodyCodec.encode(JsonUtil.toJson(eventBody, false))
+        return encodeContent(JsonUtil.toJson(eventBody, false))
     }
 
     private fun encodeEventDelta(eventDelta: TriggerEventDelta): String {
-        return TriggerEventBodyCodec.encode(JsonUtil.toJson(eventDelta, false))
+        return encodeContent(JsonUtil.toJson(eventDelta, false))
+    }
+
+    private fun encodeContent(content: String): String {
+        return if (compressEnabled) TriggerEventBodyCodec.encode(content) else content
     }
 
     private fun convertEventDelta(content: String): TriggerEventDelta {

@@ -34,9 +34,9 @@ import com.tencent.devops.process.pojo.trigger.ScmWebhookEventBody
 import com.tencent.devops.process.pojo.webhook.WebhookTriggerRepo
 import com.tencent.devops.process.trigger.event.ScmWebhookRequestEvent
 import com.tencent.devops.repository.pojo.Repository
+import com.tencent.devops.repository.pojo.webhook.WebhookDeltaStatus
 import com.tencent.devops.scm.api.pojo.repository.svn.SvnScmServerRepository
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
-import com.tencent.devops.scm.api.pojo.webhook.WebhookDelta
 import com.tencent.devops.scm.utils.code.svn.SvnUtils
 import org.slf4j.LoggerFactory
 import org.slf4j.MDC
@@ -111,8 +111,7 @@ class ScmWebhookEventDispatcher @Autowired constructor(
             eventId = replayTriggerEvent.eventId!!,
             eventTime = LocalDateTime.now(),
             repository = repository,
-            webhook = eventBody.webhook,
-            delta = eventDelta.delta,
+            webhook = ScmWebhookDeltaService.merge(webhook = eventBody.webhook, delta = eventDelta.delta),
             replayPipelineId = replayPipelineId
         )
     }
@@ -141,10 +140,13 @@ class ScmWebhookEventDispatcher @Autowired constructor(
         )
         targetRepos.forEach { targetRepo ->
             try {
-                val repository = scmRepositoryQueryService.getRepository(
+                val repository = scmRepositoryQueryService.getCachedRepository(
                     projectId = targetRepo.projectId,
                     repoHashId = targetRepo.repoHashId
-                ) ?: return@forEach
+                ) ?: run {
+                    logger.info("skip repository not found|${targetRepo.projectId}|${targetRepo.repoHashId}")
+                    return@forEach
+                }
                 if (repository.scmCode != event.scmCode) {
                     logger.info(
                         "skip repository with different scmCode|" +
@@ -162,8 +164,7 @@ class ScmWebhookEventDispatcher @Autowired constructor(
                     eventId = eventId,
                     eventTime = event.eventTime,
                     repository = repository,
-                    webhook = webhook,
-                    delta = eventDelta.delta
+                    webhook = if (eventDelta.status == WebhookDeltaStatus.OK) context.getMergedWebhook() else webhook
                 )
             } catch (ignored: Exception) {
                 logger.warn(
@@ -228,8 +229,7 @@ class ScmWebhookEventDispatcher @Autowired constructor(
      * 触发webhook事件
      * @param eventId 事件ID
      * @param repository 关联仓库
-     * @param webhook 本地解析的webhook
-     * @param delta 代码库授权获取的增量数据
+     * @param webhook 合并增量数据后的webhook, 代码库授权获取不到增量数据时为本地解析的webhook
      * @param replayPipelineId 指定流水线回放
      */
     private fun fireEvent(
@@ -237,7 +237,6 @@ class ScmWebhookEventDispatcher @Autowired constructor(
         eventTime: LocalDateTime?,
         repository: Repository,
         webhook: Webhook,
-        delta: WebhookDelta?,
         replayPipelineId: String? = null
     ) {
         webhookSubscribers.forEach { subscriber ->
@@ -247,7 +246,6 @@ class ScmWebhookEventDispatcher @Autowired constructor(
                     eventTime = eventTime,
                     repository = repository,
                     webhook = webhook,
-                    delta = delta,
                     replayPipelineId = replayPipelineId
                 )
             } catch (ignored: Exception) {

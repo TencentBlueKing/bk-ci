@@ -71,7 +71,7 @@ class IssueHookHandler : ScmHookHandler {
             outputs[BK_REPO_GIT_WEBHOOK_ISSUE_ID] = issue.id.toString()
             outputs[BK_REPO_GIT_WEBHOOK_ISSUE_IID] = issue.number.toString()
             outputs[BK_REPO_GIT_WEBHOOK_ISSUE_DESCRIPTION] = issue.body ?: ""
-            outputs[BK_REPO_GIT_WEBHOOK_ISSUE_OWNER] = issue.author.name
+            outputs[BK_REPO_GIT_WEBHOOK_ISSUE_OWNER] = sender.username
             outputs[BK_REPO_GIT_WEBHOOK_ISSUE_URL] = issue.link
             outputs[BK_REPO_GIT_WEBHOOK_ISSUE_ACTION] = action.value
             outputs[PIPELINE_WEBHOOK_EVENT_TYPE] = eventType
@@ -84,7 +84,7 @@ class IssueHookHandler : ScmHookHandler {
             outputs[PIPELINE_GIT_EVENT_URL] = issue.link
             outputs[PIPELINE_GIT_ACTION] = action.value
             outputs[PIPELINE_WEBHOOK_COMMIT_MESSAGE] = issue.title
-            outputs[BK_REPO_GIT_WEBHOOK_ISSUE_MILESTONE_ID] = issue.milestoneId ?: ""
+            outputs[BK_REPO_GIT_WEBHOOK_ISSUE_MILESTONE_ID] = issue.milestoneId ?: 0L
             outputs[PIPELINE_REPO_NAME] = repo.fullName
             outputs[PIPELINE_GIT_REPO_ID] = repo.id
             outputs[PIPELINE_START_WEBHOOK_USER_ID] = sender.username
