@@ -5,6 +5,7 @@ import com.tencent.devops.common.api.pojo.AgentResult
 import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.event.dispatcher.SampleEventDispatcher
+import com.tencent.devops.common.pipeline.type.agent.ThirdPartyAgentDockerInfoDispatch
 import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.dispatch.dao.ThirdPartyAgentBuildDao
 import com.tencent.devops.dispatch.pojo.enums.PipelineTaskStatus
@@ -20,6 +21,7 @@ import com.tencent.devops.environment.pojo.thirdpartyagent.ThirdPartyAgent
 import com.tencent.devops.model.dispatch.tables.records.TDispatchThirdpartyAgentBuildRecord
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import jakarta.ws.rs.NotFoundException
 import org.jooq.JSON
@@ -100,7 +102,7 @@ class ThirdPartyAgentClaimBuildTest {
         val configs = mockk<ServiceDockerConfigResource>()
         every { client.get(ServiceDockerConfigResource::class) } returns configs
         every { configs.get("a", 42L) } returns Result(AgentDockerConfig(cpus = "2", memory = "1g"))
-        val capturedDocker = io.mockk.slot<com.tencent.devops.common.pipeline.type.agent.ThirdPartyAgentDockerInfoDispatch>()
+        val capturedDocker = slot<ThirdPartyAgentDockerInfoDispatch>()
         every {
             dao.add(
                 dslContext = any(), projectId = any(), agentId = any(), pipelineId = any(), buildId = any(),
