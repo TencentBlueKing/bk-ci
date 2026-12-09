@@ -7,6 +7,21 @@ export function applyInstancePacBinding (pipelineDetail, isCopy) {
     }
 }
 
+/**
+ * 定时触发启动参数 MULTIPLE 可能以数组落库；实例化加载/提交前统一 join，
+ * 避免触发器面板未展开时 SubParameter 未挂载导致脏数组原样提交。
+ */
+export function normalizeTriggerVariables (variables) {
+    if (!Array.isArray(variables)) return variables
+    return variables.map((item) => {
+        if (!item || !Array.isArray(item.value)) return item
+        return {
+            ...item,
+            value: item.value.join(',')
+        }
+    })
+}
+
 export function resolveReleasePipelineId (pipelineId, isCopy) {
     return isCopy ? '' : pipelineId
 }
