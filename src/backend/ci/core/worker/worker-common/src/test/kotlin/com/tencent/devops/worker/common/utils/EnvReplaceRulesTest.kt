@@ -148,6 +148,54 @@ class EnvReplaceRulesTest {
     }
 
     @Test
+    fun windowsEnvCollapseReplacesSystemPathAndTempInPlace() {
+        val collapsed = EnvReplaceRules.collapseEnvKeys(
+            linkedMapOf(
+                "Path" to "C:\\Windows",
+                "TEMP" to "C:\\Temp",
+                "path" to "C:\\custom",
+                "temp" to "D:\\tmp"
+            )
+        )
+        assertEquals(setOf("Path", "TEMP"), collapsed.keys)
+        assertEquals("C:\\custom", collapsed["Path"])
+        assertEquals("D:\\tmp", collapsed["TEMP"])
+        assertFalse(collapsed.containsKey("path"))
+        assertFalse(collapsed.containsKey("temp"))
+    }
+
+    @Test
+    fun windowsPlanKeepsSystemPathKeyWhenRuntimeUsesDifferentCase() {
+        val kept = EnvReplaceRules.planPosixStartupEnv(
+            runtimeVariables = mapOf("path" to "C:\\custom", "temp" to "D:\\tmp"),
+            baseEnv = linkedMapOf("Path" to "C:\\Windows", "TEMP" to "C:\\Temp"),
+            blockLimit = EnvReplaceRules.LINUX_EXEC_ENV_LIMIT,
+            margin = 0,
+            ignoreCase = true
+        )
+        assertEquals("C:\\custom", kept.environment["Path"])
+        assertEquals("D:\\tmp", kept.environment["TEMP"])
+        assertFalse(kept.environment.containsKey("path"))
+        assertFalse(kept.environment.containsKey("temp"))
+
+        val spilledTemp = "T".repeat(500)
+        val spilledPath = "P".repeat(500)
+        val spilled = EnvReplaceRules.planPosixStartupEnv(
+            runtimeVariables = mapOf("temp" to spilledTemp, "path" to spilledPath),
+            baseEnv = linkedMapOf("Path" to "C:\\Windows", "TEMP" to "C:\\Temp"),
+            valueDirPath = "/v",
+            blockLimit = 80,
+            margin = 0,
+            ignoreCase = true
+        )
+        assertEquals("C:\\Windows", spilled.environment["Path"])
+        assertFalse(spilled.environment.containsKey("TEMP"))
+        assertFalse(spilled.environment.containsKey("temp"))
+        assertEquals(spilledTemp, spilled.files["temp"])
+        assertEquals(spilledPath, spilled.files["path"])
+    }
+
+    @Test
     fun posixExecLimitIsTwoMibOnLinuxAndOneMibOnMac() {
         assertEquals(2 * 1024 * 1024, EnvReplaceRules.LINUX_EXEC_ENV_LIMIT)
         assertEquals(1 * 1024 * 1024, EnvReplaceRules.MAC_EXEC_ENV_LIMIT)
