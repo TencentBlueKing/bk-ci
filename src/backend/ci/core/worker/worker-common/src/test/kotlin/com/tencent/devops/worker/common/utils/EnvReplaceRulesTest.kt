@@ -92,15 +92,22 @@ class EnvReplaceRulesTest {
         assertFalse(bat.contains("setlocal EnableDelayedExpansion"))
         assertFalse(bat.contains("BK_CI_LF"))
         assertTrue(bat.contains(":setEnvFromFile"))
-        assertTrue(bat.contains("-FromEnvVar"))
-        assertTrue(bat.contains("-ValueFile"))
+        assertFalse(bat.contains("-FromEnvVar"))
+        assertFalse(bat.contains("-ValueFile"))
         assertFalse(bat.contains("-Value \"%"))
         assertTrue(bat.contains("BK_ARG2:~0,1"))
         assertFalse(bat.contains("%~2:~0,1"))
         assertTrue(bat.contains("fromenv BK_ARG2"))
-        assertTrue(bat.contains("bk_commit_env_"))
-        assertTrue(bat.contains("setter.bat"))
-        assertTrue(bat.contains("powershell -NoProfile -ExecutionPolicy Bypass -File"))
+        assertFalse(bat.contains("bk_commit_env_"))
+        assertFalse(bat.contains("setter.bat"))
+        assertFalse(bat.contains("powershell -NoProfile -ExecutionPolicy Bypass -File"))
+        assertTrue(bat.contains("cmd /d /u /v:off /c \"set %BK_VALUE_REF%\""))
+        assertTrue(bat.contains("${ScriptEnvUtils.ENV_DUMP_MARK} "))
+        assertTrue(bat.contains("\u0001"))
+        assertTrue(bat.contains("findstr /c:\"%%\""))
+        assertTrue(bat.contains("findstr /b \"2:\""))
+        assertTrue(bat.contains("BK_CI_SETENV_TUNNEL"))
+        assertTrue(bat.contains("powershell -NoProfile -Command"))
         assertFalse(bat.contains("set WORKSPACE="))
         assertFalse(bat.contains("set DEVOPS_BUILD_SCRIPT_FILE="))
         assertFalse(bat.contains("a&b"))
@@ -136,16 +143,53 @@ class EnvReplaceRulesTest {
     }
 
     @Test
-    fun windowsCommitScriptKeepsMultilineInResultFileOnly() {
-        val script = checkNotNull(
-            EnvReplaceRulesTest::class.java.getResourceAsStream("/script/bk-commit-script-env.ps1")
-        ).bufferedReader().readText()
-        assertTrue(script.contains("if (${'$'}hasBreak) { exit 0 }"))
-        assertTrue(script.contains(""".Replace('"', '""')"""))
-        assertTrue(script.contains("DisableDelayedExpansion"))
-        assertFalse(script.contains("BK_CI_ML"))
-        assertFalse(script.contains("BK_ENV_VAL"))
+    fun windowsSetDumpStopsAtSentinelAndKeepsSymbols() {
+        val sentinel = "BKENVEND_9"
+        val dump = utf16SetDump(
+            "FOO=a&b\"c\r\n" +
+                "FOO\u0001=$sentinel\r\n" +
+                "FOO2=secret\r\n"
+        )
+        assertEquals("a&b\"c", ScriptEnvUtils.extractWindowsSetDump(dump, sentinel))
+        val multiline = utf16SetDump(
+            "FOO=a\r\nb\r\nFOO\u0001=$sentinel\r\n"
+        )
+        assertEquals("a\r\nb", ScriptEnvUtils.extractWindowsSetDump(multiline, sentinel))
+        val empty = utf16SetDump("FOO=\r\nFOO\u0001=$sentinel\r\n")
+        assertEquals("", ScriptEnvUtils.extractWindowsSetDump(empty, sentinel))
+        val missing = utf16SetDump("FOO\u0001=$sentinel\r\nPATHEXT=.COM\r\n")
+        assertEquals(null, ScriptEnvUtils.extractWindowsSetDump(missing, sentinel))
+        val withBom = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + dump
+        assertEquals("a&b\"c", ScriptEnvUtils.extractWindowsSetDump(withBom, sentinel))
     }
+
+    @Test
+    fun windowsEnvFileReadsDumpAndLegacyLine() {
+        val workspace = File(System.getProperty("java.io.tmpdir"), "env_replace_dump_read")
+        workspace.deleteRecursively()
+        workspace.mkdirs()
+        val dumpDir = File(workspace, ScriptEnvUtils.ENV_DUMP_DIR_NAME)
+        dumpDir.mkdirs()
+        val sentinel = "BKENVEND_3"
+        File(dumpDir, "11.dmp").writeBytes(
+            utf16SetDump("SRC=a&b\r\nSRC\u0001=$sentinel\r\nSRC_EXTRA=nope\r\n")
+        )
+        File(dumpDir, "12.dmp").writeText("line1\r\nline2", Charsets.UTF_8)
+        val result = File(workspace, "result.log")
+        result.writeText(
+            "OLD=\u0001it%27s%0Aline\n" +
+                "${ScriptEnvUtils.ENV_DUMP_MARK} NEW 11 env $sentinel\n" +
+                "${ScriptEnvUtils.ENV_DUMP_MARK} FROMFILE 12 file -\n"
+        )
+        val env = ScriptEnvUtils.readEnvFile(result)
+        assertEquals("it%27s\nline", env["OLD"])
+        assertEquals("a&b", env["NEW"])
+        assertEquals("line1\r\nline2", env["FROMFILE"])
+        assertFalse(env.containsKey("SRC_EXTRA"))
+        workspace.deleteRecursively()
+    }
+
+    private fun utf16SetDump(text: String): ByteArray = text.toByteArray(Charsets.UTF_16LE)
 
     @Test
     fun windowsEnvCollapseReplacesSystemPathAndTempInPlace() {
