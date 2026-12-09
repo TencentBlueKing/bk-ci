@@ -157,9 +157,7 @@ class GitPushHookHandler @Autowired constructor (
                 outputs[PIPELINE_GIT_SHA_SHORT] = GitUtils.getShortSha(it.sha)
                 outputs[PIPELINE_GIT_SHA] = it.sha
             }
-            commits.firstOrNull { it.sha == after }?.author?.let {
-                outputs[PIPELINE_GIT_COMMIT_AUTHOR] = it.name
-            }
+            outputs[PIPELINE_GIT_COMMIT_AUTHOR] = commits.firstOrNull { it.sha == after }?.author?.name ?: ""
             outputs[PIPELINE_GIT_BEFORE_SHA] = before
             outputs[PIPELINE_GIT_BEFORE_SHA_SHORT] = GitUtils.getShortSha(before)
             outputs[PIPELINE_GIT_ACTION] = action.value

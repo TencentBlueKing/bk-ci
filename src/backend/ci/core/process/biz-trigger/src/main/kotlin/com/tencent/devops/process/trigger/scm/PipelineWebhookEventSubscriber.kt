@@ -34,7 +34,6 @@ import com.tencent.devops.process.trigger.event.ScmWebhookTriggerEvent
 import com.tencent.devops.process.trigger.pac.PipelineYamlService
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
-import com.tencent.devops.scm.api.pojo.webhook.WebhookDelta
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
@@ -56,7 +55,6 @@ class PipelineWebhookEventSubscriber @Autowired constructor(
         eventTime: LocalDateTime?,
         repository: Repository,
         webhook: Webhook,
-        delta: WebhookDelta?,
         replayPipelineId: String?
     ) {
         // 不是灰度仓库,不执行新逻辑

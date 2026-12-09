@@ -116,13 +116,7 @@ class NoteHookHandler : ScmHookHandler {
                 ScmHookHandlerUtils.formatUtcTime(it)
             } ?: ""
         }
-        when (webhook) {
-            is CommitCommentHook -> commitCommentOutputs(webhook, outputs)
-            is IssueCommentHook -> issueCommentOutputs(webhook, outputs)
-            is PullRequestCommentHook -> pullRequestCommentOutputs(webhook, outputs)
-            else -> Unit
-        }
-        // 默认分支变量优先级高于评论对象的提交变量
+        // 评论对象的提交变量优先级高于默认分支变量
         outputs.putAll(
             ScmHookHandlerUtils.defaultBranchOutputs(
                 defaultBranch = webhook.repo.defaultBranch,
@@ -130,12 +124,18 @@ class NoteHookHandler : ScmHookHandler {
                 withCommitMessage = true
             )
         )
+        when (webhook) {
+            is CommitCommentHook -> commitCommentOutputs(webhook, outputs)
+            is IssueCommentHook -> issueCommentOutputs(webhook, outputs)
+            is PullRequestCommentHook -> pullRequestCommentOutputs(webhook, outputs)
+            else -> Unit
+        }
         return outputs
     }
 
     private fun commitCommentOutputs(webhook: CommitCommentHook, outputs: MutableMap<String, Any>) {
         with(webhook.commit) {
-            outputs[PIPELINE_GIT_COMMIT_AUTHOR] = committer?.name ?: ""
+            outputs[PIPELINE_GIT_COMMIT_AUTHOR] = author?.name ?: ""
             outputs[PIPELINE_GIT_SHA] = sha
             outputs[PIPELINE_GIT_SHA_SHORT] = GitUtils.getShortSha(sha)
             outputs[PIPELINE_GIT_COMMIT_MESSAGE] = message
@@ -149,9 +149,9 @@ class NoteHookHandler : ScmHookHandler {
             outputs[BK_REPO_GIT_WEBHOOK_ISSUE_IID] = number
             outputs[BK_REPO_GIT_WEBHOOK_ISSUE_DESCRIPTION] = body ?: ""
             outputs[BK_REPO_GIT_WEBHOOK_ISSUE_STATE] = state ?: ""
-            outputs[BK_REPO_GIT_WEBHOOK_ISSUE_OWNER] = webhook.sender.name
+            outputs[BK_REPO_GIT_WEBHOOK_ISSUE_OWNER] = webhook.sender.username
             outputs[BK_REPO_GIT_WEBHOOK_ISSUE_URL] = link
-            outputs[BK_REPO_GIT_WEBHOOK_ISSUE_MILESTONE_ID] = milestoneId ?: ""
+            outputs[BK_REPO_GIT_WEBHOOK_ISSUE_MILESTONE_ID] = milestoneId ?: 0L
         }
     }
 

@@ -1,6 +1,5 @@
 package com.tencent.devops.process.trigger.scm
 
-import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.client.Client
 import com.tencent.devops.repository.api.ServiceRepositoryWebhookResource
 import com.tencent.devops.repository.pojo.webhook.WebhookDeltaResult
@@ -56,7 +55,7 @@ class ScmWebhookDeltaService(
         private val logger = LoggerFactory.getLogger(ScmWebhookDeltaService::class.java)
 
         /**
-         * 合并增量数据, WebhookDeltaMerger会修改入参, 先深拷贝避免修改原始webhook
+         * 合并增量数据, WebhookDeltaMerger会修改入参, 调用方需要保证webhook没有被其他地方使用
          *
          * 历史事件的webhook已合并增量且EVENT_DELTA为空, 直接返回原webhook
          */
@@ -64,8 +63,7 @@ class ScmWebhookDeltaService(
             if (delta == null) {
                 return webhook
             }
-            val copy = JsonUtil.to(JsonUtil.toJson(webhook, false), Webhook::class.java)
-            return WebhookDeltaMerger.merge(copy, delta)
+            return WebhookDeltaMerger.merge(webhook, delta)
         }
     }
 }
