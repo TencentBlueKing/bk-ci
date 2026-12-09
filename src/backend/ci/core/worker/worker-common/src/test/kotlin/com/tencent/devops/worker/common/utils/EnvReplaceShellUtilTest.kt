@@ -134,6 +134,41 @@ class EnvReplaceShellUtilTest {
     }
 
     @Test
+    fun startupShellEnvWritesOverflowValuesAsFiles() {
+        val workspace = newWorkspace("env_replace_spill")
+        val wrapper = File(workspace, "w.sh")
+        wrapper.writeText("#!/bin/bash\nprintf ok\\n")
+        val valueDir = EnvReplaceShellUtil.valueDir(wrapper)
+        val fitted = EnvReplaceRules.planPosixStartupEnv(
+            runtimeVariables = mapOf("KEEP" to "k"),
+            reservedEnv = mapOf(
+                "WORKSPACE" to workspace.absolutePath,
+                "DEVOPS_BUILD_SCRIPT_FILE" to wrapper.absolutePath
+            ),
+            valueDirPath = valueDir.absolutePath,
+            blockLimit = EnvReplaceRules.LINUX_EXEC_ENV_LIMIT,
+            margin = 0
+        )
+        val budget = EnvReplaceRules.posixEnvBlockBytes(fitted.environment) +
+            EnvReplaceRules.posixEnvEntryBytes(EnvReplaceRules.VALUE_DIR_ENV, valueDir.absolutePath)
+        val spilledValue = "v".repeat(400)
+        val env = EnvReplaceShellUtil.startupShellEnv(
+            runtimeVariables = mapOf("KEEP" to "k", "SPILL" to spilledValue),
+            workspace = workspace,
+            wrapperFile = wrapper,
+            baseEnv = emptyMap(),
+            blockLimit = budget.toInt(),
+            margin = 0
+        )
+        assertEquals("k", env["KEEP"])
+        assertFalse(env.containsKey("SPILL"))
+        assertEquals(valueDir.absolutePath, env[EnvReplaceRules.VALUE_DIR_ENV])
+        assertEquals(spilledValue, File(valueDir, "SPILL").readText(Charsets.UTF_8))
+        assertFalse(wrapper.readText().contains(spilledValue))
+        workspace.deleteRecursively()
+    }
+
+    @Test
     fun setEnvRejectsKeyContainingNewline() {
         val buildId = "env_replace_bad_key"
         val workspace = newWorkspace(buildId)

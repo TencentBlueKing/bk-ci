@@ -73,7 +73,8 @@ object CommandLineUtils {
         stepId: String? = null,
         charsetType: String? = null,
         taskId: String? = null,
-        extraEnv: Map<String, String>? = null
+        extraEnv: Map<String, String>? = null,
+        environment: Map<String, String>? = null
     ): String {
 
         val result = StringBuilder()
@@ -162,7 +163,9 @@ object CommandLineUtils {
         }
         executor.streamHandler = PumpStreamHandler(outputStream, errorStream)
         try {
-            val exitCode = if (extraEnv == null) {
+            val exitCode = if (environment != null) {
+                executor.execute(cmdLine, environment.toMutableMap())
+            } else if (extraEnv == null) {
                 executor.execute(cmdLine)
             } else {
                 val merged = System.getenv().toMutableMap()

@@ -39,6 +39,7 @@ description: 处理 BK-CI Worker 执行器时使用，例如任务领取与执�
 - 插件问题和 Worker 问题经常混淆，先判断契约层还是执行层
 - 执行链路改动要优先考虑幂等、失败恢复和日志可诊断性
 - 脚本开始前的环境赋值不能被 shell 解析成命令。脚本开始后的用户代码，以及 PATH 被替换，不在这条边界里。细节见 `reference/4-script-env-replace.md`
+- Linux 的 exec 环境总量按 2MiB、macOS 按 1MiB 装载。装不下的业务变量改放值文件，不写进包装脚本
 
 ## 关键陷阱
 

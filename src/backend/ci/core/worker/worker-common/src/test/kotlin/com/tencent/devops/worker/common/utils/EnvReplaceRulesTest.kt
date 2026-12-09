@@ -1,5 +1,6 @@
 package com.tencent.devops.worker.common.utils
 
+import com.tencent.devops.common.api.enums.OSType
 import com.tencent.devops.worker.common.task.script.ScriptEnvUtils
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -144,6 +145,70 @@ class EnvReplaceRulesTest {
         assertTrue(script.contains("DisableDelayedExpansion"))
         assertFalse(script.contains("BK_CI_ML"))
         assertFalse(script.contains("BK_ENV_VAL"))
+    }
+
+    @Test
+    fun posixExecLimitIsTwoMibOnLinuxAndOneMibOnMac() {
+        assertEquals(2 * 1024 * 1024, EnvReplaceRules.LINUX_EXEC_ENV_LIMIT)
+        assertEquals(1 * 1024 * 1024, EnvReplaceRules.MAC_EXEC_ENV_LIMIT)
+        assertEquals(EnvReplaceRules.LINUX_EXEC_ENV_LIMIT, EnvReplaceRules.posixExecEnvLimit(OSType.LINUX))
+        assertEquals(EnvReplaceRules.MAC_EXEC_ENV_LIMIT, EnvReplaceRules.posixExecEnvLimit(OSType.MAC_OS))
+        assertEquals(6L, EnvReplaceRules.posixEnvEntryBytes("A", "中"))
+    }
+
+    @Test
+    fun posixPlanSpillsLargestVariableWhenExecBudgetIsFull() {
+        val reserved = mapOf("WORKSPACE" to "/ws")
+        val valueDir = "/tmp/values"
+        val fitted = EnvReplaceRules.planPosixStartupEnv(
+            runtimeVariables = mapOf("SMALL" to "s", "RANDOM" to "skip"),
+            reservedEnv = reserved,
+            valueDirPath = valueDir,
+            blockLimit = EnvReplaceRules.LINUX_EXEC_ENV_LIMIT,
+            margin = 0
+        )
+        assertEquals("s", fitted.environment["SMALL"])
+        assertFalse(fitted.environment.containsKey("RANDOM"))
+        assertTrue(fitted.files.isEmpty())
+        assertFalse(fitted.environment.containsKey(EnvReplaceRules.VALUE_DIR_ENV))
+
+        val budget = EnvReplaceRules.posixEnvBlockBytes(fitted.environment) +
+            EnvReplaceRules.posixEnvEntryBytes(EnvReplaceRules.VALUE_DIR_ENV, valueDir)
+        val large = "L".repeat(4000)
+        val spilled = EnvReplaceRules.planPosixStartupEnv(
+            runtimeVariables = mapOf("SMALL" to "s", "LARGE" to large, "RANDOM" to "skip"),
+            reservedEnv = reserved,
+            valueDirPath = valueDir,
+            blockLimit = budget.toInt(),
+            margin = 0
+        )
+        assertEquals("s", spilled.environment["SMALL"])
+        assertEquals("/ws", spilled.environment["WORKSPACE"])
+        assertFalse(spilled.environment.containsKey("LARGE"))
+        assertEquals(large, spilled.files["LARGE"])
+        assertEquals(valueDir, spilled.environment[EnvReplaceRules.VALUE_DIR_ENV])
+        assertFalse(spilled.files.containsKey("RANDOM"))
+        assertTrue(EnvReplaceRules.posixEnvBlockBytes(spilled.environment) <= budget)
+    }
+
+    @Test
+    fun posixPlanRemovesSpilledInheritedValueAndKeepsBasePath() {
+        val greeting = "G".repeat(2000)
+        val businessPath = "P".repeat(2000)
+        val plan = EnvReplaceRules.planPosixStartupEnv(
+            runtimeVariables = mapOf("GREETING" to greeting, "PATH" to businessPath),
+            baseEnv = mapOf("GREETING" to "old", "PATH" to "/bin", "AGENT" to "1"),
+            reservedEnv = mapOf("WORKSPACE" to "/ws"),
+            valueDirPath = "/v",
+            blockLimit = 200,
+            margin = 0
+        )
+        assertFalse(plan.environment.containsKey("GREETING"))
+        assertEquals(greeting, plan.files["GREETING"])
+        assertEquals("/bin", plan.environment["PATH"])
+        assertEquals(businessPath, plan.files["PATH"])
+        assertEquals("1", plan.environment["AGENT"])
+        assertEquals("/ws", plan.environment["WORKSPACE"])
     }
 
     @Test
