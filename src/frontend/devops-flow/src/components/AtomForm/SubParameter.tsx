@@ -289,7 +289,7 @@ export default defineComponent({
           {!props.disabled && (
             <span class={styles.addBtn} onClick={handleAddParam}>
               <SvgIcon name="close-circle" class={styles.addIcon} />
-              {t('common.addParam', 'Add Parameter')}
+              {t('flow.triggerPanel.addStartParam', 'Add Parameter')}
             </span>
           )}
         </label>
