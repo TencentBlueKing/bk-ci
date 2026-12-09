@@ -11,10 +11,13 @@ import com.tencent.devops.common.client.ClientTokenService
 import com.tencent.devops.common.pipeline.enums.ChannelCode
 import com.tencent.devops.environment.api.UserNodeResource
 import com.tencent.devops.environment.dao.NodeDao
+import com.tencent.devops.environment.dao.thirdpartyagent.ThirdPartyAgentDao
 import com.tencent.devops.environment.permission.EnvironmentPermissionService
 import com.tencent.devops.environment.permission.RbacEnvironmentPermissionService
 import com.tencent.devops.environment.permission.creativestream.CreativeStreamNodePermissionHandler
+import com.tencent.devops.environment.pojo.NodeFetchReq
 import com.tencent.devops.environment.pojo.enums.NodeType
+import com.tencent.devops.environment.pojo.thirdpartyagent.create.AgentPropsSource
 import com.tencent.devops.environment.resources.UserNodeResourceImpl
 import io.mockk.Called
 import io.mockk.every
@@ -38,6 +41,7 @@ import org.junit.jupiter.params.provider.ValueSource
 class NodeCountServiceTest {
     private val context: DSLContext = mockk()
     private val nodes: NodeDao = mockk()
+    private val agents: ThirdPartyAgentDao = mockk()
     private val permissions: EnvironmentPermissionService = mockk()
     private val service = nodeService(permissions)
     private val ordinaryIds = setOf(1L, 2L)
@@ -47,6 +51,257 @@ class NodeCountServiceTest {
     @AfterEach
     fun clearChannel() {
         ChannelContext.clear()
+    }
+
+    @Test
+    fun `spec filter queries directly via SQL without 2000-row in-memory cap`() {
+        val source = AgentPropsSource.CLOUD_DESKTOP_NODE
+        every { agents.fetchCreateNodeIdsBySource(context, "project", source) } returns setOf(2L, 3L)
+        every { permitted(AuthResourceType.CREATIVE_STREAM_NODE) } returns setOf(1L, 2L)
+        fun queryPage() = nodes.listNodesWithPageLimitAndSearchCondition(
+            dslContext = context, projectId = "project", limit = 1, offset = 1,
+            nodeIp = null,
+            displayName = null, createdUser = null, lastModifiedUser = null, keywords = null,
+            nodeType = NodeType.CREATE, nodeStatus = null, agentVersion = null, osName = null,
+            latestBuildPipelineId = null, latestBuildTimeStart = null, latestBuildTimeEnd = null,
+            sortType = null, collation = null, tagValueIds = null, nodeIds = listOf(2L),
+            parallelTaskCount = "4", ncpus = 8, memTotal = null
+        )
+        every { queryPage() } returns emptyList()
+        every {
+            nodes.countForAuthWithSearchCondition(
+                dslContext = context, projectId = "project", nodeIp = null, displayName = null,
+                createdUser = null, lastModifiedUser = null, keywords = null, nodeType = NodeType.CREATE,
+                nodeStatus = null, agentVersion = null, osName = null, latestBuildPipelineId = null,
+                latestBuildTimeStart = null, latestBuildTimeEnd = null, sortType = null, collation = null,
+                tagValueIds = null, nodeIds = listOf(2L), operatorStatus = null, nodeIpList = null,
+                parallelTaskCount = "4", dockerParallelTaskCount = null, ncpus = 8, memTotal = null
+            )
+        } returns 0
+
+        val page = service.listNew(
+            userId = "user", projectId = "project", page = 2, pageSize = 1, nodeIp = null, displayName = null,
+            createdUser = null, lastModifiedUser = null, keywords = null, nodeType = null, nodeStatus = null,
+            operatorStatus = null, agentVersion = null, osName = null, latestBuildPipelineId = null,
+            latestBuildTimeStart = null, latestBuildTimeEnd = null, sortType = null, collation = null,
+            createMode = null, data = NodeFetchReq(tags = null, ncpus = 8, parallelTaskCount = "4"),
+            nodeSource = source, includeRuntime = true
+        )
+        assertEquals(0L, page.count)
+        assertTrue(page.records.isEmpty())
+        verify(exactly = 1) { queryPage() }
+    }
+
+    @Test
+    fun `full list page -1 skips runtime loading`() {
+        val runtime = mockk<NodeAgentRuntimeService>()
+        val svc = NodeService(
+            client = mockk(), dslContext = context, nodeDao = nodes, envDao = mockk(), envNodeDao = mockk(),
+            dockerConfigDao = mockk(),
+            thirdPartyAgentDao = agents, thirdPartyAgentActionDao = mockk(), slaveGatewayService = mockk(),
+            environmentPermissionService = permissions, slaveGatewayDao = mockk(), nodeTagDao = mockk(),
+            nodeTagService = mockk(), authProjectApi = mockk(), pipelineAuthServiceCode = mockk(),
+            nodeAgentRuntimeService = runtime
+        )
+        val record = com.tencent.devops.model.environment.tables.records.TNodeRecord().apply {
+            nodeId = 1L
+            nodeType = NodeType.CMDB.name
+        }
+        every { permitted(AuthResourceType.ENVIRONMENT_ENV_NODE) } returns setOf(1L)
+        every { nodes.listNodes(context, "project", null) } returns listOf(record)
+        every {
+            nodes.countForAuthWithSearchCondition(
+                dslContext = context, projectId = "project", nodeIp = null, displayName = null,
+                createdUser = null, lastModifiedUser = null, keywords = null, nodeType = null, nodeStatus = null,
+                agentVersion = null, osName = null, latestBuildPipelineId = null, latestBuildTimeStart = null,
+                latestBuildTimeEnd = null, sortType = null, collation = null, tagValueIds = null,
+                nodeIds = listOf(1L), operatorStatus = null, nodeIpList = null,
+                parallelTaskCount = null, dockerParallelTaskCount = null
+            )
+        } returns 1
+        every {
+            permissions.listNodePermission(
+                userId = "user", projectId = "project", nodeRecordList = listOf(record),
+                authPermission = AuthPermission.LIST, resourceType = AuthResourceType.ENVIRONMENT_ENV_NODE
+            )
+        } returns emptyList()
+
+        svc.listNew(
+            userId = "user", projectId = "project", page = -1, pageSize = 20, nodeIp = null, displayName = null,
+            createdUser = null, lastModifiedUser = null, keywords = null, nodeType = null, nodeStatus = null,
+            operatorStatus = null, agentVersion = null, osName = null, latestBuildPipelineId = null,
+            latestBuildTimeStart = null, latestBuildTimeEnd = null, sortType = null, collation = null,
+            createMode = null, data = null, nodeSource = null, includeRuntime = true
+        )
+
+        verify(exactly = 0) { runtime.load(any(), any()) }
+    }
+
+    @Test
+    fun `default includeRuntime false skips runtime filter sort and loading for non-web callers`() {
+        val runtime = mockk<NodeAgentRuntimeService>()
+        val svc = NodeService(
+            client = mockk(), dslContext = context, nodeDao = nodes, envDao = mockk(), envNodeDao = mockk(),
+            dockerConfigDao = mockk(),
+            thirdPartyAgentDao = agents, thirdPartyAgentActionDao = mockk(), slaveGatewayService = mockk(),
+            environmentPermissionService = permissions, slaveGatewayDao = mockk(), nodeTagDao = mockk(),
+            nodeTagService = mockk(), authProjectApi = mockk(), pipelineAuthServiceCode = mockk(),
+            nodeAgentRuntimeService = runtime
+        )
+        every { permitted(AuthResourceType.ENVIRONMENT_ENV_NODE) } returns setOf(1L)
+        every {
+            nodes.listNodesWithPageLimitAndSearchCondition(
+                dslContext = context, projectId = "project", limit = 20, offset = 0,
+                nodeIp = null, displayName = null, createdUser = null, lastModifiedUser = null, keywords = null,
+                nodeType = null, nodeStatus = null, agentVersion = null, osName = null,
+                latestBuildPipelineId = null, latestBuildTimeStart = null, latestBuildTimeEnd = null,
+                sortType = null, collation = "DESC", tagValueIds = null,
+                operatorStatus = null, nodeIpList = null, nodeIds = null,
+                parallelTaskCount = null, dockerParallelTaskCount = null,
+                ncpus = null, memTotal = null
+            )
+        } returns emptyList()
+        every {
+            nodes.countForAuthWithSearchCondition(
+                dslContext = context, projectId = "project", nodeIp = null, displayName = null,
+                createdUser = null, lastModifiedUser = null, keywords = null, nodeType = null, nodeStatus = null,
+                agentVersion = null, osName = null, latestBuildPipelineId = null, latestBuildTimeStart = null,
+                latestBuildTimeEnd = null, sortType = null, collation = "DESC",
+                tagValueIds = null, nodeIds = listOf(1L), operatorStatus = null, nodeIpList = null,
+                parallelTaskCount = null, dockerParallelTaskCount = null,
+                ncpus = null, memTotal = null
+            )
+        } returns 0
+
+        val page = svc.listNew(
+            userId = "user", projectId = "project", page = 1, pageSize = 20, nodeIp = null, displayName = null,
+            createdUser = null, lastModifiedUser = null, keywords = null, nodeType = null, nodeStatus = null,
+            operatorStatus = null, agentVersion = null, osName = null, latestBuildPipelineId = null,
+            latestBuildTimeStart = null, latestBuildTimeEnd = null,
+            sortType = NodeAgentRuntimeService.SORT_NCPUS, collation = "DESC",
+            createMode = null,
+            data = NodeFetchReq(tags = null, ncpus = 8, memTotal = "16"),
+            nodeSource = null
+        )
+
+        assertEquals(0L, page.count)
+        verify(exactly = 0) { runtime.load(any(), any()) }
+    }
+
+    @Test
+    fun `busy sort queries directly via SQL without Redis or candidate cap`() {
+        val runtime = mockk<NodeAgentRuntimeService>()
+        val svc = NodeService(
+            client = mockk(), dslContext = context, nodeDao = nodes, envDao = mockk(), envNodeDao = mockk(),
+            dockerConfigDao = mockk(),
+            thirdPartyAgentDao = agents, thirdPartyAgentActionDao = mockk(), slaveGatewayService = mockk(),
+            environmentPermissionService = permissions, slaveGatewayDao = mockk(), nodeTagDao = mockk(),
+            nodeTagService = mockk(), authProjectApi = mockk(), pipelineAuthServiceCode = mockk(),
+            nodeAgentRuntimeService = runtime
+        )
+        every { permitted(AuthResourceType.ENVIRONMENT_ENV_NODE) } returns setOf(1L, 2L)
+        every {
+            nodes.listNodesWithPageLimitAndSearchCondition(
+                dslContext = context, projectId = "project", limit = 20, offset = 0,
+                nodeIp = null, displayName = null, createdUser = null, lastModifiedUser = null, keywords = null,
+                nodeType = null, nodeStatus = null, agentVersion = null, osName = null, latestBuildPipelineId = null,
+                latestBuildTimeStart = null, latestBuildTimeEnd = null,
+                sortType = NodeAgentRuntimeService.SORT_BUSY_TASK_SIZE, collation = "DESC",
+                tagValueIds = null, operatorStatus = null, nodeIpList = null, nodeIds = null,
+                parallelTaskCount = null, dockerParallelTaskCount = null, ncpus = null, memTotal = null
+            )
+        } returns emptyList()
+        every {
+            nodes.countForAuthWithSearchCondition(
+                dslContext = context, projectId = "project", nodeIp = null, displayName = null,
+                createdUser = null, lastModifiedUser = null, keywords = null, nodeType = null, nodeStatus = null,
+                agentVersion = null, osName = null, latestBuildPipelineId = null, latestBuildTimeStart = null,
+                latestBuildTimeEnd = null, sortType = NodeAgentRuntimeService.SORT_BUSY_TASK_SIZE, collation = "DESC",
+                tagValueIds = null, nodeIds = listOf(1L, 2L), operatorStatus = null, nodeIpList = null,
+                parallelTaskCount = null, dockerParallelTaskCount = null, ncpus = null, memTotal = null
+            )
+        } returns 3000
+
+        val page = svc.listNew(
+            userId = "user", projectId = "project", page = 1, pageSize = 20, nodeIp = null, displayName = null,
+            createdUser = null, lastModifiedUser = null, keywords = null, nodeType = null, nodeStatus = null,
+            operatorStatus = null, agentVersion = null, osName = null, latestBuildPipelineId = null,
+            latestBuildTimeStart = null, latestBuildTimeEnd = null,
+            sortType = NodeAgentRuntimeService.SORT_BUSY_TASK_SIZE, collation = "DESC",
+            createMode = null, data = null, nodeSource = null, includeRuntime = true
+        )
+
+        assertEquals(3000L, page.count)
+        verify(exactly = 1) {
+            nodes.listNodesWithPageLimitAndSearchCondition(
+                dslContext = context, projectId = "project", limit = 20, offset = 0,
+                nodeIp = null, displayName = null, createdUser = null, lastModifiedUser = null, keywords = null,
+                nodeType = null, nodeStatus = null, agentVersion = null, osName = null, latestBuildPipelineId = null,
+                latestBuildTimeStart = null, latestBuildTimeEnd = null,
+                sortType = NodeAgentRuntimeService.SORT_BUSY_TASK_SIZE, collation = "DESC",
+                tagValueIds = null, operatorStatus = null, nodeIpList = null, nodeIds = null,
+                parallelTaskCount = null, dockerParallelTaskCount = null, ncpus = null, memTotal = null
+            )
+        }
+    }
+
+    @Test
+    fun `sql for spec and busy sorts avoids CASE filesort and avoids duplicate NODE_TYPE predicate`() {
+        val executedSqls = mutableListOf<String>()
+        val mockConn = org.jooq.tools.jdbc.MockConnection { ctx ->
+            executedSqls.add(ctx.sql())
+            arrayOf(org.jooq.tools.jdbc.MockResult(0, org.jooq.impl.DSL.using(org.jooq.SQLDialect.MYSQL).newResult()))
+        }
+        val dsl = org.jooq.impl.DSL.using(
+            mockConn,
+            org.jooq.SQLDialect.MYSQL,
+            org.jooq.conf.Settings().withRenderSchema(false)
+        )
+        val dao = NodeDao()
+
+        dao.listNodesWithPageLimitAndSearchCondition(
+            dslContext = dsl, projectId = "p1", limit = 20, offset = 0,
+            nodeIp = null, displayName = null, createdUser = null, lastModifiedUser = null, keywords = null,
+            nodeType = null, nodeStatus = null, agentVersion = null, osName = null,
+            latestBuildPipelineId = null, latestBuildTimeStart = null, latestBuildTimeEnd = null,
+            sortType = NodeAgentRuntimeService.SORT_NCPUS, collation = "DESC", tagValueIds = null
+        )
+        assertTrue(executedSqls.isNotEmpty())
+        val firstSql = executedSqls.first().lowercase()
+        assertTrue(!firstSql.contains("case when")) { "Expected no CASE WHEN filesort, got: $firstSql" }
+        assertTrue(firstSql.contains("order by `t_node_spec`.`ncpus` desc, `t_node_spec`.`node_id` desc")) {
+            "Expected index-friendly order by NCPUS, got: $firstSql"
+        }
+
+        executedSqls.clear()
+        dao.listNodesWithPageLimitAndSearchCondition(
+            dslContext = dsl, projectId = "p1", limit = 20, offset = 0,
+            nodeIp = null, displayName = null, createdUser = null, lastModifiedUser = null, keywords = null,
+            nodeType = null, nodeStatus = null, agentVersion = null, osName = null,
+            latestBuildPipelineId = null, latestBuildTimeStart = null, latestBuildTimeEnd = null,
+            sortType = NodeAgentRuntimeService.SORT_MEM_TOTAL, collation = "DESC", tagValueIds = null,
+            memTotal = "16"
+        )
+        // memTotal 筛选 + memTotal 排序命中行必有非空 MEM_TOTAL_BYTES，直接短路不再跑无值段查询
+        assertEquals(1, executedSqls.size)
+
+        executedSqls.clear()
+        dao.listNodesWithPageLimitAndSearchCondition(
+            dslContext = dsl, projectId = "p1", limit = 20, offset = 0,
+            nodeIp = null, displayName = null, createdUser = null, lastModifiedUser = null, keywords = null,
+            nodeType = null, nodeStatus = null, agentVersion = null, osName = null,
+            latestBuildPipelineId = null, latestBuildTimeStart = null, latestBuildTimeEnd = null,
+            sortType = NodeAgentRuntimeService.SORT_BUSY_TASK_SIZE, collation = "DESC", tagValueIds = null,
+            ncpus = 8
+        )
+        assertTrue(executedSqls.isNotEmpty())
+        val busySql = executedSqls.first().lowercase()
+        assertTrue(!busySql.contains("case when")) { "Expected no CASE WHEN filesort, got: $busySql" }
+        assertTrue(busySql.contains("order by `t_node_spec`.`busy_task_size` desc, `t_node_spec`.`node_id` desc")) {
+            "Expected index-friendly order by BUSY_TASK_SIZE, got: $busySql"
+        }
+        val agentInCount = Regex("`node_type` in \\(\\?, \\?\\)").findAll(busySql).count()
+        assertEquals(1, agentInCount) { "Expected single AGENT_NODE_TYPES predicate, got: $busySql" }
     }
 
     @Test
@@ -229,8 +484,10 @@ class NodeCountServiceTest {
 
     private fun nodeService(permissions: EnvironmentPermissionService) = NodeService(
         client = mockk(), dslContext = context, nodeDao = nodes, envDao = mockk(), envNodeDao = mockk(),
-        thirdPartyAgentDao = mockk(), thirdPartyAgentActionDao = mockk(), slaveGatewayService = mockk(),
+        dockerConfigDao = mockk(),
+        thirdPartyAgentDao = agents, thirdPartyAgentActionDao = mockk(), slaveGatewayService = mockk(),
         environmentPermissionService = permissions, slaveGatewayDao = mockk(), nodeTagDao = mockk(),
-        nodeTagService = mockk(), authProjectApi = mockk(), pipelineAuthServiceCode = mockk()
+        nodeTagService = mockk(), authProjectApi = mockk(), pipelineAuthServiceCode = mockk(),
+        nodeAgentRuntimeService = mockk(relaxed = true)
     )
 }

@@ -91,6 +91,18 @@ class ThirdPartyAgentBuildDao {
         }
     }
 
+    fun getEnvIdByJobId(dslContext: DSLContext, buildId: String, jobId: String): Long? {
+        with(TDispatchThirdpartyAgentBuild.T_DISPATCH_THIRDPARTY_AGENT_BUILD) {
+            return dslContext.select(ENV_ID)
+                .from(this)
+                .where(BUILD_ID.eq(buildId))
+                .and(JOB_ID.eq(jobId))
+                .orderBy(ID.desc())
+                .limit(1)
+                .fetchOne(ENV_ID)
+        }
+    }
+
     fun list(
         dslContext: DSLContext,
         buildId: String,

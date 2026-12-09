@@ -139,6 +139,15 @@ class AgentMetricService @Autowired constructor(
         return influxdbClient.queryHostInfo(agentHashId)
     }
 
+    /**
+     * 批量查询主机信息（核数/内存），与 queryHostInfo 取数方式一致。
+     * 复用 agent 维度缓存，未命中部分由 InfluxDB 按 agentId 分组查询。
+     * @return key 为 agentHashId
+     */
+    fun queryHostInfos(projectId: String, agentHashIds: Collection<String>): Map<String, AgentHostInfo> {
+        return influxdbClient.queryHostInfos(agentHashIds)
+    }
+
     companion object {
         private val logger = LoggerFactory.getLogger(AgentMetricService::class.java)
         const val AGENT_TELEGRAF_HEARTBEAT = "heartbeat"

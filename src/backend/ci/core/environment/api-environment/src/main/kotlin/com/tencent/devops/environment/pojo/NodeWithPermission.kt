@@ -112,5 +112,29 @@ data class NodeWithPermission(
             "只有nodeType为CMDB的时候，此字段不为空。判断CMDB节点是否责任人变更，条件为 " +
             "nodeType==CMDB && operatorStatus==OPERATOR_CHANGED"
     )
-    val operatorStatus: String? = null
+    val operatorStatus: String? = null,
+    @get:Schema(
+        title = "构建并发当前占用（心跳 busyTaskSize）。仅第三方构建机/创作流节点，节点非正常状态或取不到心跳时为空"
+    )
+    val busyTaskSize: Int? = null,
+    @get:Schema(title = "构建并发上限配置：0 表示不限；为空表示未配置（见 parallelTaskCountDefault）")
+    val parallelTaskCount: Int? = null,
+    @get:Schema(
+        title = "构建并发上限是否未配置：true 表示库里为空，调度按默认值 4 执行；为空表示该节点不适用"
+    )
+    val parallelTaskCountDefault: Boolean? = null,
+    @get:Schema(
+        title = "Docker 构建并发当前占用（心跳 dockerBusyTaskSize）。仅第三方构建机/创作流节点，节点非正常状态或取不到心跳时为空"
+    )
+    val dockerBusyTaskSize: Int? = null,
+    @get:Schema(title = "Docker 构建并发上限配置：0 表示不限；为空表示未配置（见 dockerParallelTaskCountDefault）")
+    val dockerParallelTaskCount: Int? = null,
+    @get:Schema(
+        title = "Docker 构建并发上限是否未配置：true 表示库里为空，调度按默认值 4 执行；为空表示该节点不适用"
+    )
+    val dockerParallelTaskCountDefault: Boolean? = null,
+    @get:Schema(title = "CPU 核数，与节点详情主机信息一致；为 0 或取不到时为空")
+    val ncpus: Int? = null,
+    @get:Schema(title = "内存总量（如 16.0 GB），与节点详情主机信息一致；为 0 或取不到时为空")
+    val memTotal: String? = null
 )

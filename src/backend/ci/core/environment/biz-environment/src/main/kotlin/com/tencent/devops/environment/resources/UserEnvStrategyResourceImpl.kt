@@ -13,6 +13,7 @@ import com.tencent.devops.environment.pojo.DispatchEnvStrategyCreateReq
 import com.tencent.devops.environment.pojo.DispatchEnvStrategyReorderReq
 import com.tencent.devops.environment.pojo.DispatchEnvStrategyUpdateReq
 import com.tencent.devops.environment.pojo.DispatchEnvStrategyVO
+import com.tencent.devops.environment.pojo.enums.NodeSelectStrategy
 import com.tencent.devops.environment.pojo.envOperate.EnvOperateOrigin
 import com.tencent.devops.environment.service.EnvDispatchStrategyService
 import org.springframework.beans.factory.annotation.Autowired
@@ -52,6 +53,8 @@ class UserEnvStrategyResourceImpl @Autowired constructor(
             scope = request.scope,
             nodeRule = request.nodeRule,
             labelSelector = request.labelSelector,
+            resourceRemaining = request.resourceRemaining,
+            nodeSelectStrategy = request.nodeSelectStrategy ?: NodeSelectStrategy.DEFAULT,
             envOperateOrigin = EnvOperateOrigin.WEB
         )
         return Result(id)
@@ -75,6 +78,10 @@ class UserEnvStrategyResourceImpl @Autowired constructor(
             nodeRule = request.nodeRule,
             labelSelector = request.labelSelector,
             enabled = request.enabled,
+            resourceRemaining = request.resourceRemaining,
+            clearResourceRemaining = request.clearResourceRemaining,
+            expectedEnvId = envId,
+            nodeSelectStrategy = request.nodeSelectStrategy,
             envOperateOrigin = EnvOperateOrigin.WEB
         )
         return Result(true)

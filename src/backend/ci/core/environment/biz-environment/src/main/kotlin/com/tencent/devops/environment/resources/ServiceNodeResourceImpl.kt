@@ -280,7 +280,9 @@ class ServiceNodeResourceImpl @Autowired constructor(
                 sortType = sortType,
                 collation = collation,
                 createMode = createMode,
-                data = data
+                data = data,
+                // 静态规格已落 T_NODE_SPEC 纯 SQL 查询（无监控 HTTP 兜底），放开 OpenAPI/服务间调用
+                includeRuntime = true
             )
         )
     }

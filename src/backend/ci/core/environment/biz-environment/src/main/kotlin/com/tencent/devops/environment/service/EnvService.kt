@@ -57,7 +57,19 @@ import com.tencent.devops.common.auth.api.ResourceTypeId
 import com.tencent.devops.common.auth.code.PipelineAuthServiceCode
 import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.web.utils.I18nUtil
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.BK_ENV_BATCH_DISABLE_NODE_ALL_FAILED
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.BK_ENV_BATCH_DISABLE_NODE_ALL_SUCCESS
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.BK_ENV_BATCH_DISABLE_NODE_PARTIAL
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.BK_ENV_BATCH_ENABLE_NODE_ALL_FAILED
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.BK_ENV_BATCH_ENABLE_NODE_ALL_SUCCESS
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.BK_ENV_BATCH_ENABLE_NODE_PARTIAL
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.BK_ENV_NODE_NAME_SEPARATOR
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_ADD_NODE_OS_ERROR
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_BATCH_ENABLE_NODE_EMPTY
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_BATCH_ENABLE_NODE_EXCEEDED
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_BATCH_ENABLE_ONLY_BUILD
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_ENABLE_NODE_REASON_INVALID
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_ENABLE_NODE_UPDATE_FAILED
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_BUILD_2_DEPLOY_DENY
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_BUILD_CAN_NOT_ADD_SVR
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_DEPLOY_2_BUILD_DENY
@@ -1524,21 +1536,27 @@ class EnvService @Autowired constructor(
             .setInstanceId(envId.toString())
             .setInstanceName(envInfo.envName)
             .addExtendData("deleteNodeIds", nodeLongIds.toString())
+        // 先查出真正在环境中的节点，只给实际被移除的节点记日志
+        val existNodeIds = envNodeDao.listByEnvAndNodeIds(dslContext, projectId, envId, nodeLongIds)
+            .map { it.nodeId }
         envNodeDao.batchDeleteEnvNode(
             dslContext = dslContext,
             projectId = projectId,
             envId = envId,
             nodeIds = nodeLongIds
         )
-        envOperateLogService.addOperateLog(
+        if (existNodeIds.isEmpty()) {
+            return
+        }
+        val removedNodes = nodeDao.listAllByIds(dslContext, projectId, existNodeIds)
+        envOperateLogService.batchAddOperateLog(
             projectId = projectId,
             envId = envId,
             operateOrigin = envOperateOrigin,
             operateName = EnvOperateName.REMOVE_NODE,
-            operateContent = EnvOperateContent(
-                content = null,
-                resourceCount = nodeLongIds.size
-            ),
+            operateContents = removedNodes.map {
+                EnvOperateContent(content = null, resourceCount = 1, resourceName = nodeShowName(it))
+            },
             operator = userId
         )
     }
@@ -2009,37 +2027,23 @@ class EnvService @Autowired constructor(
         data: EnableNodeEnvData?,
         operateOrigin: EnvOperateOrigin
     ): Result<Boolean> {
-        val env = if (envHashId != null) {
-            envDao.get(dslContext, projectId, envId = HashUtil.decodeIdToLong(envHashId))
-        } else if (envName != null) {
-            envDao.getByEnvName(dslContext, projectId, envName)
-        } else {
-            throw NotFoundException(
-                I18nUtil.getCodeLanMessage(
-                    messageCode = CommonMessageCode.ERROR_NEED_PARAM_, params = arrayOf("envHashId/envName")
-                )
-            )
-        }
-        if (env == null) {
-            throw NotFoundException(
-                I18nUtil.getCodeLanMessage(
-                    messageCode = ERROR_ENV_NOT_EXISTS, params = arrayOf(envHashId ?: envName!!)
-                )
-            )
-        }
-
-        val envId = env.envId
-        if (!environmentPermissionService.checkEnvPermission(
-                userId = userId,
+        // 请求体带了节点列表即为批量模式，否则保持原单节点逻辑不变
+        if (data != null && isBatchEnableRequest(data)) {
+            return batchEnableNodeEnv(
                 projectId = projectId,
-                envId = envId,
-                permission = AuthPermission.EDIT
-            )
-        ) {
-            throw PermissionForbiddenException(
-                message = I18nUtil.getCodeLanMessage(ERROR_ENV_NO_EDIT_PERMISSSION)
+                userId = userId,
+                envHashId = envHashId,
+                envName = envName,
+                nodeHashId = nodeHashId,
+                nodeName = nodeName,
+                enableNode = enableNode,
+                data = data,
+                operateOrigin = operateOrigin
             )
         }
+        val env = getEnvForEnableNode(projectId, envHashId, envName)
+        val envId = env.envId
+        checkEnvEditPermission(userId, projectId, envId)
 
         val node = if (nodeHashId != null) {
             nodeDao.get(dslContext, projectId, nodeId = HashUtil.decodeIdToLong(nodeHashId))
@@ -2072,48 +2076,306 @@ class EnvService @Autowired constructor(
         } else {
             ActionAuditContext.current().addAttribute(PROJECT_ENABLE_OR_DISABLE_TEMPLATE, "disable")
         }
-        // 动态
-        val result = if (env.envNodeType == EnvNodeType.TAG.name) {
-            envTagNodeEnableDao.disableOrEnableNode(
-                dslContext = dslContext,
-                projectId = projectId,
-                envId = envId,
-                nodeId = nodeId,
-                enable = enableNode
-            )
-        } else {
-            // 静态
-            if (!envNodeDao.exists(dslContext, projectId, envId, nodeId)) {
-                return Result(
-                    data = false,
-                    status = 400,
-                    message = I18nUtil.getCodeLanMessage(
-                        messageCode = ERROR_NODE_NOT_EXISTS,
-                        params = arrayOf(node.displayName)
-                    )
+        // 动态/静态环境统一走批量核心逻辑：已是目标状态的不更新、不记日志
+        val outcome = doEnableNodes(
+            projectId = projectId,
+            userId = userId,
+            env = env,
+            nodes = listOf(node),
+            enableNode = enableNode,
+            reason = data?.reason ?: "",
+            operateOrigin = operateOrigin
+        )
+        if (outcome.notInEnv.isNotEmpty()) {
+            // 兼容老逻辑：节点不在环境中时返回 400
+            return Result(
+                data = false,
+                status = 400,
+                message = I18nUtil.getCodeLanMessage(
+                    messageCode = ERROR_NODE_NOT_EXISTS,
+                    params = arrayOf(node.displayName)
                 )
-            }
-            envNodeDao.disableOrEnableNode(
-                dslContext = dslContext,
-                projectId = projectId,
-                envId = envId,
-                nodeId = nodeId,
-                enable = enableNode
             )
         }
-        envOperateLogService.addOperateLog(
+        if (outcome.failed.isNotEmpty()) {
+            throw ErrorCodeException(
+                errorCode = ERROR_ENV_ENABLE_NODE_UPDATE_FAILED,
+                params = arrayOf(nodeShowName(node))
+            )
+        }
+        return Result(true)
+    }
+
+    private fun isBatchEnableRequest(data: EnableNodeEnvData): Boolean {
+        return !data.nodeHashIds.isNullOrEmpty() || !data.nodeNames.isNullOrEmpty()
+    }
+
+    /**
+     * 批量启用/停用环境节点（仅构建环境），由 enableNodeEnv 在请求体带节点列表时进入
+     * 1. 已经是目标状态的节点保持不变，不记操作日志
+     * 2. 部分失败时，已经成功的不回滚
+     * 3. 每台真正发生变更的节点各记一条操作日志
+     * 4. 返回 data 为是否全部成功，message 为按当前语言渲染的结果提示
+     */
+    private fun batchEnableNodeEnv(
+        projectId: String,
+        userId: String,
+        envHashId: String?,
+        envName: String?,
+        nodeHashId: String?,
+        nodeName: String?,
+        enableNode: Boolean,
+        data: EnableNodeEnvData,
+        operateOrigin: EnvOperateOrigin
+    ): Result<Boolean> {
+        val reason = data.reason.trim()
+        if (reason.isEmpty() || reason.length > EnableNodeEnvData.MAX_REASON_LENGTH) {
+            throw ErrorCodeException(
+                errorCode = ERROR_ENV_ENABLE_NODE_REASON_INVALID,
+                params = arrayOf(EnableNodeEnvData.MAX_REASON_LENGTH.toString())
+            )
+        }
+        // 路径/查询参数中的节点与请求体中的节点合并去重。
+        // 与单节点模式（hashId 优先、忽略 nodeName）不同，批量模式会把 hashId 和 nodeName 都解析，
+        // 同时传入时同一节点会被匹配两次，最终只会多一次去重动作，不会重复操作节点，属可接受的冗余。
+        val nodeHashIds = (listOfNotNull(nodeHashId) + data.nodeHashIds.orEmpty())
+            .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val nodeNames = (listOfNotNull(nodeName) + data.nodeNames.orEmpty())
+            .map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+        if (nodeHashIds.isEmpty() && nodeNames.isEmpty()) {
+            throw ErrorCodeException(errorCode = ERROR_ENV_BATCH_ENABLE_NODE_EMPTY)
+        }
+        if (nodeHashIds.size + nodeNames.size > EnableNodeEnvData.MAX_NODE_COUNT) {
+            throw ErrorCodeException(
+                errorCode = ERROR_ENV_BATCH_ENABLE_NODE_EXCEEDED,
+                params = arrayOf(EnableNodeEnvData.MAX_NODE_COUNT.toString())
+            )
+        }
+
+        val env = getEnvForEnableNode(projectId, envHashId, envName)
+        val envId = env.envId
+        if (env.envType != EnvType.BUILD.name) {
+            throw ErrorCodeException(errorCode = ERROR_ENV_BATCH_ENABLE_ONLY_BUILD)
+        }
+        checkEnvEditPermission(userId, projectId, envId)
+
+        // 批量解析节点，找不到的直接记为失败（只需展示名用于结果提示）
+        val failedNames = mutableListOf<String>()
+        val nodes = LinkedHashMap<Long, TNodeRecord>()
+        if (nodeHashIds.isNotEmpty()) {
+            val hashToId = nodeHashIds.associateWith { runCatching { HashUtil.decodeIdToLong(it) }.getOrNull() }
+            val found = nodeDao.listAllByIds(dslContext, projectId, hashToId.values.filterNotNull().toSet())
+                .associateBy { it.nodeId }
+            nodeHashIds.forEach { hashId ->
+                val record = hashToId[hashId]?.let { found[it] }
+                if (record == null) {
+                    failedNames.add(hashId)
+                } else {
+                    nodes.putIfAbsent(record.nodeId, record)
+                }
+            }
+        }
+        if (nodeNames.isNotEmpty()) {
+            val found = nodeDao.listByDisplayNames(
+                dslContext = dslContext,
+                projectId = projectId,
+                displayNames = nodeNames,
+                nodeType = listOf(NodeType.THIRDPARTY.name)
+            ).groupBy { it.displayName?.lowercase() }
+            nodeNames.forEach { name ->
+                val record = found[name.lowercase()]?.firstOrNull()
+                if (record == null) {
+                    failedNames.add(name)
+                } else {
+                    nodes.putIfAbsent(record.nodeId, record)
+                }
+            }
+        }
+
+        ActionAuditContext.current()
+            .setInstanceId(nodes.keys.joinToString(","))
+            .setInstanceName(envId.toString())
+            .addAttribute(PROJECT_ENABLE_OR_DISABLE_TEMPLATE, if (enableNode) "enable" else "disable")
+
+        val outcome = doEnableNodes(
             projectId = projectId,
-            envId = envId,
-            operateOrigin = operateOrigin,
-            operateName = if (enableNode) {
-                EnvOperateName.ENABLE_NODE
-            } else {
-                EnvOperateName.DISABLE_NODE
-            },
-            operateContent = EnvOperateContent(content = data?.reason ?: "", resourceCount = 1),
-            operator = userId
+            userId = userId,
+            env = env,
+            nodes = nodes.values.toList(),
+            enableNode = enableNode,
+            reason = reason,
+            operateOrigin = operateOrigin
         )
-        return Result(result)
+        outcome.notInEnv.forEach { failedNames.add(nodeShowName(it)) }
+        outcome.failed.forEach { (record, _) -> failedNames.add(nodeShowName(record)) }
+
+        // 已知偏差，本次不改：successCount 包含本身已是目标状态（未做任何变更）的节点，
+        // 与需求里"已是目标状态的不做处理"的表述略有出入，提示语里的数量会包含这部分节点。
+        val successCount = outcome.changed.size + outcome.unchanged.size
+        val joinedFailedNames = failedNames.joinToString(
+            separator = I18nUtil.getCodeLanMessage(messageCode = BK_ENV_NODE_NAME_SEPARATOR, defaultMessage = "、")
+        )
+        val message = when {
+            failedNames.isEmpty() -> I18nUtil.getCodeLanMessage(
+                messageCode = if (enableNode) {
+                    BK_ENV_BATCH_ENABLE_NODE_ALL_SUCCESS
+                } else {
+                    BK_ENV_BATCH_DISABLE_NODE_ALL_SUCCESS
+                },
+                params = arrayOf(successCount.toString())
+            )
+
+            successCount == 0 -> I18nUtil.getCodeLanMessage(
+                messageCode = if (enableNode) {
+                    BK_ENV_BATCH_ENABLE_NODE_ALL_FAILED
+                } else {
+                    BK_ENV_BATCH_DISABLE_NODE_ALL_FAILED
+                },
+                params = arrayOf(joinedFailedNames)
+            )
+
+            else -> I18nUtil.getCodeLanMessage(
+                messageCode = if (enableNode) BK_ENV_BATCH_ENABLE_NODE_PARTIAL else BK_ENV_BATCH_DISABLE_NODE_PARTIAL,
+                params = arrayOf(successCount.toString(), joinedFailedNames)
+            )
+        }
+        return Result(status = 0, message = message, data = failedNames.isEmpty())
+    }
+
+    private data class EnableNodesOutcome(
+        val changed: List<TNodeRecord>,
+        val unchanged: List<TNodeRecord>,
+        val notInEnv: List<TNodeRecord>,
+        val failed: List<Pair<TNodeRecord, String>>
+    )
+
+    /**
+     * 启停核心逻辑（批量），单个启停与批量启停共用
+     * 1. 一次查出节点在环境中的成员关系与当前启停状态
+     * 2. 过滤掉已是目标状态的节点
+     * 3. 分块批量更新，单块失败不影响其他块，已成功的不回滚
+     * 4. 对真正变更的节点逐台批量写入操作日志
+     */
+    private fun doEnableNodes(
+        projectId: String,
+        userId: String,
+        env: TEnvRecord,
+        nodes: List<TNodeRecord>,
+        enableNode: Boolean,
+        reason: String,
+        operateOrigin: EnvOperateOrigin
+    ): EnableNodesOutcome {
+        if (nodes.isEmpty()) {
+            return EnableNodesOutcome(emptyList(), emptyList(), emptyList(), emptyList())
+        }
+        val envId = env.envId
+        val isTagEnv = env.envNodeType == EnvNodeType.TAG.name
+        val nodeIds = nodes.map { it.nodeId }.toSet()
+        // <nodeId, 当前是否启用>，key 集合即为节点在环境中的成员
+        val currentEnable: Map<Long, Boolean> = if (isTagEnv) {
+            val members = envTagService.batchEnvTagNode(projectId, setOf(envId), nodeIds)[envId] ?: emptySet()
+            val enableRecords = envTagNodeEnableDao.listEnvNodeEnableByNodeIds(dslContext, projectId, envId, members)
+            // 动态环境没有记录时默认为启用
+            members.associateWith { enableRecords[it] ?: true }
+        } else {
+            envNodeDao.listByEnvAndNodeIds(dslContext, projectId, envId, nodeIds)
+                .associate { it.nodeId to (it.enableNode != false) }
+        }
+
+        val notInEnv = mutableListOf<TNodeRecord>()
+        val unchanged = mutableListOf<TNodeRecord>()
+        val toChange = mutableListOf<TNodeRecord>()
+        nodes.forEach { node ->
+            when (currentEnable[node.nodeId]) {
+                null -> notInEnv.add(node)
+                enableNode -> unchanged.add(node)
+                else -> toChange.add(node)
+            }
+        }
+
+        val changed = mutableListOf<TNodeRecord>()
+        val failed = mutableListOf<Pair<TNodeRecord, String>>()
+        toChange.chunked(ENABLE_NODE_UPDATE_CHUNK_SIZE).forEach { chunk ->
+            val chunkIds = chunk.map { it.nodeId }
+            try {
+                if (isTagEnv) {
+                    envTagNodeEnableDao.batchDisableOrEnableNode(dslContext, projectId, envId, chunkIds, enableNode)
+                } else {
+                    envNodeDao.batchDisableOrEnableNode(dslContext, projectId, envId, chunkIds, enableNode)
+                }
+                // 按预查时的成员统计；若静态环境节点在更新前被移出，仍会计入成功并记录启停日志。
+                changed.addAll(chunk)
+            } catch (ignore: Exception) {
+                logger.warn("$projectId|$envId|$chunkIds|enable=$enableNode|update node enable failed", ignore)
+                chunk.forEach {
+                    failed.add(
+                        it to I18nUtil.getCodeLanMessage(
+                            messageCode = ERROR_ENV_ENABLE_NODE_UPDATE_FAILED,
+                            params = arrayOf(nodeShowName(it))
+                        )
+                    )
+                }
+            }
+        }
+
+        if (changed.isNotEmpty()) {
+            try {
+                envOperateLogService.batchAddOperateLog(
+                    projectId = projectId,
+                    envId = envId,
+                    operateOrigin = operateOrigin,
+                    operateName = if (enableNode) EnvOperateName.ENABLE_NODE else EnvOperateName.DISABLE_NODE,
+                    operateContents = changed.map {
+                        EnvOperateContent(content = reason, resourceCount = 1, resourceName = nodeShowName(it))
+                    },
+                    operator = userId
+                )
+            } catch (ignore: Exception) {
+                // 操作日志写入失败不影响启停结果
+                logger.warn("$projectId|$envId|add enable node operate log failed", ignore)
+            }
+        }
+        return EnableNodesOutcome(changed = changed, unchanged = unchanged, notInEnv = notInEnv, failed = failed)
+    }
+
+    private fun getEnvForEnableNode(projectId: String, envHashId: String?, envName: String?): TEnvRecord {
+        val env = if (!envHashId.isNullOrBlank()) {
+            envDao.get(dslContext, projectId, envId = HashUtil.decodeIdToLong(envHashId))
+        } else if (!envName.isNullOrBlank()) {
+            envDao.getByEnvName(dslContext, projectId, envName)
+        } else {
+            throw NotFoundException(
+                I18nUtil.getCodeLanMessage(
+                    messageCode = CommonMessageCode.ERROR_NEED_PARAM_, params = arrayOf("envHashId/envName")
+                )
+            )
+        }
+        return env ?: throw NotFoundException(
+            I18nUtil.getCodeLanMessage(
+                messageCode = ERROR_ENV_NOT_EXISTS, params = arrayOf(envHashId ?: envName!!)
+            )
+        )
+    }
+
+    private fun checkEnvEditPermission(userId: String, projectId: String, envId: Long) {
+        if (!environmentPermissionService.checkEnvPermission(
+                userId = userId,
+                projectId = projectId,
+                envId = envId,
+                permission = AuthPermission.EDIT
+            )
+        ) {
+            throw PermissionForbiddenException(
+                message = I18nUtil.getCodeLanMessage(ERROR_ENV_NO_EDIT_PERMISSSION)
+            )
+        }
+    }
+
+    /**
+     * 操作日志/提示中展示的节点名：优先别名，没有别名时用 IP
+     */
+    private fun nodeShowName(node: TNodeRecord): String {
+        return node.displayName?.takeIf { it.isNotBlank() } ?: node.nodeIp ?: ""
     }
 
     /**
@@ -2624,6 +2886,7 @@ class EnvService @Autowired constructor(
 
     companion object {
         private val logger = LoggerFactory.getLogger(EnvService::class.java)
+        private const val ENABLE_NODE_UPDATE_CHUNK_SIZE = 200
 
         /** 创作节点可被环境选用的 Agent 状态，与 ThirdPartyAgentDao.fetchCreateAgent 的筛选保持一致 */
         private val CREATE_ENV_AGENT_STATUS =

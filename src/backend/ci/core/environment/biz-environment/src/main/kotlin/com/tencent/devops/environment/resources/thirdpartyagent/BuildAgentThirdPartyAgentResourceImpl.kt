@@ -47,6 +47,7 @@ import com.tencent.devops.environment.pojo.thirdpartyagent.ThirdPartyAgentStartI
 import com.tencent.devops.environment.pojo.thirdpartyagent.pipeline.PipelineResponse
 import com.tencent.devops.environment.service.thirdpartyagent.AgentInstallSessionRuntimeService
 import com.tencent.devops.environment.service.thirdpartyagent.AgentMetricService
+import com.tencent.devops.environment.service.thirdpartyagent.AgentResourceSnapshotService
 import com.tencent.devops.environment.service.thirdpartyagent.ImportService
 import com.tencent.devops.environment.service.thirdpartyagent.ThirdPartyAgentMgrService
 import com.tencent.devops.environment.service.thirdpartyagent.ThirdPartyAgentPipelineService
@@ -62,7 +63,8 @@ class BuildAgentThirdPartyAgentResourceImpl @Autowired constructor(
     private val importService: ImportService,
     private val agentInstallSessionRuntimeService: AgentInstallSessionRuntimeService,
     private val redisOperation: RedisOperation,
-    private val agentMetricService: AgentMetricService
+    private val agentMetricService: AgentMetricService,
+    private val agentResourceSnapshotService: AgentResourceSnapshotService
 ) : BuildAgentThirdPartyAgentResource {
 
     @AuditEntry(actionId = ActionId.ENV_NODE_CREATE)
@@ -218,6 +220,8 @@ class BuildAgentThirdPartyAgentResourceImpl @Autowired constructor(
         secretKey: String,
         data: String
     ): Result<Boolean> {
+        // 资源剩余快照是附加能力，内部吞掉异常，不改变原有监控上报的校验与返回
+        agentResourceSnapshotService.report(projectId, agentId, secretKey, data)
         return Result(agentMetricService.reportAgentMetrics(data))
     }
 

@@ -71,6 +71,7 @@ import com.tencent.devops.environment.constant.EnvironmentMessageCode.NODE_USAGE
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.NODE_USAGE_DEPLOYMENT
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.OS_TYPE
 import com.tencent.devops.environment.constant.T_NODE_NODE_ID
+import com.tencent.devops.environment.dao.DockerConfigDao
 import com.tencent.devops.environment.dao.EnvDao
 import com.tencent.devops.environment.dao.EnvNodeDao
 import com.tencent.devops.environment.dao.NodeDao
@@ -115,6 +116,7 @@ class NodeService @Autowired constructor(
     private val client: Client,
     private val dslContext: DSLContext,
     private val nodeDao: NodeDao,
+    private val dockerConfigDao: DockerConfigDao,
     private val envDao: EnvDao,
     private val envNodeDao: EnvNodeDao,
     private val thirdPartyAgentDao: ThirdPartyAgentDao,
@@ -125,7 +127,8 @@ class NodeService @Autowired constructor(
     private val nodeTagDao: NodeTagDao,
     private val nodeTagService: NodeTagService,
     private val authProjectApi: AuthProjectApi,
-    private val pipelineAuthServiceCode: PipelineAuthServiceCode
+    private val pipelineAuthServiceCode: PipelineAuthServiceCode,
+    private val nodeAgentRuntimeService: NodeAgentRuntimeService
 ) {
     companion object {
         private val logger = LoggerFactory.getLogger(NodeService::class.java)
@@ -193,8 +196,9 @@ class NodeService @Autowired constructor(
             existNodeIdList.forEach {
                 environmentPermissionService.deleteNode(projectId, it)
             }
-            // 删除节点相关标签
+            // 删除节点相关标签与静态规格扩展记录
             nodeTagDao.deleteByNodes(dslContext, existNodeIdList)
+            nodeAgentRuntimeService.deleteNodeSpecs(context, projectId, existNodeIdList)
         }
     }
 
@@ -251,7 +255,8 @@ class NodeService @Autowired constructor(
         collation: String?,
         createMode: Boolean?,
         data: NodeFetchReq?,
-        nodeSource: AgentPropsSource? = null
+        nodeSource: AgentPropsSource? = null,
+        includeRuntime: Boolean = false
     ): Page<NodeWithPermission> {
         val tagValues = if (data?.tags.isNullOrEmpty()) {
             null
@@ -267,106 +272,134 @@ class NodeService @Autowired constructor(
         } else {
             parseIpList(data.ipListSearch)?.toSet()
         }
-        // 按创作流节点类型（数字同事/云桌面，REMOTEDEV 归为数字同事）过滤时，节点类型由 agent 来源决定，先算出命中的节点 id
         val sourceNodeIds = nodeSource?.let {
             thirdPartyAgentDao.fetchCreateNodeIdsBySource(dslContext, projectId, it)
         }
         if (sourceNodeIds != null && sourceNodeIds.isEmpty()) {
             return Page(page ?: 1, pageSize ?: 20, 0, emptyList())
         }
-        val nodeRecordList =
-            if (-1 != page) {
-                val sqlLimit = PageUtil.convertPageSizeToSQLMAXLimit(page ?: 1, pageSize ?: 20, 200)
-                nodeDao.listNodesWithPageLimitAndSearchCondition(
-                    dslContext = dslContext,
-                    projectId = projectId,
-                    limit = sqlLimit.limit,
-                    offset = sqlLimit.offset,
-                    nodeIp = nodeIp,
-                    displayName = displayName,
-                    createdUser = createdUser,
-                    lastModifiedUser = lastModifiedUser,
-                    keywords = keywords,
-                    nodeType = if (createMode == true || nodeSource != null) {
-                        NodeType.CREATE
-                    } else {
-                        nodeType
-                    },
-                    nodeStatus = nodeStatus,
-                    agentVersion = agentVersion,
-                    osName = osName,
-                    latestBuildPipelineId = latestBuildPipelineId,
-                    latestBuildTimeStart = latestBuildTimeStart,
-                    latestBuildTimeEnd = latestBuildTimeEnd,
-                    sortType = sortType,
-                    collation = collation,
-                    tagValueIds = tagValues,
-                    operatorStatus = operatorStatus,
-                    nodeIpList = nodeIpList,
-                    nodeIds = sourceNodeIds?.toList()
-                )
-            } else {
-                nodeDao.listNodes(
-                    dslContext = dslContext,
-                    projectId = projectId,
-                    nodeType = if (createMode == true || nodeSource != null) {
-                        NodeType.CREATE
-                    } else {
-                        nodeType
-                    }
-                ).let { list -> if (sourceNodeIds == null) list else list.filter { it.nodeId in sourceNodeIds } }
-            }
-        if (nodeRecordList.isEmpty()) {
-            return Page(1, 0, 0, emptyList())
-        }
-        val nodeResourceType = if (nodeType == NodeType.CREATE || createMode == true || nodeSource != null) {
+        val queryNodeType = if (createMode == true || nodeSource != null) NodeType.CREATE else nodeType
+        val nodeResourceType = if (queryNodeType == NodeType.CREATE) {
             AuthResourceType.CREATIVE_STREAM_NODE
         } else {
             AuthResourceType.ENVIRONMENT_ENV_NODE
         }
-        val nodes = formatNodeWithPermissions(
-            userId = userId,
-            projectId = projectId,
-            nodeRecordList = nodeRecordList,
-            resourceType = nodeResourceType,
-            envId = null
-        )
-        // 查出项目下所有有权限的节点id
         val authorizedNodeIds = environmentPermissionService.listNodeByPermission(
             userId = userId,
             projectId = projectId,
             permission = AuthPermission.LIST,
             resourceType = nodeResourceType
-        ).toList().let { ids -> if (sourceNodeIds == null) ids else ids.filter { it in sourceNodeIds } }
-        val count = if (authorizedNodeIds.isEmpty()) {
-            0L
+        )
+        val eligibleNodeIds = sourceNodeIds?.intersect(authorizedNodeIds) ?: authorizedNodeIds
+        if (eligibleNodeIds.isEmpty()) {
+            return Page(page ?: 1, pageSize ?: 20, 0, emptyList())
+        }
+        val ncpusFilter = if (includeRuntime) data?.ncpus else null
+        val memTotalFilter = if (includeRuntime) data?.memTotal?.trim()?.takeIf { it.isNotEmpty() } else null
+        val parallelFilter = data?.parallelTaskCount?.trim()?.takeIf { it.isNotEmpty() }
+        val dockerParallelFilter = data?.dockerParallelTaskCount?.trim()?.takeIf { it.isNotEmpty() }
+        // 核数/内存/当前并发占用均已落 T_NODE_SPEC 1:1 扩展表，统一走纯 SQL 筛选与排序（零 Redis 读、无候选截断）
+        val sqlSortType = if (!includeRuntime && sortType in NodeAgentRuntimeService.RUNTIME_SORT_TYPES) {
+            null
         } else {
-            nodeDao.countForAuthWithSearchCondition(
+            sortType
+        }
+
+        val nodeRecordList = if (-1 != page) {
+            val sqlLimit = PageUtil.convertPageSizeToSQLMAXLimit(page ?: 1, pageSize ?: 20, 200)
+            nodeDao.listNodesWithPageLimitAndSearchCondition(
                 dslContext = dslContext,
                 projectId = projectId,
+                limit = sqlLimit.limit,
+                offset = sqlLimit.offset,
                 nodeIp = nodeIp,
                 displayName = displayName,
                 createdUser = createdUser,
                 lastModifiedUser = lastModifiedUser,
                 keywords = keywords,
-                nodeType = if (createMode == true || nodeSource != null) {
-                    NodeType.CREATE
-                } else {
-                    nodeType
-                },
+                nodeType = queryNodeType,
                 nodeStatus = nodeStatus,
                 agentVersion = agentVersion,
                 osName = osName,
                 latestBuildPipelineId = latestBuildPipelineId,
                 latestBuildTimeStart = latestBuildTimeStart,
                 latestBuildTimeEnd = latestBuildTimeEnd,
-                sortType = sortType,
+                sortType = sqlSortType,
                 collation = collation,
                 tagValueIds = tagValues,
-                nodeIds = authorizedNodeIds,
                 operatorStatus = operatorStatus,
-                nodeIpList = nodeIpList
-            ).toLong()
+                nodeIpList = nodeIpList,
+                nodeIds = sourceNodeIds?.let { eligibleNodeIds.toList() },
+                parallelTaskCount = parallelFilter,
+                dockerParallelTaskCount = dockerParallelFilter,
+                ncpus = ncpusFilter,
+                memTotal = memTotalFilter
+            )
+        } else {
+            val allNodes = nodeDao.listNodes(dslContext, projectId, queryNodeType)
+            if (sourceNodeIds == null) allNodes else allNodes.filter { it.nodeId in eligibleNodeIds }
+        }
+        val count = nodeDao.countForAuthWithSearchCondition(
+            dslContext = dslContext,
+            projectId = projectId,
+            nodeIp = nodeIp,
+            displayName = displayName,
+            createdUser = createdUser,
+            lastModifiedUser = lastModifiedUser,
+            keywords = keywords,
+            nodeType = queryNodeType,
+            nodeStatus = nodeStatus,
+            agentVersion = agentVersion,
+            osName = osName,
+            latestBuildPipelineId = latestBuildPipelineId,
+            latestBuildTimeStart = latestBuildTimeStart,
+            latestBuildTimeEnd = latestBuildTimeEnd,
+            sortType = sqlSortType,
+            collation = collation,
+            tagValueIds = tagValues,
+            nodeIds = eligibleNodeIds.toList(),
+            operatorStatus = operatorStatus,
+            nodeIpList = nodeIpList,
+            parallelTaskCount = parallelFilter,
+            dockerParallelTaskCount = dockerParallelFilter,
+            ncpus = ncpusFilter,
+            memTotal = memTotalFilter
+        ).toLong()
+        if (nodeRecordList.isEmpty()) {
+            return Page(page ?: 1, pageSize ?: 20, count, emptyList())
+        }
+
+        // 列表接口（includeRuntime=true）批量加载运行信息（核数/内存与当前占用全部直读 T_NODE_SPEC，零 Redis 读）；
+        // 导出、下拉及 page=-1 全量列表跳过，避免触发额外查询
+        val runtimeMap = if (includeRuntime && -1 != page) {
+            nodeAgentRuntimeService.load(
+                projectId = projectId,
+                nodeRecords = nodeRecordList
+            )
+        } else {
+            emptyMap()
+        }
+        val formatted = formatNodeWithPermissions(
+            userId = userId,
+            projectId = projectId,
+            nodeRecordList = nodeRecordList,
+            resourceType = nodeResourceType,
+            envId = null
+        ).let { list ->
+            if (runtimeMap.isEmpty()) {
+                list
+            } else {
+                list.map { node ->
+                    nodeAgentRuntimeService.fillRuntime(node, node.nodeId.toLongOrNull()?.let { runtimeMap[it] })
+                }
+            }
+        }
+        val nodes = if (sqlSortType in NodeAgentRuntimeService.RUNTIME_SORT_TYPES) {
+            // 保持按占用或规格排序后的顺序
+            val orderIndex = nodeRecordList.mapIndexed { index, record -> record.nodeId to index }.toMap()
+            formatted.sortedBy { orderIndex[it.nodeId.toLongOrNull()] ?: Int.MAX_VALUE }
+        } else {
+            formatted
         }
         if (-1 != page) {
             val nodesMap = nodes.associateBy { it.agentHashId }
@@ -517,6 +550,9 @@ class NodeService @Autowired constructor(
         val pageSize = 100
         var count = Long.MAX_VALUE
         val dataList = mutableListOf<Array<String?>>()
+        // 已知限制，本次不改：导出按页循环调用 listNew，每页都会重跑整套筛选（含内存过滤/排序）；
+        // 若按 busyTaskSize 等运行态字段排序，页与页之间心跳会变化，可能出现重复行或漏行。
+        // 后续如需修复，应改为一次性取全量计算后自行分页。
         while ((page - 1) * pageSize < count) {
             val res = listNew(
                 userId = userId,
@@ -1178,6 +1214,8 @@ class NodeService @Autowired constructor(
                 targetProjectId = targetProjectId,
                 nodeId = nodeId
             )
+            dockerConfigDao.transferNodeConfig(transactionContext, sourceProjectId, targetProjectId, nodeId)
+            nodeAgentRuntimeService.transferNodeSpec(transactionContext, sourceProjectId, targetProjectId, nodeId)
             if (sourceNode.nodeType == NodeType.THIRDPARTY.name) {
                 thirdPartyAgentDao.updateProjectIdByNodeId(
                     dslContext = transactionContext,

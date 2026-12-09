@@ -1,15 +1,23 @@
 package com.tencent.devops.dispatch
 
 import com.tencent.devops.common.api.enums.AgentStatus
-import com.tencent.devops.environment.pojo.DispatchStrategyConfig
-import com.tencent.devops.environment.pojo.LabelSelector
-import com.tencent.devops.environment.pojo.enums.LabelOp
-import com.tencent.devops.environment.pojo.enums.NodeRule
-import com.tencent.devops.environment.pojo.enums.StrategyScope
-import com.tencent.devops.environment.pojo.enums.StrategyType
+import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.dispatch.utils.DispatchStrategyExecutor
 import com.tencent.devops.dispatch.utils.DispatchStrategyExecutor.StrategyInput
+import com.tencent.devops.environment.pojo.AgentResourceSnapshot
+import com.tencent.devops.environment.pojo.DispatchStrategyConfig
+import com.tencent.devops.environment.pojo.LabelSelector
+import com.tencent.devops.environment.pojo.ResourceRemaining
+import com.tencent.devops.environment.pojo.enums.LabelOp
+import com.tencent.devops.environment.pojo.enums.NodeRule
+import com.tencent.devops.environment.pojo.enums.NodeSelectStrategy
+import com.tencent.devops.environment.pojo.enums.StrategyScope
+import com.tencent.devops.environment.pojo.enums.StrategyType
 import com.tencent.devops.environment.pojo.thirdpartyagent.ThirdPartyAgent
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import kotlin.random.Random
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
@@ -82,6 +90,57 @@ class DispatchStrategyExecutorTest {
         tagKeys = tagKeys,
         isDockerBuilder = docker
     )
+
+    @Test
+    fun resourceThresholdsAreInclusiveAndLocalToEachStrategy() {
+        val now = System.currentTimeMillis()
+        val agent = buildAgent("1").copy(resourceSnapshot =
+            AgentResourceSnapshot(20.0, now, 40.0, now, 8.0, now))
+        val cpu = buildStrategy(StrategyScope.ALL, NodeRule.IDLE).copy(resourceRemaining =
+            ResourceRemaining(cpu = 20))
+        assertNotNull(DispatchStrategyExecutor(input(listOf(agent))).execute(listOf(cpu)) { true })
+        val disk = cpu.copy(resourceRemaining = ResourceRemaining(cpu = 20, disk = 10))
+        assertNull(DispatchStrategyExecutor(input(listOf(agent))).execute(listOf(disk)) { true })
+        assertNotNull(DispatchStrategyExecutor(input(listOf(agent))).execute(
+            listOf(disk, cpu.copy(resourceRemaining = null))) { true })
+    }
+
+    @Test
+    fun resourceLogsUseI18nCodes() {
+        mockkObject(I18nUtil)
+        try {
+            every { I18nUtil.getDefaultLocaleLanguage() } returns "zh_CN"
+            every { I18nUtil.getCodeLanMessage(any(), any(), any(), any(), any(), any()) } answers {
+                firstArg<String>() + (thirdArg<Array<String>?>()?.joinToString(",", "(", ")") ?: "")
+            }
+            val now = System.currentTimeMillis()
+            val agent = buildAgent("1").copy(resourceSnapshot = AgentResourceSnapshot(disk = 8.96, diskTime = now))
+            val strategy = buildStrategy(StrategyScope.ALL, NodeRule.IDLE).copy(resourceRemaining =
+                ResourceRemaining(cpu = 20, disk = 10))
+            val logs = mutableListOf<String>()
+            assertNull(DispatchStrategyExecutor(input(listOf(agent)), logAction = { logs.add(it) })
+                .execute(listOf(strategy)) { true })
+            assertTrue(logs.any { it.endsWith("[1]host_1 bkStrategyCpuRemainingMissing") }, logs.toString())
+            assertTrue(logs.any { it.endsWith("bkStrategyDiskRemainingLow(host_1,8.9,10)") }, logs.toString())
+            assertTrue(logs.any { it.contains("All 1 agents filtered out by resource thresholds") }, logs.toString())
+        } finally {
+            unmockkObject(I18nUtil)
+        }
+    }
+
+    @Test
+    fun missingMetricDoesNotMaskAnotherInsufficientMetricAndStaleMetricsFailOpen() {
+        val now = System.currentTimeMillis()
+        val agent = buildAgent("1").copy(resourceSnapshot =
+            AgentResourceSnapshot(disk = 8.0, diskTime = now))
+        val strategy = buildStrategy(StrategyScope.ALL, NodeRule.IDLE).copy(resourceRemaining =
+            ResourceRemaining(cpu = 20, disk = 10))
+        assertNull(DispatchStrategyExecutor(input(listOf(agent))).execute(listOf(strategy)) { true })
+        val expired = agent.copy(resourceSnapshot = agent.resourceSnapshot!!.copy(diskTime = now - 181000))
+        assertNotNull(DispatchStrategyExecutor(input(listOf(expired))).execute(listOf(strategy)) { true })
+        assertNull(DispatchStrategyExecutor(input(listOf(expired), running = mapOf("1" to 4)))
+            .execute(listOf(strategy.copy(nodeRule = NodeRule.AVAILABLE))) { true })
+    }
 
     // ========== 基本策略匹配 ==========
 
@@ -535,6 +594,79 @@ class DispatchStrategyExecutorTest {
             val r = DispatchStrategyExecutor(input(listOf(buildAgent("1"))))
                 .execute(listOf(buildStrategy(StrategyScope.ALL, NodeRule.IDLE))) { true }
             assertNotNull(r)
+        }
+    }
+
+    // ========== 多节点挑选方式 ==========
+
+    @Nested
+    @DisplayName("多节点挑选方式")
+    inner class NodeSelectionModes {
+        @Test
+        fun randomSelectsAcrossEligibleNodesAndContinuesUntriedOnFailure() {
+            val agents = listOf(buildAgent("1"), buildAgent("2"), buildAgent("3"))
+            val strategy = buildStrategy(StrategyScope.ALL, NodeRule.IDLE)
+                .copy(nodeSelectStrategy = NodeSelectStrategy.RANDOM)
+            val picks = mutableSetOf<String>()
+            for (seed in 1..30) {
+                val matched = DispatchStrategyExecutor(input(agents), random = Random(seed))
+                    .execute(listOf(strategy)) { true }
+                picks.add(matched!!.agentId)
+            }
+            assertEquals(setOf("1", "2", "3"), picks)
+
+            // 失败后继续尝试其余未试节点，不重复尝试
+            val tried = mutableListOf<String>()
+            val matched = DispatchStrategyExecutor(input(agents), random = Random(7))
+                .execute(listOf(strategy)) { a ->
+                    tried.add(a.agentId)
+                    tried.size == 3
+                }
+            assertNotNull(matched)
+            assertEquals(3, tried.size)
+            assertEquals(setOf("1", "2", "3"), tried.toSet())
+        }
+
+        @Test
+        fun selectionDebugLogWrittenOnlyWhenAtLeastTwoNodesMatch() {
+            mockkObject(I18nUtil)
+            try {
+                every { I18nUtil.getDefaultLocaleLanguage() } returns "zh_CN"
+                every { I18nUtil.getCodeLanMessage(any(), any(), any(), any(), any(), any()) } answers {
+                    firstArg<String>() + (thirdArg<Array<String>?>()?.joinToString(",", "(", ")") ?: "")
+                }
+                val strategy = buildStrategy(StrategyScope.ALL, NodeRule.IDLE)
+                    .copy(nodeSelectStrategy = NodeSelectStrategy.DEFAULT)
+
+                // 3 台节点里只有 1 台空闲，不输出多节点挑选调试行
+                val singleLogs = mutableListOf<String>()
+                DispatchStrategyExecutor(
+                    input(
+                        listOf(buildAgent("1"), buildAgent("2"), buildAgent("3")),
+                        running = mapOf("1" to 0, "2" to 1, "3" to 2)
+                    ),
+                    logAction = { singleLogs.add(it) }
+                ).execute(listOf(strategy)) { true }
+                assertTrue(singleLogs.none { "bkStrategyNodeSelected" in it }, singleLogs.toString())
+
+                // 3 台节点里 2 台空闲，输出调试行且台数=2
+                val multiLogs = mutableListOf<String>()
+                DispatchStrategyExecutor(
+                    input(
+                        listOf(buildAgent("1"), buildAgent("2"), buildAgent("3")),
+                        running = mapOf("1" to 0, "2" to 0, "3" to 2)
+                    ),
+                    logAction = { multiLogs.add(it) }
+                ).execute(listOf(strategy)) { true }
+                assertTrue(
+                    multiLogs.any {
+                        it.contains("bkStrategyNodeSelected(2,bkStrategySelectDefault,[1]host_1/10.0.0.1)")
+                    },
+                    multiLogs.toString()
+                )
+            } finally {
+                unmockkObject(I18nUtil)
+            }
         }
     }
 }
