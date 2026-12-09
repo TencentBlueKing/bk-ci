@@ -46,11 +46,12 @@ import java.nio.charset.Charset
  * 环境变量替换开启后的 bat 实现。
  * 不改 [BatScriptUtil]，避免影响仍使用旧过滤逻辑的存量流水线。
  * 运行时变量通过进程环境传入，避免在 bat 文本里转义而改写引号、& 和换行。
- * setEnv 经 PowerShell 写结果文件并生成 setter；不再 echo 值，也不再 `set "%~1=%~2"`。
- * 两参数字面量先落入 `BK_ARG2`，再只把变量名交给 PowerShell，值不出现在 powershell 命令行。
+ * setEnv 只用 cmd，不调用 PowerShell。值用 `cmd /u /c set 变量名` 转储成 UTF-16，不 echo，也不 `set "%~1=%~2"`。
+ * 两参数字面量先落入 `BK_ARG2`，命令行只出现变量名。
  * `call :setEnv KEY @VAR` 先把参数抄进环境变量再取首字符；`%~2:~0,1%` 对函数参数无效。
  * 含 `"` 的字面量仍会打断 `set "BK_ARG2=%~2"`，这种值用 `@VAR` 或 `call :setEnvFromFile`。
- * 含 CR/LF 的值只写入结果文件；单行才回写当前 cmd。回写后的 `%KEY%` 仍按 cmd 规则二次展开。
+ * 含 CR/LF、`%`、`"` 的值只写入结果文件。单行且不含这些字符才回写当前 cmd。
+ * `format_multiple_lines` 仍调用 PowerShell，与 setEnv 不是一条路径。
  */
 @Suppress("ALL")
 object EnvReplaceBatScriptUtil {
@@ -71,13 +72,15 @@ object EnvReplaceBatScriptUtil {
     private val setEnvFromFileSub = ":setEnvFromFile\r\n" +
         "    setlocal DisableDelayedExpansion\r\n" +
         "    set \"BK_ENV_FILE=##resultFile##\"\r\n" +
-        "    call :bkEnvCommit \"%BK_ENV_FILE%\" \"%~1\" __file__ \"%~2\"\r\n" +
+        "    set \"BK_SRC_FILE=%~2\"\r\n" +
+        "    call :bkEnvCommit \"%BK_ENV_FILE%\" \"%~1\" __file__\r\n" +
         "    goto :bkEnvPostCommit\r\n"
 
     private val setGateValueFromFileSub = ":setGateValueFromFile\r\n" +
         "    setlocal DisableDelayedExpansion\r\n" +
         "    set \"BK_ENV_FILE=##gateValueFile##\"\r\n" +
-        "    call :bkEnvCommit \"%BK_ENV_FILE%\" \"%~1\" __file__ \"%~2\"\r\n" +
+        "    set \"BK_SRC_FILE=%~2\"\r\n" +
+        "    call :bkEnvCommit \"%BK_ENV_FILE%\" \"%~1\" __file__\r\n" +
         "    goto :bkEnvPostCommit\r\n"
 
     private fun buildSetEnvSub(resultPlaceholder: String): String {
@@ -110,67 +113,108 @@ object EnvReplaceBatScriptUtil {
     }
 
     /**
-     * PowerShell 写结果文件并生成 setter。值通过环境变量名或文件路径传入，不拼进 `-Value`。
-     * fromenv：读进程环境变量；__file__：读 UTF-8 文件。
+     * 纯 cmd 写结果文件。fromenv 用 `cmd /u /c set 名字` 转储，命令行不出现值。
+     * __file__ 直接复制文件字节。结束标记用变量名后加一个 SOH，保证排在同名前缀的下一个，
+     * 这样 `set PATH` 不会把 PATHEXT 算进值里。
      */
-    private const val commitScriptEnv = ":bkEnvCommit\r\n" +
+    private val commitScriptEnv = ":bkEnvCommit\r\n" +
         "    setlocal DisableDelayedExpansion\r\n" +
         "    set \"BK_RESULT_FILE=%~1\"\r\n" +
         "    set \"BK_ENV_KEY=%~2\"\r\n" +
         "    set \"BK_VALUE_MODE=%~3\"\r\n" +
         "    set \"BK_VALUE_REF=%~4\"\r\n" +
-        "    set \"BK_ENV_DIR=%TEMP%\\bkenv_%RANDOM%%RANDOM%\"\r\n" +
-        "    mkdir \"%BK_ENV_DIR%\" 2>nul\r\n" +
-        "    if /i \"%BK_VALUE_MODE%\"==\"fromenv\" (\r\n" +
-        "        powershell -NoProfile -ExecutionPolicy Bypass -File \"##commitEnvPs1##\" " +
-        "-Key \"%BK_ENV_KEY%\" -ResultFile \"%BK_RESULT_FILE%\" -WorkDir \"%BK_ENV_DIR%\" " +
-        "-Assign -FromEnvVar \"%BK_VALUE_REF%\"\r\n" +
-        "    ) else if /i \"%BK_VALUE_MODE%\"==\"__file__\" (\r\n" +
-        "        powershell -NoProfile -ExecutionPolicy Bypass -File \"##commitEnvPs1##\" " +
-        "-Key \"%BK_ENV_KEY%\" -ResultFile \"%BK_RESULT_FILE%\" -WorkDir \"%BK_ENV_DIR%\" " +
-        "-Assign -ValueFile \"%BK_VALUE_REF%\"\r\n" +
-        "    ) else (\r\n" +
-        "        powershell -NoProfile -ExecutionPolicy Bypass -File \"##commitEnvPs1##\" " +
-        "-Key \"%BK_ENV_KEY%\" -ResultFile \"%BK_RESULT_FILE%\" -WorkDir \"%BK_ENV_DIR%\" " +
-        "-Assign -FromEnvVar BK_ARG2\r\n" +
-        "    )\r\n" +
+        "    set \"BK_DUMP=\"\r\n" +
+        "    set \"BK_ANSI=\"\r\n" +
+        "    set \"BK_NAME_BAD=1\"\r\n" +
+        "    for /f \"delims=0123456789\" %%A in (\"%BK_ENV_KEY:~0,1%\") do set \"BK_NAME_BAD=\"\r\n" +
+        "    if defined BK_NAME_BAD goto bkEnvBadName\r\n" +
+        "    set \"BK_NAME_BAD=\"\r\n" +
+        "    for /f \"delims=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_\" %%A in (\"%BK_ENV_KEY%\") do set \"BK_NAME_BAD=1\"\r\n" +
+        "    if defined BK_NAME_BAD goto bkEnvBadName\r\n" +
+        "    if /i \"%BK_VALUE_MODE%\"==\"__file__\" goto bkEnvFile\r\n" +
+        "    if /i not \"%BK_VALUE_MODE%\"==\"fromenv\" set \"BK_VALUE_REF=BK_ARG2\"\r\n" +
+        "    set \"BK_NAME_BAD=1\"\r\n" +
+        "    for /f \"delims=0123456789\" %%A in (\"%BK_VALUE_REF:~0,1%\") do set \"BK_NAME_BAD=\"\r\n" +
+        "    if defined BK_NAME_BAD goto bkEnvBadName\r\n" +
+        "    set \"BK_NAME_BAD=\"\r\n" +
+        "    for /f \"delims=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_\" %%A in (\"%BK_VALUE_REF%\") do set \"BK_NAME_BAD=1\"\r\n" +
+        "    if defined BK_NAME_BAD goto bkEnvBadName\r\n" +
+        "    call :bkEnvPrepareDump \"%BK_RESULT_FILE%\"\r\n" +
         "    if errorlevel 1 goto bkEnvCommitFail\r\n" +
-        "    set \"BK_COMMIT_DIR=%BK_ENV_DIR%\"\r\n" +
-        "    set \"BK_COMMIT_SETTER=%BK_ENV_DIR%\\setter.bat\"\r\n" +
-        "    endlocal & set \"BK_COMMIT_DIR=%BK_COMMIT_DIR%\" & set \"BK_COMMIT_SETTER=%BK_COMMIT_SETTER%\"\r\n" +
+        "    set \"BK_SENTINEL=BKENVEND_%RANDOM%%RANDOM%%RANDOM%\"\r\n" +
+        "    set \"%BK_VALUE_REF%${'\u0001'}=%BK_SENTINEL%\"\r\n" +
+        "    cmd /d /u /v:off /c \"set %BK_VALUE_REF%\">\"%BK_DUMP%\"\r\n" +
+        "    cmd /d /v:off /c \"set %BK_VALUE_REF%\">\"%BK_ANSI%\"\r\n" +
+        "    findstr /b /c:\"%BK_VALUE_REF%=\" \"%BK_ANSI%\" >nul\r\n" +
+        "    if errorlevel 1 goto bkEnvCommitFail\r\n" +
+        "    set \"BK_DO_SET=0\"\r\n" +
+        "    set \"BK_SET_MODE=env\"\r\n" +
+        "    findstr /c:\"%%\" \"%BK_ANSI%\" >nul\r\n" +
+        "    if not errorlevel 1 goto bkEnvWriteRec\r\n" +
+        "    findstr /c:\"\\\"\" \"%BK_ANSI%\" >nul\r\n" +
+        "    if not errorlevel 1 goto bkEnvWriteRec\r\n" +
+        "    for %%F in (\"%BK_ANSI%\") do set \"BK_ANSI_SIZE=%%~zF\"\r\n" +
+        "    if %BK_ANSI_SIZE% GTR 7000 goto bkEnvWriteRec\r\n" +
+        "    findstr /n /c:\"%BK_SENTINEL%\" \"%BK_ANSI%\" | findstr /b \"2:\" >nul\r\n" +
+        "    if errorlevel 1 goto bkEnvWriteRec\r\n" +
+        "    set \"BK_DO_SET=1\"\r\n" +
+        "    goto bkEnvWriteRec\r\n" +
+        ":bkEnvFile\r\n" +
+        "    if not exist \"%BK_SRC_FILE%\" goto bkEnvCommitFail\r\n" +
+        "    call :bkEnvPrepareDump \"%BK_RESULT_FILE%\"\r\n" +
+        "    if errorlevel 1 goto bkEnvCommitFail\r\n" +
+        "    copy /y /b \"%BK_SRC_FILE%\" \"%BK_DUMP%\" >nul\r\n" +
+        "    if errorlevel 1 goto bkEnvCommitFail\r\n" +
+        "    set \"BK_DO_SET=0\"\r\n" +
+        "    set \"BK_SET_MODE=file\"\r\n" +
+        "    set \"BK_SENTINEL=-\"\r\n" +
+        "    for %%F in (\"%BK_SRC_FILE%\") do set \"BK_FILE_SIZE=%%~zF\"\r\n" +
+        "    if %BK_FILE_SIZE% GTR 7000 goto bkEnvWriteRec\r\n" +
+        "    findstr /n \"^\" \"%BK_SRC_FILE%\" | findstr /b \"2:\" >nul\r\n" +
+        "    if not errorlevel 1 goto bkEnvWriteRec\r\n" +
+        "    set \"BK_DO_SET=1\"\r\n" +
+        "    goto bkEnvWriteRec\r\n" +
+        ":bkEnvWriteRec\r\n" +
+        "    if exist \"%BK_ANSI%\" del /q \"%BK_ANSI%\"\r\n" +
+        "    >>\"%BK_RESULT_FILE%\" echo ${ScriptEnvUtils.ENV_DUMP_MARK} " +
+        "%BK_ENV_KEY% %BK_ID% %BK_SET_MODE% %BK_SENTINEL%\r\n" +
+        "    if errorlevel 1 goto bkEnvCommitFail\r\n" +
+        "    endlocal & set \"BK_DO_SET=%BK_DO_SET%\" & set \"BK_SET_MODE=%BK_SET_MODE%\" " +
+        "& set \"BK_SET_KEY=%BK_ENV_KEY%\" & set \"BK_SET_SRC=%BK_VALUE_REF%\"\r\n" +
         "    exit /b 0\r\n" +
+        ":bkEnvPrepareDump\r\n" +
+        "    set \"BK_DUMP_ROOT=%~dp1${ScriptEnvUtils.ENV_DUMP_DIR_NAME}\"\r\n" +
+        "    if not exist \"%BK_DUMP_ROOT%\" mkdir \"%BK_DUMP_ROOT%\"\r\n" +
+        "    if not exist \"%BK_DUMP_ROOT%\" exit /b 1\r\n" +
+        "    set \"BK_ID=%RANDOM%%RANDOM%%RANDOM%\"\r\n" +
+        "    set \"BK_DUMP=%BK_DUMP_ROOT%\\%BK_ID%.dmp\"\r\n" +
+        "    set \"BK_ANSI=%BK_DUMP_ROOT%\\%BK_ID%.ansi\"\r\n" +
+        "    exit /b 0\r\n" +
+        ":bkEnvBadName\r\n" +
+        "    echo invalid variable name 1>&2\r\n" +
+        "    endlocal & exit /b 1\r\n" +
         ":bkEnvCommitLiteral\r\n" +
-        "    setlocal DisableDelayedExpansion\r\n" +
-        "    set \"BK_RESULT_FILE=%~1\"\r\n" +
-        "    set \"BK_ENV_KEY=%~2\"\r\n" +
         "    set \"BK_ARG2=%~3\"\r\n" +
-        "    set \"BK_ENV_DIR=%TEMP%\\bkenv_%RANDOM%%RANDOM%\"\r\n" +
-        "    mkdir \"%BK_ENV_DIR%\" 2>nul\r\n" +
-        "    powershell -NoProfile -ExecutionPolicy Bypass -File \"##commitEnvPs1##\" " +
-        "-Key \"%BK_ENV_KEY%\" -ResultFile \"%BK_RESULT_FILE%\" -WorkDir \"%BK_ENV_DIR%\" " +
-        "-Assign -FromEnvVar BK_ARG2\r\n" +
-        "    if errorlevel 1 goto bkEnvCommitFail\r\n" +
-        "    set \"BK_COMMIT_DIR=%BK_ENV_DIR%\"\r\n" +
-        "    set \"BK_COMMIT_SETTER=%BK_ENV_DIR%\\setter.bat\"\r\n" +
-        "    endlocal & set \"BK_COMMIT_DIR=%BK_COMMIT_DIR%\" & set \"BK_COMMIT_SETTER=%BK_COMMIT_SETTER%\"\r\n" +
-        "    exit /b 0\r\n" +
+        "    call :bkEnvCommit \"%~1\" \"%~2\" fromenv BK_ARG2\r\n" +
+        "    exit /b\r\n" +
         ":bkEnvCommitFail\r\n" +
-        "    set \"BK_COMMIT_DIR=%BK_ENV_DIR%\"\r\n" +
-        "    endlocal & if exist \"%BK_COMMIT_DIR%\" rmdir /s /q \"%BK_COMMIT_DIR%\"\r\n" +
-        "    exit /b 1\r\n" +
-        ":bkApplySetter\r\n" +
-        "    if not exist \"%~1\" goto bkApplyCleanup\r\n" +
-        "    call \"%~1\"\r\n" +
-        "    set \"BK_APPLY_ERR=%ERRORLEVEL%\"\r\n" +
-        "    rmdir /s /q \"%~2\"\r\n" +
-        "    exit /b %BK_APPLY_ERR%\r\n" +
-        ":bkApplyCleanup\r\n" +
-        "    rmdir /s /q \"%~2\"\r\n" +
-        "    exit /b 0\r\n" +
+        "    if exist \"%BK_ANSI%\" del /q \"%BK_ANSI%\"\r\n" +
+        "    if exist \"%BK_DUMP%\" del /q \"%BK_DUMP%\"\r\n" +
+        "    endlocal & exit /b 1\r\n" +
         ":bkEnvPostCommit\r\n" +
-        "    if errorlevel 1 exit /b 1\r\n" +
-        "    endlocal & call :bkApplySetter \"%BK_COMMIT_SETTER%\" \"%BK_COMMIT_DIR%\"\r\n" +
-        "    exit /b 0\r\n"
+        "    if errorlevel 1 goto bkEnvPostFail\r\n" +
+        "    if not \"%BK_DO_SET%\"==\"1\" goto bkEnvPostSkip\r\n" +
+        "    if /i \"%BK_SET_MODE%\"==\"file\" goto bkEnvPostFile\r\n" +
+        "    call set \"BK_CI_SETENV_TUNNEL=%%%BK_SET_SRC%%%\"\r\n" +
+        "    endlocal & set \"%BK_SET_KEY%=%BK_CI_SETENV_TUNNEL%\"\r\n" +
+        "    exit /b 0\r\n" +
+        ":bkEnvPostFile\r\n" +
+        "    endlocal & set /p \"%BK_SET_KEY%=\"<\"%BK_SRC_FILE%\"\r\n" +
+        "    exit /b 0\r\n" +
+        ":bkEnvPostSkip\r\n" +
+        "    endlocal & exit /b 0\r\n" +
+        ":bkEnvPostFail\r\n" +
+        "    endlocal & exit /b 1\r\n"
 
     private const val RETRY_COUNT = 1
     private const val FLAG_INIT = "init"
@@ -367,19 +411,6 @@ object EnvReplaceBatScriptUtil {
             throw ignore
         }
     }
-    /**
-     * #5672 补充丢失的代码：feat: 对BatchScript脚本执行过程加锁，防止被系统清理掉 #5527
-     */
-    private fun writeCommitEnvScript(): File {
-        val script = EnvReplaceBatScriptUtil::class.java
-            .getResourceAsStream("/script/bk-commit-script-env.ps1")
-            ?.use { it.readBytes() }
-            ?: throw IllegalStateException("bk-commit-script-env.ps1 is missing")
-        val file = File.createTempFile("bk_commit_env_", ".ps1")
-        file.deleteOnExit()
-        file.writeBytes(script)
-        return file
-    }
 
     private fun tryLock(file: File, shared: Boolean = true): FileLock? =
         try {
@@ -522,12 +553,7 @@ object EnvReplaceBatScriptUtil {
                     newValue = File(dir, ScriptEnvUtils.getQualityGatewayEnvFile()).canonicalPath
                 )
             )
-            .append(
-                commitScriptEnv.replace(
-                    oldValue = "##commitEnvPs1##",
-                    newValue = writeCommitEnvScript().absolutePath
-                )
-            )
+            .append(commitScriptEnv)
             .append(
                 formatMultipleLines.replace(
                     oldValue = "##multiLineFile##",
