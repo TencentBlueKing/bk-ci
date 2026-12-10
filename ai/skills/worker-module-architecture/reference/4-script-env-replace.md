@@ -38,7 +38,7 @@
 
 - 跨步骤不靠当前 shell 里的变量，靠结果文件
 - Linux 和 macOS 的新结果行是 `KEY`、`=`、一个不可见标记，再加上编码后的值。只编码百分号、回车、换行
-- Windows 的 setEnv 不调用 PowerShell。`cmd /u /c set 变量名` 把这个变量转储成 UTF-16 文件，结果文件只记一行 `#BKENV1 KEY 编号 env 结束标记`。读的时候截到结束标记，`set PATH` 不会把 `PATHEXT` 算进值里
+- Windows 的 setEnv 不调用 PowerShell。`cmd /u /c set 变量名` 把这个变量转储成 UTF-16 文件，结果文件只记一行 `#BKENV1 KEY 编号 env 结束标记`。转储目录在 `java.io.tmpdir` 下，目录名是 `bkenv-构建ID-taskId`。路径放在进程环境变量 `BK_CI_ENV_DUMP_DIR` 里，不写进脚本正文。同一次任务的结果文件和网关文件共用这个目录，任务开始和结束时删掉它。读的时候截到结束标记，`set PATH` 不会把 `PATHEXT` 算进值里
 - 从文件赋值时，结果行是 `#BKENV1 KEY 编号 file -`，旁边的文件是原文拷贝
 - 没有这些新行的旧结果仍按原规则：有不可见标记就解码，没有就去掉首尾空白
 - 放得进 exec 上限的运行时变量在进程环境里，不写进脚本正文。Linux 和 macOS 上装不下的在 `BK_CI_ENV_VALUE_DIR` 的同名文件里
@@ -72,6 +72,7 @@
 - 用保留名黑名单拦住 `PATH`；改 `PATH` 是合法用法，旧实现也允许
 - 把 Linux 或 macOS 的运行时变量、Bash 保留名写进 `export`。普通变量走进程环境，装不下的留在值文件里；保留名整条丢弃。写进 shell 躲不开 exec 总量，下一条外部命令仍会启动失败
 - 在 Windows 上把 `path`、`temp` 和系统的 `Path`、`TEMP` 当作两条变量一起放进环境块；进程会丢掉其中一条，`PATH` 可能指向错误目录
+- Windows setEnv 转储放进工作区或固定目录名。目录要落在 `java.io.tmpdir`，并用构建 ID 加 taskId 区分，结束时只删这一份
 - 把 Windows flag 路径字面嵌进 bat 的 `set`；应只通过 `BK_CI_FLAG_FILE` 进程变量引用
 - 在平台 `ciTaskSetFlag` 里不设局部 `DisableDelayedExpansion`；延迟展开开启时路径里的 `!变量!` 可能污染下一条平台命令
 - 把 Linux 的工具路径不加引号写进 `export`

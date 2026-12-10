@@ -113,6 +113,7 @@ import com.tencent.devops.worker.common.logger.LoggerService
 import com.tencent.devops.worker.common.service.CIKeywordsService
 import com.tencent.devops.worker.common.service.SensitiveValueService
 import com.tencent.devops.worker.common.task.ITask
+import com.tencent.devops.worker.common.task.script.ScriptEnvUtils
 import com.tencent.devops.worker.common.task.TaskFactory
 import com.tencent.devops.worker.common.utils.ArchiveUtils
 import com.tencent.devops.worker.common.utils.BatScriptUtil
@@ -169,6 +170,7 @@ open class MarketAtomTask : ITask() {
             "${buildTask.buildId}|RUN_ATOM|taskName=$taskName|ver=$atomVersion|code=$atomCode" +
                 "|workspace=$workspacePath"
         )
+        ScriptEnvUtils.deleteEnvDump(buildTask.buildId, buildTask.taskId)
 
         // 获取插件基本信息
         val atomEnvResult = atomApi.getAtomEnv(
@@ -421,6 +423,7 @@ open class MarketAtomTask : ITask() {
             error = TaskExecuteExceptionDecorator.decorate(e)
         } finally {
             output(buildTask, atomTmpSpace, File(bkWorkspacePath), buildVariables, outputTemplate, namespace, atomCode)
+            ScriptEnvUtils.deleteEnvDump(buildTask.buildId, buildTask.taskId)
             atomData.finishKillFlag?.let { addFinishKillFlag(it) }
             if (error != null) {
                 throw if (error is TaskExecuteException) {

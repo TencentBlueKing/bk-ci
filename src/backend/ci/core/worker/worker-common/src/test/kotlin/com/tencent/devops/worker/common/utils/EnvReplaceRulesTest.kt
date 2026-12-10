@@ -103,6 +103,9 @@ class EnvReplaceRulesTest {
         assertFalse(bat.contains("powershell -NoProfile -ExecutionPolicy Bypass -File"))
         assertTrue(bat.contains("cmd /d /u /v:off /c \"set %BK_VALUE_REF%\""))
         assertTrue(bat.contains("${ScriptEnvUtils.ENV_DUMP_MARK} "))
+        assertTrue(bat.contains("%${ScriptEnvUtils.ENV_DUMP_DIR_ENV}%"))
+        assertFalse(bat.contains("%~dp1%~nx1"))
+        assertFalse(bat.contains(".bkenv-dump"))
         assertTrue(bat.contains("\u0001"))
         assertTrue(bat.contains("findstr /c:\"%%\""))
         assertTrue(bat.contains("findstr /b /c:\"2:\""))
@@ -132,7 +135,8 @@ class EnvReplaceRulesTest {
             workspace = workspace,
             scriptFile = scriptFile,
             dir = workspace,
-            buildId = "startup_env"
+            buildId = "startup_env",
+            taskId = "task-1"
         )
         assertEquals("a&b\n\"c\"", env["GREETING"])
         assertEquals(workspace.absolutePath, env["WORKSPACE"])
@@ -140,6 +144,10 @@ class EnvReplaceRulesTest {
         assertEquals(
             File(workspace, ScriptEnvUtils.getFlagFile("startup_env")).absolutePath,
             env[EnvReplaceBatScriptUtil.FLAG_FILE_ENV]
+        )
+        assertEquals(
+            ScriptEnvUtils.dumpDir("startup_env", "task-1").absolutePath,
+            env[ScriptEnvUtils.ENV_DUMP_DIR_ENV]
         )
     }
 
@@ -169,24 +177,28 @@ class EnvReplaceRulesTest {
         val workspace = File(System.getProperty("java.io.tmpdir"), "env_replace_dump_read")
         workspace.deleteRecursively()
         workspace.mkdirs()
-        val dumpDir = File(workspace, ScriptEnvUtils.ENV_DUMP_DIR_NAME)
+        val buildId = "dump_read"
+        val taskId = "task-1"
+        val result = File(workspace, "result.log")
+        val dumpDir = ScriptEnvUtils.dumpDir(buildId, taskId)
+        dumpDir.deleteRecursively()
         dumpDir.mkdirs()
         val sentinel = "BKENVEND_3"
         File(dumpDir, "11.dmp").writeBytes(
             utf16SetDump("SRC=a&b\r\nSRC\u0001=$sentinel\r\nSRC_EXTRA=nope\r\n")
         )
         File(dumpDir, "12.dmp").writeText("line1\r\nline2", Charsets.UTF_8)
-        val result = File(workspace, "result.log")
         result.writeText(
             "OLD=\u0001it%27s%0Aline\n" +
                 "${ScriptEnvUtils.ENV_DUMP_MARK} NEW 11 env $sentinel\n" +
                 "${ScriptEnvUtils.ENV_DUMP_MARK} FROMFILE 12 file -\n"
         )
-        val env = ScriptEnvUtils.readEnvFile(result)
+        val env = ScriptEnvUtils.readEnvFile(result, buildId = buildId, taskId = taskId)
         assertEquals("it%27s\nline", env["OLD"])
         assertEquals("a&b", env["NEW"])
         assertEquals("line1\r\nline2", env["FROMFILE"])
         assertFalse(env.containsKey("SRC_EXTRA"))
+        dumpDir.deleteRecursively()
         workspace.deleteRecursively()
     }
 

@@ -109,7 +109,7 @@ open class ScriptTask : ITask() {
         var failIfVariableInvalidCheckFlag = true
         val projectId = buildVariables.projectId
 
-        ScriptEnvUtils.cleanEnv(buildId, workspace)
+        ScriptEnvUtils.cleanEnv(buildId, workspace, buildTask.taskId)
         ScriptEnvUtils.cleanContext(buildId, workspace)
 
         try {
@@ -179,7 +179,7 @@ open class ScriptTask : ITask() {
             )
         } finally {
             // 成功失败都写入全局变量
-            val envs = ScriptEnvUtils.getEnv(buildId, workspace)
+            val envs = ScriptEnvUtils.getEnv(buildId, workspace, buildTask.taskId)
             val context = ScriptEnvUtils.getContext(buildId, workspace)
             // 读取多行输出（format_multiple_lines），合并到 context
             val multiLineLines = ScriptEnvUtils.getMultipleLines(buildId, workspace)
@@ -228,10 +228,10 @@ open class ScriptTask : ITask() {
             buildVariables.jobId?.let { addEnv(mapOf("jobs.$it.os" to AgentEnv.getOS().name)) }
 
             // 设置质量红线指标信息
-            setGatewayValue(workspace, buildTask.taskId ?: "", buildTask.elementName ?: "")
+            setGatewayValue(buildId, workspace, buildTask.taskId ?: "", buildTask.elementName ?: "")
 
             // 清理所有执行的中间输出文件
-            ScriptEnvUtils.cleanWhenEnd(buildId, workspace)
+            ScriptEnvUtils.cleanWhenEnd(buildId, workspace, buildTask.taskId)
         }
 
         if (!failIfVariableInvalidCheckFlag) {
@@ -298,11 +298,17 @@ open class ScriptTask : ITask() {
         buildVariables: BuildVariables
     ): List<BuildEnv> = buildVariables.buildEnvs
 
-    private fun setGatewayValue(workspace: File, taskId: String, taskName: String) {
+    private fun setGatewayValue(buildId: String, workspace: File, taskId: String, taskName: String) {
         try {
             val gatewayFile = File(workspace, ScriptEnvUtils.getQualityGatewayEnvFile())
             if (!gatewayFile.exists()) return
-            val data = ScriptEnvUtils.readEnvFile(gatewayFile, strict = true, validateKey = false)
+            val data = ScriptEnvUtils.readEnvFile(
+                gatewayFile,
+                strict = true,
+                validateKey = false,
+                buildId = buildId,
+                taskId = taskId
+            )
             val elementType = if (this is WindowsScriptTask) {
                 WindowsScriptElement.classType
             } else {

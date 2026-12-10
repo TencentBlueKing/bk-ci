@@ -140,7 +140,7 @@ object EnvReplaceBatScriptUtil {
         "    set \"BK_NAME_BAD=\"\r\n" +
         "    for /f \"delims=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_\" %%A in (\"%BK_VALUE_REF%\") do set \"BK_NAME_BAD=1\"\r\n" +
         "    if defined BK_NAME_BAD goto bkEnvBadName\r\n" +
-        "    call :bkEnvPrepareDump \"%BK_RESULT_FILE%\"\r\n" +
+        "    call :bkEnvPrepareDump\r\n" +
         "    if errorlevel 1 goto bkEnvCommitFail\r\n" +
         "    set \"BK_SENTINEL=BKENVEND_%RANDOM%%RANDOM%%RANDOM%\"\r\n" +
         "    set \"%BK_VALUE_REF%${'\u0001'}=%BK_SENTINEL%\"\r\n" +
@@ -163,7 +163,7 @@ object EnvReplaceBatScriptUtil {
         "    goto bkEnvWriteRec\r\n" +
         ":bkEnvFile\r\n" +
         "    if not exist \"%BK_SRC_FILE%\" goto bkEnvCommitFail\r\n" +
-        "    call :bkEnvPrepareDump \"%BK_RESULT_FILE%\"\r\n" +
+        "    call :bkEnvPrepareDump\r\n" +
         "    if errorlevel 1 goto bkEnvCommitFail\r\n" +
         "    copy /y /b \"%BK_SRC_FILE%\" \"%BK_DUMP%\" >nul\r\n" +
         "    if errorlevel 1 goto bkEnvCommitFail\r\n" +
@@ -187,7 +187,8 @@ object EnvReplaceBatScriptUtil {
         "& set \"BK_SET_KEY=%BK_ENV_KEY%\" & set \"BK_SET_SRC=%BK_VALUE_REF%\"\r\n" +
         "    exit /b 0\r\n" +
         ":bkEnvPrepareDump\r\n" +
-        "    set \"BK_DUMP_ROOT=%~dp1${ScriptEnvUtils.ENV_DUMP_DIR_NAME}\"\r\n" +
+        "    set \"BK_DUMP_ROOT=%${ScriptEnvUtils.ENV_DUMP_DIR_ENV}%\"\r\n" +
+        "    if \"%BK_DUMP_ROOT%\"==\"\" exit /b 1\r\n" +
         "    if not exist \"%BK_DUMP_ROOT%\" mkdir \"%BK_DUMP_ROOT%\"\r\n" +
         "    if not exist \"%BK_DUMP_ROOT%\" exit /b 1\r\n" +
         "    set \"BK_ID=%RANDOM%%RANDOM%%RANDOM%\"\r\n" +
@@ -326,7 +327,8 @@ object EnvReplaceBatScriptUtil {
                     workspace = workspace,
                     scriptFile = file,
                     dir = dir,
-                    buildId = buildId
+                    buildId = buildId,
+                    taskId = taskId
                 )
             )
         } catch (ignore: Throwable) {
@@ -365,12 +367,14 @@ object EnvReplaceBatScriptUtil {
         workspace: File,
         scriptFile: File,
         dir: File,
-        buildId: String
+        buildId: String,
+        taskId: String? = null
     ): Map<String, String> {
         val env = EnvReplaceRules.batRuntimeEnv(runtimeVariables).toMutableMap()
         env[WORKSPACE_ENV] = workspace.absolutePath
         env["DEVOPS_BUILD_SCRIPT_FILE"] = scriptFile.absolutePath
         env[FLAG_FILE_ENV] = File(dir, ScriptEnvUtils.getFlagFile(buildId)).absolutePath
+        env[ScriptEnvUtils.ENV_DUMP_DIR_ENV] = ScriptEnvUtils.dumpDir(buildId, taskId).absolutePath
         return env
     }
 
