@@ -52,25 +52,35 @@ object ScriptEnvUtils {
     /** 合法变量名的完整匹配正则 */
     val varNameRegex = Regex("^$VAR_NAME_SEGMENT$")
 
-    /** Windows setEnv 转储目录，和结果文件放在同一层 */
-    const val ENV_DUMP_DIR_NAME = ".bkenv-dump"
+    /**
+     * Windows setEnv 转储目录。位于 [java.io.tmpdir]，目录名是 `bkenv-构建ID-taskId`。
+     * 同一次任务的结果文件和网关文件共用这个目录，路径由进程环境变量 [ENV_DUMP_DIR_ENV] 交给 cmd。
+     */
+    const val ENV_DUMP_DIR_ENV = "BK_CI_ENV_DUMP_DIR"
+    private const val ENV_DUMP_DIR_PREFIX = "bkenv-"
+
+    fun dumpDir(buildId: String, taskId: String?): File {
+        val tmpRoot = File(System.getProperty("java.io.tmpdir"))
+        return File(tmpRoot, "$ENV_DUMP_DIR_PREFIX${sanitizePathSegment(buildId)}-${sanitizePathSegment(taskId)}")
+    }
 
     /** Windows setEnv 结果行前缀。后面是 key、编号、env 或 file、结束标记 */
     const val ENV_DUMP_MARK = "#BKENV1"
     private val logger = LoggerFactory.getLogger(ScriptEnvUtils::class.java)
 
-    fun cleanEnv(buildId: String, workspace: File) {
+    fun cleanEnv(buildId: String, workspace: File, taskId: String? = null) {
         cleanScriptEnv(workspace, getEnvFile(buildId))
         cleanScriptEnv(workspace, getDefaultEnvFile(buildId))
+        deleteEnvDump(buildId, taskId)
     }
 
     fun cleanContext(buildId: String, workspace: File) {
         cleanScriptEnv(workspace, getContextFile(buildId))
     }
 
-    fun getEnv(buildId: String, workspace: File): Map<String, String> {
-        return readScriptEnv(workspace, "$buildId-$ENV_FILE")
-            .plus(readScriptEnv(workspace, getEnvFile(buildId)))
+    fun getEnv(buildId: String, workspace: File, taskId: String? = null): Map<String, String> {
+        return readScriptEnv(workspace, "$buildId-$ENV_FILE", buildId, taskId)
+            .plus(readScriptEnv(workspace, getEnvFile(buildId), buildId, taskId))
     }
 
     fun getContext(buildId: String, workspace: File): Map<String, String> {
@@ -195,7 +205,7 @@ object ScriptEnvUtils {
         return "$buildId-$ENV_FILE"
     }
 
-    fun cleanWhenEnd(buildId: String, workspace: File) {
+    fun cleanWhenEnd(buildId: String, workspace: File, taskId: String? = null) {
         val defaultEnvFilePath = getDefaultEnvFile(buildId)
         val randomEnvFilePath = getEnvFile(buildId)
         val randomContextFilePath = getContextFile(buildId)
@@ -209,10 +219,7 @@ object ScriptEnvUtils {
         deleteFile(randomContextFilePath, workspace)
         deleteFile(randomSetErrorFilePath, workspace)
         deleteFile(flagFile, workspace)
-        val dumpDir = File(workspace, ENV_DUMP_DIR_NAME)
-        if (dumpDir.exists() && !dumpDir.deleteRecursively()) {
-            logger.warn("Fail to delete env dump dir - (${dumpDir.absolutePath})")
-        }
+        deleteEnvDump(buildId, taskId)
         ExecutorUtil.removeThreadLocal()
     }
 
@@ -245,12 +252,40 @@ object ScriptEnvUtils {
         }
     }
 
+    /**
+     * 删除这次构建任务的转储目录。只删 [java.io.tmpdir] 下、名字由构建 ID 和 taskId 生成的目录。
+     * 同名若是文件，或解析后不在临时目录里，则保留。
+     */
+    fun deleteEnvDump(buildId: String, taskId: String?) {
+        val dumpDir = dumpDir(buildId, taskId)
+        val tmpRoot = File(System.getProperty("java.io.tmpdir")).canonicalFile
+        val target = dumpDir.canonicalFile
+        val tmpPath = tmpRoot.path.trimEnd(File.separatorChar) + File.separator
+        if (!target.path.startsWith(tmpPath) || target.parentFile?.path != tmpRoot.path) {
+            logger.warn("Refuse to delete env dump dir outside tmp - (${target.path})")
+            return
+        }
+        if (target.isDirectory && !target.deleteRecursively()) {
+            logger.warn("Fail to delete env dump dir - (${target.path})")
+        }
+    }
+
+    private fun sanitizePathSegment(raw: String?): String {
+        if (raw.isNullOrEmpty()) {
+            return "_"
+        }
+        val cleaned = raw.map { ch ->
+            if (ch.isLetterOrDigit() || ch == '-' || ch == '_' || ch == '.') ch else '_'
+        }.joinToString("")
+        return cleaned.ifEmpty { "_" }
+    }
+
     fun getQualityGatewayEnvFile() = QUALITY_GATEWAY_FILE
 
     /**
      * Linux 结果行，以及 Windows 旧结果行：前缀 `\u0001`，`%` / CR / LF 分别写成 `%25` / `%0D` / `%0A`。
      * 没有该前缀的行保持旧逻辑，只去掉首尾空白。
-     * Windows 新 setEnv 不走这里，结果行是 [ENV_DUMP_MARK]，值在旁边的 UTF-16 转储里。
+     * Windows 新 setEnv 不走这里，结果行是 [ENV_DUMP_MARK]，值在临时目录的 UTF-16 转储里。
      */
     fun decodeScriptEnvValue(raw: String): String {
         if (!raw.startsWith(SCRIPT_ENV_MARK)) {
@@ -299,19 +334,31 @@ object ScriptEnvUtils {
         }
     }
 
-    private fun readScriptEnv(workspace: File, file: String): Map<String, String> {
-        return readEnvFile(File(workspace, file))
+    private fun readScriptEnv(
+        workspace: File,
+        file: String,
+        buildId: String,
+        taskId: String?
+    ): Map<String, String> {
+        return readEnvFile(File(workspace, file), buildId = buildId, taskId = taskId)
     }
 
     /**
-     * 读取 setEnv 结果文件。旧行仍是 `KEY=值`；Windows 新行是 [ENV_DUMP_MARK]，值在同目录的转储文件里。
+     * 读取 setEnv 结果文件。旧行仍是 `KEY=值`；Windows 新行是 [ENV_DUMP_MARK]，值在临时目录里，
+     * 目录由 [buildId] 和 [taskId] 定位。
      * [strict] 为 true 时，既不是旧行也不是转储行就抛错，给质量红线用。
      */
-    fun readEnvFile(file: File, strict: Boolean = false, validateKey: Boolean = true): Map<String, String> {
+    fun readEnvFile(
+        file: File,
+        strict: Boolean = false,
+        validateKey: Boolean = true,
+        buildId: String? = null,
+        taskId: String? = null
+    ): Map<String, String> {
         if (!file.exists() || file.isDirectory) {
             return mapOf()
         }
-        val dumpDir = File(file.parentFile, ENV_DUMP_DIR_NAME)
+        val dumpDir = if (buildId.isNullOrBlank()) null else dumpDir(buildId, taskId)
         val result = linkedMapOf<String, String>()
         for (line in file.readLines()) {
             if (line.startsWith("$ENV_DUMP_MARK ")) {
@@ -393,7 +440,10 @@ object ScriptEnvUtils {
         return head.substring(eq + 1)
     }
 
-    private fun parseWindowsDumpRecord(line: String, dumpDir: File): Pair<String, String>? {
+    private fun parseWindowsDumpRecord(line: String, dumpDir: File?): Pair<String, String>? {
+        if (dumpDir == null) {
+            return null
+        }
         val parts = line.trimEnd().split(' ')
         if (parts.size != 5 || parts[0] != ENV_DUMP_MARK) {
             return null
