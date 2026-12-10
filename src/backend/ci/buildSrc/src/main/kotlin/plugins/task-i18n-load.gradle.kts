@@ -63,7 +63,7 @@ if (File(i18nPath).isDirectory) {
                 // 模块目录下的子目录只用于按领域拆分properties文件，合并后放到顶层，不直接拷贝
                 copy {
                     from(srcFile.toPath()) {
-                        exclude("*/**")
+                        exclude { it.relativePath.segments.size > 1 }
                     }
                     into(destFile.toPath())
                     includeEmptyDirs = false
