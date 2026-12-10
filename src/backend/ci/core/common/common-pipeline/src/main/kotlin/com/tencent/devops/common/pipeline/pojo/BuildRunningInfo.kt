@@ -37,7 +37,8 @@ import io.swagger.v3.oas.annotations.media.Schema
  * **与 [BuildEndInfo] 的关键差异：本对象不落库，完全在读取时计算。**
  * 排队位置、前方排队列表、已等待时长、待人工处理项都随时间实时变化，
  * 落库既无意义（读到的必然是过期快照）又会带来大量写放大——排队中的构建每秒都在变。
- * 因此只在 `getBuildRecordByExecuteCount` 读取且构建未结束时现算，构建一旦结束就不再返回。
+ * 因此只在读取且构建未结束时现算，构建一旦结束就不再返回。
+ * 阶段准入审核中（终态卡片为 SUCCESS_STAGE_REVIEWING）时也会返回本对象，但只填充待人工处理项。
  *
  * 时长类字段（[waitingTime]/[runningTime]）以服务端计算时刻为准，
  * 前端可结合 `ModelRecord.currentTimestamp` 做秒级自增，避免频繁轮询。
