@@ -6,21 +6,27 @@
  * 再按 id 拉取环境详情补齐名称/类型。
  */
 
+import { SERVICE_RESOURCE_TYPE, isCreateResourceType } from '@/store/constants'
+
 const CACHE_TTL = 5 * 60 * 1000
 const CACHE_MAX_SIZE = 200
 const cache = new Map()
+
+function getRoutePrefix () {
+    return typeof window.getRoutePrefix === 'function' ? window.getRoutePrefix() : '/console'
+}
 
 function buildEnvUrl (projectId, resType, env) {
     const envType = env.envType || 'BUILD'
     const envHashId = env.envHashId
     if (!envHashId) return ''
-    const res = resType || 'pipeline'
-    return `${window.location.origin}/console/environment/${projectId}/${res}/env/${envType}/${envHashId}`
+    const res = isCreateResourceType(resType) ? SERVICE_RESOURCE_TYPE.CREATE : SERVICE_RESOURCE_TYPE.PIPELINE
+    return `${window.location.origin}${getRoutePrefix()}/environment/${projectId}/${res}/env/${envType}/${envHashId}`
 }
 
 function buildPipelineEditUrl (projectId, pipelineId) {
     if (!pipelineId) return ''
-    return `${window.location.origin}/console/pipeline/${projectId}/${pipelineId}/edit`
+    return `${window.location.origin}${getRoutePrefix()}/pipeline/${projectId}/${pipelineId}/edit`
 }
 
 function mapEnvironments (list = [], projectId, resType) {

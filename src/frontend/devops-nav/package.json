@@ -53,7 +53,7 @@
     "eslint-plugin-promise": "^5.1.1",    
     "eslint-plugin-vue": "6.2.2",
     "fork-ts-checker-webpack-plugin": "^5.0.5",
-    "html-webpack-plugin": "^5.3.2",
+    "html-webpack-plugin": "~5.3.2",
     "mini-css-extract-plugin": "2.4.2",
     "sass": "^1.42.1",
     "sass-loader": "^12.1.0",
@@ -62,11 +62,13 @@
     "ts-loader": "^4.1.0",
     "typescript": "3.4.5",
     "vue-loader": "~15.10.0",
-    "webpack": "~5.76.1"
+    "webpack": "~5.101.3"
   },
   "dependencies": {
+    "@blueking/bk-user-display-name": "^1.0.2",
     "@blueking/login-modal": "1.0.4",
     "@blueking/platform-config": "^1.0.4",
+    "@blueking/login-userinfo": "^0.0.20",
     "@blueking/xss-filter": "0.0.10",
     "@icon-cool/bk-icon-devops": "^0.1.13",
     "axios": "1.15.2",
@@ -74,6 +76,7 @@
     "bk-permission": "workspace:bk-permission",
     "bluebird": "^3.5.1",
     "js-cookie": "^3.0.5",
+    "markdown-it": "^14.1.0",
     "sockjs-client": "1.3.0",
     "stompjs": "2.3.3",
     "vee-validate": "^2.0.3",
@@ -85,8 +88,7 @@
     "vue-router": "3.6.5",
     "vuex": "3.6.2",
     "vuex-class": "^0.3.0",
-    "vuex-typescript-interface": "^1.0.3",
-    "markdown-it": "^14.1.0"
+    "vuex-typescript-interface": "^1.0.3"
   },
   "nx": {
     "targets": {

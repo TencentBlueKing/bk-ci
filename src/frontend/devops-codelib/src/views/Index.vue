@@ -117,8 +117,8 @@
     import {
         CODE_REPOSITORY_CACHE,
         CODE_REPOSITORY_SEARCH_VAL,
-        getCodelibConfig,
         convertToCamelCase,
+        getCodelibConfig,
         isGit,
         isGitLab,
         isGithub,
@@ -418,7 +418,10 @@
                         Object.assign(CodelibDialog, { authType: 'OAUTH' })
                         if (isEdit) Object.assign(CodelibDialog, { repositoryHashId: this.$route.hash.split('-')[1] })
                     } else if (isTGit(typeName)) {
-                        Object.assign(CodelibDialog, { authType: 'OAUTH' })
+                        const supportTGitOAuth = providerConfig?.credentialTypeList?.some(
+                            item => item.credentialType === 'OAUTH' || item.authType === 'OAUTH'
+                        )
+                        Object.assign(CodelibDialog, { authType: supportTGitOAuth ? 'OAUTH' : 'HTTPS' })
                         if (isEdit) Object.assign(CodelibDialog, { repositoryHashId: this.$route.hash.split('-')[1] })
                     } else if (isGitLab(typeName) || isSvn(typeName)) {
                         Object.assign(CodelibDialog, { authType: 'SSH' })

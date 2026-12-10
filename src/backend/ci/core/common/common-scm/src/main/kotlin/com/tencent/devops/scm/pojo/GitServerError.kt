@@ -26,6 +26,11 @@
  */
 package com.tencent.devops.scm.pojo
 
+import com.fasterxml.jackson.annotation.JsonProperty
+
 data class GitServerError(
-    val message: String? = ""
+    val message: String? = "",
+    val error: String? = null,
+    @JsonProperty("error_description")
+    val errorDescription: String? = null
 )

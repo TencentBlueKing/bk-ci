@@ -19,7 +19,13 @@
                     v-if="releaseStatus !== DRAFT_STATUS.DELETED"
                     class="label"
                 >{{ releaseStatus === DRAFT_STATUS.CONFLICT ? $t('conflictingDraft') : $t('publisher') }}: </span>
-                <span>{{ lasterDraftInfo?.updater || "--" }}</span>
+                <span>
+                    <bk-user-display-name
+                        v-if="lasterDraftInfo?.updater"
+                        :user-id="lasterDraftInfo.updater"
+                    />
+                    <template v-else>--</template>
+                </span>
                 <span class="label">{{ timeLabel }}: </span>
                 <span>{{ formatTime(lasterDraftInfo?.updateTime) }}</span>
 

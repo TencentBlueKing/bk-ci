@@ -19,6 +19,7 @@
 
 <script>
     import atomFieldMixin from '../atomFieldMixin'
+    import { isServiceEnabled } from '@/utils/util'
 
     export default {
         name: 'staff-input',
@@ -62,9 +63,12 @@
         },
         methods: {
             getList () {
+                if (!this.listUrl && !isServiceEnabled('quality')) {
+                    return
+                }
                 const url = this.listUrl || `/quality/api/user/groups/${this.$route.params.projectId}/projectGroupAndUsers`
                 this.$ajax.get(`${url}`).then(res => {
-                    this.list = res.data.map(i => {
+                    this.list = (res.data || []).map(i => {
                         return {
                             ...i,
                             id: i.groupId,
@@ -72,7 +76,7 @@
                         }
                     })
                 }).catch(e => {
-                    console.log(e)
+                    console.warn('[quality] UserGroupInput getList failed, degraded silently:', e)
                 })
             },
             // 检验变量

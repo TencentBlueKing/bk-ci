@@ -8,6 +8,7 @@ import yaml
 import tempfile
 
 config_parent = '../../../support-files/templates/'
+template_root = './templates/'
 template_parent = './templates/configmap/tpl/'
 frontend_path = '../../../src/frontend/'
 output_value_yaml = './values.yaml'
@@ -48,15 +49,34 @@ include_dict = {
     'bkCiPrivateUrl': '{{ if empty .Values.config.bkCiPrivateUrl }}{{ .Release.Name }}-bk-ci-gateway{{ else }}{{ .Values.config.bkCiPrivateUrl }}{{ end }}',
     'bkRepoPrivateUrl': '{{ if empty .Values.config.bkRepoPrivateUrl }}{{ .Release.Name }}-bk-ci-gateway{{ else }}{{ .Values.config.bkRepoPrivateUrl }}{{ end }}',
     'bkCiFrontendHost': '{{ printf "%s-frontend" (include "bkci.names.fullname" .) }}',
-    'bkCiDevopsToken': '{{ include "bkci.devopsToken" . }}',
-    'bkCiArtifactWebhookSecret': '{{ include "bkci.webhookSecret" (dict "name" "artifact" "context" .) | quote }}'
+    # 新 key 未出现时回落到旧 key，避免存量 values 只写了 bkCiSyncCronEnabled
+    'bkCiAuthSyncCronEnabled': '{{ include "bkci.authSyncCronEnabled" . }}',
 }
+
+# secret 等自定义渲染的配置: templates 中 define "bkci.config.<key>" 的 key, 渲染时 include 该模板
+config_define_pattern = re.compile(r'define\s+"bkci\.config\.([A-Za-z0-9]+)"')
+config_define_set = set([])
+for root, dirs, files in os.walk(template_root):
+    for tpl_name in files:
+        if tpl_name.endswith('.tpl'):
+            with open(os.path.join(root, tpl_name), 'r') as tpl_file:
+                config_define_set.update(config_define_pattern.findall(tpl_file.read()))
 
 # 正则匹配 __BK_XXX__
 replace_pattern = re.compile(r'__BK_[A-Z0-9_]*__')
 
 # 驼峰名称集合 (不包括 include 模板)
 camelize_set = set([])
+
+def render_config(camelize_key, quote):
+    if camelize_key in include_dict:
+        return include_dict[camelize_key]
+    if camelize_key in config_define_set:
+        expr = '{{ include "bkci.config.' + camelize_key + '" .'
+    else:
+        camelize_set.add(camelize_key)
+        expr = '{{ .Values.config.' + camelize_key
+    return expr + (' | quote }}' if quote else ' }}')
 
 # 生成服务tpl
 print("generate service tpl...")
@@ -77,14 +97,8 @@ for config_name in os.listdir(config_parent):
                     for line in tmp:
                         for key in replace_pattern.findall(line):
                             camelize_key = humps.camelize(key[2:-2].lower())
-                            if camelize_key in include_dict:
-                                line = line.replace(key, include_dict[camelize_key])
-                            else:
-                                camelize_set.add(camelize_key)
-                                if line.replace(key, "").strip().endswith(":"):
-                                    line = line.replace(key, '{{ .Values.config.'+camelize_key+' | quote }}')
-                                else:
-                                    line = line.replace(key, '{{ .Values.config.'+camelize_key+' }}')
+                            quote = line.replace(key, "").strip().endswith(":")
+                            line = line.replace(key, render_config(camelize_key, quote))
                         new_file.write(line)
                     new_file.write('{{ end }}')
 
@@ -106,11 +120,7 @@ with open(template_parent+"/_gateway.tpl", "w") as gateway_config_file:
                         if camelize_key in gateway_done_set:
                             continue
                         gateway_done_set.add(camelize_key)
-                        if camelize_key in include_dict:
-                            gateway_config_file.write(env+": "+include_dict[camelize_key]+"\n")
-                        else:
-                            camelize_set.add(camelize_key)
-                            gateway_config_file.write(env+": "+'{{ .Values.config.'+camelize_key+" | quote }}\n")
+                        gateway_config_file.write(env+": "+render_config(camelize_key, True)+"\n")
     # 前端文件
     for root, dirs, files in os.walk(frontend_path):
         for frontend_file in files:
@@ -125,11 +135,7 @@ with open(template_parent+"/_gateway.tpl", "w") as gateway_config_file:
                             if camelize_key in gateway_done_set:
                                 continue
                             gateway_done_set.add(camelize_key)
-                            if camelize_key in include_dict:
-                                gateway_config_file.write(env+": "+include_dict[camelize_key]+"\n")
-                            else:
-                                camelize_set.add(camelize_key)
-                                gateway_config_file.write(env+": "+'{{ .Values.config.'+camelize_key+" | quote }}\n")
+                            gateway_config_file.write(env+": "+render_config(camelize_key, True)+"\n")
     gateway_config_file.write('NAMESPACE: {{ .Release.Namespace }}\n')
     gateway_config_file.write('CHART_NAME: {{ include "bkci.names.fullname" . }}\n')
     gateway_config_file.write('{{ end }}')
@@ -161,9 +167,9 @@ with open(output_value_yaml, 'w') as value_file:
         value_file.write(line)
 
     value_file.write('\nconfig:\n')
-    # 由模板 include 渲染，不会进入 camelize_set，仍需要写到 values 里供覆盖。
-    camelize_set.add('bkCiDevopsToken')
-    for camelize in sorted(camelize_set):
+    # 自定义渲染的配置在 default_env.yaml 中声明后, 同样写到 values 里供覆盖
+    value_key_set = camelize_set | (config_define_set & set(default_value_dict))
+    for camelize in sorted(value_key_set):
         default_value = '""'
         if camelize.lower().endswith("port"):
             default_value = '80'

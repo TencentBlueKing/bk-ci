@@ -17,3 +17,10 @@
 4. **安全提示**：
    对于生产环境，强烈建议：
    - 启用 JWT 校验（参考 [JWT 配置指南](https://github.com/TencentBlueKing/bk-ci/blob/master/docs/install/jwt.md)）。
+
+5. **加密密钥升级提示**：
+   凭证、证书、研发商店敏感配置等加密密钥（如 config.bkCiTicketCredentialAesKey）未配置时，
+   helm upgrade 会沿用集群现有 ConfigMap 中的密钥；配置了新密钥时，现有密钥自动转入对应的 used 密钥配置。
+   使用 helm template、客户端 dry-run 或 ArgoCD 等方式部署时无法读取集群数据，
+   请在升级前通过 `kubectl get cm {{ include "bkci.names.fullname" . }}-ticket -o yaml` 等命令取出现有密钥，
+   手动填入对应的密钥配置，否则存量加密数据将无法解密。

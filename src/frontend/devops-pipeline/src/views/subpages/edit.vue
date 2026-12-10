@@ -236,9 +236,11 @@
         },
         watch: {
             pipelineId (pipelineId, oldId) {
-                this.$nextTick(() => {
-                    this.init()
-                })
+                if (!this.editfromImport) {
+                    this.$nextTick(() => {
+                        this.init()
+                    })
+                }
             },
             pipeline (val) {
                 this.getInterceptAtom()
@@ -322,8 +324,10 @@
             async getDetail () {
                 try {
                     if (this.isTemplate) {
+                        if (!this.$route.params.templateId) return
                         await this.requestTemplateSummary(this.$route.params)
                     } else {
+                        if (!this.$route.params.pipelineId) return
                         await this.requestPipelineSummary(this.$route.params)
                     }
                 } catch (error) {

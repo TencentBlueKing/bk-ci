@@ -140,6 +140,7 @@ class DocumentService {
         swagger: OpenAPI = loadSwagger(),
         outputPath: String? = null,
         parametersInfo: Map<String, Map<String, SwaggerDocParameterInfo>>? = null,
+        tagBlacklist: Set<String> = emptySet(),
         apigwPathTailMap: Map<String, String> = apigwPathTails
     ): Map<String, SwaggerDocResponse> {
         val response = mutableMapOf<String, SwaggerDocResponse>()
@@ -285,6 +286,9 @@ class DocumentService {
                 loadMarkdown.add(Text(0, getI18n(BK_STATEMENT), "statement"))
                 operation.tags?.forEach tag@{ tag ->
                     if (!tag.contains("user") && !tag.contains("app")) {
+                        return@tag
+                    }
+                    if (tag in tagBlacklist) {
                         return@tag
                     }
                     val openapiSchema = if (checkMetaData) {

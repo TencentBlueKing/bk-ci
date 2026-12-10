@@ -42,4 +42,5 @@ dependencies {
     api(project(":core:repository:biz-base-scm"))
     api("com.google.code.gson:gson")
     api("org.eclipse.jgit:org.eclipse.jgit")
+    testImplementation(project(":core:common:common-test"))
 }

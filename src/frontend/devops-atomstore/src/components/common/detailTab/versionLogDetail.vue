@@ -35,11 +35,23 @@
             :label="$t('发布时间')"
             prop="lastUpdateTime"
             sortable
-        ></bk-table-column>
+        >
+            <template slot-scope="{ row }">
+                <time-display :value="row.lastUpdateTime" />
+            </template>
+        </bk-table-column>
         <bk-table-column
             :label="$t('发布人')"
             prop="publisher"
-        ></bk-table-column>
+        >
+            <template slot-scope="{ row }">
+                <bk-user-display-name
+                    v-if="row.publisher"
+                    :user-id="row.publisher"
+                />
+                <span v-else>--</span>
+            </template>
+        </bk-table-column>
         <bk-table-column
             label="Tag"
             prop="tag"
@@ -53,8 +65,12 @@
 
 <script>
     import api from '@/api'
+    import TimeDisplay from '../../../../../common-lib/time-display'
 
     export default {
+        components: {
+            TimeDisplay
+        },
         props: {
             name: String,
             currentTab: String

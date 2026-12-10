@@ -61,7 +61,9 @@ import com.tencent.bkrepo.repository.pojo.share.ShareRecordCreateRequest
 import com.tencent.bkrepo.repository.pojo.share.ShareRecordInfo
 import com.tencent.bkrepo.repository.pojo.token.TemporaryTokenCreateRequest
 import com.tencent.bkrepo.repository.pojo.token.TokenType
+import com.tencent.devops.common.api.auth.AUTH_HEADER_BK_TENANT_ID
 import com.tencent.devops.common.api.auth.AUTH_HEADER_DEVOPS_CHANNEL
+
 import com.tencent.devops.common.api.auth.AUTH_HEADER_DEVOPS_PROJECT_ID
 import com.tencent.devops.common.api.auth.AUTH_HEADER_IAM_TOKEN
 import com.tencent.devops.common.api.context.ChannelContext
@@ -100,6 +102,7 @@ import com.tencent.devops.common.archive.util.STREAM_BUFFER_SIZE
 import com.tencent.devops.common.archive.util.closeQuietly
 import com.tencent.devops.common.security.util.EnvironmentUtil
 import com.tencent.devops.common.service.config.CommonConfig
+import com.tencent.devops.common.service.tenant.TenantUtils
 import com.tencent.devops.common.service.utils.HomeHostUtil
 import io.opentelemetry.api.trace.Span
 import jakarta.ws.rs.NotFoundException
@@ -143,14 +146,15 @@ class BkRepoClient constructor(
         return BKREPO_REALM == bkRepoClientConfig.artifactoryRealm
     }
 
-    fun createBkRepoResource(userId: String, projectId: String): Boolean {
+    fun createBkRepoResource(userId: String, projectId: String, tenantId: String? = null): Boolean {
         val logRepoCredentialsKey = bkRepoClientConfig.logRepoCredentialsKey.ifBlank { null }
         return try {
-            createProject(userId, projectId)
-            createGenericRepo(userId, projectId, REPO_PIPELINE)
-            createGenericRepo(userId, projectId, REPO_CUSTOM)
-            createGenericRepo(userId, projectId, REPO_REPORT, display = false)
-            createGenericRepo(userId, projectId, REPO_LOG, logRepoCredentialsKey, display = false)
+            createProject(userId, projectId, tenantId)
+            val finalProjectId = TenantUtils.parseEnglishName(tenantId, projectId)
+            createGenericRepo(userId, finalProjectId, REPO_PIPELINE)
+            createGenericRepo(userId, finalProjectId, REPO_CUSTOM)
+            createGenericRepo(userId, finalProjectId, REPO_REPORT, display = false)
+            createGenericRepo(userId, finalProjectId, REPO_LOG, logRepoCredentialsKey, display = false)
             true
         } catch (e: Exception) {
             logger.error("BKSystemErrorMonitor|BK_REPO|create repo resource error", e)
@@ -158,16 +162,20 @@ class BkRepoClient constructor(
         }
     }
 
-    private fun createProject(userId: String, projectId: String) {
+    private fun createProject(userId: String, projectId: String, tenantId: String?) {
         logger.info("createProject, userId: $userId, projectId: $projectId")
         val requestData = UserProjectCreateRequest(
             name = projectId,
             displayName = projectId,
             description = projectId
         )
+        val headers = getCommonHeaders(userId, projectId)
+        if (null != tenantId) {
+            headers[AUTH_HEADER_BK_TENANT_ID] = tenantId
+        }
         val request = Request.Builder()
             .url("${getGatewayUrl()}/bkrepo/api/service/repository/api/project")
-            .headers(getCommonHeaders(userId, projectId).toHeaders())
+            .headers(headers.toHeaders())
             .post(objectMapper.writeValueAsString(requestData).toRequestBody(JSON_MEDIA_TYPE))
             .build()
         doRequest(request).resolveResponse<Response<Void>>(ERROR_PROJECT_EXISTED)

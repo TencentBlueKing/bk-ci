@@ -163,12 +163,24 @@
                 :label="$t('environment.operateUser')"
                 prop="createdUser"
                 width="200"
-            />
+            >
+                <template slot-scope="{ row }">
+                    <bk-user-display-name
+                        v-if="row.createdUser"
+                        :user-id="row.createdUser"
+                    />
+                    <span v-else>--</span>
+                </template>
+            </bk-table-column>
             <bk-table-column
                 :label="$t('environment.operateTime')"
-                prop="operateTime"
+                prop="lastModifyTime"
                 width="200"
-            />
+            >
+                <template slot-scope="{ row }">
+                    <time-display :value="row.lastModifyTime" />
+                </template>
+            </bk-table-column>
             <bk-table-column
                 v-if="!isCreateResType && isBuildEnv"
                 :label="$t('environment.enableTitle')"
@@ -274,11 +286,13 @@
     import RelatedNodesDialog from '@/components/RelatedNodesDialog.vue'
     import SearchSelect from '@blueking/search-select'
     import '@blueking/search-select/dist/styles/index.css'
+    import TimeDisplay from '../../../../../../common-lib/time-display'
     export default {
         name: 'Node',
         components: {
             SearchSelect,
-            RelatedNodesDialog
+            RelatedNodesDialog,
+            TimeDisplay
         },
         setup () {
             const { proxy } = useInstance()
@@ -589,7 +603,8 @@
 
             const handleToNodeDetail = (row) => {
                 if (row.nodeType === 'CMDB') return
-                window.open(`${location.origin}/console/environment/${projectId.value}/${resType.value}/node/allNode?keywords=${row.displayName}&nodeHashId=${row.nodeHashId}`, '_blank')
+                const routePrefix = typeof window.getRoutePrefix === 'function' ? window.getRoutePrefix() : '/console'
+                window.open(`${location.origin}${routePrefix}/environment/${projectId.value}/${resType.value}/node/allNode?keywords=${row.displayName}&nodeHashId=${row.nodeHashId}`, '_blank')
             }
 
             onMounted(() => {

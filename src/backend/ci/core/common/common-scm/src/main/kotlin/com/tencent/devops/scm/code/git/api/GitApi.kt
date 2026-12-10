@@ -469,8 +469,17 @@ open class GitApi {
 
     private fun handleApiException(operation: String, code: Int, body: String) {
         logger.warn("Fail to call git api because of code $code and message $body")
-        val apiError = JsonUtil.to(body, GitServerError::class.java)
-        throw GitApiException(code, apiError.message ?: "")
+        val apiError = try {
+            JsonUtil.to(body, GitServerError::class.java)
+        } catch (ignored: Throwable) {
+            null
+        }
+        val errorMsg = apiError?.message?.takeIf { it.isNotBlank() }
+            ?: apiError?.errorDescription?.takeIf { it.isNotBlank() }
+            ?: apiError?.error?.takeIf { it.isNotBlank() }
+            ?: body.takeIf { it.isNotBlank() }
+            ?: "HTTP $code"
+        throw GitApiException(code, errorMsg)
     }
 
     fun listCommits(

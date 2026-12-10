@@ -9,7 +9,7 @@
             >
                 <template slot-scope="props">
                     {{ props.row.chineseName || '--' }}<i
-                        v-bk-tooltips="{ content: props.row.desc }"
+                        v-bk-tooltips="{ content: props.row.desc, allowHTML: false }"
                         v-if="props.row.desc"
                         class="bk-icon icon-info ml5"
                     ></i>

@@ -208,6 +208,21 @@ class TemplateDao {
         }
     }
 
+    fun updateLogoUrl(
+        dslContext: DSLContext,
+        projectId: String,
+        templateId: String,
+        logoUrl: String
+    ): Int {
+        with(TTemplate.T_TEMPLATE) {
+            return dslContext.update(this)
+                .set(LOGO_URL, logoUrl)
+                .set(UPDATE_TIME, DSL.field(UPDATE_TIME.name, LocalDateTime::class.java))
+                .where(ID.eq(templateId).and(PROJECT_ID.eq(projectId)))
+                .execute()
+        }
+    }
+
     fun exist(dslContext: DSLContext, projectId: String, templateName: String): Boolean {
         with(TTemplate.T_TEMPLATE) {
             return dslContext.selectFrom(this)
