@@ -472,7 +472,7 @@
                     <span class="header-title">{{ $t('history.artifactList') }}</span>
                     <span
                         class="pipeline-name"
-                        v-bk-tooltips="{ content: pipelineName }"
+                        v-bk-tooltips="{ content: pipelineName, allowHTML: false }"
                     >{{ $t('pipeline') }}: {{ pipelineName }}</span>
                     <span class="build-num">{{ $t('buildNum') }}: {{ `#${activeBuild && activeBuild.buildNum}` }}</span>
                     <bk-button
@@ -602,7 +602,7 @@
                         :name="item.icon"
                         size="18"
                     />
-                    <p v-bk-tooltips="{ maxWidth: 600, content: item.errorMsg }">
+                    <p v-bk-tooltips="{ maxWidth: 600, content: item.errorMsg, allowHTML: false }">
                         {{ $t(item.title) }} (<b>{{ item.errCode }}</b>): {{ item.errorMsg }}
                     </p>
                 </li>

@@ -27,7 +27,7 @@
             <p
                 v-for="(name, index) in resourceNames"
                 :key="index"
-                v-bk-tooltips="name"
+                v-bk-tooltips="{ content: name, allowHTML: false }"
             >
                 {{ name }}
             </p>
