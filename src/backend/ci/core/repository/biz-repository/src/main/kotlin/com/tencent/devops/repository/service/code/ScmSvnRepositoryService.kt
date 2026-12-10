@@ -103,13 +103,13 @@ class ScmSvnRepositoryService @Autowired constructor(
         record: TRepositoryRecord
     ) {
         // 提交的参数与数据库中类型不匹配
-        if (!StringUtils.equals(record.type, ScmType.CODE_SVN.name)) {
+        if (!StringUtils.equals(record.type, ScmType.SCM_SVN.name)) {
             throw OperationException(I18nUtil.getCodeLanMessage(SVN_INVALID))
         }
         val repositoryId = HashUtil.decodeOtherIdToLong(repositoryHashId)
         repositoryCheckService.checkSvnCredential(
             projectId = projectId,
-            authRepository = AuthRepository(repository)
+            authRepository = AuthRepository(repository.copy(projectId = projectId))
         )
         dslContext.transaction { configuration ->
             val transactionContext = DSL.using(configuration)
