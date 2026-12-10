@@ -54,6 +54,7 @@ import com.tencent.devops.common.event.enums.ActionType
 import com.tencent.devops.common.log.pojo.message.LogMessage
 import com.tencent.devops.common.log.utils.BuildLogPrinter
 import com.tencent.devops.common.pipeline.Model
+import com.tencent.devops.common.pipeline.enums.BuildEndType
 import com.tencent.devops.common.pipeline.enums.BuildFormPropertyType
 import com.tencent.devops.common.pipeline.enums.BuildPropertyType
 import com.tencent.devops.common.pipeline.enums.BuildStatus
@@ -2000,19 +2001,26 @@ class PipelineBuildFacadeService(
             )
             buildRecord.cancelBuildPerm = cancelBuildPerm
         }
-        // 运行态与终态卡片互斥。阶段准入挂起时记录表会先变成 STAGE_SUCCESS 并合成「审核中」，
-        // 历史表可能仍短暂停留在 RUNNING；此时再算运行态会把两张卡片叠在一起。
-        if (buildRecord.buildEndInfo == null) {
-            buildRecord.buildRunningInfo = buildRunningInfoResolver.resolve(
-                BuildRunningContext(
-                    buildInfo = buildInfo,
-                    model = buildRecord.model,
-                    executeCount = buildRecord.executeCount,
-                    queueTime = buildRecord.queueTime,
-                    startTime = buildRecord.startTime,
-                    triggerDesc = buildRecord.trigger
-                )
-            )
+        // 运行态卡片与终态卡片互斥。阶段准入挂起时记录表会先变成 STAGE_SUCCESS 并合成「审核中」，
+        // 历史表可能仍短暂停留在 RUNNING；这时再算完整运行态会把两张卡片叠在一起。
+        // 「审核中」时流程并没走完。状态位继续用终态卡片，只补待人工处理入口。
+        // 驳回后以阶段成功结束的构建已经结束，模型里残留的中间态不能再冒出待处理。
+        val runningContext = BuildRunningContext(
+            buildInfo = buildInfo,
+            model = buildRecord.model,
+            executeCount = buildRecord.executeCount,
+            queueTime = buildRecord.queueTime,
+            startTime = buildRecord.startTime,
+            triggerDesc = buildRecord.trigger
+        )
+        buildRecord.buildRunningInfo = if (
+            buildRecord.buildEndInfo?.endType == BuildEndType.SUCCESS_STAGE_REVIEWING
+        ) {
+            buildRunningInfoResolver.resolveStageReviewPending(runningContext)
+        } else if (buildRecord.buildEndInfo == null) {
+            buildRunningInfoResolver.resolve(runningContext)
+        } else {
+            null
         }
         return buildRecord
     }
