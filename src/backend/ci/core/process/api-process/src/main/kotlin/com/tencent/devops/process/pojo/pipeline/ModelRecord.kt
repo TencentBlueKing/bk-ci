@@ -115,6 +115,9 @@ data class ModelRecord(
     var cancelBuildPerm: Boolean? = null,
     @get:Schema(title = "构建终态详情(取消/失败/超时等)", required = false)
     val buildEndInfo: BuildEndInfo? = null,
-    @get:Schema(title = "构建运行态详情(排队中/执行中)，构建结束后为空", required = false)
+    @get:Schema(
+        title = "构建运行态详情(排队中/执行中；阶段准入审核中只带待处理项)",
+        required = false
+    )
     var buildRunningInfo: BuildRunningInfo? = null
 )
