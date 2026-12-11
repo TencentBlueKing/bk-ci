@@ -344,26 +344,26 @@ class OpAtomServiceImpl @Autowired constructor(
             } else {
                 AtomStatusEnum.AUDIT_REJECT.status.toByte()
             }
-        val atomReleaseRecord = marketAtomCommonService.getOrCreateAtomVersionLog(
-            dslContext = dslContext,
-            userId = userId,
-            atomId = atomId,
-            atomCode = atomCode
-        ) ?: throw ErrorCodeException(errorCode = StoreMessageCode.STORE_ATOM_VERSION_LOG_MISSING)
-        val releaseType = ReleaseTypeEnum.getReleaseTypeObj(atomReleaseRecord.releaseType.toInt())
-            ?: throw ErrorCodeException(
-                errorCode = CommonMessageCode.PARAMETER_IS_INVALID,
-                params = arrayOf(atomReleaseRecord.releaseType.toString())
-            )
-        // 入库信息
-        marketAtomDao.approveAtomFromOp(
-            dslContext = dslContext,
-            userId = userId,
-            atomId = atomId,
-            atomStatus = atomStatus,
-            approveReq = approveReq
-        )
         if (passFlag) {
+            val atomReleaseRecord = marketAtomCommonService.getOrCreateAtomVersionLog(
+                dslContext = dslContext,
+                userId = userId,
+                atomId = atomId,
+                atomCode = atomCode
+            ) ?: throw ErrorCodeException(errorCode = StoreMessageCode.STORE_ATOM_VERSION_LOG_MISSING)
+            val releaseType = ReleaseTypeEnum.getReleaseTypeObj(atomReleaseRecord.releaseType.toInt())
+                ?: throw ErrorCodeException(
+                    errorCode = CommonMessageCode.PARAMETER_IS_INVALID,
+                    params = arrayOf(atomReleaseRecord.releaseType.toString())
+                )
+            // 入库信息
+            marketAtomDao.approveAtomFromOp(
+                dslContext = dslContext,
+                userId = userId,
+                atomId = atomId,
+                atomStatus = atomStatus,
+                approveReq = approveReq
+            )
             atomReleaseService.handleAtomRelease(
                 userId = userId,
                 releaseFlag = true,
@@ -379,6 +379,14 @@ class OpAtomServiceImpl @Autowired constructor(
                 )
             )
         } else {
+            // 入库信息
+            marketAtomDao.approveAtomFromOp(
+                dslContext = dslContext,
+                userId = userId,
+                atomId = atomId,
+                atomStatus = atomStatus,
+                approveReq = approveReq
+            )
             // 更新质量红线信息
             atomQualityService.updateQualityInApprove(approveReq.atomCode, atomStatus)
             // 发送通知消息
