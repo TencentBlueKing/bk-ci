@@ -544,18 +544,20 @@ class PipelineVersionFacadeService @Autowired constructor(
             }
             publishList.forEach { subscription ->
                 try {
+                    // 每个订阅使用独立的参数副本，避免企微群 key 与自定义通知内容跨订阅串值
+                    val subscriptionParams = params.toMutableMap()
                     // 接收人
-                    val receivers = parseReceiver(subscription.users, params)
+                    val receivers = parseReceiver(subscription.users, subscriptionParams)
                     subscription.groups.forEach { groupName ->
                         receivers.addAll(roleUsersMap[groupName].orEmpty())
                     }
                     // 企微群 key 解析后放入 bodyParams（对齐 WEWORK_GROUP_KEY）
-                    val group = EnvUtils.parseEnv(subscription.wechatGroup, params, true)
-                    params[NotifyUtils.WEWORK_GROUP_KEY] = group
+                    val group = EnvUtils.parseEnv(subscription.wechatGroup, subscriptionParams, true)
+                    subscriptionParams[NotifyUtils.WEWORK_GROUP_KEY] = group
                     // 订阅自定义通知内容解析后放入 bodyParams，供模板 ${publishContent}/${emailPublishContent} 使用
-                    val publishContent = EnvUtils.parseEnv(subscription.content, params, true)
-                    params["publishContent"] = publishContent
-                    params["emailPublishContent"] = publishContent
+                    val publishContent = EnvUtils.parseEnv(subscription.content, subscriptionParams, true)
+                    subscriptionParams["publishContent"] = publishContent
+                    subscriptionParams["emailPublishContent"] = publishContent
                     // 创作流默认使用 markdown，与构建通知的渠道约定一致
                     val notifyMarkdown = channelCode == ChannelCode.CREATIVE_STREAM
                     val notifyType = subscription.types.filter {
@@ -581,8 +583,8 @@ class PipelineVersionFacadeService @Autowired constructor(
                                     templateCode = templateCode,
                                     receivers = receivers,
                                     notifyType = notifyType,
-                                    titleParams = params,
-                                    bodyParams = params,
+                                    titleParams = subscriptionParams,
+                                    bodyParams = subscriptionParams,
                                     markdownContent = notifyMarkdown
                                 )
                             )
@@ -603,8 +605,8 @@ class PipelineVersionFacadeService @Autowired constructor(
                                     templateCode = templateCode,
                                     receivers = receivers,
                                     notifyType = mutableSetOf(PipelineSubscriptionType.WEWORK_GROUP.name),
-                                    titleParams = params,
-                                    bodyParams = params,
+                                    titleParams = subscriptionParams,
+                                    bodyParams = subscriptionParams,
                                     markdownContent = notifyMarkdown || subscription.wechatGroupMarkdownFlag
                                 )
                             )
