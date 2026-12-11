@@ -38,6 +38,25 @@ BEGIN
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='使用公约确认记录';
     END IF;
 
+    IF NOT EXISTS(SELECT 1
+                  FROM information_schema.COLUMNS
+                  WHERE TABLE_SCHEMA = db
+                    AND TABLE_NAME = 'T_PROJECT'
+                    AND COLUMN_NAME = 'REMOTEDEV_ENABLED') THEN
+        ALTER TABLE `T_PROJECT`
+            ADD COLUMN `REMOTEDEV_ENABLED` bit(1) DEFAULT NULL
+                COMMENT '是否开启云桌面(1-开启, NULL-未开启)';
+    END IF;
+
+    IF NOT EXISTS(SELECT 1
+                  FROM information_schema.STATISTICS
+                  WHERE TABLE_SCHEMA = db
+                    AND TABLE_NAME = 'T_PROJECT'
+                    AND INDEX_NAME = 'IDX_REMOTEDEV_CREATED_AT') THEN
+        ALTER TABLE `T_PROJECT`
+            ADD INDEX `IDX_REMOTEDEV_CREATED_AT` (`REMOTEDEV_ENABLED`, `created_at`);
+    END IF;
+
     COMMIT;
 END <CI_UBF>
 DELIMITER ;

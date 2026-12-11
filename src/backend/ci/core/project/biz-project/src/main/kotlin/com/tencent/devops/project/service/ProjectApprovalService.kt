@@ -176,8 +176,19 @@ class ProjectApprovalService @Autowired constructor(
                 kpiName = projectApprovalInfo?.kpiName
             )
         }
+        var updated = 0
         dslContext.transaction { configuration ->
             val context = DSL.using(configuration)
+            updated = projectDao.updateApprovalStatus(
+                dslContext = context,
+                englishName = projectId,
+                approver = approver,
+                approvalStatus = ProjectApproveStatus.APPROVED.status,
+                expectedStatus = ProjectApproveStatus.CREATE_PENDING.status
+            )
+            if (updated == 0) {
+                return@transaction
+            }
             projectApprovalDao.updateApprovalStatusByCallback(
                 dslContext = context,
                 projectCode = projectId,
@@ -185,14 +196,13 @@ class ProjectApprovalService @Autowired constructor(
                 approvalStatus = ProjectApproveStatus.APPROVED.status,
                 tipsStatus = ProjectTipsStatus.SHOW_SUCCESSFUL_CREATE.status
             )
-            projectDao.updateApprovalStatus(
-                dslContext = context,
-                englishName = projectId,
-                approver = approver,
-                approvalStatus = ProjectApproveStatus.APPROVED.status
-            )
-            createExtProjectInfo(applicant, projectInfo.projectId, projectCreateInfo, projectInfo, projectId)
         }
+        if (updated == 0) {
+            logger.warn("project[$projectId] not in CREATE_PENDING status, skip duplicate createApproved callback")
+            return
+        }
+        // 事务提交后再执行外部扩展初始化（BkRepo/PaaS CC/MQ/bkCosts），失败不物理删除已审批项目
+        createExtProjectInfo(applicant, projectInfo.projectId, projectCreateInfo, projectInfo, projectId)
     }
 
     private fun createExtProjectInfo(
@@ -211,9 +221,10 @@ class ProjectApprovalService @Autowired constructor(
                 logoAddress = projectInfo.logoAddr
             )
         } catch (ignore: Exception) {
-            logger.warn("fail to create the project[$projectId] ext info $projectInfo", ignore)
-            projectDao.delete(dslContext, projectId)
-            throw ignore
+            logger.error(
+                "BKSystemMonitor|fail to create the project[$projectId] ext info $projectInfo",
+                ignore
+            )
         }
     }
 
@@ -234,18 +245,23 @@ class ProjectApprovalService @Autowired constructor(
             else ProjectTipsStatus.SHOW_CREATE_REJECT.status
         dslContext.transaction { configuration ->
             val context = DSL.using(configuration)
+            val updated = projectDao.updateApprovalStatus(
+                dslContext = context,
+                englishName = projectId,
+                approver = approver,
+                approvalStatus = ProjectApproveStatus.CREATE_REJECT.status,
+                expectedStatus = ProjectApproveStatus.CREATE_PENDING.status
+            )
+            if (updated == 0) {
+                logger.warn("project[$projectId] not in CREATE_PENDING status, skip createRejectOrRevoke")
+                return@transaction
+            }
             projectApprovalDao.updateApprovalStatusByCallback(
                 dslContext = context,
                 projectCode = projectId,
                 approver = approver,
                 approvalStatus = ProjectApproveStatus.CREATE_REJECT.status,
                 tipsStatus = tipsStatus
-            )
-            projectDao.updateApprovalStatus(
-                dslContext = context,
-                englishName = projectId,
-                approver = approver,
-                approvalStatus = ProjectApproveStatus.CREATE_REJECT.status
             )
         }
     }
@@ -297,8 +313,19 @@ class ProjectApprovalService @Autowired constructor(
             )
         }
         val logoAddress = projectUpdateInfo.logoAddress
+        var updated = 0
         dslContext.transaction { configuration ->
             val context = DSL.using(configuration)
+            updated = projectDao.updateApprovalStatus(
+                dslContext = context,
+                englishName = projectId,
+                approver = approver,
+                approvalStatus = ProjectApproveStatus.APPROVED.status,
+                expectedStatus = ProjectApproveStatus.UPDATE_PENDING.status
+            )
+            if (updated == 0) {
+                return@transaction
+            }
             projectApprovalDao.updateApprovalStatusByCallback(
                 dslContext = context,
                 projectCode = projectId,
@@ -319,30 +346,42 @@ class ProjectApprovalService @Autowired constructor(
                 englishName = projectId,
                 approvalStatus = ProjectApproveStatus.APPROVED.status
             )
+        }
+        if (updated == 0) {
+            logger.warn("project[$projectId] not in UPDATE_PENDING status, skip duplicate updateApproved callback")
+            return
+        }
+        // 事务提交后再广播 MQ 与同步 BkRepo
+        projectDispatcher.dispatch(
+            ProjectUpdateBroadCastEvent(
+                userId = applicant,
+                projectId = projectInfo.projectId,
+                projectInfo = projectUpdateInfo
+            )
+        )
+        if (logoAddress != null) {
             projectDispatcher.dispatch(
-                ProjectUpdateBroadCastEvent(
+                ProjectUpdateLogoBroadCastEvent(
                     userId = applicant,
                     projectId = projectInfo.projectId,
-                    projectInfo = projectUpdateInfo
+                    logoAddr = logoAddress
                 )
             )
-            if (logoAddress != null) {
-                projectDispatcher.dispatch(
-                    ProjectUpdateLogoBroadCastEvent(
-                        userId = applicant,
-                        projectId = projectInfo.projectId,
-                        logoAddr = logoAddress
-                    )
-                )
-            }
         }
-        // 同步共享制品开关变更到 BkRepo
-        projectExtService.syncShareArtifactIfChanged(
-            userId = applicant,
-            projectId = projectId,
-            oldProperties = projectProperties,
-            newProperties = updateProjectProperties
-        )
+        // 同步共享制品开关变更到 BkRepo（容错，不阻塞审批回调）
+        try {
+            projectExtService.syncShareArtifactIfChanged(
+                userId = applicant,
+                projectId = projectId,
+                oldProperties = projectProperties,
+                newProperties = updateProjectProperties
+            )
+        } catch (e: Exception) {
+            logger.error(
+                "BKSystemMonitor|syncShareArtifactIfChanged failed|$projectId|${e.message}",
+                e
+            )
+        }
     }
 
     fun updateRejectOrRevoke(
@@ -362,18 +401,23 @@ class ProjectApprovalService @Autowired constructor(
             else ProjectTipsStatus.SHOW_UPDATE_REJECT.status
         dslContext.transaction { configuration ->
             val context = DSL.using(configuration)
+            val updated = projectDao.updateApprovalStatus(
+                dslContext = context,
+                englishName = projectId,
+                approver = approver,
+                approvalStatus = ProjectApproveStatus.APPROVED.status,
+                expectedStatus = ProjectApproveStatus.UPDATE_PENDING.status
+            )
+            if (updated == 0) {
+                logger.warn("project[$projectId] not in UPDATE_PENDING status, skip updateRejectOrRevoke")
+                return@transaction
+            }
             projectApprovalDao.updateApprovalStatusByCallback(
                 dslContext = context,
                 projectCode = projectId,
                 approver = approver,
                 approvalStatus = ProjectApproveStatus.APPROVED.status,
                 tipsStatus = tipsStatus
-            )
-            projectDao.updateApprovalStatus(
-                dslContext = context,
-                englishName = projectId,
-                approver = approver,
-                approvalStatus = ProjectApproveStatus.APPROVED.status
             )
             projectUpdateHistoryDao.updateProjectHistoryStatus(
                 dslContext = context,
