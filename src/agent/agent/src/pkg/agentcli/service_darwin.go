@@ -358,19 +358,20 @@ func otherPlistPath(serviceName, mode string) string {
 	return filepath.Join("/Library/LaunchDaemons", serviceName+".plist")
 }
 
-func writePlist(workDir, serviceName, mode string) error {
-	daemonPath := filepath.Join(workDir, daemonBinary())
-	os.Chmod(daemonPath, 0755)
-	os.Chmod(filepath.Join(workDir, agentBinary()), 0755)
-
-	sessionTypeBlock := ""
+func renderPlist(workDir, serviceName, daemonPath, mode string) string {
+	extraBlocks := ""
 	if mode == modeBackground {
-		sessionTypeBlock = `
+		extraBlocks += `
     <key>LimitLoadToSessionType</key>
         <string>Background</string>`
 	}
+	if mode == modeDaemon {
+		extraBlocks += `
+    <key>Nice</key>
+        <integer>-5</integer>`
+	}
 
-	plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple Computer//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -383,10 +384,20 @@ func writePlist(workDir, serviceName, mode string) error {
     <key>WorkingDirectory</key>
         <string>%s</string>
     <key>KeepAlive</key>
-        <false/>%s
+        <false/>
+    <key>ProcessType</key>
+        <string>Interactive</string>%s
 </dict>
 </plist>
-`, serviceName, daemonPath, workDir, sessionTypeBlock)
+`, serviceName, daemonPath, workDir, extraBlocks)
+}
+
+func writePlist(workDir, serviceName, mode string) error {
+	daemonPath := filepath.Join(workDir, daemonBinary())
+	os.Chmod(daemonPath, 0755)
+	os.Chmod(filepath.Join(workDir, agentBinary()), 0755)
+
+	plist := renderPlist(workDir, serviceName, daemonPath, mode)
 
 	dir := plistDir(mode)
 	os.MkdirAll(dir, 0755)

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/util/codesign"
+	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/util/process"
 )
 
 type Limits struct {
@@ -71,7 +72,9 @@ func Start(ctx context.Context, path, workDir string, args, env []string, bootst
 	}
 	// Leave Stderr nil so os/exec opens the null device. A descendant holding
 	// stderr open must not keep cmd.Wait blocked after the collector exits.
-	if err := cmd.Start(); err != nil {
+	// 采集器属于观测组件而非控制面：以普通优先级启动，不继承控制面的负 nice / OOM 保护，
+	// 资源上限由 limits（cgroup / Job Object）约束。
+	if err := process.StartCmd(cmd); err != nil {
 		input.Close()
 		if output != nil {
 			output.Close()

@@ -51,7 +51,9 @@ import (
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/config"
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/constant"
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/create"
+	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/envs"
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/util/codesign"
+	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/util/process"
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/util/systemutil"
 )
 
@@ -110,6 +112,10 @@ func main() {
 	logs.Info("devops daemon start")
 	logs.Info("pid: ", os.Getpid())
 	logs.Info("workDir: ", workDir)
+
+	// 服务模式下 .env 是唯一配置入口，提权前先读取禁用开关。
+	envs.ApplyEnvFileKeys(workDir, constant.DevopsAgentDisablePriorityBoost)
+	process.ElevateCurrentProcess()
 
 	isServiceMode = !service.Interactive()
 	if isServiceMode {

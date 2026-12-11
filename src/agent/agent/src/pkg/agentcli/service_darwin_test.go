@@ -363,3 +363,21 @@ func TestHasModernLaunchctl(t *testing.T) {
 		_ = hasModernLaunchctl()
 	})
 }
+
+func TestRenderPlist_PriorityProtection(t *testing.T) {
+	for _, mode := range []string{modeLogin, modeBackground, modeDaemon} {
+		t.Run(mode, func(t *testing.T) {
+			content := renderPlist("/opt/bkci", "devops_agent_prio", "/opt/bkci/devopsDaemon", mode)
+			if !strings.Contains(content, "<key>ProcessType</key>") || !strings.Contains(content, "<string>Interactive</string>") {
+				t.Errorf("plist(%s) missing ProcessType=Interactive:\n%s", mode, content)
+			}
+			hasNice := strings.Contains(content, "<key>Nice</key>") && strings.Contains(content, "<integer>-5</integer>")
+			if mode == modeDaemon && !hasNice {
+				t.Errorf("DAEMON plist missing Nice=-5:\n%s", content)
+			}
+			if mode != modeDaemon && hasNice {
+				t.Errorf("%s plist should not contain Nice=-5:\n%s", mode, content)
+			}
+		})
+	}
+}

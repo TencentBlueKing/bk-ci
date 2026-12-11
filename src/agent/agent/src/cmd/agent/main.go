@@ -42,6 +42,7 @@ import (
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/common/logs"
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/config"
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/envs"
+	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/util/process"
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/util/systemutil"
 )
 
@@ -94,6 +95,9 @@ func main() {
 	logs.Info("work dir: ", systemutil.GetWorkDir())
 
 	envs.LoadEnvFiles(workDir)
+
+	// 必须在 LoadEnvFiles 之后，才能读取到 .env 中配置的 DEVOPS_AGENT_DISABLE_PRIORITY_BOOST。
+	process.ElevateCurrentProcess()
 
 	go envs.InitEnvPolling()
 

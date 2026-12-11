@@ -246,3 +246,21 @@ func TestCleanupBeforeInstall(t *testing.T) {
 		}
 	})
 }
+
+func TestRenderSystemdUnit_PriorityProtection(t *testing.T) {
+	unit := renderSystemdUnit("/data/bkci", "devops_agent_abc", "/data/bkci/devopsDaemon")
+	if !strings.Contains(unit, "Nice=-5\n") {
+		t.Errorf("system systemd unit missing Nice=-5:\n%s", unit)
+	}
+	if !strings.Contains(unit, "OOMScoreAdjust=-500\n") {
+		t.Errorf("system systemd unit missing OOMScoreAdjust=-500:\n%s", unit)
+	}
+
+	userUnit := renderUserSystemdUnit("/data/bkci", "devops_agent_abc", "/data/bkci/devopsDaemon")
+	if strings.Contains(userUnit, "Nice=-5") {
+		t.Errorf("user systemd unit should not hardcode Nice=-5:\n%s", userUnit)
+	}
+	if strings.Contains(userUnit, "OOMScoreAdjust=-500") {
+		t.Errorf("user systemd unit should not hardcode OOMScoreAdjust=-500:\n%s", userUnit)
+	}
+}

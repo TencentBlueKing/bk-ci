@@ -46,6 +46,24 @@ func LoadEnvFiles(workDir string) {
 	}
 }
 
+// ApplyEnvFileKeys 仅把 workDir/.env 中指定的 key 合并进当前进程环境（与 LoadEnvFiles 相同，.env 优先）。
+// 供 Daemon 在启动早期读取少量开关（如 DEVOPS_AGENT_DISABLE_PRIORITY_BOOST）使用：
+// systemd/launchd/Windows 服务模式下进程没有用户环境变量，.env 是唯一的配置入口，
+// 但 Daemon 不应整体加载 .env/.path（会改变其拉起 Agent 时的 PATH 等环境）。
+func ApplyEnvFileKeys(workDir string, keys ...string) {
+	envPath := filepath.Join(workDir, envFileName)
+	envVars, err := loadEnvFile(envPath)
+	if err != nil {
+		logs.Warnf("[envfile] load %s error: %v", envPath, err)
+		return
+	}
+	for _, key := range keys {
+		if v, ok := envVars[key]; ok {
+			_ = os.Setenv(key, v)
+		}
+	}
+}
+
 // loadEnvFile parses a KEY=VALUE file (systemd EnvironmentFile compatible).
 // Lines starting with '#' and blank lines are skipped.
 func loadEnvFile(path string) (map[string]string, error) {
