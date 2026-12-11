@@ -145,11 +145,12 @@ class PipelineTemplateSettingDao {
                     if (!record.failSubscriptionList.isNullOrEmpty()) {
                         set(FAILURE_SUBSCRIPTION, JsonUtil.toJson(record.failSubscriptionList!!, false))
                     }
-                    if (!record.cancelSubscriptionList.isNullOrEmpty()) {
-                        set(CANCEL_SUBSCRIPTION, JsonUtil.toJson(record.cancelSubscriptionList!!, false))
+                    // 取消/发布订阅：null 表示不更新，空列表表示清空
+                    record.cancelSubscriptionList?.let {
+                        set(CANCEL_SUBSCRIPTION, JsonUtil.toJson(it, false))
                     }
-                    if (!record.publishSubscriptionList.isNullOrEmpty()) {
-                        set(PUBLISH_SUBSCRIPTION, JsonUtil.toJson(record.publishSubscriptionList!!, false))
+                    record.publishSubscriptionList?.let {
+                        set(PUBLISH_SUBSCRIPTION, JsonUtil.toJson(it, false))
                     }
                     if (!record.name.isNullOrBlank()) {
                         set(NAME, record.name)

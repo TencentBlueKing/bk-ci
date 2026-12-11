@@ -48,7 +48,6 @@ class PipelinePublishNotifyConfig {
         executor.setRejectedExecutionHandler(ThreadPoolExecutor.AbortPolicy())
         executor.setWaitForTasksToCompleteOnShutdown(true)
         executor.setAwaitTerminationSeconds(TERMINATION_SECONDS)
-        executor.initialize()
         return executor
     }
 

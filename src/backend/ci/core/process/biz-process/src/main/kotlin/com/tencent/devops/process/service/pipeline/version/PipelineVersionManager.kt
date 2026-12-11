@@ -60,7 +60,7 @@ class PipelineVersionManager @Autowired constructor(
         return getHandler(context).handle(context = context).copy(
             publishSubscriptionConfigured = context.pipelineSettingWithoutVersion
                 .publishSubscriptionList.orEmpty()
-                .any { it.types.isNotEmpty() || it.wechatGroupFlag }
+                .any { it.types.isNotEmpty() }
         )
     }
 
