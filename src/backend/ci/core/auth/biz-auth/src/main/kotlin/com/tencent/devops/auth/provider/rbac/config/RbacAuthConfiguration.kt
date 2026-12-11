@@ -71,7 +71,6 @@ import com.tencent.devops.auth.provider.rbac.service.RbacCommonService
 import com.tencent.devops.auth.provider.rbac.service.RbacPermissionApplyService
 import com.tencent.devops.auth.provider.rbac.service.RbacPermissionAuthMonitorSpaceService
 import com.tencent.devops.auth.provider.rbac.service.RbacPermissionAuthorizationScopesService
-import com.tencent.devops.auth.provider.rbac.service.RbacPermissionExtService
 import com.tencent.devops.auth.provider.rbac.service.RbacPermissionHandoverApplicationService
 import com.tencent.devops.auth.provider.rbac.service.RbacPermissionItsmCallbackService
 import com.tencent.devops.auth.provider.rbac.service.RbacPermissionManageFacadeServiceImpl
@@ -339,14 +338,6 @@ class RbacAuthConfiguration {
         traceEventDispatcher = traceEventDispatcher,
         authResourceSyncDao = authResourceSyncDao,
         client = client
-    )
-
-    @Bean
-    @Primary
-    fun rbacPermissionExtService(
-        permissionResourceService: PermissionResourceService
-    ) = RbacPermissionExtService(
-        permissionResourceService = permissionResourceService
     )
 
     @Bean

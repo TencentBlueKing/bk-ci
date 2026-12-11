@@ -92,12 +92,6 @@ class AuthItsmCallbackListener @Autowired constructor(
         }
         val callBackId = callBackInfo.callbackId
         val currentStatus = itsmCallBackInfo.currentStatus
-        authItsmCallbackDao.updateCallbackBySn(
-            dslContext = dslContext,
-            sn = sn,
-            approver = itsmCallBackInfo.lastApprover,
-            approveResult = approveResult
-        )
         if (approveResult) {
             permissionGradeManagerService.handleItsmCreateCallback(
                 userId = callBackInfo.applicant,
@@ -121,6 +115,13 @@ class AuthItsmCallbackListener @Autowired constructor(
                 approver = itsmCallBackInfo.lastApprover
             )
         }
+        // 必须在下游回调全部成功后再标记终态，避免下游失败后重试被误判为已结束而卡死
+        authItsmCallbackDao.updateCallbackBySn(
+            dslContext = dslContext,
+            sn = sn,
+            approver = itsmCallBackInfo.lastApprover,
+            approveResult = approveResult
+        )
     }
 
     fun updateProjectCallBack(itsmCallBackInfo: ItsmCallBackInfo) {
@@ -151,12 +152,6 @@ class AuthItsmCallbackListener @Autowired constructor(
         }
         val callBackId = callBackInfo.callbackId
         val currentStatus = itsmCallBackInfo.currentStatus
-        authItsmCallbackDao.updateCallbackBySn(
-            dslContext = dslContext,
-            sn = sn,
-            approver = itsmCallBackInfo.lastApprover,
-            approveResult = approveResult
-        )
         if (approveResult) {
             permissionGradeManagerService.handleItsmUpdateCallback(
                 userId = callBackInfo.applicant,
@@ -180,5 +175,12 @@ class AuthItsmCallbackListener @Autowired constructor(
                 approver = itsmCallBackInfo.lastApprover
             )
         }
+        // 必须在下游回调全部成功后再标记终态，避免下游失败后重试被误判为已结束而卡死
+        authItsmCallbackDao.updateCallbackBySn(
+            dslContext = dslContext,
+            sn = sn,
+            approver = itsmCallBackInfo.lastApprover,
+            approveResult = approveResult
+        )
     }
 }
