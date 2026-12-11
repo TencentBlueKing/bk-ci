@@ -10,7 +10,7 @@
 
 - `BK_CI_ENV_REPL=true/false` 优先于项目设置，忽略大小写，其他值忽略
 - 项目字段 `enableEnvReplace` 为空时跟随部署默认；只有 OP 能改，复制项目时不带走
-- 部署默认 `pipeline.script.envReplaceDefaultEnabled` 在代码里是 `false`
+- 部署默认 `pipeline.script.envReplaceDefaultEnabled` 在 Helm `values.yaml` 和代码里都是 `false`。存量部署保持 false，全新部署可改为 true
 - 新建项目强制开启；存量项目不因为这次改动自动切换
 - 合并后的值放进构建变量，Worker 启动时决定整次构建用哪套实现
 
