@@ -311,3 +311,31 @@ func TestLoadEnvFiles(t *testing.T) {
 		}
 	})
 }
+
+func TestApplyEnvFileKeys(t *testing.T) {
+	dir := t.TempDir()
+	content := "DEVOPS_AGENT_DISABLE_PRIORITY_BOOST=true\nOTHER_KEY_SHOULD_NOT_LOAD=1\n"
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEVOPS_AGENT_DISABLE_PRIORITY_BOOST", "")
+	t.Setenv("OTHER_KEY_SHOULD_NOT_LOAD", "")
+	os.Unsetenv("OTHER_KEY_SHOULD_NOT_LOAD")
+
+	ApplyEnvFileKeys(dir, "DEVOPS_AGENT_DISABLE_PRIORITY_BOOST", "MISSING_KEY")
+
+	if got := os.Getenv("DEVOPS_AGENT_DISABLE_PRIORITY_BOOST"); got != "true" {
+		t.Errorf("DEVOPS_AGENT_DISABLE_PRIORITY_BOOST = %q, want true", got)
+	}
+	if _, ok := os.LookupEnv("OTHER_KEY_SHOULD_NOT_LOAD"); ok {
+		t.Error("keys not requested must not be loaded")
+	}
+	if _, ok := os.LookupEnv("MISSING_KEY"); ok {
+		t.Error("missing key must not be set")
+	}
+}
+
+func TestApplyEnvFileKeys_NoFile(t *testing.T) {
+	// .env 不存在时静默跳过。
+	ApplyEnvFileKeys(t.TempDir(), "DEVOPS_AGENT_DISABLE_PRIORITY_BOOST")
+}

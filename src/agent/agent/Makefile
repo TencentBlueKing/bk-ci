@@ -1,10 +1,17 @@
-# 可通过 make GO=go1.19 指定编译使用的go命令
+# 可通过 make GO=/path/to/go 指定 go.mod 对应的工具链
 GO ?= go
 BINDIR := $(CURDIR)/bin
 CMDDIR := $(CURDIR)/src/cmd
 
+# Shared clean/i18n prerequisites and output paths must not race under make -j.
+.NOTPARALLEL:
+
+ifndef BuildTime
 BuildTime := $(shell date '+%Y-%m-%d.%H:%M:%S%Z')
+endif
+ifndef GitCommit
 GitCommit := $(shell git rev-parse HEAD)
+endif
 # 出包时通过变量写入为具体的版本号，需要符合如下写法
 AGENT_VERSION=v0.0.0-beta.0
 # 代码签名校验信任锚，出包时通过命令行传入，例如：
@@ -41,7 +48,8 @@ I18N_DIR := "../../../../../../support-files/i18n/agent/"
 i18nfilegen: 
 	I18N_DIR=${I18N_DIR} $(GO) generate -x src/pkg/i18n/i18n.go
 
-all: linux windows macos_no_cgo
+# Linux 构建机执行 all，macOS 构建机执行 macos。
+all: linux windows
 
 linux: build_linux build_linux_arm64 build_linux_mips64 build_linux_loong64
 
@@ -76,7 +84,6 @@ build_linux_loong64: test clean i18nfilegen
 	GO111MODULE=on CGO_ENABLED=0 GOOS=linux GOARCH=loong64 $(GO) build -tags=${BUILD_OUT_TAG} ${BUILD_FLAGS} -o $(BINDIR)/upgrader_linux_loong64 $(CMDDIR)/upgrader/main.go
 	ls -la $(BINDIR)
 
-# Telegraf 的 cpu和diskio 插件采集使用的 shirou 包需要开启cgo才可以在darwin情况下采集成功
 build_macos: test clean i18nfilegen
 	mkdir -p $(BINDIR)
 	GO111MODULE=on CGO_ENABLED=1 GOOS=darwin GOARCH=amd64 $(GO) build -tags=${BUILD_OUT_TAG} ${BUILD_FLAGS} -o $(BINDIR)/devopsDaemon_macos $(CMDDIR)/daemon/main.go
@@ -90,7 +97,7 @@ build_macos_arm64: test clean i18nfilegen
 	GO111MODULE=on CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 $(GO) build -tags=${BUILD_OUT_TAG} ${BUILD_FLAGS} -o $(BINDIR)/upgrader_macos_arm64 $(CMDDIR)/upgrader/main.go
 	ls -la $(BINDIR)
 
-# 方便统一交叉编译，这里会提供不开启cgo的macos编译，但是其监控的 cpu和diskio 会没有数据
+# 交叉编译 macOS 开发版本时可关闭 CGO。
 build_macos_no_cgo: test clean i18nfilegen
 	mkdir -p $(BINDIR)
 	GO111MODULE=on CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 $(GO) build -tags=${BUILD_OUT_TAG} ${BUILD_FLAGS} -o $(BINDIR)/devopsDaemon_macos $(CMDDIR)/daemon/main.go
@@ -119,4 +126,4 @@ build_windows_386: test clean i18nfilegen
 
 clean:
 	mkdir -p $(BINDIR)
-	rm -f $(BINDIR)/*
+	for file in "$(BINDIR)"/*; do if [ -f "$$file" ]; then rm -f "$$file"; fi; done

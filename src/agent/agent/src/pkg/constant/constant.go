@@ -65,6 +65,11 @@ const (
 	// 支持通过后台心跳环境变量动态启停
 	DevopsAgentEnableMCP = "DEVOPS_AGENT_ENABLE_MCP"
 
+	// DevopsAgentDisablePriorityBoost 如果设为true 则禁用 Agent/Daemon 进程优先级与 OOM 保护提权。
+	// 默认不禁用：Windows 提升至 ABOVE_NORMAL_PRIORITY_CLASS，Linux/macOS 尝试降低 nice 并在 Linux 降低 oom_score_adj；
+	// 启动构建子进程时会显式重置回默认优先级，避免高优先级被构建/压测进程继承。
+	DevopsAgentDisablePriorityBoost = "DEVOPS_AGENT_DISABLE_PRIORITY_BOOST"
+
 	// docker不挂载工作空间的默认关键字
 	DockerNoMount = "__NO_MOUNT__"
 )

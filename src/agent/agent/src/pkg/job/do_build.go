@@ -49,6 +49,7 @@ import (
 	exitcode "github.com/TencentBlueKing/bk-ci/agent/src/pkg/exiterror"
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/i18n"
 	ucommand "github.com/TencentBlueKing/bk-ci/agent/src/pkg/util/command"
+	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/util/process"
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/util/systemutil"
 	"github.com/TencentBlueKing/bk-ci/agent/src/third_components"
 )
@@ -84,6 +85,9 @@ func doBuild(
 	}
 
 	pid := cmd.Process.Pid
+	// 兜底：以子进程实际值为准，若仍为负 nice / 负 oom_score_adj 则复位为 0。
+	isProcessGroup := cmd.SysProcAttr != nil && cmd.SysProcAttr.Setpgid
+	process.ResetChildProcessPriority(pid, isProcessGroup)
 	GBuildManager.AddBuild(pid, buildInfo)
 	logs.Info(fmt.Sprintf("[%s]|Job#_%s|Build started, pid:%d ", buildInfo.BuildId, buildInfo.VmSeqId, pid))
 
@@ -281,7 +285,8 @@ func StartProcessCmd(
 	logs.Info("cmd.workDir: ", cmd.Dir)
 	logs.Info("runUser: ", runUser)
 
-	err = cmd.Start()
+	// 以普通优先级启动构建进程，零竞态阻断其继承控制面的负 nice / 负 oom_score_adj。
+	err = process.StartCmd(cmd)
 	if err != nil {
 		return nil, err
 	}

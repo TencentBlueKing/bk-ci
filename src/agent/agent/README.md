@@ -3,24 +3,37 @@
 构建Agent是指包含了agent进程监控和调度部分逻辑的代码，不包含与流水线交互的构建类业务逻辑代码，需要与另外一个worker(kotlin)
 一起整合才能是完整的Agent包。
 
+## Go 版本与系统支持
+
+Agent、daemon、upgrader 和 Agent Slim 使用 Go 1.27.4 构建。安装预编译包的机器无需安装 Go。升级前请核对目标机器的操作系统，尤其是运行 daemon 和 upgrader 的宿主机。
+
+| 平台 | 完整 Agent 的发行架构 | 支持范围 | 不支持的环境示例 |
+| --- | --- | --- | --- |
+| Windows | amd64、386 | Windows 10 及以上，Windows Server 2016 及以上 | Windows 7、8、8.1，Server 2008 / 2012（含 R2） |
+| macOS | amd64、arm64 | macOS 13 Ventura 及以上 | macOS 12 Monterey 及更早版本，包括 no-CGO 构建 |
+| Linux | amd64、arm64、mips64（大端）、loong64 | 通用内核下限为 3.2，各架构还需相应的内核和 ABI 支持。loong64 使用 Linux 5.19 及以上 | 2.6 系列内核（如原版 CentOS 6）、WSL 1 |
+
+Agent Slim 提供 Linux amd64 和 arm64 产物。独立采集器的 macOS 原生 CGO 构建支持 CPU 和磁盘 I/O 采集；loong64 当前没有默认系统指标。其他操作系统和架构没有本项目的发行包。平台要求见 [Go 官方最低系统要求](https://go.dev/wiki/MinimumRequirements) 和 [Go 1.27 发布说明](https://go.dev/doc/go1.27#darwin)。
+
 ## Agent二进制程序编译
 
-> 以下命令请在本目录执行
+在本目录执行对应平台的构建命令。
 
 linux系统，执行命令 `make clean build_linux`
 
 macos系统，执行命令 `make clean build_macos`
 
-windows编译，执行脚本 `build_windows.bat`
+Windows amd64 编译，执行 `task build:windows` 或在 GNU Make 环境执行 `make build_windows`。
 
 执行以上编译脚本或命令后，会在 `bin` 目录下生成对应的可执行文件。
 
-比如执行 `make clean build_linux` 命令会在 `bin` 目录下生成 `devopsDaemon_linux`、`devopsAgent_linux`、`upgrader_linux`
-文件，其他系统依此类推。
+比如执行 `make clean build_linux` 命令会在 `bin` 目录下生成 `devopsDaemon_linux`、`devopsAgent_linux` 和 `upgrader_linux` 三个文件，其他系统依此类推。
 
 - devopsDaemon: 用于守护agent进程，监控和拉起agent进程
 - devopsAgent: 用于和调度服务通信，以及拉起构建进程worker
 - upgrader: 升级文件
+
+打包流水线可以随包加入独立构建的 `devopsCollector`。详见[采集器发布说明](../../../docs/agent/collector-release.md)。
 
 ## Agent控制脚本
 

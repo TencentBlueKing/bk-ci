@@ -131,8 +131,8 @@ func handleDebug(workDir string, args []string) error {
 			"Debug mode disabled. Restart agent to take effect.",
 			"调试模式已关闭。重启 Agent 后生效。"))
 	default:
-		return fmt.Errorf(msgf("unknown debug action: %s (use: on/off)",
-			"未知调试操作: %s (可用: on/off)", args[0]))
+		return cliErrorf("unknown debug action: %s (use: on/off)",
+			"未知调试操作: %s (可用: on/off)", args[0])
 	}
 	return nil
 }
@@ -161,7 +161,7 @@ func printErr(m string) { fmt.Fprintf(os.Stderr, "[BK-CI][ERROR] %s\n", m) }
 func printStepf(f string, a ...interface{}) { fmt.Printf("[BK-CI] "+f+"\n", a...) }
 
 func cliErrorf(en, zh string, a ...interface{}) error {
-	return fmt.Errorf(msgf(en, zh, a...))
+	return errors.New(msgf(en, zh, a...))
 }
 
 func printDivider() {
@@ -531,7 +531,7 @@ func killByPidFile(pidFile string) (int, error) {
 			printStep(msgf("process PID %d already exited", "进程 PID %d 已退出", pid))
 			return pid, nil
 		}
-		return pid, fmt.Errorf(msgf("kill PID %d failed: %v", "终止 PID %d 失败: %v", pid, err))
+		return pid, cliErrorf("kill PID %d failed: %v", "终止 PID %d 失败: %v", pid, err)
 	}
 	printStep(msgf("killed process PID %d", "已终止进程 PID %d", pid))
 	return pid, nil
@@ -734,15 +734,15 @@ func handleReinstall(workDir string, args []string) error {
 
 	gateway, err := readProperty(workDir, "landun.gateway")
 	if err != nil {
-		return fmt.Errorf(msgf(
+		return cliErrorf(
 			"cannot read gateway from .agent.properties: %v",
-			"无法从 .agent.properties 读取网关地址: %v", err))
+			"无法从 .agent.properties 读取网关地址: %v", err)
 	}
 	agentId, err := readProperty(workDir, "devops.agent.id")
 	if err != nil {
-		return fmt.Errorf(msgf(
+		return cliErrorf(
 			"cannot read agent ID from .agent.properties: %v",
-			"无法从 .agent.properties 读取 Agent ID: %v", err))
+			"无法从 .agent.properties 读取 Agent ID: %v", err)
 	}
 
 	printDivider()
@@ -822,7 +822,7 @@ func handleReinstall(workDir string, args []string) error {
 		}
 	}
 	if err := unzipFile(zipPath, workDir); err != nil {
-		return fmt.Errorf(msgf("extract agent.zip failed: %v", "解压 agent.zip 失败: %v", err))
+		return cliErrorf("extract agent.zip failed: %v", "解压 agent.zip 失败: %v", err)
 	}
 	if runtime.GOOS == osWindows {
 		os.Remove(filepath.Join(workDir, agentBinary()+".bak"))
@@ -848,9 +848,9 @@ func handleReinstall(workDir string, args []string) error {
 		installArgs = []string{cliMode}
 	}
 	if err := handleInstall(workDir, installArgs); err != nil {
-		return fmt.Errorf(msgf(
+		return cliErrorf(
 			"reinstall failed at install step: %v",
-			"重装在安装步骤失败: %v", err))
+			"重装在安装步骤失败: %v", err)
 	}
 
 	fmt.Println()
@@ -948,9 +948,9 @@ func downloadAgentZip(workDir, gateway, agentId, savePath string) error {
 			if lastErr == nil {
 				return nil
 			}
-			return fmt.Errorf(msgf(
+			return cliErrorf(
 				"server still reports agent running after waiting: %v",
-				"等待后服务端仍报告 Agent 在运行: %v", lastErr))
+				"等待后服务端仍报告 Agent 在运行: %v", lastErr)
 		}
 
 		errStr := lastErr.Error()
@@ -961,8 +961,8 @@ func downloadAgentZip(workDir, gateway, agentId, savePath string) error {
 		// 非重试类错误直接返回（如 HTTP 4xx、非 zip 响应等）
 		return lastErr
 	}
-	return fmt.Errorf(msgf("download failed after %d attempts: %v",
-		"下载在 %d 次尝试后仍失败: %v", maxRetries, lastErr))
+	return cliErrorf("download failed after %d attempts: %v",
+		"下载在 %d 次尝试后仍失败: %v", maxRetries, lastErr)
 }
 
 // isRetryableError checks if the error string indicates a transient network issue.
@@ -989,7 +989,7 @@ func isRetryableError(errStr string) bool {
 func doDownload(client *http.Client, url string, headers map[string]string, savePath string) error {
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
-		return fmt.Errorf(msgf("create request failed: %v", "创建请求失败: %v", err))
+		return cliErrorf("create request failed: %v", "创建请求失败: %v", err)
 	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
@@ -997,7 +997,7 @@ func doDownload(client *http.Client, url string, headers map[string]string, save
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf(msgf("download failed: %v", "下载失败: %v", err))
+		return cliErrorf("download failed: %v", "下载失败: %v", err)
 	}
 	defer resp.Body.Close()
 
@@ -1011,15 +1011,15 @@ func doDownload(client *http.Client, url string, headers map[string]string, save
 			return errAgentStillRunning
 		}
 
-		return fmt.Errorf(msgf(
+		return cliErrorf(
 			"server returned HTTP %d: %s",
-			"服务端返回 HTTP %d: %s", resp.StatusCode, bodyStr))
+			"服务端返回 HTTP %d: %s", resp.StatusCode, bodyStr)
 	}
 
 	tmpPath := savePath + ".tmp"
 	f, err := os.Create(tmpPath)
 	if err != nil {
-		return fmt.Errorf(msgf("create temp file failed: %v", "创建临时文件失败: %v", err))
+		return cliErrorf("create temp file failed: %v", "创建临时文件失败: %v", err)
 	}
 	defer func() {
 		f.Close()
@@ -1028,14 +1028,14 @@ func doDownload(client *http.Client, url string, headers map[string]string, save
 
 	written, err := io.Copy(f, resp.Body)
 	if err != nil {
-		return fmt.Errorf(msgf("download interrupted: %v", "下载中断: %v", err))
+		return cliErrorf("download interrupted: %v", "下载中断: %v", err)
 	}
 	f.Close()
 
 	// Validate zip magic bytes (PK\x03\x04)
 	zf, err := os.Open(tmpPath)
 	if err != nil {
-		return fmt.Errorf(msgf("open temp file failed: %v", "打开临时文件失败: %v", err))
+		return cliErrorf("open temp file failed: %v", "打开临时文件失败: %v", err)
 	}
 	var magic [4]byte
 	_, err = io.ReadFull(zf, magic[:])
@@ -1045,14 +1045,14 @@ func doDownload(client *http.Client, url string, headers map[string]string, save
 		if len(snippet) > 500 {
 			snippet = snippet[:500]
 		}
-		return fmt.Errorf(msgf(
+		return cliErrorf(
 			"server returned HTTP %d but response is not a valid zip file.\nResponse body: %s",
 			"服务端返回 HTTP %d 但响应不是有效的 zip 文件。\n响应内容: %s",
-			resp.StatusCode, strings.TrimSpace(string(snippet))))
+			resp.StatusCode, strings.TrimSpace(string(snippet)))
 	}
 
 	if err := os.Rename(tmpPath, savePath); err != nil {
-		return fmt.Errorf(msgf("save file failed: %v", "保存文件失败: %v", err))
+		return cliErrorf("save file failed: %v", "保存文件失败: %v", err)
 	}
 
 	printStep(msgf("  downloaded %.1f MB", "  已下载 %.1f MB", float64(written)/1024/1024))

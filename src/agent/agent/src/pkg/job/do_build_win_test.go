@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 
+	"golang.org/x/sys/windows"
+
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/common/logs"
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/constant"
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/envs"
@@ -60,6 +62,9 @@ func TestStartProcessCmd_NoInheritHandles_Disabled(t *testing.T) {
 	cmd.Wait()
 }
 
+const elevatedPriorityClasses = windows.ABOVE_NORMAL_PRIORITY_CLASS |
+	windows.HIGH_PRIORITY_CLASS | windows.REALTIME_PRIORITY_CLASS
+
 func TestStartProcessCmd_NewConsoleFlag(t *testing.T) {
 	t.Run("without_new_console", func(t *testing.T) {
 		os.Unsetenv(constant.DevopsAgentEnableNewConsole)
@@ -72,6 +77,9 @@ func TestStartProcessCmd_NewConsoleFlag(t *testing.T) {
 
 		if cmd.SysProcAttr.CreationFlags&constant.WinCommandNewConsole != 0 {
 			t.Error("CREATE_NEW_CONSOLE should not be set when env is not enabled")
+		}
+		if cmd.SysProcAttr.CreationFlags&elevatedPriorityClasses != 0 {
+			t.Error("build child process must never be started with an elevated priority class")
 		}
 		cmd.Wait()
 	})
@@ -90,6 +98,9 @@ func TestStartProcessCmd_NewConsoleFlag(t *testing.T) {
 
 		if cmd.SysProcAttr.CreationFlags&constant.WinCommandNewConsole == 0 {
 			t.Error("CREATE_NEW_CONSOLE should be set when env is enabled")
+		}
+		if cmd.SysProcAttr.CreationFlags&elevatedPriorityClasses != 0 {
+			t.Error("build child process must never be started with an elevated priority class")
 		}
 		if !cmd.SysProcAttr.NoInheritHandles {
 			t.Error("NoInheritHandles should still be true with new console")

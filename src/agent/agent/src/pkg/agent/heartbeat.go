@@ -28,8 +28,11 @@
 package agent
 
 import (
+	"sync"
+
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/api"
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/common/logs"
+	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/components"
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/config"
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/envs"
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/mcp"
@@ -37,7 +40,11 @@ import (
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/util/systemutil"
 )
 
-func agentHeartbeat(heartbeatResponse *api.AgentHeartbeatResponse) {
+var heartbeatMu sync.Mutex
+
+func agentHeartbeat(heartbeatResponse *api.AgentHeartbeatResponse, collector *components.Collector) {
+	heartbeatMu.Lock()
+	defer heartbeatMu.Unlock()
 	// agent配置
 	configChanged := false
 	if config.GAgentConfig.ParallelTaskCount != heartbeatResponse.ParallelTaskCount {
@@ -81,6 +88,14 @@ func agentHeartbeat(heartbeatResponse *api.AgentHeartbeatResponse) {
 		configChanged = true
 	}
 
+	// The manifest URL comes from the Agent gateway row. Persist it for the next
+	// Agent startup. A missing collector may use it for its first installation.
+	previousCollectorManifestURL := config.GAgentConfig.CollectorManifestURL
+	collectorManifestChanged := config.GAgentConfig.SyncCollectorManifestURL(heartbeatResponse.CollectorManifestURL)
+	if collectorManifestChanged {
+		configChanged = true
+	}
+
 	// agent环境变量
 	if heartbeatResponse.Envs != nil {
 		envChanged := false
@@ -111,8 +126,21 @@ func agentHeartbeat(heartbeatResponse *api.AgentHeartbeatResponse) {
 		}
 	}
 
+	// First installation can use the received address even if saving it fails.
+	var manifest *string
+	if heartbeatResponse.CollectorManifestURL != nil {
+		manifest = &config.GAgentConfig.CollectorManifestURL
+	}
+	collector.Heartbeat(config.GAgentConfig.Gateway, manifest)
+
 	if configChanged {
-		_ = config.GAgentConfig.SaveConfig()
+		if err := config.GAgentConfig.SaveConfig(); err != nil {
+			if collectorManifestChanged {
+				// Keep a failed update retryable when the next heartbeat repeats it.
+				config.GAgentConfig.CollectorManifestURL = previousCollectorManifestURL
+			}
+			logs.Warnf("failed to persist heartbeat config: %v", err)
+		}
 	}
 
 	// 根据环境变量动态启停 MCP Server

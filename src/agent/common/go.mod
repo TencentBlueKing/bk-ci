@@ -1,6 +1,8 @@
 module github.com/TencentBlueKing/bk-ci/agentcommon
 
-go 1.19
+go 1.27
+
+toolchain go1.27.4
 
 require (
 	github.com/sirupsen/logrus v1.9.3

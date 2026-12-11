@@ -53,19 +53,22 @@ import (
 )
 
 const (
-	KeyProjectId         = "devops.project.id"
-	KeyAgentId           = "devops.agent.id"
-	KeySecretKey         = "devops.agent.secret.key"
-	KeyDevopsGateway     = "landun.gateway"
-	KeyDevopsFileGateway = "landun.fileGateway"
-	KeyTaskCount         = "devops.parallel.task.count"
-	KeyEnvType           = "landun.env"
-	KeySlaveUser         = "devops.slave.user"
-	KeyCollectorOn       = "devops.agent.collectorOn"
-	KeyRequestTimeoutSec = "devops.agent.request.timeout.sec"
-	KeyDetectShell       = "devops.agent.detect.shell"
-	KeyIgnoreLocalIps    = "devops.agent.ignoreLocalIps"
-	KeyLogsKeepHours     = "devops.agent.logs.keep.hours"
+	KeyProjectId             = "devops.project.id"
+	KeyAgentId               = "devops.agent.id"
+	KeySecretKey             = "devops.agent.secret.key"
+	KeyDevopsGateway         = "landun.gateway"
+	KeyDevopsFileGateway     = "landun.fileGateway"
+	KeyTaskCount             = "devops.parallel.task.count"
+	KeyEnvType               = "landun.env"
+	KeySlaveUser             = "devops.slave.user"
+	KeyCollectorOn           = "devops.agent.collectorOn"
+	KeyCollectorManifestURL  = "devops.agent.collector.manifest.url"
+	KeyCollectorConfigFile   = "devops.agent.collector.config"
+	KeyCollectorCgroupParent = "devops.agent.collector.cgroup.parent"
+	KeyRequestTimeoutSec     = "devops.agent.request.timeout.sec"
+	KeyDetectShell           = "devops.agent.detect.shell"
+	KeyIgnoreLocalIps        = "devops.agent.ignoreLocalIps"
+	KeyLogsKeepHours         = "devops.agent.logs.keep.hours"
 	// KeyJdkDirPath 这个key不会预先出现在配置文件中，因为workdir未知，需要第一次动态获取
 	KeyJdkDirPath = "devops.agent.jdk.dir.path"
 	// KeyJdk17DirPath 最新的 jdk 路径，因为需要一段时间的兼容所以和 KeyJdkDirPath 共存
@@ -93,6 +96,9 @@ type AgentConfig struct {
 	EnvType                 string
 	SlaveUser               string
 	CollectorOn             bool
+	CollectorManifestURL    string
+	CollectorConfigFile     string
+	CollectorCgroupParent   string
 	TimeoutSec              int64
 	DetectShell             bool
 	IgnoreLocalIps          string
@@ -400,6 +406,9 @@ func LoadAgentConfig() error {
 	GAgentConfig.SlaveUser = slaveUser
 	logs.Info("SlaveUser: ", GAgentConfig.SlaveUser)
 
+	GAgentConfig.CollectorManifestURL = strings.TrimSpace(conf.Section("").Key(KeyCollectorManifestURL).String())
+	GAgentConfig.CollectorConfigFile = strings.TrimSpace(conf.Section("").Key(KeyCollectorConfigFile).String())
+	GAgentConfig.CollectorCgroupParent = strings.TrimSpace(conf.Section("").Key(KeyCollectorCgroupParent).String())
 	GAgentConfig.CollectorOn = collectorOn
 	logs.Info("CollectorOn: ", GAgentConfig.CollectorOn)
 
@@ -451,6 +460,10 @@ func LoadAgentConfig() error {
 // 可能存在不同协诚写入文件的操作，加上锁保险些
 var saveConfigLock = sync.Mutex{}
 
+// proxyLock guards only the proxy fields. It is read on every HTTP request, so
+// it must not be the file-writing saveConfigLock.
+var proxyLock sync.RWMutex
+
 // SaveConfig 将配置回写到agent.properties文件保存
 func (a *AgentConfig) SaveConfig() error {
 	saveConfigLock.Lock()
@@ -469,6 +482,10 @@ func (a *AgentConfig) SaveConfig() error {
 	content.WriteString(KeyTaskCount + "=" + strconv.Itoa(GAgentConfig.ParallelTaskCount) + "\n")
 	content.WriteString(KeyEnvType + "=" + GAgentConfig.EnvType + "\n")
 	content.WriteString(KeySlaveUser + "=" + GAgentConfig.SlaveUser + "\n")
+	content.WriteString(KeyCollectorOn + "=" + strconv.FormatBool(GAgentConfig.CollectorOn) + "\n")
+	content.WriteString(KeyCollectorManifestURL + "=" + GAgentConfig.CollectorManifestURL + "\n")
+	content.WriteString(KeyCollectorConfigFile + "=" + GAgentConfig.CollectorConfigFile + "\n")
+	content.WriteString(KeyCollectorCgroupParent + "=" + GAgentConfig.CollectorCgroupParent + "\n")
 	content.WriteString(KeyRequestTimeoutSec + "=" + strconv.FormatInt(GAgentConfig.TimeoutSec, 10) + "\n")
 	content.WriteString(KeyDetectShell + "=" + strconv.FormatBool(GAgentConfig.DetectShell) + "\n")
 	content.WriteString(KeyIgnoreLocalIps + "=" + GAgentConfig.IgnoreLocalIps + "\n")
@@ -481,9 +498,10 @@ func (a *AgentConfig) SaveConfig() error {
 	content.WriteString(KeyImageDebugPortRange + "=" + GAgentConfig.ImageDebugPortRange + "\n")
 	content.WriteString(KeyEnablePipeline + "=" + strconv.FormatBool(GAgentConfig.EnablePipeline) + "\n")
 	content.WriteString(KeyMcpServerPort + "=" + strconv.Itoa(GAgentConfig.McpServerPort) + "\n")
-	content.WriteString(KeyHTTPProxy + "=" + GAgentConfig.HTTPProxy + "\n")
-	content.WriteString(KeyHTTPSProxy + "=" + GAgentConfig.HTTPSProxy + "\n")
-	content.WriteString(KeyNOProxy + "=" + GAgentConfig.NOProxy + "\n")
+	proxy := GAgentConfig.GetPersistedProxyEnvs()
+	content.WriteString(KeyHTTPProxy + "=" + proxy[KeyHTTPProxy] + "\n")
+	content.WriteString(KeyHTTPSProxy + "=" + proxy[KeyHTTPSProxy] + "\n")
+	content.WriteString(KeyNOProxy + "=" + proxy[KeyNOProxy] + "\n")
 
 	// 写前校验：解析即将写入的内容，确保必填字段完整有效，防止写入损坏的配置
 	if err := validateConfigContent(content.Bytes()); err != nil {
@@ -584,6 +602,11 @@ func loadConfigFromBackup(configPath, bakPath string) (*ini.File, error) {
 
 // GetAuthHeaderMap 生成鉴权头部
 func (a *AgentConfig) GetPersistedProxyEnvs() map[string]string {
+	if a == nil {
+		return nil
+	}
+	proxyLock.RLock()
+	defer proxyLock.RUnlock()
 	proxyEnvs := make(map[string]string)
 	if a.HTTPProxy != "" {
 		proxyEnvs[KeyHTTPProxy] = a.HTTPProxy
@@ -598,6 +621,8 @@ func (a *AgentConfig) GetPersistedProxyEnvs() map[string]string {
 }
 
 func (a *AgentConfig) SyncPersistedProxyEnvs(envMap map[string]string) bool {
+	proxyLock.Lock()
+	defer proxyLock.Unlock()
 	getValue := func(keys ...string) string {
 		for _, key := range keys {
 			if v, ok := envMap[key]; ok {

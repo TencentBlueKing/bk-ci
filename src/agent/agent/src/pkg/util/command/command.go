@@ -28,6 +28,7 @@
 package command
 
 import (
+	"bytes"
 	"fmt"
 	"os/exec"
 
@@ -35,6 +36,7 @@ import (
 
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/common/logs"
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/envs"
+	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/util/process"
 )
 
 func RunCommand(command string, args []string, workDir string, envMap map[string]string) (output []byte, err error) {
@@ -57,7 +59,16 @@ func RunCommand(command string, args []string, workDir string, envMap map[string
 	logs.Info("cmd.Args: ", cmd.Args)
 	logs.Info("cmd.workDir: ", cmd.Dir)
 
-	outPut, err := cmd.CombinedOutput()
+	// 等价于 cmd.CombinedOutput()，但经 process.StartCmd 以普通优先级启动，
+	// 避免 pipeline 脚本等业务命令继承控制面的高优先级 / OOM 保护。
+	var outBuf bytes.Buffer
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &outBuf
+	err = process.StartCmd(cmd)
+	if err == nil {
+		err = cmd.Wait()
+	}
+	outPut := outBuf.Bytes()
 	logs.Info("output: ", string(outPut))
 	if err != nil {
 		return outPut, err
@@ -94,7 +105,7 @@ func StartProcess(command string, args []string, workDir string, envMap map[stri
 	logs.Info("cmd.workDir: ", cmd.Dir)
 	logs.Info("runUser: ", runUser)
 
-	err = cmd.Start()
+	err = process.StartCmd(cmd)
 	if err != nil {
 		return -1, err
 	}

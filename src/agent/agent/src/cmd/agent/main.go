@@ -30,9 +30,11 @@ package main
 import (
 	"math/rand"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/agent"
@@ -40,6 +42,7 @@ import (
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/common/logs"
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/config"
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/envs"
+	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/util/process"
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/util/systemutil"
 )
 
@@ -93,12 +96,18 @@ func main() {
 
 	envs.LoadEnvFiles(workDir)
 
+	// 必须在 LoadEnvFiles 之后，才能读取到 .env 中配置的 DEVOPS_AGENT_DISABLE_PRIORITY_BOOST。
+	process.ElevateCurrentProcess()
+
 	go envs.InitEnvPolling()
 
 	if isDebug {
 		logEnv()
 	}
 
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	go func() { <-stop; systemutil.ExitProcess(0) }()
 	agent.Run(isDebug)
 }
 
