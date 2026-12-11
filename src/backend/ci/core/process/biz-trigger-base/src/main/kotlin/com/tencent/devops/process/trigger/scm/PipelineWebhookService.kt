@@ -56,6 +56,7 @@ import com.tencent.devops.process.engine.service.PipelineRepositoryService
 import com.tencent.devops.process.pojo.PipelineNotifyTemplateEnum
 import com.tencent.devops.process.pojo.webhook.PipelineWebhook
 import com.tencent.devops.process.pojo.webhook.WebhookTriggerPipeline
+import com.tencent.devops.process.pojo.webhook.WebhookTriggerRepo
 import com.tencent.devops.process.service.scm.ScmProxyService
 import com.tencent.devops.process.trigger.pac.PipelineYamlService
 import com.tencent.devops.repository.api.ServiceRepositoryResource
@@ -396,6 +397,28 @@ class PipelineWebhookService @Autowired constructor(
         pipelineSet.addAll(exactResults)
         pipelineSet.addAll(fuzzyResults)
         return pipelineSet.toList()
+    }
+
+    /**
+     * 获取有触发器关联的代码库, 按仓库全名和截取后的仓库名一起查询
+     *
+     * 只有CODE_SVN保存的是截取后的仓库名, 其他类型保存的是仓库全名, 三层仓库名(如gitlab子组)需要用全名匹配
+     */
+    fun getTriggerRepos(
+        name: String,
+        repositoryType: ScmType,
+        eventType: String,
+        compatibilityRepoNames: Set<String>
+    ): List<WebhookTriggerRepo> {
+        val projectNames = compatibilityRepoNames.map { getProjectName(it) }.toMutableSet()
+        projectNames.add(getProjectName(name))
+        projectNames.add(name)
+        return pipelineWebhookDao.listTriggerRepo(
+            dslContext = dslContext,
+            projectNames = projectNames,
+            repositoryType = repositoryType.name,
+            eventType = eventType
+        )
     }
 
     fun listTriggerPipeline(

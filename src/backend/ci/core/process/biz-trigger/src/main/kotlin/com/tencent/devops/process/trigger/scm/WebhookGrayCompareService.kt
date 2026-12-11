@@ -43,20 +43,17 @@ import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_MR_UPDATE
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_MR_UPDATE_TIMESTAMP
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_PUSH_COMMIT_PREFIX
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_TIMESTAMP_SUFFIX
-import com.tencent.devops.common.webhook.pojo.code.BK_REPO_SOURCE_WEBHOOK
 import com.tencent.devops.common.webhook.service.code.loader.WebhookElementParamsRegistrar
 import com.tencent.devops.common.webhook.service.code.loader.WebhookStartParamsRegistrar
 import com.tencent.devops.common.webhook.service.code.matcher.ScmWebhookMatcher
 import com.tencent.devops.process.engine.service.PipelineRepositoryService
+import com.tencent.devops.process.pojo.webhook.WebhookTriggerRepo
 import com.tencent.devops.process.trigger.enums.MatchStatus
 import com.tencent.devops.process.trigger.pac.PipelineYamlService
 import com.tencent.devops.repository.api.ServiceRepositoryResource
-import com.tencent.devops.repository.api.ServiceRepositoryWebhookResource
 import com.tencent.devops.repository.pojo.Repository
-import com.tencent.devops.repository.pojo.webhook.WebhookParseRequest
+import com.tencent.devops.repository.pojo.webhook.WebhookDeltaStatus
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
-import com.tencent.devops.scm.api.pojo.webhook.git.GitPushHook
-import com.tencent.devops.scm.api.pojo.webhook.git.PullRequestHook
 import org.slf4j.LoggerFactory
 import org.slf4j.MDC
 import org.springframework.beans.factory.annotation.Autowired
@@ -67,13 +64,17 @@ import java.util.concurrent.LinkedBlockingQueue
  * 历史的webhook与通过devops-scm的webhook数据对比
  */
 @Service
+@Suppress("LongParameterList")
 class WebhookGrayCompareService @Autowired constructor(
     private val client: Client,
     private val pipelineBuildWebhookMatchService: PipelineBuildWebhookMatchService,
     private val pipelineWebhookService: PipelineWebhookService,
     private val pipelineRepositoryService: PipelineRepositoryService,
     private val pipelineYamlService: PipelineYamlService,
-    private val scmWebhookTriggerMatcher: ScmWebhookTriggerMatcher
+    private val scmWebhookTriggerMatcher: ScmWebhookTriggerMatcher,
+    private val scmWebhookParseService: ScmWebhookParseService,
+    private val scmWebhookEventService: ScmWebhookEventService,
+    private val scmRepositoryQueryService: ScmRepositoryQueryService
 ) {
 
     private val executor = ThreadPoolUtil.getThreadPoolExecutor(
@@ -295,54 +296,130 @@ class WebhookGrayCompareService @Autowired constructor(
         }
     }
 
-    @SuppressWarnings("NestedBlockDepth")
     private fun getNewSuccessfulPipelines(
         scmType: ScmType,
         request: WebhookRequest
     ): Map<String, Map<String, Any>> {
-        val requestId = MDC.get(TraceTag.BIZID)
-        val webhookData = client.get(ServiceRepositoryWebhookResource::class).webhookParse(
-            scmCode = scmType.name,
-            request = WebhookParseRequest(
-                requestId = requestId,
-                headers = request.headers,
-                queryParams = request.queryParams,
-                body = request.body
-            )
-        ).data ?: return emptyMap()
-        // 填充原始事件体[第三方过滤器有用到]
-        fillSourceWebhook(webhookData.webhook, request.body)
-        logger.info(
-            "webhook request body parsed|webhookData:${JsonUtil.toJson(webhookData.webhook, false)}"
+        val summary = scmWebhookParseService.getSummary(scmType.name) ?: run {
+            logger.warn("scm config not found|scmCode:${scmType.name}")
+            return emptyMap()
+        }
+        val webhook = scmWebhookParseService.parse(
+            providerCode = summary.providerCode,
+            headers = request.headers,
+            queryParams = request.queryParams,
+            body = request.body
+        ) ?: run {
+            logger.warn("unsupported webhook request|scmCode:${scmType.name}")
+            return emptyMap()
+        }
+        if (webhook.skipCi()) {
+            logger.info("skip compare new webhook|scmCode:${scmType.name}")
+            return emptyMap()
+        }
+        logger.info("webhook request body parsed|webhook:${JsonUtil.toJson(webhook, false)}")
+        val context = ScmWebhookEventContext(
+            requestId = MDC.get(TraceTag.BIZID),
+            webhook = webhook,
+            headers = request.headers,
+            queryParams = request.queryParams,
+            requestBody = request.body,
+            eventTime = null
         )
         val pipelineAndParamsMap = mutableMapOf<String, Map<String, Any>>()
-        with(webhookData) {
-            repositories.forEach { repository ->
-                val triggerPipelines = pipelineWebhookService.listTriggerPipeline(
-                    projectId = repository.projectId!!,
-                    repositoryHashId = repository.repoHashId!!,
-                    eventType = webhook.eventType
+        getCompareRepos(scmType = scmType, webhook = webhook).forEach { targetRepo ->
+            try {
+                compareRepository(
+                    scmType = scmType,
+                    targetRepo = targetRepo,
+                    webhook = webhook,
+                    context = context,
+                    pipelineAndParamsMap = pipelineAndParamsMap
                 )
-                triggerPipelines.forEach { (projectId, pipelineId, version) ->
-                    try {
-                        newWebhookTrigger(
-                            projectId = projectId,
-                            pipelineId = pipelineId,
-                            version = version,
-                            repository = repository,
-                            webhook = webhook,
-                            pipelineAndParamsMap = pipelineAndParamsMap
-                        )
-                    } catch (ignored: Exception) {
-                        logger.warn(
-                            "Failed to get new successful pipeline|projectId: $projectId|pipelineId: $pipelineId",
-                            ignored
-                        )
-                    }
-                }
+            } catch (ignored: Exception) {
+                logger.warn(
+                    "Failed to compare webhook repository|${targetRepo.projectId}|${targetRepo.repoHashId}",
+                    ignored
+                )
             }
         }
         return pipelineAndParamsMap
+    }
+
+    /**
+     * 按全量灰度后的目标代码库对比。PAC代码库放在前面, 增量数据的授权选择和正式链路一致。
+     * 对比发生在切流之前, 不看灰度权重, 始终带上有触发器的代码库。
+     */
+    private fun getCompareRepos(scmType: ScmType, webhook: Webhook): List<WebhookTriggerRepo> {
+        val serverRepo = webhook.repository()
+        val targetRepos = linkedSetOf<WebhookTriggerRepo>()
+        scmRepositoryQueryService.getPacRepository(
+            externalId = serverRepo.id.toString(),
+            scmType = scmType
+        )?.let { repository ->
+            val projectId = repository.projectId
+            val repoHashId = repository.repoHashId
+            if (!projectId.isNullOrBlank() && !repoHashId.isNullOrBlank()) {
+                targetRepos.add(WebhookTriggerRepo(projectId = projectId, repoHashId = repoHashId))
+            }
+        }
+        targetRepos.addAll(
+            pipelineWebhookService.getTriggerRepos(
+                name = serverRepo.fullName,
+                repositoryType = scmType,
+                eventType = webhook.eventType,
+                compatibilityRepoNames = emptySet()
+            )
+        )
+        return targetRepos.toList()
+    }
+
+    private fun compareRepository(
+        scmType: ScmType,
+        targetRepo: WebhookTriggerRepo,
+        webhook: Webhook,
+        context: ScmWebhookEventContext,
+        pipelineAndParamsMap: MutableMap<String, Map<String, Any>>
+    ) {
+        val repository = scmRepositoryQueryService.getCachedRepository(
+            projectId = targetRepo.projectId,
+            repoHashId = targetRepo.repoHashId
+        ) ?: return
+        if (repository.scmCode != scmType.name) {
+            logger.info(
+                "skip repository with different scmCode|${targetRepo.projectId}|" +
+                    "${targetRepo.repoHashId}|${repository.scmCode}"
+            )
+            return
+        }
+        val eventDelta = scmWebhookEventService.getEventDelta(repository = repository, context = context)
+        val mergedWebhook = if (eventDelta.status == WebhookDeltaStatus.OK) {
+            context.getMergedWebhook()
+        } else {
+            webhook
+        }
+        val triggerPipelines = pipelineWebhookService.listTriggerPipeline(
+            projectId = repository.projectId!!,
+            repositoryHashId = repository.repoHashId!!,
+            eventType = mergedWebhook.eventType
+        )
+        triggerPipelines.forEach { (projectId, pipelineId, version) ->
+            try {
+                newWebhookTrigger(
+                    projectId = projectId,
+                    pipelineId = pipelineId,
+                    version = version,
+                    repository = repository,
+                    webhook = mergedWebhook,
+                    pipelineAndParamsMap = pipelineAndParamsMap
+                )
+            } catch (ignored: Exception) {
+                logger.warn(
+                    "Failed to get new successful pipeline|projectId: $projectId|pipelineId: $pipelineId",
+                    ignored
+                )
+            }
+        }
     }
 
     private fun newWebhookTrigger(
@@ -388,21 +465,6 @@ class WebhookGrayCompareService @Autowired constructor(
             )
             if (atomResponse.matchStatus == MatchStatus.SUCCESS) {
                 pipelineAndParamsMap[pipelineId] = atomResponse.outputVars
-            }
-        }
-    }
-
-    private fun fillSourceWebhook(
-        webhook: Webhook,
-        sourceWebhook: String
-    ) {
-        when (webhook) {
-            is GitPushHook -> {
-                webhook.extras[BK_REPO_SOURCE_WEBHOOK] = sourceWebhook
-            }
-
-            is PullRequestHook -> {
-                webhook.extras[BK_REPO_SOURCE_WEBHOOK] = sourceWebhook
             }
         }
     }

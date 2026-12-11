@@ -14,6 +14,7 @@ dependencies {
     api(project(":core:store:api-store"))
     api(project(":core:artifactory:api-artifactory"))
     api(project(":core:log:api-log"))
+    api("com.tencent.bk.devops.scm:devops-scm-webhook-spring-boot-starter")
     implementation("org.quartz-scheduler:quartz")
     testImplementation(project(":core:common:common-test"))
 }

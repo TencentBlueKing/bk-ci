@@ -33,6 +33,7 @@ import com.tencent.devops.model.process.Tables.T_PIPELINE_WEBHOOK
 import com.tencent.devops.model.process.tables.records.TPipelineWebhookRecord
 import com.tencent.devops.process.pojo.webhook.PipelineWebhook
 import com.tencent.devops.process.pojo.webhook.WebhookTriggerPipeline
+import com.tencent.devops.process.pojo.webhook.WebhookTriggerRepo
 import org.jooq.DSLContext
 import org.jooq.Result
 import org.slf4j.LoggerFactory
@@ -203,6 +204,29 @@ class PipelineWebhookDao {
                 .and(EVENT_TYPE.eq(eventType))
                 .fetchAny()
             return record?.map { convert(record) }
+        }
+    }
+
+    fun listTriggerRepo(
+        dslContext: DSLContext,
+        projectNames: Set<String>,
+        repositoryType: String,
+        eventType: String
+    ): List<WebhookTriggerRepo> {
+        with(T_PIPELINE_WEBHOOK) {
+            return dslContext.select(PROJECT_ID, REPOSITORY_HASH_ID).from(this)
+                .where(PROJECT_NAME.`in`(projectNames))
+                .and(REPOSITORY_TYPE.eq(repositoryType))
+                .and(EVENT_TYPE.eq(eventType))
+                .and(DELETE.eq(false))
+                .and(REPOSITORY_HASH_ID.isNotNull)
+                .groupBy(PROJECT_ID, REPOSITORY_HASH_ID)
+                .fetch().map {
+                    WebhookTriggerRepo(
+                        projectId = it.value1(),
+                        repoHashId = it.value2()
+                    )
+                }
         }
     }
 

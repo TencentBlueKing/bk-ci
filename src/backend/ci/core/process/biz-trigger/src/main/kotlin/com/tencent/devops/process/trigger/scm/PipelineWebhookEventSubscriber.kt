@@ -43,7 +43,7 @@ import java.time.LocalDateTime
  * 流水线webhook事件监听者
  */
 @Service
-class PipelineScmWebhookEventSubscriber @Autowired constructor(
+class PipelineWebhookEventSubscriber @Autowired constructor(
     private val pipelineWebhookService: PipelineWebhookService,
     private val pipelineYamlService: PipelineYamlService,
     private val webhookGrayService: WebhookGrayService,
@@ -117,6 +117,6 @@ class PipelineScmWebhookEventSubscriber @Autowired constructor(
     }
 
     companion object {
-        private val logger = LoggerFactory.getLogger(PipelineScmWebhookEventSubscriber::class.java)
+        private val logger = LoggerFactory.getLogger(PipelineWebhookEventSubscriber::class.java)
     }
 }

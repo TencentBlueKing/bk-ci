@@ -53,6 +53,7 @@ import com.tencent.devops.process.pojo.pipeline.PipelineYamlVersion
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerFailedMatchElement
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerReason
 import com.tencent.devops.process.pojo.trigger.ScmWebhookEventBody
+import com.tencent.devops.process.pojo.trigger.ScmWebhookEventDelta
 import com.tencent.devops.process.pojo.webhook.WebhookStartPipelineRequest
 import com.tencent.devops.process.service.pipeline.PipelineYamlVersionResolver
 import com.tencent.devops.process.trigger.CreateStreamTriggerSupportService
@@ -109,23 +110,12 @@ class ScmWebhookTriggerBuildService @Autowired constructor(
                 logger.info(
                     "start to trigger pipeline|$eventId|$projectId|$pipelineId|$version|${repository.repoHashId}"
                 )
-                val triggerEvent = pipelineTriggerEventService.getTriggerEvent(
-                    projectId = projectId, eventId = eventId
-                ) ?: run {
-                    logger.info("trigger event not found|$eventId")
-                    return
-                }
-                val webhook = triggerEvent.eventBody?.let { (it as ScmWebhookEventBody).webhook } ?: run {
-                    logger.info("webhook event body is empty|$eventId")
-                    return
-                }
-                trigger(
+                triggerByEvent(
                     projectId = projectId,
                     pipelineId = pipelineId,
                     version = version,
                     eventId = eventId,
                     repository = repository,
-                    webhook = webhook,
                     eventTime = eventTime
                 )
             }
@@ -134,6 +124,39 @@ class ScmWebhookTriggerBuildService @Autowired constructor(
                 simpleRateLimiter.release(lockKey = lockKey)
             }
         }
+    }
+
+    /**
+     * 读取触发事件中本地解析的webhook, 合并增量数据后触发流水线
+     */
+    fun triggerByEvent(
+        projectId: String,
+        pipelineId: String,
+        version: Int?,
+        eventId: Long,
+        repository: Repository,
+        eventTime: LocalDateTime?
+    ): WebhookTriggerResult {
+        val triggerEvent = pipelineTriggerEventService.getTriggerEventWithoutRequestBody(
+            projectId = projectId, eventId = eventId
+        ) ?: run {
+            logger.info("trigger event not found|$eventId")
+            return WebhookTriggerResult()
+        }
+        val eventBody = triggerEvent.eventBody as? ScmWebhookEventBody ?: run {
+            logger.info("webhook event body is empty|$eventId")
+            return WebhookTriggerResult()
+        }
+        val eventDelta = triggerEvent.eventDelta as? ScmWebhookEventDelta
+        return trigger(
+            projectId = projectId,
+            pipelineId = pipelineId,
+            version = version,
+            eventId = eventId,
+            repository = repository,
+            webhook = ScmWebhookDeltaService.merge(webhook = eventBody.webhook, delta = eventDelta?.delta),
+            eventTime = eventTime
+        )
     }
 
     private fun ScmWebhookTriggerEvent.retry() {
@@ -191,7 +214,8 @@ class ScmWebhookTriggerBuildService @Autowired constructor(
                     repository = repository,
                     webhook = webhook,
                     variables = variables,
-                    element = element
+                    element = element,
+                    eventId = eventId
                 )
                 when (atomResponse.matchStatus) {
                     MatchStatus.SKIP -> return@elements
@@ -267,16 +291,17 @@ class ScmWebhookTriggerBuildService @Autowired constructor(
                     "[PAC_PIPELINE]|Start to trigger yaml pipeline|$eventId|$projectId|$repoHashId|" +
                         "$filePath|$ref|$blobId"
                 )
-                val triggerEvent = pipelineTriggerEventService.getTriggerEvent(
+                val triggerEvent = pipelineTriggerEventService.getTriggerEventWithoutRequestBody(
                     projectId = projectId, eventId = eventId
                 ) ?: throw ErrorCodeException(
                     errorCode = ProcessMessageCode.ERROR_TRIGGER_EVENT_NOT_FOUND,
                     params = arrayOf(eventId.toString())
                 )
-                val eventBody = triggerEvent.eventBody ?: throw ErrorCodeException(
+                val eventBody = triggerEvent.eventBody as? ScmWebhookEventBody ?: throw ErrorCodeException(
                     errorCode = ProcessMessageCode.ERROR_TRIGGER_EVENT_BODY_NOT_FOUND,
                     params = arrayOf(eventId.toString())
                 )
+                val eventDelta = triggerEvent.eventDelta as? ScmWebhookEventDelta
                 val triggerVersion = pipelineYamlVersion ?: pipelineYamlVersionResolver.getPipelineYamlVersion(
                     projectId = projectId,
                     repoHashId = repoHashId,
@@ -299,7 +324,7 @@ class ScmWebhookTriggerBuildService @Autowired constructor(
                     version = triggerVersion.version,
                     eventId = eventId,
                     repository = repository,
-                    webhook = (eventBody as ScmWebhookEventBody).webhook,
+                    webhook = ScmWebhookDeltaService.merge(webhook = eventBody.webhook, delta = eventDelta?.delta),
                     eventTime = eventTime,
                     isYaml = true
                 )

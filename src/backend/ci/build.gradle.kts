@@ -136,6 +136,7 @@ allprojects {
             dependencySet("com.tencent.bk.devops.scm:${Versions.devopsScm}") {
                 entry("devops-scm-api")
                 entry("devops-scm-spring-boot-starter")
+                entry("devops-scm-webhook-spring-boot-starter")
             }
             // lettuce 6.4.1 有BUG
             dependency("io.lettuce:lettuce-core:6.4.2.RELEASE")

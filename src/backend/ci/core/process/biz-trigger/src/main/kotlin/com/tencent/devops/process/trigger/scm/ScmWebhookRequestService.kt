@@ -99,9 +99,9 @@ class ScmWebhookRequestService(
         // 如果pac开启灰度,也走新逻辑,会在新逻辑中判断旧的触发会不会运行
         val pacGrayRepo = grayService.isPacGrayRepo(scmType, matcher.getExternalId())
         try {
-            // 有一方为灰度, 则不保存request信息, 后续由灰度逻辑统一保存
+            // 整仓灰度的请求由新逻辑保存到触发事件的原始请求体, 只开启PAC灰度的仓库, 老逻辑的流水线仍需要这份请求
             // @see com.tencent.devops.process.trigger.scm.ScmWebhookEventDispatcher.handleRequestEvent
-            if (!(grayRepo || pacGrayRepo)) {
+            if (!grayRepo) {
                 client.get(ServiceRepositoryWebhookResource::class).saveWebhookRequest(
                     repositoryWebhookRequest = repositoryWebhookRequest
                 ).data!!

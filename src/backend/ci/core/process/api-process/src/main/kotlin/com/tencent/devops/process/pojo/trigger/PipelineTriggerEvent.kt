@@ -58,5 +58,9 @@ data class PipelineTriggerEvent(
     @get:Schema(title = "事件体")
     val eventBody: TriggerEventBody? = null,
     @get:Schema(title = "事件主体,如commitId/MR iid/issue iid/评论ID/tag/TAPD需求ID", required = false)
-    val eventSubject: String? = null
+    val eventSubject: String? = null,
+    @get:Schema(title = "原始请求体", required = false)
+    val requestBody: String? = null,
+    @get:Schema(title = "事件增量数据", required = false)
+    val eventDelta: TriggerEventDelta? = null
 )
