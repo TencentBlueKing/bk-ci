@@ -221,10 +221,46 @@ class ContainerBuildRecordService(
                 endTime = if (reset) null else task.endTime,
                 timestamps = if (reset) mapOf() else task.timestamps,
                 asyncStatus = if (reset) null else task.asyncStatus,
+                // 保留下来的前置插件仍带上一轮耗时；只有本轮要重跑或跳过的才清
                 taskVar = if (reset) task.taskVar.withoutLastRunVar() else task.taskVar
             )
         }
         batchSave(ctx, listOf(newContainer), newTasks)
+    }
+
+    /**
+     * 重试后尚未启动就被取消：容器记为取消，还没写过状态的插件记为未执行。
+     * 不走 [update]，避免把仍在排队的构建记录改成运行中。
+     */
+    fun cancelNeverStartedContainer(
+        projectId: String,
+        pipelineId: String,
+        buildId: String,
+        containerId: String,
+        executeCount: Int,
+        matrixGroupFlag: Boolean?
+    ) {
+        // containerVar 传空：不补 timeCost，未启动的 Job 详情上不显示耗时
+        updateContainerRecord(
+            projectId = projectId,
+            pipelineId = pipelineId,
+            buildId = buildId,
+            containerId = containerId,
+            executeCount = executeCount,
+            containerVar = emptyMap(),
+            buildStatus = BuildStatus.CANCELED
+        )
+        // 矩阵父容器的记录不是具体插件，不补未执行；只改还没有状态的行，已成功或跳过的不动
+        if (!shouldMarkUnstartedTasksUnexec(BuildStatus.CANCELED, matrixGroupFlag)) return
+        recordTaskDao.updateNullRecordStatus(
+            dslContext = dslContext,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            buildId = buildId,
+            executeCount = executeCount,
+            containerId = containerId,
+            buildStatus = BuildStatus.UNEXEC
+        )
     }
 
     /**
