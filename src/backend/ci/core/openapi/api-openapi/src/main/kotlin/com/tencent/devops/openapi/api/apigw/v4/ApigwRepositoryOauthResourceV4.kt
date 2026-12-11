@@ -56,7 +56,7 @@ interface ApigwRepositoryOauthResourceV4 {
         summary = "校验用户是否已经OAUTH授权",
         description = "仅返回是否已授权。如需在未授权时获取授权链接，请使用v4_user_oauth_status接口。" +
             "返回值：true-已授权，false-未授权",
-        tags = ["v4_app_oauth_isOauth", "v4_user_oauth_isOauth"]
+        tags = ["v4_app_oauth_isOauth", "v4_user_oauth_isOauth", "ai_user_oauth_isOauth"]
     )
     @GET
     @Path("/isOauth")
@@ -106,7 +106,10 @@ interface ApigwRepositoryOauthResourceV4 {
         )
         @QueryParam("scmCode")
         scmCode: String,
-        @Parameter(description = "授权成功后的跳转地址，不传则跳转到蓝盾代码库页面", required = false)
+        @Parameter(
+            description = "授权成功后的跳转地址，不传则跳转到蓝盾代码库页面，仅支持蓝盾域名或已配置白名单的域名",
+            required = false
+        )
         @QueryParam("redirectUrl")
         redirectUrl: String?
     ): Result<ScmOauthStatus>

@@ -79,6 +79,7 @@ import com.tencent.devops.common.service.utils.CommonUtils
 import com.tencent.devops.common.service.utils.LogUtils
 import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.process.audit.service.AuditService
+import com.tencent.devops.process.constant.PacMessageCode
 import com.tencent.devops.process.constant.PipelineViewType
 import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_MAX_PIPELINE_COUNT_PER_PROJECT
@@ -119,9 +120,9 @@ import com.tencent.devops.process.service.view.PipelineViewGroupService
 import com.tencent.devops.process.strategy.context.UserPipelinePermissionCheckContext
 import com.tencent.devops.process.strategy.factory.UserPipelinePermissionCheckStrategyFactory
 import com.tencent.devops.process.template.service.TemplateService
+import com.tencent.devops.process.trigger.timer.PipelineYamlBranchTimerService
+import com.tencent.devops.process.trigger.pac.PipelineYamlFacadeService
 import com.tencent.devops.process.util.FileExportUtil
-import com.tencent.devops.process.plugin.trigger.service.PipelineYamlBranchTimerService
-import com.tencent.devops.process.yaml.PipelineYamlFacadeService
 import com.tencent.devops.process.yaml.transfer.aspect.IPipelineTransferAspect
 import com.tencent.devops.store.api.template.ServiceTemplateResource
 import jakarta.ws.rs.core.MediaType
@@ -574,12 +575,12 @@ class PipelineInfoFacadeService @Autowired constructor(
                 )
             }
 
-            // 如果是渠道是创作流，环境hashId不能为空
-            if (channelCode == ChannelCode.CREATIVE_STREAM && setting?.envHashId.isNullOrBlank()) {
+            // 创作流必须绑定运行资源：数字分身、数字分身环境、云桌面、云桌面环境四选一
+            if (channelCode == ChannelCode.CREATIVE_STREAM && setting?.runtimeResource() == null) {
                 throw ErrorCodeException(
                     statusCode = Response.Status.BAD_REQUEST.statusCode,
                     errorCode = CommonMessageCode.ERROR_NEED_PARAM_,
-                    params = arrayOf(PipelineSetting::envHashId.name)
+                    params = arrayOf(PipelineSetting::runtimeResourceType.name)
                 )
             }
 
@@ -726,13 +727,16 @@ class PipelineInfoFacadeService @Autowired constructor(
                     watcher.stop()
                 }
 
-                // 添加标签
-                if (versionStatus == VersionStatus.RELEASED) pipelineGroupService.addPipelineLabel(
-                    userId = userId,
-                    projectId = projectId,
-                    pipelineId = pipelineId,
-                    labelIds = model.labels
-                )
+                // 新建时写入标签。已发布版本，以及仅草稿的新建（复制为草稿）都要带上。
+                // 草稿更新不走创建，避免未发布的改动覆盖已发布标签。
+                if (versionStatus == VersionStatus.RELEASED || versionStatus == VersionStatus.COMMITTING) {
+                    pipelineGroupService.addPipelineLabel(
+                        userId = userId,
+                        projectId = projectId,
+                        pipelineId = pipelineId,
+                        labelIds = model.labels
+                    )
+                }
 
                 // 添加到静态分组
                 val bulkAdd = PipelineViewBulkAdd(pipelineIds = listOf(pipelineId), viewIds = model.staticViews)
@@ -1109,7 +1113,7 @@ class PipelineInfoFacadeService @Autowired constructor(
                 errorCode = ProcessMessageCode.ERROR_PIPELINE_NOT_EXISTS
             )
 
-        logger.info("Start to copy the pipeline $pipelineId")
+        logger.info("Start to copy the pipeline $pipelineId|copyAsDraft=${pipelineCopy.copyAsDraft}")
         if (checkPermission) {
             val permission = AuthPermission.EDIT
             pipelinePermissionService.validPipelinePermission(
@@ -1179,6 +1183,13 @@ class PipelineInfoFacadeService @Autowired constructor(
             )
             modelCheckPlugin.clearUpModel(copyMode)
             val settingInfo = pipelineSettingFacadeService.getSettingInfo(projectId, pipelineId)
+            // 不传 copyAsDraft 时直接发布。为 true 时只落草稿：触发器编排会带上，
+            // 但定时注册和代码库 Webhook 要等发布（isReleasing）才生效，开放接口启动也会被拒绝。
+            val versionStatus = if (pipelineCopy.copyAsDraft) {
+                VersionStatus.COMMITTING
+            } else {
+                VersionStatus.RELEASED
+            }
             val newPipelineId = createPipeline(
                 userId = userId,
                 projectId = projectId,
@@ -1186,7 +1197,8 @@ class PipelineInfoFacadeService @Autowired constructor(
                 channelCode = channelCode,
                 setting = settingInfo?.copy(
                     labels = pipelineCopy.labels
-                )
+                ),
+                versionStatus = versionStatus
             ).pipelineId
             return newPipelineId
         } catch (e: JsonParseException) {
@@ -1748,6 +1760,8 @@ class PipelineInfoFacadeService @Autowired constructor(
                 templateRefType = TemplateRefType.ID,
                 templateId = pipelineTemplateRelated.templateId,
                 templateVersionName = templateResource.versionName,
+                parsedTemplateId = templateResource.templateId,
+                parsedTemplateVersion = templateResource.version,
                 templateVariables = triggerContainer.params.filter { param ->
                     param.constant != true
                 }.map { param ->
@@ -1823,7 +1837,7 @@ class PipelineInfoFacadeService @Autowired constructor(
                     )
                     if (yamlExist) {
                         throw ErrorCodeException(
-                            errorCode = ProcessMessageCode.ERROR_DELETE_YAML_PIPELINE_IN_DEFAULT_BRANCH
+                            errorCode = PacMessageCode.ERROR_DELETE_YAML_PIPELINE_IN_DEFAULT_BRANCH
                         )
                     }
                     pipelineSettingFacadeService.saveSetting(

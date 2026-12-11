@@ -31,7 +31,10 @@ import org.slf4j.LoggerFactory
 import org.springframework.util.AntPathMatcher
 
 /**
- * 包含过滤器
+ * 列表包含过滤器：判断触发值列表中是否有元素命中包含/排除规则。
+ *
+ * 默认按 Ant 风格通配符匹配；[exactMatch] 为 true 时按字面量精确匹配
+ * （大小写敏感、不支持通配符），适用于登录名等不允许通配符的过滤场景。
  */
 class ListContainsFilter(
     private val pipelineId: String,
@@ -43,7 +46,9 @@ class ListContainsFilter(
     private val includeFailedReason: (reasonCode: String) -> String,
     private val excludedFailedReason: (reasonCode: String) -> String,
     // 记录本次匹配到的元素在匹配结果中的key值
-    private val includeItemKey: String? = null
+    private val includeItemKey: String? = null,
+    // 精确包含匹配，默认保持 Ant 风格匹配
+    private val exactMatch: Boolean = false
 ) : WebhookFilter {
 
     companion object {
@@ -51,6 +56,10 @@ class ListContainsFilter(
     }
 
     private val matcher = AntPathMatcher()
+
+    private fun matches(pattern: String, item: String): Boolean {
+        return if (exactMatch) pattern == item else matcher.match(pattern, item)
+    }
 
     override fun doFilter(response: WebhookFilterResponse): Boolean {
         logger.info(
@@ -68,12 +77,12 @@ class ListContainsFilter(
      */
     private fun isNotExcluded(response: WebhookFilterResponse): Boolean {
         excluded.forEach { excludePattern ->
-            val excludeItem = triggerOn.find { item -> matcher.match(excludePattern, item) }
+            val excludeItem = triggerOn.find { item -> matches(excludePattern, item) }
             if (excludeItem != null) {
                 logger.warn(
                     "$pipelineId|the excluded pattern match the trigger items $excludeItem"
                 )
-                response.failedReason = excludedFailedReason(excludeItem)
+                response.failed(excludedFailedReason(excludeItem), excludeItem, excludePattern)
                 return false
             }
         }
@@ -85,7 +94,7 @@ class ListContainsFilter(
      */
     private fun isIncluded(response: WebhookFilterResponse): Boolean {
         included.forEach { includePattern ->
-            val includeItem = triggerOn.find { item -> matcher.match(includePattern, item) }
+            val includeItem = triggerOn.find { item -> matches(includePattern, item) }
             if (includeItem != null) {
                 logger.warn(
                     "$pipelineId|the included pattern match the trigger items $includeItem"
@@ -99,7 +108,11 @@ class ListContainsFilter(
         }
         val branchIncluded = included.isEmpty()
         if (!branchIncluded) {
-            response.failedReason = includeFailedReason("")
+            response.failed(
+                includeFailedReason(""),
+                WebhookFilterResponse.joinParam(triggerOn),
+                WebhookFilterResponse.joinParam(included)
+            )
         }
         return branchIncluded
     }

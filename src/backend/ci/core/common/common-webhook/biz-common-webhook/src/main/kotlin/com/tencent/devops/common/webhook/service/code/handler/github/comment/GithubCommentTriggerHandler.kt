@@ -55,6 +55,7 @@ import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
 import com.tencent.devops.common.webhook.service.code.handler.CodeWebhookTriggerHandler
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
 import com.tencent.devops.common.webhook.util.WebhookUtils
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.repository.pojo.Repository
 
 /**
@@ -107,6 +108,10 @@ interface GithubCommentTriggerHandler<T : GithubCommentEvent> : CodeWebhookTrigg
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: T): String? {
+        return event.comment.id.toString()
+    }
+
     override fun preMatch(event: T): WebhookMatchResult {
         return WebhookMatchResult(true)
     }
@@ -136,7 +141,7 @@ interface GithubCommentTriggerHandler<T : GithubCommentEvent> : CodeWebhookTrigg
                 triggerOn = event.getCommentType(),
                 included = WebhookUtils.convert(includeNoteTypes),
                 failedReason = I18Variable(
-                    code = WebhookI18nConstants.NOTE_ACTION_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_NOTE_ACTION_NOT_MATCH_V2,
                     params = listOf()
                 ).toJsonStr()
             )
@@ -146,7 +151,7 @@ interface GithubCommentTriggerHandler<T : GithubCommentEvent> : CodeWebhookTrigg
                 triggerOn = event.comment.body,
                 included = WebhookUtils.convert(includeNoteComment),
                 failedReason = I18Variable(
-                    code = WebhookI18nConstants.NOTE_CONTENT_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_NOTE_CONTENT_NOT_MATCH_V2,
                     params = listOf()
                 ).toJsonStr()
             )
@@ -166,7 +171,7 @@ interface GithubCommentTriggerHandler<T : GithubCommentEvent> : CodeWebhookTrigg
             startParams[PIPELINE_WEBHOOK_NOTE_ID] = id
             startParams[BK_REPO_GIT_WEBHOOK_NOTE_COMMENT] = body
             startParams[BK_REPO_GIT_WEBHOOK_NOTE_ID] = id
-            startParams[BK_REPO_GIT_WEBHOOK_NOTE_PROJECT_ID] = projectId.toString()
+            startParams[BK_REPO_GIT_WEBHOOK_NOTE_PROJECT_ID] = event.repository.id.toString()
             startParams[BK_REPO_GIT_WEBHOOK_NOTE_AUTHOR_ID] = user.id
             startParams[BK_REPO_GIT_WEBHOOK_NOTE_CREATED_AT] = createdAt ?: ""
             startParams[BK_REPO_GIT_WEBHOOK_NOTE_UPDATED_AT] = updatedAt ?: ""

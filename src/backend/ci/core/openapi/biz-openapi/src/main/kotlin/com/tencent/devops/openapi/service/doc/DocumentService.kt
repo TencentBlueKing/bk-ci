@@ -60,6 +60,7 @@ import com.tencent.devops.openapi.constant.OpenAPIMessageCode.BK_RESPONSE_PARAME
 import com.tencent.devops.openapi.constant.OpenAPIMessageCode.BK_RETURNS_THE_SAMPLE
 import com.tencent.devops.openapi.constant.OpenAPIMessageCode.BK_THE_FIELD_IS_READ_ONLY
 import com.tencent.devops.openapi.constant.OpenAPIMessageCode.BK_USER_NAME
+import com.tencent.devops.openapi.BkApigwApi
 import com.tencent.devops.openapi.pojo.SwaggerDocParameterInfo
 import com.tencent.devops.openapi.pojo.SwaggerDocResponse
 import com.tencent.devops.openapi.utils.markdown.Code
@@ -68,9 +69,13 @@ import com.tencent.devops.openapi.utils.markdown.MarkdownElement
 import com.tencent.devops.openapi.utils.markdown.Table
 import com.tencent.devops.openapi.utils.markdown.TableRow
 import com.tencent.devops.openapi.utils.markdown.Text
+import io.swagger.v3.core.util.ReflectionUtils
+import io.swagger.v3.jaxrs2.Reader
 import io.swagger.v3.jaxrs2.integration.JaxrsOpenApiContextBuilder
+import io.swagger.v3.oas.annotations.Operation as OperationAnnotation
 import io.swagger.v3.oas.integration.SwaggerConfiguration
 import io.swagger.v3.oas.models.OpenAPI
+import io.swagger.v3.oas.models.Operation
 import io.swagger.v3.oas.models.media.ArraySchema
 import io.swagger.v3.oas.models.media.BooleanSchema
 import io.swagger.v3.oas.models.media.ComposedSchema
@@ -82,6 +87,7 @@ import io.swagger.v3.oas.models.media.StringSchema
 import io.swagger.v3.oas.models.parameters.Parameter
 import io.swagger.v3.oas.models.parameters.RequestBody
 import io.swagger.v3.oas.models.responses.ApiResponse
+import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.math.BigDecimal
 import java.time.LocalDateTime
@@ -119,6 +125,8 @@ class DocumentService {
 
     private val definitions = mutableMapOf<String, Schema<*>>()
 
+    private val apigwPathTails = mutableMapOf<String, String>()
+
     private lateinit var polymorphismMap: Map<String, Map<String, String>>
 
     /**
@@ -132,12 +140,13 @@ class DocumentService {
         swagger: OpenAPI = loadSwagger(),
         outputPath: String? = null,
         parametersInfo: Map<String, Map<String, SwaggerDocParameterInfo>>? = null,
+        apigwPathTailMap: Map<String, String> = apigwPathTails
     ): Map<String, SwaggerDocResponse> {
         val response = mutableMapOf<String, SwaggerDocResponse>()
-        definitions.putAll(swagger.components.schemas)
+        swagger.components?.schemas?.let { definitions.putAll(it) }
         polymorphismMap = polymorphism
         loadAllDefinitions(parametersInfo)
-        swagger.paths.forEach { (path, body) ->
+        swagger.paths?.forEach { (path, body) ->
             body.parameters
             // 遍历并生成每一path 不同 HttpMethod 下的文档
             body.readOperationsMap().forEach { (httpMethod, operation) ->
@@ -274,15 +283,22 @@ class DocumentService {
                 // 组装所有已使用的模型
                 loadMarkdown.addAll(parseAllModel(onLoadModel, loadedModel))
                 loadMarkdown.add(Text(0, getI18n(BK_STATEMENT), "statement"))
-                operation.tags.forEach tag@ { tag ->
+                operation.tags?.forEach tag@{ tag ->
                     if (!tag.contains("user") && !tag.contains("app")) {
                         return@tag
+                    }
+                    val openapiSchema = if (checkMetaData) {
+                        buildOpenapiSchema(operation, tag, parametersInfo)
+                    } else {
+                        null
                     }
                     val res = SwaggerDocResponse(
                         path = path,
                         httpMethod = httpMethod.name,
                         markdown = if (checkMDData) loadMarkdown.joinToString(separator = "") else null,
-                        metaData = if (checkMetaData) loadMarkdown else null
+                        metaData = if (checkMetaData) loadMarkdown else null,
+                        apigwPathTail = apigwPathTailMap[tag]?.ifBlank { null },
+                        openapiSchema = openapiSchema
                     )
                     response[tag] = res
                     if (!outputPath.isNullOrBlank() && checkMDData) {
@@ -297,6 +313,7 @@ class DocumentService {
         }
         onLoadTable.clear()
         definitions.clear()
+        apigwPathTails.clear()
         return response
     }
 
@@ -560,6 +577,7 @@ class DocumentService {
     }
 
     private fun loadSwagger(): OpenAPI {
+        apigwPathTails.clear()
         val bean = SwaggerConfiguration()
             .resourcePackages(setOf(packageName))
             .readAllResources(true)
@@ -567,7 +585,284 @@ class DocumentService {
             .openApiConfiguration(bean)
 //            .resourcePackages(setOf(packageName))
             .buildContext(true)
+        res.setOpenApiReader(
+            object : Reader() {
+                override fun isOperationHidden(method: Method): Boolean {
+                    val hidden = super.isOperationHidden(method)
+                    if (!hidden) {
+                        val methodApigwApi = ReflectionUtils.getAnnotation(method, BkApigwApi::class.java)
+                        val classApigwApi = ReflectionUtils.getAnnotation(
+                            method.declaringClass,
+                            BkApigwApi::class.java
+                        )
+                        val pathTail = methodApigwApi?.apigwPathTail?.ifBlank { null }
+                            ?: classApigwApi?.apigwPathTail?.ifBlank { null }
+                        if (pathTail != null) {
+                            val operation = ReflectionUtils.getAnnotation(method, OperationAnnotation::class.java)
+                            operation?.tags?.forEach { tag ->
+                                apigwPathTails[tag] = pathTail
+                            }
+                        }
+                    }
+                    return hidden
+                }
+            }.apply {
+                setConfiguration(res.openApiConfiguration)
+            }
+        )
         return res.read()
+    }
+
+    /**
+     * 生成符合蓝鲸网关 OpenAPI 3.0 规范的资源 Schema（parameters / request_body / responses），
+     * 自动展开 $ref 并剔除网关透传/路由占位参数，避免污染 MCP tools/list 的 inputSchema。
+     */
+    @Suppress("NestedBlockDepth", "ComplexMethod")
+    internal fun buildOpenapiSchema(
+        operation: Operation,
+        tag: String,
+        parametersInfo: Map<String, Map<String, SwaggerDocParameterInfo>>? = null
+    ): Map<String, Any>? {
+        val isUserApi = tag.contains("_user_")
+        val schemaMap = linkedMapOf<String, Any>()
+
+        val params = operation.parameters
+            ?.filter { param ->
+                val location = param.`in`?.lowercase()
+                val name = param.name ?: return@filter false
+                if (location == PATH_PARAM && name == APIGW_TYPE_PARAM) {
+                    return@filter false
+                }
+                if (location == HEADER_PARAM && isGatewayManagedHeader(name, isUserApi)) {
+                    return@filter false
+                }
+                true
+            }
+            ?.map { param -> buildParameterSchema(param, parametersInfo) }
+            ?: emptyList()
+        if (params.isNotEmpty()) {
+            schemaMap["parameters"] = params
+        }
+
+        val requestBody = operation.requestBody?.let { buildRequestBodySchema(it, parametersInfo) }
+        if (requestBody != null) {
+            schemaMap["request_body"] = requestBody
+        }
+
+        val responses = operation.responses?.let { buildResponsesSchema(it, parametersInfo) }
+        if (!responses.isNullOrEmpty()) {
+            schemaMap["responses"] = responses
+        }
+
+        return schemaMap.ifEmpty { null }
+    }
+
+    private fun isGatewayManagedHeader(headerName: String, isUserApi: Boolean): Boolean {
+        val lower = headerName.lowercase()
+        if (lower in ALWAYS_EXCLUDED_HEADERS) {
+            return true
+        }
+        return isUserApi && lower == AUTH_HEADER_USER_ID.lowercase()
+    }
+
+    private fun buildParameterSchema(
+        parameter: Parameter,
+        parametersInfo: Map<String, Map<String, SwaggerDocParameterInfo>>?
+    ): Map<String, Any> {
+        val result = linkedMapOf<String, Any>()
+        result["name"] = parameter.name
+        result["in"] = parameter.`in`
+        val description = parameter.description?.ifBlank { null }
+            ?: parameter.schema?.description?.ifBlank { null }
+            ?: parameter.schema?.title?.ifBlank { null }
+            ?: ""
+        result["description"] = description
+        result["required"] = if (parameter.`in` == PATH_PARAM) true else (parameter.required == true)
+        result["schema"] = parameter.schema?.let {
+            convertSchemaToMap(it, parametersInfo, mutableSetOf(), depth = 0, maxDepth = MAX_REQUEST_SCHEMA_DEPTH)
+        } ?: mapOf("type" to "string")
+        return result
+    }
+
+    private fun buildRequestBodySchema(
+        requestBody: RequestBody,
+        parametersInfo: Map<String, Map<String, SwaggerDocParameterInfo>>?
+    ): Map<String, Any>? {
+        val content = requestBody.content ?: return null
+        val (mediaTypeKey, mediaType) = content.entries.firstOrNull { it.key.contains("json", ignoreCase = true) }
+            ?: content.entries.firstOrNull()
+            ?: return null
+        val schema = mediaType.schema ?: return null
+        val converted = convertSchemaToMap(
+            schema = schema,
+            parametersInfo = parametersInfo,
+            visited = mutableSetOf(),
+            depth = 0,
+            maxDepth = MAX_REQUEST_SCHEMA_DEPTH
+        )
+        val result = linkedMapOf<String, Any>()
+        result["description"] = requestBody.description?.ifBlank { null } ?: ""
+        result["required"] = requestBody.required ?: true
+        result["content"] = mapOf(
+            mediaTypeKey to mapOf("schema" to converted)
+        )
+        return result
+    }
+
+    private fun buildResponsesSchema(
+        responses: Map<String, ApiResponse>,
+        parametersInfo: Map<String, Map<String, SwaggerDocParameterInfo>>?
+    ): Map<String, Any> {
+        val result = linkedMapOf<String, Any>()
+        responses.forEach { (status, apiResponse) ->
+            val respMap = linkedMapOf<String, Any>()
+            respMap["description"] = apiResponse.description?.ifBlank { null } ?: ""
+            val content = apiResponse.content
+            if (!content.isNullOrEmpty()) {
+                val (mediaTypeKey, mediaType) = content.entries.firstOrNull {
+                    it.key.contains("json", ignoreCase = true)
+                } ?: content.entries.first()
+                mediaType.schema?.let { schema ->
+                    respMap["content"] = mapOf(
+                        mediaTypeKey to mapOf(
+                            "schema" to convertSchemaToMap(
+                                schema = schema,
+                                parametersInfo = parametersInfo,
+                                visited = mutableSetOf(),
+                                depth = 0,
+                                maxDepth = MAX_RESPONSE_SCHEMA_DEPTH
+                            )
+                        )
+                    )
+                }
+            }
+            result[status] = respMap
+        }
+        return result
+    }
+
+    @Suppress("NestedBlockDepth", "ComplexMethod", "LongMethod", "ReturnCount")
+    private fun convertSchemaToMap(
+        schema: Schema<*>,
+        parametersInfo: Map<String, Map<String, SwaggerDocParameterInfo>>?,
+        visited: MutableSet<String>,
+        depth: Int,
+        maxDepth: Int
+    ): Map<String, Any> {
+        val ref = schema.`$ref`
+        if (StringUtils.isNotBlank(ref)) {
+            val refKey = ref.removePrefix("#/components/schemas/")
+            val target = definitions[refKey]
+            if (target == null || refKey in visited || depth >= maxDepth) {
+                val fallback = linkedMapOf<String, Any>("type" to "object")
+                val desc = schema.description?.ifBlank { null }
+                    ?: schema.title?.ifBlank { null }
+                    ?: target?.description?.ifBlank { null }
+                    ?: target?.title?.ifBlank { null }
+                    ?: refKey
+                fallback["description"] = desc
+                return fallback
+            }
+            visited.add(refKey)
+            val resolved = convertSchemaToMap(target, parametersInfo, visited, depth + 1, maxDepth)
+                .toMutableMap()
+            visited.remove(refKey)
+            val overrideDesc = schema.description?.ifBlank { null } ?: schema.title?.ifBlank { null }
+            if (overrideDesc != null && (resolved["description"] as? String).isNullOrBlank()) {
+                resolved["description"] = overrideDesc
+            }
+            return resolved
+        }
+
+        val out = linkedMapOf<String, Any>()
+        val desc = schema.description?.ifBlank { null } ?: schema.title?.ifBlank { null }
+        if (desc != null) {
+            out["description"] = desc
+        }
+        if (schema.default != null) {
+            out["default"] = schema.default
+        }
+        if (!schema.enum.isNullOrEmpty()) {
+            out["enum"] = schema.enum
+        }
+
+        when (schema) {
+            is ComposedSchema -> {
+                val mergedProps = linkedMapOf<String, Any>()
+                val mergedRequired = linkedSetOf<String>()
+                schema.allOf?.forEach { sub ->
+                    val subMap = convertSchemaToMap(sub, parametersInfo, visited, depth + 1, maxDepth)
+                    @Suppress("UNCHECKED_CAST")
+                    (subMap["properties"] as? Map<String, Any>)?.let { mergedProps.putAll(it) }
+                    @Suppress("UNCHECKED_CAST")
+                    (subMap["required"] as? List<String>)?.let { mergedRequired.addAll(it) }
+                }
+                out["type"] = "object"
+                if (mergedProps.isNotEmpty()) {
+                    out["properties"] = mergedProps
+                }
+                if (mergedRequired.isNotEmpty()) {
+                    out["required"] = mergedRequired.toList()
+                }
+            }
+
+            is ArraySchema -> {
+                out["type"] = "array"
+                val items = schema.items
+                out["items"] = if (items != null && depth < maxDepth) {
+                    convertSchemaToMap(items, parametersInfo, visited, depth + 1, maxDepth)
+                } else {
+                    mapOf("type" to "object")
+                }
+            }
+
+            is MapSchema -> {
+                out["type"] = "object"
+                val additional = schema.additionalProperties
+                if (additional is Schema<*> && depth < maxDepth) {
+                    out["additionalProperties"] = convertSchemaToMap(
+                        additional,
+                        parametersInfo,
+                        visited,
+                        depth + 1,
+                        maxDepth
+                    )
+                }
+            }
+
+            else -> {
+                val type = schema.type ?: if (!schema.properties.isNullOrEmpty()) "object" else "string"
+                out["type"] = type
+                if (!schema.format.isNullOrBlank()) {
+                    out["format"] = schema.format
+                }
+                val props = schema.properties
+                if (!props.isNullOrEmpty() && depth < maxDepth) {
+                    val propsMap = linkedMapOf<String, Any>()
+                    val requiredFields = linkedSetOf<String>()
+                    schema.required?.let { requiredFields.addAll(it) }
+                    val reflectModel = parametersInfo?.get("${schema.title}@${schema.name}")
+                    props.toSortedMap().forEach { (propName, propSchema) ->
+                        propsMap[propName] = convertSchemaToMap(
+                            propSchema,
+                            parametersInfo,
+                            visited,
+                            depth + 1,
+                            maxDepth
+                        )
+                        val reflectInfo = reflectModel?.get(propName)
+                        if (reflectInfo != null && !reflectInfo.markedNullable) {
+                            requiredFields.add(propName)
+                        }
+                    }
+                    out["properties"] = propsMap
+                    if (requiredFields.isNotEmpty()) {
+                        out["required"] = requiredFields.toList()
+                    }
+                }
+            }
+        }
+        return out
     }
 
     private fun loadSerializableParameter(schema: Schema<*>): String {
@@ -824,6 +1119,14 @@ class DocumentService {
         private const val HEADER_PARAM = "header"
         private const val COOKIE_PARAM = "cookie"
         private const val PATH_PARAM = "path"
+        private const val APIGW_TYPE_PARAM = "apigwType"
+        private const val MAX_REQUEST_SCHEMA_DEPTH = 6
+        private const val MAX_RESPONSE_SCHEMA_DEPTH = 4
+        private val ALWAYS_EXCLUDED_HEADERS = setOf(
+            AUTH_HEADER_DEVOPS_APP_CODE.lowercase(),
+            "x-bkapi-jwt",
+            "x-bkapi-authorization"
+        )
 
         /**
          *  获取所有多态类的实现信息

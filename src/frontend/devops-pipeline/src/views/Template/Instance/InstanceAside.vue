@@ -131,7 +131,7 @@
         INSTANCE_OPERATE_TYPE,
         SET_FETCH_PIPELINES_ERROR
     } from '@/store/modules/templates/constants'
-    import { applyInstancePacBinding } from '@/utils/templateInstancePac'
+    import { applyInstancePacBinding, normalizeTriggerVariables } from '@/utils/templateInstancePac'
     import { deepClone } from '@/utils/util'
     import Logo from '@/components/Logo'
     import UseInstance from '@/hook/useInstance'
@@ -281,7 +281,7 @@
                                     isNew: false,
                                     ...(
                                         trigger.startParams ? {
-                                            variables: JSON.parse(trigger.startParams)
+                                            variables: normalizeTriggerVariables(JSON.parse(trigger.startParams))
                                         } : {}
                                     )
                                 }

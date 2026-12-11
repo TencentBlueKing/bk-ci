@@ -3,6 +3,7 @@ import {
     REPOSITORY_API_URL_PREFIX
 } from '@/store/constants'
 import ajax from '@/utils/request'
+import { normalizeTriggerVariables } from '@/utils/templateInstancePac'
 import {
     SET_TEMPLATE_DETAIL,
     UPDATE_INSTANCE_PAGE_LOADING
@@ -137,7 +138,7 @@ const actions = {
             isFollowTemplate: true,
             ...(
                 i.startParams ? {
-                    variables: JSON.parse(i.startParams)
+                    variables: normalizeTriggerVariables(JSON.parse(i.startParams))
                 } : {}
             )
         }))

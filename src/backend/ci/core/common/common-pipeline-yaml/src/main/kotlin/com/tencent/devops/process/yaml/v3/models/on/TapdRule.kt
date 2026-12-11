@@ -92,6 +92,12 @@ data class TapdRule(
     @get:Schema(title = "labels-ignore")
     @JsonProperty("labels-ignore")
     val labelsIgnore: List<String>? = null,
+    @get:Schema(title = "states（中文状态名）")
+    @JsonProperty("states")
+    val states: List<String>? = null,
+    @get:Schema(title = "states-ignore（中文状态名）")
+    @JsonProperty("states-ignore")
+    val statesIgnore: List<String>? = null,
     @get:Schema(title = "priorities")
     @JsonProperty("priorities")
     val priorities: List<String>? = null

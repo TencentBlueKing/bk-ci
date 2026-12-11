@@ -41,10 +41,12 @@ import com.tencent.devops.process.pojo.trigger.PipelineTriggerReasonStatistics
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerType
 import com.tencent.devops.process.pojo.trigger.RepoTriggerEventVo
 import com.tencent.devops.process.trigger.PipelineTriggerEventService
+import com.tencent.devops.process.trigger.PipelineTriggerReplayService
 
 @RestResource
 class UserPipelineTriggerEventResourceImpl(
-    private val pipelineTriggerEventService: PipelineTriggerEventService
+    private val pipelineTriggerEventService: PipelineTriggerEventService,
+    private val pipelineTriggerReplayService: PipelineTriggerReplayService
 ) : UserPipelineTriggerEventResource {
 
     override fun listTriggerType(
@@ -92,7 +94,8 @@ class UserPipelineTriggerEventResourceImpl(
         startTime: Long?,
         endTime: Long?,
         page: Int?,
-        pageSize: Int?
+        pageSize: Int?,
+        eventSubject: String?
     ): Result<SQLPage<PipelineTriggerEventVo>> {
         return Result(
             pipelineTriggerEventService.listPipelineTriggerEvent(
@@ -107,7 +110,8 @@ class UserPipelineTriggerEventResourceImpl(
                 startTime = startTime,
                 endTime = endTime,
                 page = page,
-                pageSize = pageSize
+                pageSize = pageSize,
+                eventSubject = eventSubject
             )
         )
     }
@@ -125,7 +129,8 @@ class UserPipelineTriggerEventResourceImpl(
         startTime: Long?,
         endTime: Long?,
         page: Int?,
-        pageSize: Int?
+        pageSize: Int?,
+        eventSubject: String?
     ): Result<SQLPage<RepoTriggerEventVo>> {
         return Result(
             pipelineTriggerEventService.listRepoTriggerEvent(
@@ -141,7 +146,8 @@ class UserPipelineTriggerEventResourceImpl(
                 endTime = endTime,
                 page = page,
                 pageSize = pageSize,
-                userId = userId
+                userId = userId,
+                eventSubject = eventSubject
             )
         )
     }
@@ -190,7 +196,7 @@ class UserPipelineTriggerEventResourceImpl(
         projectId: String,
         detailId: Long
     ): Result<Boolean> {
-        pipelineTriggerEventService.replay(
+        pipelineTriggerReplayService.replay(
             userId = userId,
             projectId = projectId,
             detailId = detailId
@@ -203,7 +209,7 @@ class UserPipelineTriggerEventResourceImpl(
         projectId: String,
         eventId: Long
     ): Result<Boolean> {
-        pipelineTriggerEventService.replayAll(
+        pipelineTriggerReplayService.replayAll(
             userId = userId,
             projectId = projectId,
             eventId = eventId

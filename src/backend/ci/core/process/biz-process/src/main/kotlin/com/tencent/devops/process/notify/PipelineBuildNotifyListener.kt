@@ -190,17 +190,41 @@ class PipelineBuildNotifyListener @Autowired constructor(
         if (variables.isNotEmpty() && !filledCallback["reviewUsers"].isNullOrBlank()) {
             filledCallback["reviewUsers"] = resolvedReceivers.joinToString(",")
         }
+        val template = PipelineNotifyTemplateEnum.valueOf(notifyTemplateEnum)
+        val sendMarkdown = reviewMarkdownContent(template)
         return SendNotifyMessageTemplateRequest(
-            templateCode = PipelineNotifyTemplateEnum.valueOf(notifyTemplateEnum).templateCode,
+            templateCode = template.templateCode,
             receivers = resolvedReceivers,
             cc = resolvedReceivers.toMutableSet(),
             titleParams = titleParams,
             bodyParams = bodyParams,
             notifyType = notifyType,
-            markdownContent = markdownContent,
+            markdownContent = sendMarkdown,
             mentionReceivers = mentionReceivers,
             callbackData = filledCallback
         )
+    }
+
+    /**
+     * 审核卡片只给蓝盾和创作流。其他渠道发 markdown，不挂同意/拒绝按钮，避免回调打到不支持的渠道。
+     */
+    private fun PipelineBuildNotifyEvent.reviewMarkdownContent(
+        template: PipelineNotifyTemplateEnum
+    ): Boolean? {
+        if (!template.isReviewCardTemplate()) {
+            return markdownContent
+        }
+        val channelCode = getChannelCode(projectId, pipelineId)
+        val cardChannel = channelCode == ChannelCode.BS || channelCode == ChannelCode.CREATIVE_STREAM
+        if (!cardChannel) {
+            logger.info(
+                "reviewNotifyTrace|hop=process.markdownChannel|" +
+                    "buildId=$buildId|projectId=$projectId|pipelineId=$pipelineId|" +
+                    "template=$notifyTemplateEnum|channel=$channelCode"
+            )
+            return true
+        }
+        return markdownContent
     }
 
     /**

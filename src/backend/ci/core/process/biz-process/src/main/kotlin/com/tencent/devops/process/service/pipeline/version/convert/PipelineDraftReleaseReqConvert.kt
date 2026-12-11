@@ -32,6 +32,7 @@ import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.api.pojo.PipelineAsCodeSettings
 import com.tencent.devops.common.pipeline.enums.PipelineVersionAction
 import com.tencent.devops.common.pipeline.enums.VersionStatus
+import com.tencent.devops.process.constant.PacMessageCode
 import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.engine.dao.PipelineResourceVersionDao
 import com.tencent.devops.process.engine.service.PipelineInfoService
@@ -121,18 +122,18 @@ class PipelineDraftReleaseReqConvert @Autowired constructor(
                 val filePath = yamlInfo!!.filePath
                 if (!filePath.endsWith(".yaml") && !filePath.endsWith(".yml")) {
                     throw ErrorCodeException(
-                        errorCode = ProcessMessageCode.ERROR_PIPELINE_YAML_FILENAME,
+                        errorCode = PacMessageCode.ERROR_PIPELINE_YAML_FILENAME,
                         params = arrayOf(filePath)
                     )
                 }
                 if (draftResource.yaml == null) {
                     throw ErrorCodeException(
-                        errorCode = ProcessMessageCode.ERROR_YAML_CONTENT_IS_EMPTY
+                        errorCode = PacMessageCode.ERROR_YAML_CONTENT_IS_EMPTY
                     )
                 }
                 if (draftResource.model.instanceFromTemplate == true && draftResource.model.template == null) {
                     throw ErrorCodeException(
-                        errorCode = ProcessMessageCode.ERROR_PIPELINE_LEGACY_INSTANCE_CANNOT_ENABLE_PAC
+                        errorCode = PacMessageCode.ERROR_PIPELINE_LEGACY_INSTANCE_CANNOT_ENABLE_PAC
                     )
                 }
             }

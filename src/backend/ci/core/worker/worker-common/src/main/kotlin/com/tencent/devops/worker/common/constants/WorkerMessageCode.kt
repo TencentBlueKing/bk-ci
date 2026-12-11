@@ -194,4 +194,6 @@ object WorkerMessageCode {
     const val BK_PROGRESS_RATE_INVALID_FORMAT = "bkProgressRateInvalidFormat"
     // 环境块超过 exec 上限，变量改写到 BK_CI_ENV_VALUE_DIR 同名文件。{0} 个数，{1} 目录，{2} 变量名
     const val BK_ENV_VALUE_FILE_HINT = "bkEnvValueFileHint"
+    // 日志归档到制品库失败，完整日志未能保存。下载只能获取已上报到日志服务的部分内容。
+    const val BK_LOG_ARCHIVE_FAILED_NOTICE = "bkLogArchiveFailedNotice"
 }

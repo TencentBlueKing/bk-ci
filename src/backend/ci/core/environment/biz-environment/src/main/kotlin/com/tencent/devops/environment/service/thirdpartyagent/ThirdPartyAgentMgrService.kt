@@ -195,7 +195,8 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
                 } else {
                     AuthResourceType.ENVIRONMENT_ENV_NODE
                 }
-            )) {
+            )
+        ) {
             throw PermissionForbiddenException(
                 message = I18nUtil.getCodeLanMessage(ERROR_NODE_NO_VIEW_PERMISSSION)
             )
@@ -204,7 +205,16 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
         ActionAuditContext.current()
             .setInstanceName(agentRecord.nodeId.toString())
             .setInstanceId(agentRecord.nodeId.toString())
-        return getThirdPartyAgentDetail(agentRecord, userId)
+        val detail = getThirdPartyAgentDetail(agentRecord, userId) ?: return null
+        val envIds = envDao.fetchEnvMembershipsByNode(
+            dslContext = dslContext,
+            projectId = agentRecord.projectId,
+            nodeId = nodeId,
+            nodeType = detail.nodeType ?: NodeType.UNKNOWN,
+            os = agentRecord.os,
+            nodeSource = AgentProps.getSourceFromRecord(agentRecord.agentProps)
+        )
+        return detail.copy(envIds = envIds.map { HashUtil.encodeLongId(it) })
     }
 
     fun getAgentDetailSimple(
@@ -1485,7 +1495,12 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
                 agentChanged = true
             }
             if (agentChanged) {
-                thirdPartyAgentDao.saveAgent(dslContext = context, agentRecode = agentRecord)
+                // 仅创作 Agent 需要防止心跳覆盖运维更新的来源，普通 Agent 保留原更新方式。
+                thirdPartyAgentDao.saveAgent(
+                    dslContext = context,
+                    agentRecode = agentRecord,
+                    preserveSource = agentRecord.agentType == AgentType.CREATE.name
+                )
             }
 
             if (nodeRecord.nodeStatus != NodeStatus.NORMAL.name) {
@@ -1568,13 +1583,25 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
     }
 
     fun updateAgentGateway(updateAgentRequest: UpdateAgentRequest) {
-        with(updateAgentRequest) {
-            thirdPartyAgentDao.updateGateway(
-                dslContext = dslContext,
-                agentId = HashUtil.decodeIdToLong(agentId),
-                gateway = gateway,
-                fileGateway = fileGateway
-            )
+        if (!updateAgentRequest.agentId.isNullOrBlank()) {
+            with(updateAgentRequest) {
+                thirdPartyAgentDao.updateGateway(
+                    dslContext = dslContext,
+                    agentId = HashUtil.decodeIdToLong(agentId!!),
+                    gateway = gateway,
+                    fileGateway = fileGateway
+                )
+            }
+        }
+        if (!updateAgentRequest.agentIdList.isNullOrEmpty()) {
+            with(updateAgentRequest) {
+                thirdPartyAgentDao.updateAgentsGateway(
+                    dslContext = dslContext,
+                    agentIdList = agentIdList!!.map { HashUtil.decodeIdToLong(it) },
+                    gateway = gateway,
+                    fileGateway = fileGateway
+                )
+            }
         }
     }
 

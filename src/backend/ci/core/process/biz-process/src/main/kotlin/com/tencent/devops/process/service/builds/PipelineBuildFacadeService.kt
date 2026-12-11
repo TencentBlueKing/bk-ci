@@ -125,19 +125,19 @@ import com.tencent.devops.process.engine.service.record.PipelineBuildRecordServi
 import com.tencent.devops.process.engine.service.record.TaskBuildRecordService
 import com.tencent.devops.process.engine.utils.BuildUtils
 import com.tencent.devops.process.engine.utils.PipelineUtils
-import com.tencent.devops.process.enums.BuildReplayStatus
 import com.tencent.devops.process.enums.HistorySearchType
 import com.tencent.devops.process.jmx.api.ProcessJmxApi
 import com.tencent.devops.process.permission.PipelinePermissionService
 import com.tencent.devops.process.permission.template.PipelineTemplatePermissionService
 import com.tencent.devops.process.pojo.BuildBasicInfo
+import com.tencent.devops.process.pojo.ConcurrencyQueueBuild
+import com.tencent.devops.process.pojo.ConcurrencyQueueView
 import com.tencent.devops.process.pojo.BuildHistory
 import com.tencent.devops.process.pojo.BuildHistoryVariables
 import com.tencent.devops.process.pojo.BuildHistoryWithPipelineVersion
 import com.tencent.devops.process.pojo.BuildHistoryWithVars
 import com.tencent.devops.process.pojo.BuildId
 import com.tencent.devops.process.pojo.BuildManualStartupInfo
-import com.tencent.devops.process.pojo.BuildReplayResult
 import com.tencent.devops.process.pojo.BuildVersionDiff
 import com.tencent.devops.process.pojo.LightBuildHistory
 import com.tencent.devops.process.pojo.ReviewParam
@@ -154,29 +154,34 @@ import com.tencent.devops.process.pojo.pipeline.StartUpInfo
 import com.tencent.devops.process.pojo.pipeline.SubPipelineBuildLocateResult
 import com.tencent.devops.process.pojo.pipeline.toBuildDetailSimple
 import com.tencent.devops.process.service.BuildVariableService
-import com.tencent.devops.process.service.CreateStreamTriggerSupportService
 import com.tencent.devops.process.service.ParamFacadeService
 import com.tencent.devops.process.service.creative.CreativeStreamImateStageReviewService
 import com.tencent.devops.process.service.pipeline.PipelineBuildService
+import com.tencent.devops.process.service.pipeline.RuntimeResourceResolver
 import com.tencent.devops.process.service.template.v2.PipelineTemplateResourceService
 import com.tencent.devops.process.strategy.bus.impl.UserNormalPipelinePermissionCheckStrategy
 import com.tencent.devops.process.strategy.context.UserPipelinePermissionCheckContext
 import com.tencent.devops.process.strategy.factory.HistoryConditionQueryStrategyFactory
 import com.tencent.devops.process.strategy.factory.UserPipelinePermissionCheckStrategyFactory
 import com.tencent.devops.process.strategy.pojo.HistoryConditionQueryRequest
+import com.tencent.devops.process.trigger.CreateStreamTriggerSupportService
 import com.tencent.devops.process.trigger.PipelineTriggerEventService
+import com.tencent.devops.process.trigger.PipelineTriggerReplayService
+import com.tencent.devops.process.trigger.pac.PipelineYamlFacadeService
 import com.tencent.devops.process.util.TaskUtils
 import com.tencent.devops.process.utils.BUILD_NO
 import com.tencent.devops.process.utils.FIXVERSION
 import com.tencent.devops.process.utils.MAJORVERSION
 import com.tencent.devops.process.utils.MINORVERSION
 import com.tencent.devops.process.utils.NODE_AGENT_ID
+import com.tencent.devops.process.utils.NODE_ENV_HASH_ID
 import com.tencent.devops.process.utils.PIPELINE_BUILD_MSG
 import com.tencent.devops.process.utils.PIPELINE_NAME
+import com.tencent.devops.process.utils.PIPELINE_REPLAY_ORIGIN_BUILD_ID
+import com.tencent.devops.process.utils.PIPELINE_REPLAY_ORIGIN_TASK_ID
 import com.tencent.devops.process.utils.PIPELINE_RETRY_COUNT
 import com.tencent.devops.process.utils.PIPELINE_START_TASK_ID
 import com.tencent.devops.process.utils.PipelineVarUtil.recommendVersionKey
-import com.tencent.devops.process.yaml.PipelineYamlFacadeService
 import com.tencent.devops.quality.api.v2.pojo.ControlPointPosition
 import jakarta.ws.rs.core.Response
 import jakarta.ws.rs.core.UriBuilder
@@ -217,10 +222,12 @@ class PipelineBuildFacadeService(
     private val pipelineTemplateResourceService: PipelineTemplateResourceService,
     private val pipelineTemplatePermissionService: PipelineTemplatePermissionService,
     private val pipelineTriggerEventService: PipelineTriggerEventService,
+    private val pipelineTriggerReplayService: PipelineTriggerReplayService,
     private val historyConditionQueryStrategyFactory: HistoryConditionQueryStrategyFactory,
     private val createStreamService: CreateStreamTriggerSupportService,
     private val creativeStreamImateStageReviewService: CreativeStreamImateStageReviewService,
-    private val buildRunningInfoResolver: BuildRunningInfoResolver
+    private val buildRunningInfoResolver: BuildRunningInfoResolver,
+    private val runtimeResourceResolver: RuntimeResourceResolver
 ) {
 
     @Value("\${pipeline.build.cancel.intervalLimitTime:60}")
@@ -481,11 +488,15 @@ class PipelineBuildFacadeService(
         triggerReviewers: List<String>? = null,
         version: Int? = null,
         imateSessionId: String? = null,
-        branch: String? = null
+        branch: String? = null,
+        replayOriginBuildId: String? = null
     ): BuildId {
+        // 重放标记只认本方法的 replayOriginBuildId。用户在启动参数里自带同名变量不能算重放，
+        // 否则单体运行资源「普通启动不可改派」会被这个标记绕过去
+        val startupValues = values - PIPELINE_REPLAY_ORIGIN_BUILD_ID
         val mergedValues = imateSessionId?.takeIf { it.isNotBlank() }?.let {
-            values + (PipelineBuildParamKey.CI_IMATE_SESSION_ID to it)
-        } ?: values
+            startupValues + (PipelineBuildParamKey.CI_IMATE_SESSION_ID to it)
+        } ?: startupValues
         logger.info(
             "[$pipelineId] Manual build start with buildNo[$buildNo] and vars: $mergedValues " +
                     "and version[${version ?: branch}]"
@@ -625,6 +636,19 @@ class PipelineBuildFacadeService(
                 paramProperties = triggerContainer.params, paramValues = mergedValues
             )
             yamlParams.forEach { paramMap.putIfAbsent(it.key, it.value) }
+
+            // 重放链上的原触发器 id 不是编排里声明的流水线变量，parseTriggerParam 不会收它，
+            // 这里显式带上，保证重放出来的构建再被重放时仍按原触发器校验
+            mergedValues[PIPELINE_REPLAY_ORIGIN_TASK_ID]?.takeIf { it.isNotBlank() }?.let {
+                paramMap[PIPELINE_REPLAY_ORIGIN_TASK_ID] = BuildParameters(
+                    key = PIPELINE_REPLAY_ORIGIN_TASK_ID, value = it, readOnly = true
+                )
+            }
+            replayOriginBuildId?.takeIf { it.isNotBlank() }?.let {
+                paramMap[PIPELINE_REPLAY_ORIGIN_BUILD_ID] = BuildParameters(
+                    key = PIPELINE_REPLAY_ORIGIN_BUILD_ID, value = it, readOnly = true
+                )
+            }
 
             // 创作流流水线填充基础变量
             if (channelCode == ChannelCode.CREATIVE_STREAM) {
@@ -843,7 +867,9 @@ class PipelineBuildFacadeService(
                                 timestamp = System.currentTimeMillis(),
                                 tag = parameters[PIPELINE_START_TASK_ID]?.toString() ?: ""
                             )
-                        }
+                        },
+                        projectId = projectId,
+                        pipelineId = pipelineId
                     )
                 }
             }
@@ -1538,6 +1564,151 @@ class PipelineBuildFacadeService(
             pipelineId = pipelineId,
             buildId = buildId
         )
+    }
+
+    /**
+     * 当前构建因互斥组排队时，返回占用者和前方队列。只读已有构建记录，不改变入队出队。
+     */
+    fun getConcurrencyQueue(
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        buildId: String
+    ): ConcurrencyQueueView {
+        pipelinePermissionService.validPipelinePermission(
+            userId = userId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            permission = AuthPermission.VIEW,
+            message = MessageUtil.getMessageByLocale(
+                ERROR_USER_NO_PERMISSION_GET_PIPELINE_INFO,
+                I18nUtil.getLanguage(userId),
+                arrayOf(userId, pipelineId, I18nUtil.getCodeLanMessage(BK_DETAIL))
+            )
+        )
+        val serverTime = System.currentTimeMillis()
+        val buildInfo = pipelineRuntimeService.getUserBuildInfo(projectId, buildId)
+            ?: throw ErrorCodeException(
+                statusCode = Response.Status.NOT_FOUND.statusCode,
+                errorCode = ProcessMessageCode.ERROR_NO_BUILD_EXISTS_BY_ID,
+                params = arrayOf(buildId)
+            )
+        if (buildInfo.pipelineId != pipelineId) {
+            throw ErrorCodeException(errorCode = ProcessMessageCode.ERROR_PIPLEINE_INPUT)
+        }
+        val concurrencyGroup = buildInfo.concurrencyGroup
+        val queued = buildInfo.status == BuildStatus.QUEUE ||
+            buildInfo.status == BuildStatus.QUEUE_CACHE ||
+            buildInfo.status == BuildStatus.LOOP_WAITING
+        if (concurrencyGroup.isNullOrBlank() || !queued) {
+            return ConcurrencyQueueView(visible = false, serverTime = serverTime)
+        }
+        val running = listConcurrencyRunning(projectId, pipelineId, concurrencyGroup, buildId)
+        val ahead = pipelineRuntimeService.listConcurrencyQueueCards(
+            projectId = projectId,
+            concurrencyGroup = concurrencyGroup,
+            status = listOf(BuildStatus.QUEUE, BuildStatus.QUEUE_CACHE),
+            beforeQueueTime = buildInfo.queueTime,
+            beforePipelineId = pipelineId,
+            beforeBuildNum = buildInfo.buildNum,
+            excludeBuildId = buildId,
+            limit = ConcurrencyQueueView.AHEAD_LIMIT
+        )
+        val aheadCount = pipelineRuntimeService.countConcurrencyQueueCards(
+            projectId = projectId,
+            concurrencyGroup = concurrencyGroup,
+            status = listOf(BuildStatus.QUEUE, BuildStatus.QUEUE_CACHE),
+            beforeQueueTime = buildInfo.queueTime,
+            beforePipelineId = pipelineId,
+            beforeBuildNum = buildInfo.buildNum,
+            excludeBuildId = buildId
+        )
+        val visibleCards = maskConcurrencyQueueCards(
+            userId = userId,
+            projectId = projectId,
+            currentPipelineId = pipelineId,
+            cards = running + ahead
+        )
+        val visibleById = visibleCards.associateBy { it.buildId to it.pipelineId }
+        return ConcurrencyQueueView(
+            visible = true,
+            serverTime = serverTime,
+            concurrencyGroup = concurrencyGroup,
+            queueTime = buildInfo.queueTime,
+            running = running.mapNotNull { visibleById[it.buildId to it.pipelineId] },
+            ahead = ahead.mapNotNull { visibleById[it.buildId to it.pipelineId] },
+            aheadCount = aheadCount
+        )
+    }
+
+    private fun listConcurrencyRunning(
+        projectId: String,
+        pipelineId: String,
+        concurrencyGroup: String,
+        buildId: String
+    ): List<ConcurrencyQueueBuild> {
+        val running = pipelineRuntimeService.listConcurrencyQueueCards(
+            projectId = projectId,
+            concurrencyGroup = concurrencyGroup,
+            status = listOf(BuildStatus.RUNNING),
+            excludeBuildId = buildId,
+            limit = ConcurrencyQueueView.RUNNING_LIMIT,
+            orderByStartTime = true
+        ).toMutableList()
+        // 旧数据并发组为空、实际组名等于流水线 ID 时，仍可能挡住当前构建
+        if (concurrencyGroup == pipelineId) {
+            running += pipelineRuntimeService.listConcurrencyQueueCards(
+                projectId = projectId,
+                nullGroupPipelineId = pipelineId,
+                status = listOf(BuildStatus.RUNNING),
+                excludeBuildId = buildId,
+                limit = ConcurrencyQueueView.RUNNING_LIMIT,
+                orderByStartTime = true
+            )
+        }
+        return running.sortedBy { it.startTime ?: Long.MAX_VALUE }.take(ConcurrencyQueueView.RUNNING_LIMIT)
+    }
+
+    private fun maskConcurrencyQueueCards(
+        userId: String,
+        projectId: String,
+        currentPipelineId: String,
+        cards: List<ConcurrencyQueueBuild>
+    ): List<ConcurrencyQueueBuild> {
+        if (cards.isEmpty()) {
+            return cards
+        }
+        val pipelineIds = cards.map { it.pipelineId }.toSet()
+        val names = pipelineRepositoryService.listPipelineNameByIds(
+            projectId = projectId,
+            pipelineIds = pipelineIds,
+            filterDelete = false
+        )
+        val otherPipelineIds = pipelineIds.filter { it != currentPipelineId }
+        val permitted = if (otherPipelineIds.isEmpty()) {
+            emptySet()
+        } else {
+            pipelinePermissionService.filterPipelines(
+                userId = userId,
+                projectId = projectId,
+                authPermissions = setOf(AuthPermission.VIEW),
+                pipelineIds = otherPipelineIds
+            )[AuthPermission.VIEW]?.toSet() ?: emptySet()
+        }
+        return cards.map { card ->
+            val canView = card.pipelineId == currentPipelineId || permitted.contains(card.pipelineId)
+            if (canView) {
+                card.copy(pipelineName = names[card.pipelineId], detailVisible = true)
+            } else {
+                card.copy(
+                    pipelineName = null,
+                    userId = "",
+                    trigger = "",
+                    buildMsg = null,
+                    detailVisible = false
+                )
+            }
+        }
     }
 
     fun getBuildDetailSimple(
@@ -2735,7 +2906,9 @@ class PipelineBuildFacadeService(
                     containerHashId = containerId,
                     executeCount = executeCount,
                     jobId = null,
-                    stepId = stepId
+                    stepId = stepId,
+                    projectId = projectId,
+                    pipelineId = pipelineId
                 )
             }
 
@@ -2748,7 +2921,9 @@ class PipelineBuildFacadeService(
                     containerHashId = jobId,
                     executeCount = 1,
                     jobId = null,
-                    stepId = VMUtils.genStartVMTaskId(jobId)
+                    stepId = VMUtils.genStartVMTaskId(jobId),
+                    projectId = projectId,
+                    pipelineId = pipelineId
                 )
             }
 
@@ -2877,7 +3052,9 @@ class PipelineBuildFacadeService(
                         tag = startUpVMTask!!.taskId,
                         containerHashId = startUpVMTask.containerHashId,
                         executeCount = startUpVMTask.executeCount ?: 1,
-                        jobId = null, stepId = startUpVMTask.stepId
+                        jobId = null, stepId = startUpVMTask.stepId,
+                        projectId = projectCode,
+                        pipelineId = pipelineId
                     )
                 }
                 return Pair(startUpVMTask?.starter, false)
@@ -3017,7 +3194,7 @@ class PipelineBuildFacadeService(
         buildId: String,
         userId: String,
         forceTrigger: Boolean
-    ): BuildReplayResult {
+    ): BuildId {
         pipelinePermissionService.validPipelinePermission(
             userId = userId,
             projectId = projectId,
@@ -3039,7 +3216,8 @@ class PipelineBuildFacadeService(
             projectId = projectId,
             pipelineId = pipelineId,
             buildId = buildId,
-            keys = setOf(PIPELINE_START_TASK_ID)
+            // 原触发器 id 不是编排声明的流水线变量，进不了启动参数，只存在于构建变量里，要单独取
+            keys = setOf(PIPELINE_START_TASK_ID, PIPELINE_REPLAY_ORIGIN_TASK_ID)
         )
         // 按原有的启动参数组装启动参数(排除重试次数)
         val startParameters = buildInfo.buildParameters?.filter {
@@ -3065,8 +3243,13 @@ class PipelineBuildFacadeService(
         )
         val model = resource.model
         val triggerContainer = model.getTriggerContainer()
-        // 检查触发器是否存在
-        val checkTriggerResult = forceTrigger || when (startType) {
+        // 检查触发器是否存在。重放保留原触发类型，定时触发的构建重放后仍是定时触发，
+        // 要校验的仍是它最初那个定时触发器，所以重放链上一路带着原触发器 id，
+        // 否则编排变更后按类型找不到原来那一个
+        val originTaskId = startParameters[PIPELINE_REPLAY_ORIGIN_TASK_ID]
+        val matchedTrigger = if (originTaskId != null) {
+            triggerContainer.elements.find { it.id == originTaskId }
+        } else when (startType) {
             StartType.WEB_HOOK, StartType.TRIGGER_EVENT -> {
                 triggerContainer.elements.find { it.id == startParameters[PIPELINE_START_TASK_ID] }
             }
@@ -3086,7 +3269,18 @@ class PipelineBuildFacadeService(
             else -> {
                 EmptyElement()
             }
-        }?.takeIf { it.elementEnabled() } != null
+        }
+        // 运行资源衔接不上时直接拒绝，二次确认放不过去。
+        // forceTrigger 只表示用户接受「触发器已经不在或被关掉」，不能用来绕过运行资源。
+        // 和重新执行同一条规则、同一组错误码，前端不会把它当成可确认的触发条件不满足。
+        checkRerunRuntimeResource(
+            userId = userId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            buildInfo = buildInfo,
+            startParameters = startParameters
+        )
+        val checkTriggerResult = forceTrigger || matchedTrigger?.takeIf { it.elementEnabled() } != null
         if (!checkTriggerResult) {
             throw ErrorCodeException(
                 errorCode = ProcessMessageCode.ERROR_TRIGGER_CONDITION_NOT_MATCH,
@@ -3094,34 +3288,73 @@ class PipelineBuildFacadeService(
             )
         }
         if (startType == StartType.WEB_HOOK || startType == StartType.TRIGGER_EVENT) {
-            val replayEventId = pipelineTriggerEventService.getBuildTriggerDetail(
+            return pipelineTriggerEventService.getBuildTriggerDetail(
                 projectId = projectId,
                 pipelineId = pipelineId,
                 buildId = buildId
             )?.let {
-                pipelineTriggerEventService.replay(
+                pipelineTriggerReplayService.replayByBuild(
                     userId = userId,
                     projectId = projectId,
-                    detailId = it.detailId!!
+                    triggerDetail = it
                 )
             } ?: throw ErrorCodeException(errorCode = ERROR_TRIGGER_EVENT_EXPIRED)
-            return BuildReplayResult(
-                status = BuildReplayStatus.REPLAYING,
-                eventId = replayEventId
-            )
         }
-        val replayBuildId = buildManualStartup(
+        // 只有按 id 认定触发器的定时触发需要传递：手动、远程触发是按类型认定的，
+        // 触发器 id 在编排变更后会变，带上反而会把正常的重放判成触发条件不满足
+        (originTaskId ?: startParameters[PIPELINE_START_TASK_ID]?.takeIf { startType == StartType.TIME_TRIGGER })
+            ?.let { startParameters[PIPELINE_REPLAY_ORIGIN_TASK_ID] = it }
+        // 重放是把原来那次重跑一遍，触发类型要跟着原构建走，和重新执行保持一致：
+        // 定时触发的构建重放后仍记为定时触发，否则执行记录里同一件事会出现两种触发类型。
+        // 触发人由启动流程按触发类型从原启动参数里算回来（webhook 为提交人，定时等算不出的落到操作人），
+        // 与重新执行同口径，触发来源不因重放而改变。
+        // 子流水线触发例外：父构建的上下文无法复现，按手动执行处理
+        val replayStartType = if (startType == StartType.PIPELINE) StartType.MANUAL else startType
+        // 原构建若是重放产生的，启动参数里会带上一次的重放标记。先去掉，避免和这次要写的标记混在一起
+        startParameters.remove(PIPELINE_REPLAY_ORIGIN_BUILD_ID)
+        return buildManualStartup(
             userId = userId,
             projectId = projectId,
             pipelineId = pipelineId,
             channelCode = buildInfo.channelCode,
             values = startParameters,
-            startType = StartType.MANUAL
+            startType = replayStartType,
+            replayOriginBuildId = buildId
         )
-        return BuildReplayResult(
-            status = BuildReplayStatus.REPLAY_SUCCESS,
-            id = replayBuildId.id
+    }
+
+    /**
+     * 校验原构建的运行资源与流水线当前绑定的是否还能衔接，判定口径见
+     * [RuntimeResourceResolver.checkRerunRuntimeResource]。只有创作流由设置指定运行资源，其它渠道不参与。
+     *
+     * 启动参数里缺的节点、环境从构建变量补回，与重新执行同口径，重放随后按它们在原机器上启动。
+     * 原构建跑在单台机器上时去掉记下的环境：那不是原构建认定的环境，留着会让启动流程拿它去校验节点归属。
+     */
+    private fun checkRerunRuntimeResource(
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        buildInfo: BuildInfo,
+        startParameters: MutableMap<String, String>
+    ) {
+        if (buildInfo.channelCode != ChannelCode.CREATIVE_STREAM) return
+        listOf(NODE_AGENT_ID, NODE_ENV_HASH_ID).forEach { key ->
+            if (!startParameters[key].isNullOrBlank()) return@forEach
+            buildVariableService.getVariable(projectId, pipelineId, buildInfo.buildId, key)
+                ?.takeIf { it.isNotBlank() }?.let { startParameters[key] = it }
+        }
+        val originGroup = runtimeResourceResolver.checkRerunRuntimeResource(
+            projectId = projectId,
+            userId = pipelineRepositoryService.getPipelineOauthUser(projectId, pipelineId) ?: userId,
+            originResource = pipelineRepositoryService.getRuntimeResourceByPipelineVersion(
+                projectId = projectId,
+                pipelineId = pipelineId,
+                pipelineVersion = buildInfo.version
+            ),
+            currentSetting = pipelineRepositoryService.getSetting(projectId, pipelineId),
+            startParameters = startParameters
         )
+        if (originGroup == false) startParameters.remove(NODE_ENV_HASH_ID)
     }
 
     fun getByTaskId(
@@ -3396,12 +3629,12 @@ class PipelineBuildFacadeService(
         )
     }
 
-    fun replayStatus(
+    fun canReplay(
         userId: String,
         projectId: String,
         pipelineId: String,
         buildId: String
-    ): BuildReplayResult {
+    ): Boolean {
         // 校验是否pipeline跟buildId匹配, 防止误传参数
         val buildInfo = checkPipelineInfo(projectId, pipelineId, buildId)
         return when (StartType.toStartType(buildInfo.trigger)) {
@@ -3410,19 +3643,10 @@ class PipelineBuildFacadeService(
                     projectId = projectId,
                     pipelineId = pipelineId,
                     buildId = buildId
-                )?.let {
-                    BuildReplayResult(BuildReplayStatus.CAN_REPLAY)
-                } ?: BuildReplayResult(
-                    status = BuildReplayStatus.CANNOT_REPLAY,
-                    I18nUtil.getCodeLanMessage(
-                        messageCode = ProcessMessageCode.ERROR_TRIGGER_EVENT_EXPIRED
-                    )
-                )
+                ) != null
             }
 
-            else -> {
-                BuildReplayResult(BuildReplayStatus.CAN_REPLAY)
-            }
+            else -> true
         }
     }
 
@@ -3514,12 +3738,12 @@ class PipelineBuildFacadeService(
             )
         )
         if (channelCode == ChannelCode.CREATIVE_STREAM) {
-            // 查出环境信息
+            // 单体运行资源（数字分身 / 云桌面）固定一台机器，不展示「运行节点」，由启动时按运行资源解析
             val envHashId = pipelineRepositoryService.getSettingByPipelineVersion(
                 projectId = projectId,
                 pipelineId = pipelineId,
                 pipelineVersion = version
-            )?.envHashId
+            )?.runtimeResource()?.envHashId
             envHashId?.let {
                 val payload = mapOf(
                     "type" to "remote",

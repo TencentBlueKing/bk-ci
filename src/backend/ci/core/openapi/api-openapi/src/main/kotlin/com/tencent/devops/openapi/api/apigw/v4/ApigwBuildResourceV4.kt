@@ -77,7 +77,7 @@ import jakarta.ws.rs.core.MediaType
 @BkApigwApi(version = "v4")
 interface ApigwBuildResourceV4 {
 
-    @Operation(summary = "启动构建", tags = ["v4_app_build_start", "v4_user_build_start"])
+    @Operation(summary = "启动构建", tags = ["v4_app_build_start", "v4_user_build_start", "ai_user_build_start"])
     @POST
     @Path("/build_start")
     fun start(
@@ -93,14 +93,16 @@ interface ApigwBuildResourceV4 {
         @Parameter(description = "项目ID(项目英文名)", required = true)
         @PathParam("projectId")
         projectId: String,
-        @Parameter(description = "流水线ID", required = true)
+        @Parameter(description = "流水线ID(字符串p-开头)", required = true)
         @QueryParam("pipelineId")
         pipelineId: String,
         @Parameter(description = "iMate会话ID", required = false)
         @HeaderParam(AUTH_HEADER_IMATE_SESSION_ID)
         imateSessionId: String?,
         @Parameter(
-            description = "启动参数：map<变量名(string),变量值(string)>", required = false,
+            description = "启动参数：map<变量名(string),变量值(string)>，" +
+                "可先调用获取流水线手动启动参数接口查询入参列表",
+            required = false,
             examples = [
                 ExampleObject(
                     description = "当需要指定启动时流水线变量 var1 为 foobar 时",
@@ -127,7 +129,7 @@ interface ApigwBuildResourceV4 {
         branch: String? = null
     ): Result<BuildId>
 
-    @Operation(summary = "停止构建", tags = ["v4_app_build_stop", "v4_user_build_stop"])
+    @Operation(summary = "停止构建", tags = ["v4_app_build_stop", "v4_user_build_stop", "ai_user_build_stop"])
     @POST
     @Path("/build_stop")
     fun stop(
@@ -151,7 +153,7 @@ interface ApigwBuildResourceV4 {
         buildId: String
     ): Result<Boolean>
 
-    @Operation(summary = "重试构建-重试或者跳过失败插件", tags = ["v4_app_build_retry", "v4_user_build_retry"])
+    @Operation(summary = "重试构建-重试或者跳过失败插件", tags = ["v4_app_build_retry", "v4_user_build_retry", "ai_user_build_retry"])
     @POST
     @Path("/build_retry")
     fun retry(
@@ -190,9 +192,39 @@ interface ApigwBuildResourceV4 {
         skipFailedTask: Boolean? = false
     ): Result<BuildId>
 
+    @Operation(summary = "重新构建-按原触发方式和启动参数重新触发", tags = ["v4_app_build_replay", "v4_user_build_replay"])
+    @POST
+    @Path("/build_replay")
+    fun replayByBuild(
+        @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_DEVOPS_APP_CODE)
+        appCode: String?,
+        @Parameter(description = "apigw Type", required = true)
+        @PathParam("apigwType")
+        apigwType: String?,
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_DEVOPS_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_DEVOPS_USER_ID)
+        userId: String,
+        @Parameter(description = "项目ID(项目英文名)", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @Parameter(description = "流水线ID", required = true)
+        @QueryParam("pipelineId")
+        pipelineId: String?,
+        @Parameter(description = "构建ID(构建ID和构建号，二选其一填入)", required = false)
+        @QueryParam("buildId")
+        buildId: String?,
+        @Parameter(description = "构建号(构建ID和构建号，二选其一填入)", required = false)
+        @QueryParam("buildNumber")
+        buildNumber: Int?,
+        @Parameter(description = "强制触发", required = false)
+        @QueryParam("forceTrigger")
+        forceTrigger: Boolean? = false
+    ): Result<BuildId>
+
     @Operation(
         summary = "查看构建状态信息,#4295增加stageStatus等",
-        tags = ["v4_app_build_status", "v4_user_build_status"]
+        tags = ["v4_app_build_status", "v4_user_build_status", "ai_user_build_status"]
     )
     @GET
     @Path("/build_status")
@@ -209,10 +241,10 @@ interface ApigwBuildResourceV4 {
         @Parameter(description = "项目ID(项目英文名)", required = true)
         @PathParam("projectId")
         projectId: String,
-        @Parameter(description = "流水线ID", required = false)
+        @Parameter(description = "流水线ID(字符串p-开头)", required = false)
         @QueryParam("pipelineId")
         pipelineId: String?,
-        @Parameter(description = "构建ID", required = true)
+        @Parameter(description = "构建ID(字符串b-开头)", required = true)
         @QueryParam("buildId")
         buildId: String
     ): Result<BuildHistoryWithVars>
@@ -247,7 +279,7 @@ interface ApigwBuildResourceV4 {
         buildIdSet: Set<String>
     ): Result<List<BuildHistory>>
 
-    @Operation(summary = "获取流水线构建历史", tags = ["v4_user_build_list", "v4_app_build_list"])
+    @Operation(summary = "获取流水线构建历史", tags = ["v4_user_build_list", "v4_app_build_list", "ai_user_build_list"])
     @GET
     @Path("/build_histories")
     fun getHistoryBuild(
@@ -263,7 +295,7 @@ interface ApigwBuildResourceV4 {
         @Parameter(description = "项目ID(项目英文名)", required = true)
         @PathParam("projectId")
         projectId: String,
-        @Parameter(description = "流水线ID", required = true)
+        @Parameter(description = "流水线ID(字符串p-开头)", required = true)
         @QueryParam("pipelineId")
         pipelineId: String,
         @Parameter(description = "第几页", required = false, example = "1")
@@ -293,10 +325,18 @@ interface ApigwBuildResourceV4 {
         @Parameter(description = "源材料commitMessage", required = false)
         @QueryParam("materialCommitMessage")
         materialCommitMessage: String?,
-        @Parameter(description = "状态", required = false)
+        @Parameter(
+            description = "构建状态过滤，可多选，常用值: SUCCEED(成功)、FAILED(失败)、RUNNING(运行中)、" +
+                "CANCELED(已取消)、QUEUE(排队中)、STAGE_SUCCESS(阶段成功)",
+            required = false
+        )
         @QueryParam("status")
         status: List<BuildStatus>?,
-        @Parameter(description = "触发方式", required = false)
+        @Parameter(
+            description = "触发方式过滤，可多选，常用值: MANUAL(手动)、TIME_TRIGGER(定时)、" +
+                "WEB_HOOK(代码库事件)、SERVICE(OpenAPI)、PIPELINE(子流水线)、REMOTE(远程触发)",
+            required = false
+        )
         @QueryParam("trigger")
         trigger: List<StartType>?,
         @Parameter(description = "排队于-开始时间(时间戳毫秒级别，13位数字)", required = false)
@@ -404,7 +444,10 @@ interface ApigwBuildResourceV4 {
         updateTimeDesc: Boolean? = null
     ): Result<Page<LightBuildHistory>>
 
-    @Operation(summary = "获取流水线手动启动参数", tags = ["v4_app_build_startInfo", "v4_user_build_startInfo"])
+    @Operation(
+        summary = "获取流水线手动启动参数",
+        tags = ["v4_app_build_startInfo", "v4_user_build_startInfo", "ai_user_build_startInfo"]
+    )
     @GET
     @Path("/build_manual_startup_info")
     fun manualStartupInfo(
@@ -431,7 +474,7 @@ interface ApigwBuildResourceV4 {
         branch: String? = null
     ): Result<BuildManualStartupInfo>
 
-    @Operation(summary = "构建详情", tags = ["v4_app_build_detail", "v4_user_build_detail"])
+    @Operation(summary = "构建详情", tags = ["v4_app_build_detail", "v4_user_build_detail", "ai_user_build_detail"])
     @GET
     @Path("/build_detail")
     fun detail(
@@ -461,7 +504,10 @@ interface ApigwBuildResourceV4 {
         archiveFlag: Boolean? = false
     ): Result<ModelRecord>
 
-    @Operation(summary = "手动审核启动阶段", tags = ["v4_app_build_stage_start", "v4_user_build_stage_start"])
+    @Operation(
+        summary = "手动审核启动阶段",
+        tags = ["v4_app_build_stage_start", "v4_user_build_stage_start", "ai_user_build_stage_start"]
+    )
     @POST
     @Path("/manual_start_build_stage")
     fun manualStartStage(
@@ -595,7 +641,10 @@ interface ApigwBuildResourceV4 {
         remark: BuildHistoryRemark?
     ): Result<Boolean>
 
-    @Operation(summary = "人工审核插件进行审核", tags = ["v4_app_manual_review", "v4_user_manual_review"])
+    @Operation(
+        summary = "人工审核插件进行审核",
+        tags = ["v4_app_manual_review", "v4_user_manual_review", "ai_user_manual_review"]
+    )
     @POST
     @Path("/manual_review")
     fun manualReview(
@@ -670,7 +719,10 @@ interface ApigwBuildResourceV4 {
         buildIds: Set<String>
     ): Result<Boolean>
 
-    @Operation(summary = "获取指定构建的失败任务信息", tags = ["v4_app_build_failed_tasks", "v4_user_build_failed_tasks"])
+    @Operation(
+        summary = "获取指定构建的失败任务信息",
+        tags = ["v4_app_build_failed_tasks", "v4_user_build_failed_tasks", "ai_user_build_failed_tasks"]
+    )
     @GET
     @Path("/build_failed_tasks")
     fun getBuildFailedTasks(
