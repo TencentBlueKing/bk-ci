@@ -9,6 +9,7 @@ import com.tencent.devops.process.trigger.scm.handler.ScmHookHandlerManager
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.repository.pojo.credential.AuthRepository
 import com.tencent.devops.repository.pojo.credential.IAuthCred
+import com.tencent.devops.repository.pojo.webhook.WebhookDeltaResult
 import com.tencent.devops.repository.pojo.webhook.WebhookDeltaStatus
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
 import com.tencent.devops.scm.api.pojo.webhook.WebhookDelta
@@ -62,34 +63,36 @@ class ScmWebhookEventService(
         val projectId = repository.projectId!!
         val repoHashId = repository.repoHashId!!
         val auth = AuthRepository(repository).auth
-        val status = context.authStatus[auth] ?: run {
-            val status = if (context.fetched) {
+        val result = context.authResults[auth] ?: run {
+            val deltaResult = if (context.fetched) {
                 scmWebhookDeltaService.verify(
                     projectId = projectId,
                     repoHashId = repoHashId,
                     request = context.deltaRequest
                 )
             } else {
-                val result = scmWebhookDeltaService.fetchDelta(
+                scmWebhookDeltaService.fetchDelta(
                     projectId = projectId,
                     repoHashId = repoHashId,
                     request = context.deltaRequest
-                )
-                if (result.status == WebhookDeltaStatus.OK) {
-                    context.fetched = true
-                    context.delta = result.delta
+                ).also {
+                    if (it.status == WebhookDeltaStatus.OK) {
+                        context.fetched = true
+                        context.delta = it.delta
+                    }
                 }
-                result.status
             }
-            if (status.cacheable()) {
-                context.authStatus[auth] = status
+            if (deltaResult.status.cacheable()) {
+                context.authResults[auth] = deltaResult
             }
-            status
+            deltaResult
         }
-        logger.info("webhook delta status|$projectId|$repoHashId|$status")
+        val status = result.status
+        logger.info("webhook delta status|$projectId|$repoHashId|$status|${result.message}")
         return ScmWebhookEventDelta(
             status = status,
-            delta = if (status == WebhookDeltaStatus.OK) context.delta else null
+            delta = if (status == WebhookDeltaStatus.OK) context.delta else null,
+            message = result.message
         )
     }
 
@@ -163,7 +166,7 @@ class ScmWebhookEventContext(
     val deltaRequest = WebhookDeltaRequest.from(webhook)
     var fetched = false
     var delta: WebhookDelta? = null
-    val authStatus = mutableMapOf<IAuthCred, WebhookDeltaStatus>()
+    val authResults = mutableMapOf<IAuthCred, WebhookDeltaResult>()
     private var mergedWebhook: Webhook? = null
 
     /**

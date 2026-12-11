@@ -31,7 +31,6 @@ import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.repository.pojo.RepositoryWebhookRequest
 import com.tencent.devops.repository.pojo.webhook.WebhookData
 import com.tencent.devops.repository.pojo.webhook.WebhookDeltaResult
-import com.tencent.devops.repository.pojo.webhook.WebhookDeltaStatus
 import com.tencent.devops.repository.pojo.webhook.WebhookParseRequest
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
 import com.tencent.devops.scm.api.pojo.webhook.WebhookDeltaRequest
@@ -123,5 +122,5 @@ interface ServiceRepositoryWebhookResource {
         repoHashId: String,
         @Parameter(description = "增量数据请求", required = true)
         request: WebhookDeltaRequest
-    ): Result<WebhookDeltaStatus>
+    ): Result<WebhookDeltaResult>
 }

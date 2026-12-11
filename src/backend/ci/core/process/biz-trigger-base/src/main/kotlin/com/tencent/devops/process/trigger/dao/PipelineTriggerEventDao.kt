@@ -73,9 +73,10 @@ import java.time.LocalDateTime
 class PipelineTriggerEventDao {
 
     /**
-     * 大字段写入时是否压缩, 读取时始终兼容压缩和未压缩的数据
+     * EVENT_BODY 写入时是否压缩, 读取时兼容压缩和未压缩的历史数据
      *
-     * 开启后回滚到不支持解压的版本会读不到数据, 需要确认不再回滚后再开启
+     * REQUEST_BODY、EVENT_DELTA 是新字段, 始终压缩, 不兼容明文。
+     * 开启后回滚到不支持解压的版本会读不到 EVENT_BODY, 需要确认不再回滚后再开启
      */
     @Value("\${trigger.event.compress.enabled:false}")
     private var compressEnabled: Boolean = false
@@ -86,7 +87,7 @@ class PipelineTriggerEventDao {
     ) {
         with(T_PIPELINE_TRIGGER_EVENT) {
             val eventBody = triggerEvent.eventBody?.let { encodeEventBody(it) }
-            val requestBody = triggerEvent.requestBody?.let { encodeContent(it) }
+            val requestBody = triggerEvent.requestBody?.let { encodeCompressed(it) }
             val eventDelta = triggerEvent.eventDelta?.let { encodeEventDelta(it) }
             val insert = dslContext.insertInto(
                 this,
@@ -147,7 +148,7 @@ class PipelineTriggerEventDao {
     ) {
         with(T_PIPELINE_TRIGGER_EVENT) {
             val updateFields = mutableMapOf<Field<*>, Any>(EVENT_BODY to encodeEventBody(eventBody))
-            requestBody?.let { updateFields[REQUEST_BODY] = encodeContent(it) }
+            requestBody?.let { updateFields[REQUEST_BODY] = encodeCompressed(it) }
             eventDelta?.let { updateFields[EVENT_DELTA] = encodeEventDelta(it) }
             dslContext.update(this)
                 .set(updateFields)
@@ -184,7 +185,7 @@ class PipelineTriggerEventDao {
                 .and(EVENT_ID.eq(eventId))
                 .fetchAny()
                 ?.value1()
-                ?.let { TriggerEventBodyCodec.decode(it) }
+                ?.let { TriggerEventBodyCodec.decodeCompressed(it) }
         }
     }
 
@@ -1072,7 +1073,7 @@ class PipelineTriggerEventDao {
                 createTime = createTime,
                 eventBody = eventBody?.let { convertEventBody(it) },
                 eventSubject = eventSubject,
-                requestBody = requestBody?.let { TriggerEventBodyCodec.decode(it) },
+                requestBody = requestBody?.let { TriggerEventBodyCodec.decodeCompressed(it) },
                 eventDelta = eventDelta?.let { convertEventDelta(it) }
             )
         }
@@ -1083,15 +1084,19 @@ class PipelineTriggerEventDao {
     }
 
     private fun encodeEventDelta(eventDelta: TriggerEventDelta): String {
-        return encodeContent(JsonUtil.toJson(eventDelta, false))
+        return encodeCompressed(JsonUtil.toJson(eventDelta, false))
     }
 
     private fun encodeContent(content: String): String {
         return if (compressEnabled) TriggerEventBodyCodec.encode(content) else content
     }
 
+    private fun encodeCompressed(content: String): String {
+        return TriggerEventBodyCodec.encode(content)
+    }
+
     private fun convertEventDelta(content: String): TriggerEventDelta {
-        return JsonUtil.to(TriggerEventBodyCodec.decode(content), TriggerEventDelta::class.java)
+        return JsonUtil.to(TriggerEventBodyCodec.decodeCompressed(content), TriggerEventDelta::class.java)
     }
 
     private fun convertEventBody(content: String): TriggerEventBody {

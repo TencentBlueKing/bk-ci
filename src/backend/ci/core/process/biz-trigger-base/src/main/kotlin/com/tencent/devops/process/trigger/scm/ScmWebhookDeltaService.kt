@@ -38,16 +38,16 @@ class ScmWebhookDeltaService(
     /**
      * 校验代码库授权能否访问代码库, 调用异常按临时故障处理
      */
-    fun verify(projectId: String, repoHashId: String, request: WebhookDeltaRequest): WebhookDeltaStatus {
+    fun verify(projectId: String, repoHashId: String, request: WebhookDeltaRequest): WebhookDeltaResult {
         return try {
             client.get(ServiceRepositoryWebhookResource::class).webhookVerify(
                 projectId = projectId,
                 repoHashId = repoHashId,
                 request = request
-            ).data ?: WebhookDeltaStatus.FETCH_FAILED
+            ).data ?: WebhookDeltaResult(status = WebhookDeltaStatus.FETCH_FAILED)
         } catch (ignored: Exception) {
             logger.warn("fail to verify webhook access|$projectId|$repoHashId", ignored)
-            WebhookDeltaStatus.FETCH_FAILED
+            WebhookDeltaResult(status = WebhookDeltaStatus.FETCH_FAILED, message = ignored.message)
         }
     }
 

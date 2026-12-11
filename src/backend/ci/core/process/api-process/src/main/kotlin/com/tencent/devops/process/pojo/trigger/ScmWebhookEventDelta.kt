@@ -9,7 +9,9 @@ data class ScmWebhookEventDelta(
     @get:Schema(description = "增量数据获取状态")
     val status: WebhookDeltaStatus,
     @get:Schema(description = "代码库授权获取的增量数据,状态为OK时才有值")
-    val delta: WebhookDelta? = null
+    val delta: WebhookDelta? = null,
+    @get:Schema(description = "增量数据获取失败原因")
+    val message: String? = null
 ) : TriggerEventDelta {
     companion object {
         const val classType = "scm"

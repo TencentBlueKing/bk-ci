@@ -28,11 +28,18 @@
 package com.tencent.devops.process.trigger.scm
 
 import com.tencent.devops.common.api.enums.ScmType
+import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.service.trace.TraceTag
+import com.tencent.devops.process.constant.PacMessageCode
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerEvent
 import com.tencent.devops.process.pojo.trigger.ScmWebhookEventBody
+import com.tencent.devops.process.pojo.trigger.ScmWebhookEventDelta
 import com.tencent.devops.process.pojo.webhook.WebhookTriggerRepo
 import com.tencent.devops.process.trigger.event.ScmWebhookRequestEvent
+import com.tencent.devops.process.trigger.pac.PacWebhookEventSubscriber
+import com.tencent.devops.process.trigger.pac.common.Constansts
+import com.tencent.devops.process.trigger.scm.listener.WebhookTriggerContext
+import com.tencent.devops.process.trigger.scm.listener.WebhookTriggerManager
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.repository.pojo.webhook.WebhookDeltaStatus
 import com.tencent.devops.scm.api.pojo.repository.svn.SvnScmServerRepository
@@ -53,7 +60,8 @@ class ScmWebhookEventDispatcher @Autowired constructor(
     private val scmRepositoryQueryService: ScmRepositoryQueryService,
     private val pipelineWebhookService: PipelineWebhookService,
     private val grayService: WebhookGrayService,
-    private val gitWebhookUnlockDispatcher: GitWebhookUnlockDispatcher
+    private val gitWebhookUnlockDispatcher: GitWebhookUnlockDispatcher,
+    private val webhookTriggerManager: WebhookTriggerManager
 ) {
 
     fun handleRequestEvent(event: ScmWebhookRequestEvent) {
@@ -112,7 +120,8 @@ class ScmWebhookEventDispatcher @Autowired constructor(
             eventTime = LocalDateTime.now(),
             repository = repository,
             webhook = ScmWebhookDeltaService.merge(webhook = eventBody.webhook, delta = eventDelta.delta),
-            replayPipelineId = replayPipelineId
+            replayPipelineId = replayPipelineId,
+            eventDelta = eventDelta
         )
     }
 
@@ -164,7 +173,12 @@ class ScmWebhookEventDispatcher @Autowired constructor(
                     eventId = eventId,
                     eventTime = event.eventTime,
                     repository = repository,
-                    webhook = if (eventDelta.status == WebhookDeltaStatus.OK) context.getMergedWebhook() else webhook
+                    webhook = if (eventDelta.status == WebhookDeltaStatus.OK) {
+                        context.getMergedWebhook()
+                    } else {
+                        webhook
+                    },
+                    eventDelta = eventDelta
                 )
             } catch (ignored: Exception) {
                 logger.warn(
@@ -230,6 +244,7 @@ class ScmWebhookEventDispatcher @Autowired constructor(
      * @param eventId 事件ID
      * @param repository 关联仓库
      * @param webhook 合并增量数据后的webhook, 代码库授权获取不到增量数据时为本地解析的webhook
+     * @param eventDelta 当前代码库的增量结果
      * @param replayPipelineId 指定流水线回放
      */
     private fun fireEvent(
@@ -237,10 +252,14 @@ class ScmWebhookEventDispatcher @Autowired constructor(
         eventTime: LocalDateTime?,
         repository: Repository,
         webhook: Webhook,
+        eventDelta: ScmWebhookEventDelta,
         replayPipelineId: String? = null
     ) {
         webhookSubscribers.forEach { subscriber ->
             try {
+                if (skipPacSubscriber(subscriber, repository, eventId, eventDelta)) {
+                    return@forEach
+                }
                 subscriber.onEvent(
                     eventId = eventId,
                     eventTime = eventTime,
@@ -255,6 +274,40 @@ class ScmWebhookEventDispatcher @Autowired constructor(
                 )
             }
         }
+    }
+
+    /**
+     * PAC 依赖增量数据中的变更文件和默认分支，增量获取失败时 PAC 流程直接失败
+     */
+    private fun skipPacSubscriber(
+        subscriber: ScmWebhookEventSubscriber,
+        repository: Repository,
+        eventId: Long,
+        eventDelta: ScmWebhookEventDelta
+    ): Boolean {
+        if (subscriber !is PacWebhookEventSubscriber || repository.enablePac != true) {
+            return false
+        }
+        if (eventDelta.status == WebhookDeltaStatus.OK) {
+            return false
+        }
+        val projectId = repository.projectId ?: return true
+        logger.warn(
+            "skip pac webhook subscriber, fetch webhook delta failed|$projectId|${repository.repoHashId}|" +
+                    "${eventDelta.status}|${eventDelta.message}"
+        )
+        webhookTriggerManager.fireError(
+            context = WebhookTriggerContext(
+                projectId = projectId,
+                pipelineId = Constansts.ciFileDirectoryName,
+                eventId = eventId
+            ),
+            exception = ErrorCodeException(
+                errorCode = PacMessageCode.ERROR_PAC_WEBHOOK_DELTA_FAILED,
+                params = arrayOf(eventDelta.message ?: eventDelta.status.name)
+            )
+        )
+        return true
     }
 
     companion object {
