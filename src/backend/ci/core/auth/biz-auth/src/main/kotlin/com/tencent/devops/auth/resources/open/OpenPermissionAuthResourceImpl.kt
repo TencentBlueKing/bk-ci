@@ -28,7 +28,7 @@
 package com.tencent.devops.auth.resources.open
 
 import com.tencent.devops.auth.api.open.OpenPermissionAuthResource
-import com.tencent.devops.auth.service.iam.PermissionExtService
+import com.tencent.devops.auth.service.iam.PermissionResourceService
 import com.tencent.devops.auth.service.iam.PermissionService
 import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.common.auth.api.AuthPermission
@@ -41,7 +41,7 @@ import org.springframework.beans.factory.annotation.Autowired
 @RestResource
 class OpenPermissionAuthResourceImpl @Autowired constructor(
     val permissionService: PermissionService,
-    val permissionExtService: PermissionExtService
+    val permissionResourceService: PermissionResourceService
 ) : OpenPermissionAuthResource {
 
     @BkApiPermission([BkApiHandleType.API_OPEN_TOKEN_CHECK])
@@ -226,7 +226,7 @@ class OpenPermissionAuthResourceImpl @Autowired constructor(
         resourceName: String
     ): Result<Boolean> {
         return Result(
-            permissionExtService.resourceCreateRelation(
+            permissionResourceService.resourceCreateRelation(
                 userId = userId,
                 projectCode = projectCode,
                 resourceType = resourceType,
