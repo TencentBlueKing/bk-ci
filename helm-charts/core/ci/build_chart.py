@@ -49,7 +49,9 @@ include_dict = {
     'bkRepoPrivateUrl': '{{ if empty .Values.config.bkRepoPrivateUrl }}{{ .Release.Name }}-bk-ci-gateway{{ else }}{{ .Values.config.bkRepoPrivateUrl }}{{ end }}',
     'bkCiFrontendHost': '{{ printf "%s-frontend" (include "bkci.names.fullname" .) }}',
     'bkCiDevopsToken': '{{ include "bkci.devopsToken" . }}',
-    'bkCiArtifactWebhookSecret': '{{ include "bkci.webhookSecret" (dict "name" "artifact" "context" .) | quote }}'
+    'bkCiArtifactWebhookSecret': '{{ include "bkci.webhookSecret" (dict "name" "artifact" "context" .) | quote }}',
+    # 对应 spring 配置 pipeline.script.envReplaceDefaultEnabled，值写在 values.yaml，不进生成的 config 段。
+    'bkCiEnvReplaceDefaultEnabled': '{{ .Values.pipeline.script.envReplaceDefaultEnabled }}'
 }
 
 # 正则匹配 __BK_XXX__

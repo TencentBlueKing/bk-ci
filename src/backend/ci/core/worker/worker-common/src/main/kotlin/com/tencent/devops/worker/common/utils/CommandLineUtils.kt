@@ -60,6 +60,19 @@ object CommandLineUtils {
 
     private val lineParser = listOf(OauthCredentialLineParser())
 
+    /**
+     * Windows 上 System.getenv() 不区分大小写，复制成 LinkedHashMap 之后会区分。
+     * 运行时的 path、temp 若直接放进去，会和系统的 Path、TEMP 同时进环境块。
+     * 交给进程前收成一条：保留先出现的名字，值用后出现的。
+     */
+    private fun toProcessEnv(env: Map<String, String>): MutableMap<String, String> {
+        return if (getOS() == OSType.WINDOWS) {
+            EnvReplaceRules.collapseEnvKeys(env)
+        } else {
+            LinkedHashMap(env)
+        }
+    }
+
     fun execute(
         command: String,
         workspace: File?,
@@ -70,7 +83,9 @@ object CommandLineUtils {
         jobId: String? = null,
         stepId: String? = null,
         charsetType: String? = null,
-        taskId: String? = null
+        taskId: String? = null,
+        extraEnv: Map<String, String>? = null,
+        environment: Map<String, String>? = null
     ): String {
 
         val result = StringBuilder()
@@ -125,7 +140,15 @@ object CommandLineUtils {
         }
         executor.streamHandler = PumpStreamHandler(outputStream, null)
         try {
-            val exitCode = executor.execute(cmdLine)
+            val exitCode = if (environment != null) {
+                executor.execute(cmdLine, toProcessEnv(environment))
+            } else if (extraEnv == null) {
+                executor.execute(cmdLine)
+            } else {
+                val merged = LinkedHashMap(System.getenv())
+                merged.putAll(extraEnv)
+                executor.execute(cmdLine, toProcessEnv(merged))
+            }
             if (exitCode != 0) {
                 throw TaskExecuteException(
                     errorCode = ErrorCode.USER_TASK_OPERATE_FAIL,

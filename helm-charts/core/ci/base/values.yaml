@@ -403,6 +403,12 @@ metrics:
 notify:
   <<: *javaMicroservice
 
+# 脚本环境变量注入。项目未单独设置 enableEnvReplace 时使用。
+# 存量部署保持 false，避免已有项目改走新的注入方式。全新部署可改为 true。
+pipeline:
+  script:
+    envReplaceDefaultEnabled: false
+
 # process Deployment
 process:
   <<: *javaMicroservice
