@@ -82,6 +82,9 @@ pipeline:
     max_keep_num: 50
     spec_channels: "AM,CODECC,GCLOUD,GIT,GONGFENGSCAN,CODECC_EE"
     spec_channel_max_keep_num: 2
+  # 项目未设置 enableEnvReplace 时的默认值。存量部署保持 false，避免已有项目改走新的脚本环境变量注入。
+  script:
+    envReplaceDefaultEnabled: __BK_CI_ENV_REPLACE_DEFAULT_ENABLED__
 
 scm:
   external:
