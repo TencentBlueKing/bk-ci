@@ -171,6 +171,7 @@ import org.springframework.stereotype.Service
 import java.time.LocalDateTime
 import java.util.Date
 import java.util.concurrent.TimeUnit
+import kotlin.collections.forEach
 
 /**
  * 流水线运行时相关的服务
@@ -214,6 +215,7 @@ class PipelineRuntimeService @Autowired constructor(
     private val repositoryVersionService: PipelineRepositoryVersionService,
     private val pipelineArtifactQualityService: PipelineArtifactQualityService,
     private val client: Client,
+    private val pipelineRepositoryVersionService: PipelineRepositoryVersionService,
     private val pipelineTriggerResourceService: PipelineTriggerResourceService
 ) {
     companion object {
@@ -880,6 +882,20 @@ class PipelineRuntimeService @Autowired constructor(
                 executeCount = executeCount,
                 cancelUserId = cancelUserId
             )
+        }
+        // 终态详情在停止在途任务之后才落库，这里先缓存取消原因供级联取消的子构建读取；
+        // 缓存失败时子构建降级为不还原父取消原因，不阻断取消事件派发
+        buildEndInfo?.reasonCode?.takeIf { it.isNotBlank() }?.let { reasonCode ->
+            runCatching {
+                pipelineBuildRecordService.saveBuildCancelReasonCode(
+                    projectId = projectId,
+                    buildId = buildId,
+                    executeCount = executeCount,
+                    reasonCode = reasonCode
+                )
+            }.onFailure {
+                logger.warn("[$buildId]|save cancel reason code failed|$reasonCode", it)
+            }
         }
         // 发送取消事件
         val actionType = if (terminateFlag) ActionType.TERMINATE else ActionType.END

@@ -12,6 +12,7 @@ import com.tencent.devops.common.pipeline.pojo.setting.Subscription
 import com.tencent.devops.common.pipeline.utils.PIPELINE_RES_NUM_MIN
 import com.tencent.devops.model.process.tables.TPipelineTemplateSettingVersion
 import com.tencent.devops.model.process.tables.records.TPipelineTemplateSettingVersionRecord
+import com.tencent.devops.process.dao.parseSubscriptionColumn
 import com.tencent.devops.process.pojo.template.v2.PipelineTemplateSettingCommonCondition
 import com.tencent.devops.process.pojo.template.v2.PipelineTemplateSettingUpdateInfo
 import org.jooq.Condition
@@ -28,6 +29,8 @@ class PipelineTemplateSettingDao {
     ) {
         val successSubscriptionList = record.successSubscriptionList ?: emptyList()
         val failSubscriptionList = record.failSubscriptionList ?: emptyList()
+        val cancelSubscriptionList = record.cancelSubscriptionList ?: emptyList()
+        val publishSubscriptionList = record.publishSubscriptionList ?: emptyList()
         val waitQueueTimeSecond = DateTimeUtil.minuteToSecond(record.waitQueueTimeMinute)
         val labelStr = JsonUtil.toJson(record.labels)
         val pipelineAsCodeSettings = record.pipelineAsCodeSettings?.let { self -> JsonUtil.toJson(self, false) }
@@ -49,6 +52,8 @@ class PipelineTemplateSettingDao {
                 PIPELINE_AS_CODE_SETTINGS,
                 SUCCESS_SUBSCRIPTION,
                 FAILURE_SUBSCRIPTION,
+                CANCEL_SUBSCRIPTION,
+                PUBLISH_SUBSCRIPTION,
                 RUN_LOCK_TYPE,
                 MAX_CON_RUNNING_QUEUE_SIZE,
                 FAIL_IF_VARIABLE_INVALID,
@@ -74,6 +79,8 @@ class PipelineTemplateSettingDao {
                 pipelineAsCodeSettings,
                 JsonUtil.toJson(successSubscriptionList),
                 JsonUtil.toJson(failSubscriptionList),
+                JsonUtil.toJson(cancelSubscriptionList),
+                JsonUtil.toJson(publishSubscriptionList),
                 PipelineRunLockType.toValue(record.runLockType),
                 record.maxConRunningQueueSize ?: 50,
                 record.failIfVariableInvalid,
@@ -96,6 +103,8 @@ class PipelineTemplateSettingDao {
                 .set(PIPELINE_AS_CODE_SETTINGS, pipelineAsCodeSettings)
                 .set(SUCCESS_SUBSCRIPTION, JsonUtil.toJson(successSubscriptionList, false))
                 .set(FAILURE_SUBSCRIPTION, JsonUtil.toJson(failSubscriptionList, false))
+                .set(CANCEL_SUBSCRIPTION, JsonUtil.toJson(cancelSubscriptionList, false))
+                .set(PUBLISH_SUBSCRIPTION, JsonUtil.toJson(publishSubscriptionList, false))
                 .set(RUN_LOCK_TYPE, PipelineRunLockType.toValue(record.runLockType))
                 .set(MAX_CON_RUNNING_QUEUE_SIZE, record.maxConRunningQueueSize)
                 .set(FAIL_IF_VARIABLE_INVALID, record.failIfVariableInvalid)
@@ -135,6 +144,13 @@ class PipelineTemplateSettingDao {
                     }
                     if (!record.failSubscriptionList.isNullOrEmpty()) {
                         set(FAILURE_SUBSCRIPTION, JsonUtil.toJson(record.failSubscriptionList!!, false))
+                    }
+                    // 取消/发布订阅：null 表示不更新，空列表表示清空
+                    record.cancelSubscriptionList?.let {
+                        set(CANCEL_SUBSCRIPTION, JsonUtil.toJson(it, false))
+                    }
+                    record.publishSubscriptionList?.let {
+                        set(PUBLISH_SUBSCRIPTION, JsonUtil.toJson(it, false))
                     }
                     if (!record.name.isNullOrBlank()) {
                         set(NAME, record.name)
@@ -264,6 +280,8 @@ class PipelineTemplateSettingDao {
         val failSubscriptionList = this.failureSubscription?.let {
             JsonUtil.to(it, object : TypeReference<List<Subscription>>() {})
         }
+        val cancelSubscriptionList = parseSubscriptionColumn(this.cancelSubscription)
+        val publishSubscriptionList = parseSubscriptionColumn(this.publishSubscription)
         return PipelineSetting(
             projectId = this.projectId,
             pipelineId = this.templateId,
@@ -272,6 +290,8 @@ class PipelineTemplateSettingDao {
             runLockType = this.runLockType?.let { PipelineRunLockType.valueOf(it) } ?: PipelineRunLockType.SINGLE_LOCK,
             successSubscriptionList = successSubscriptionList,
             failSubscriptionList = failSubscriptionList,
+            cancelSubscriptionList = cancelSubscriptionList,
+            publishSubscriptionList = publishSubscriptionList,
             version = this.settingVersion,
             labels = this.labels?.let {
                 JsonUtil.to(it, object : TypeReference<List<String>>() {})
