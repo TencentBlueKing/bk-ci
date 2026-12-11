@@ -35,6 +35,7 @@ import com.tencent.devops.environment.pojo.enums.NodeType
 import com.tencent.devops.model.environment.tables.TNode
 import com.tencent.devops.model.environment.tables.TNodeTags
 import com.tencent.devops.model.environment.tables.records.TNodeRecord
+import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
 import org.jooq.OrderField
@@ -104,7 +105,8 @@ class NodeDao {
         collation: String?,
         tagValueIds: Set<Long>?,
         operatorStatus: NodeOperatorStatus? = null,
-        nodeIpList: Set<String>? = null
+        nodeIpList: Set<String>? = null,
+        nodeIds: List<Long>? = null
     ): List<TNodeRecord> {
         return with(TNode.T_NODE) {
             val dsl = dslContext.select(*TNode.T_NODE.fields()).from(this)
@@ -129,6 +131,8 @@ class NodeDao {
                 sortType = sortType,
                 collation = collation,
                 tagValueIds = tagValueIds,
+                // 指定节点范围（如按创作流节点类型过滤），为空时不限制
+                nodeIds = nodeIds,
                 operatorStatus = operatorStatus,
                 nodeIpList = nodeIpList
             )
@@ -424,24 +428,55 @@ class NodeDao {
         nodeIds: Collection<Long>
     ): List<TNodeRecord> {
         with(TNode.T_NODE) {
-            val dsl = dslContext.selectFrom(this)
-                .where(PROJECT_ID.eq(projectId))
-                .and(NODE_ID.`in`(nodeIds))
-            if (!nodeIp.isNullOrEmpty()) {
-                dsl.and(NODE_IP.like("%$nodeIp%"))
-            }
-            if (!displayName.isNullOrEmpty()) {
-                dsl.and(DISPLAY_NAME.like("%$displayName%"))
-            }
-            if (!createdUser.isNullOrEmpty()) {
-                dsl.and(CREATED_USER.like("%$createdUser%"))
-            }
-            if (nodeStatus != null) {
-                dsl.and(NODE_STATUS.eq(nodeStatus.name))
-            }
-            return dsl.orderBy(NODE_ID.desc())
+            return dslContext.selectFrom(this)
+                .where(nodeIdListConditions(projectId, nodeIds, nodeIp, displayName, createdUser, nodeStatus))
+                .orderBy(NODE_ID.desc())
                 .limit(limit).offset(offset)
                 .fetch()
+        }
+    }
+
+    /** 与 [listNodesByIdListWithPageLimit] 使用相同过滤条件的总数，节点集合为空时不查询数据库 */
+    fun countNodesByIdList(
+        dslContext: DSLContext,
+        projectId: String,
+        nodeIds: Collection<Long>,
+        nodeIp: String?,
+        displayName: String?,
+        createdUser: String?,
+        nodeStatus: NodeStatus?
+    ): Long {
+        if (nodeIds.isEmpty()) {
+            return 0
+        }
+        return dslContext.selectCount().from(TNode.T_NODE)
+            .where(nodeIdListConditions(projectId, nodeIds, nodeIp, displayName, createdUser, nodeStatus))
+            .fetchOne(0, Long::class.java)!!
+    }
+
+    private fun nodeIdListConditions(
+        projectId: String,
+        nodeIds: Collection<Long>,
+        nodeIp: String?,
+        displayName: String?,
+        createdUser: String?,
+        nodeStatus: NodeStatus?
+    ): List<Condition> {
+        with(TNode.T_NODE) {
+            val conditions = mutableListOf(PROJECT_ID.eq(projectId), NODE_ID.`in`(nodeIds))
+            if (!nodeIp.isNullOrEmpty()) {
+                conditions.add(NODE_IP.like("%$nodeIp%"))
+            }
+            if (!displayName.isNullOrEmpty()) {
+                conditions.add(DISPLAY_NAME.like("%$displayName%"))
+            }
+            if (!createdUser.isNullOrEmpty()) {
+                conditions.add(CREATED_USER.like("%$createdUser%"))
+            }
+            if (nodeStatus != null) {
+                conditions.add(NODE_STATUS.eq(nodeStatus.name))
+            }
+            return conditions
         }
     }
 

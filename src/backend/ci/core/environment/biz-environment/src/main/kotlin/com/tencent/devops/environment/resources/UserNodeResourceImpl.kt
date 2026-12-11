@@ -41,9 +41,11 @@ import com.tencent.devops.environment.permission.EnvNodeAuthorizationService
 import com.tencent.devops.environment.pojo.DisplayName
 import com.tencent.devops.environment.pojo.NodeFetchReq
 import com.tencent.devops.environment.pojo.NodeWithPermission
+import com.tencent.devops.environment.pojo.enums.CreateEnvType
 import com.tencent.devops.environment.pojo.enums.NodeOperatorStatus
 import com.tencent.devops.environment.pojo.enums.NodeStatus
 import com.tencent.devops.environment.pojo.enums.NodeType
+import com.tencent.devops.environment.pojo.thirdpartyagent.create.AgentPropsSource
 import com.tencent.devops.environment.service.NodeService
 import com.tencent.devops.environment.utils.NodeUtils
 import jakarta.servlet.http.HttpServletResponse
@@ -95,7 +97,8 @@ class UserNodeResourceImpl @Autowired constructor(
         latestBuildTimeEnd: Long?,
         sortType: String?,
         collation: String?,
-        createMode: Boolean?
+        createMode: Boolean?,
+        nodeSource: AgentPropsSource?
     ): Result<Page<NodeWithPermission>> {
         return Result(
             nodeService.listNew(
@@ -119,6 +122,7 @@ class UserNodeResourceImpl @Autowired constructor(
                 sortType = sortType,
                 collation = collation,
                 createMode = createMode,
+                nodeSource = nodeSource,
                 data = null
             )
         )
@@ -145,7 +149,8 @@ class UserNodeResourceImpl @Autowired constructor(
         sortType: String?,
         collation: String?,
         createMode: Boolean?,
-        data: NodeFetchReq?
+        data: NodeFetchReq?,
+        nodeSource: AgentPropsSource?
     ): Result<Page<NodeWithPermission>> {
         return Result(
             nodeService.listNew(
@@ -169,13 +174,21 @@ class UserNodeResourceImpl @Autowired constructor(
                 sortType = sortType,
                 collation = collation,
                 createMode = createMode,
+                nodeSource = nodeSource,
                 data = data
             )
         )
     }
 
-    override fun fetchNodesCount(userId: String, projectId: String): Result<Map<NodeType, Int>> {
-        return Result(nodeService.fetchNodesCount(userId, projectId))
+    override fun fetchNodeSourceCounts(userId: String, projectId: String): Result<Map<CreateEnvType, Int>> =
+        Result(nodeService.fetchNodeSourceCounts(userId, projectId))
+
+    override fun fetchNodesCount(
+        userId: String,
+        projectId: String,
+        createMode: Boolean?
+    ): Result<Map<NodeType, Int>> {
+        return Result(nodeService.fetchNodesCount(userId, projectId, createMode))
     }
 
     override fun listNewExport(
@@ -197,7 +210,8 @@ class UserNodeResourceImpl @Autowired constructor(
         collation: String?,
         createMode: Boolean?,
         data: NodeFetchReq?,
-        response: HttpServletResponse
+        response: HttpServletResponse,
+        nodeSource: AgentPropsSource?
     ) {
         nodeService.listNewExport(
             userId = userId,
@@ -218,6 +232,7 @@ class UserNodeResourceImpl @Autowired constructor(
             collation = collation,
             response = response,
             createMode = createMode,
+            nodeSource = nodeSource,
             data = data
         )
     }
