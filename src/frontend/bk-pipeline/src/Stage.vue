@@ -206,7 +206,7 @@ import {
 const props = defineProps({
   containers: {
     type: Array,
-    default: [],
+    default: () => [],
   },
   stage: {
     type: Object,

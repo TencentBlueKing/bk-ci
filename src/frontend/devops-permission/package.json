@@ -64,8 +64,9 @@
     "targets": {
       "public:master": {
         "inputs": [
-          "{workspaceRoot}/locale/permission/*.json",
-          "{projectRoot}"
+          "default",
+          "^default",
+          "{workspaceRoot}/locale/permission/*.json"
         ],
         "outputs": [
           "{workspaceRoot}/frontend/permission"

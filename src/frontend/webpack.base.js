@@ -37,8 +37,17 @@ module.exports = ({ entry, publicPath, dist, port = 8080, argv, env }) => {
                 {
                     test: /\.js$/,
                     include: [path.resolve('src'), path.resolve('../node_modules/vue-echarts'), path.resolve(__dirname, './common-lib'), path.resolve(__dirname, './locale')],
+                    // Vendored UMD/global scripts: injected core-js imports would turn them into ES modules.
+                    exclude: /common-lib[\\/].*\.min\.js$/,
                     use: [
-                        { loader: 'babel-loader' }
+                        {
+                            loader: 'babel-loader',
+                            // common-lib and locale have their own package.json, which stops .babelrc lookup.
+                            options: {
+                                configFile: path.resolve(__dirname, '.babelrc'),
+                                babelrc: false
+                            }
+                        }
                     ]
                 },
                 {

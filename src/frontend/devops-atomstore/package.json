@@ -8,7 +8,6 @@
     "@blueking/search-select": "0.0.1-beta.2",
     "clipboard": "^2.0.4",
     "codemirror": "5.61.0",
-    "core-js": "3.10.0",
     "dayjs": "^1.11.2",
     "js-cookie": "^3.0.5",
     "mavon-editor": "^2.10.4",
@@ -41,7 +40,6 @@
     "css-loader": "^6.4.0",
     "css-minimizer-webpack-plugin": "^4.2.1",
     "eslint": "^7.3.1", 
-    "eslint-friendly-formatter": "~4.0.1",
     "eslint-import-resolver-node": "^0.3.9",
     "eslint-loader": "^2.1.2",   
     "eslint-plugin-promise": "^5.1.1", 
@@ -65,8 +63,14 @@
   "nx": {
     "targets": {
       "public:master": {
+        "inputs": [
+          "default",
+          "^default",
+          "{workspaceRoot}/locale/store/*.json"
+        ],
         "outputs": [
-          "{workspaceRoot}/frontend/store"
+          "{workspaceRoot}/frontend/store",
+          "{workspaceRoot}/frontend/entry's/store.json"
         ]
       }
     }
