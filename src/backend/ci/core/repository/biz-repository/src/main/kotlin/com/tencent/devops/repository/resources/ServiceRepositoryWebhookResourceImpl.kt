@@ -33,7 +33,6 @@ import com.tencent.devops.repository.api.ServiceRepositoryWebhookResource
 import com.tencent.devops.repository.pojo.RepositoryWebhookRequest
 import com.tencent.devops.repository.pojo.webhook.WebhookData
 import com.tencent.devops.repository.pojo.webhook.WebhookDeltaResult
-import com.tencent.devops.repository.pojo.webhook.WebhookDeltaStatus
 import com.tencent.devops.repository.pojo.webhook.WebhookParseRequest
 import com.tencent.devops.repository.service.RepositoryWebhookService
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
@@ -96,7 +95,7 @@ class ServiceRepositoryWebhookResourceImpl @Autowired constructor(
         projectId: String,
         repoHashId: String,
         request: WebhookDeltaRequest
-    ): Result<WebhookDeltaStatus> {
+    ): Result<WebhookDeltaResult> {
         return Result(
             repositoryWebhookService.webhookVerify(
                 projectId = projectId,

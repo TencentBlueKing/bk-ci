@@ -157,20 +157,20 @@ class RepositoryWebhookService @Autowired constructor(
         projectId: String,
         repoHashId: String,
         request: WebhookDeltaRequest
-    ): WebhookDeltaStatus {
+    ): WebhookDeltaResult {
         return try {
             webhookApiService.webhookVerify(
                 projectId = projectId,
                 repoHashId = repoHashId,
                 request = request
             )
-            WebhookDeltaStatus.OK
+            WebhookDeltaResult(status = WebhookDeltaStatus.OK)
         } catch (ignored: UnsupportedOperationException) {
-            WebhookDeltaStatus.OK
+            WebhookDeltaResult(status = WebhookDeltaStatus.OK)
         } catch (ignored: Exception) {
             val status = convertDeltaStatus(ignored)
             logger.warn("fail to verify webhook access|$projectId|$repoHashId|$status", ignored)
-            status
+            WebhookDeltaResult(status = status, message = ignored.message)
         }
     }
 
