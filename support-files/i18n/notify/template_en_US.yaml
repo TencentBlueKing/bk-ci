@@ -1113,7 +1113,7 @@
   templateName: "Cancel notification template code"
   notifyTypeScope:
     - "EMAIL"
-    - "RTX"
+    - "WEWORK"
     - "VOICE"
     - "WEWORK_GROUP"
   priority: 1
@@ -1147,7 +1147,7 @@
   templateName: "Canceled execution of details notification template code"
   notifyTypeScope:
     - "EMAIL"
-    - "RTX"
+    - "WEWORK"
     - "VOICE"
     - "WEWORK_GROUP"
   priority: 1
@@ -1181,7 +1181,7 @@
   templateName: "Publish version notification template code"
   notifyTypeScope:
     - "EMAIL"
-    - "RTX"
+    - "WEWORK"
     - "VOICE"
     - "WEWORK_GROUP"
   priority: 1
@@ -1215,7 +1215,7 @@
   templateName: "Publish version detail notification template code"
   notifyTypeScope:
     - "EMAIL"
-    - "RTX"
+    - "WEWORK"
     - "VOICE"
     - "WEWORK_GROUP"
   priority: 1
