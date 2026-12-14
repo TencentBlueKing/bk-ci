@@ -305,6 +305,7 @@
             const PAGINATION_HEIGHT = 64
             const TABLE_MARGIN_TOP = 20
             const selectedNodesList = ref([])
+            const selectionOrder = ref({})
             const batchMenuOpen = ref(false)
             const searchValue = ref([])
             const runningStatus = ref(['CREATING', 'STARTING', 'STOPPING', 'RESTARTING', 'DELETING', 'BUILDING_IMAGE'])
@@ -368,6 +369,7 @@
                 // 如果是 envHashId 变化导致的清空，不触发搜索
                 if (isEnvIdChanging.value) return
                 selectedNodesList.value = []
+                selectionOrder.value = {}
                 resetPage()
                 fetchData()
             })
@@ -378,6 +380,7 @@
                 isEnvIdChanging.value = true
                 searchValue.value = []
                 selectedNodesList.value = []
+                selectionOrder.value = {}
                 fetchData()
                 nextTick(() => {
                     isEnvIdChanging.value = false
@@ -424,6 +427,41 @@
                 })
             }
             
+            const rememberRowOrder = (row) => {
+                const index = envNodeList.value.findIndex(item => item.nodeHashId === row.nodeHashId)
+                if (index < 0) return
+                selectionOrder.value = {
+                    ...selectionOrder.value,
+                    [row.nodeHashId]: {
+                        page: pagination.value.current,
+                        index
+                    }
+                }
+            }
+            const forgetRowOrder = (nodeHashIds) => {
+                if (!nodeHashIds?.length) return
+                const next = { ...selectionOrder.value }
+                nodeHashIds.forEach((id) => {
+                    delete next[id]
+                })
+                selectionOrder.value = next
+            }
+            const sortByTableOrder = (rows) => {
+                return [...(rows || [])].sort((a, b) => {
+                    const orderA = selectionOrder.value[a.nodeHashId]
+                    const orderB = selectionOrder.value[b.nodeHashId]
+                    const pageA = orderA ? orderA.page : Number.MAX_SAFE_INTEGER
+                    const pageB = orderB ? orderB.page : Number.MAX_SAFE_INTEGER
+                    if (pageA !== pageB) return pageA - pageB
+                    const indexA = orderA ? orderA.index : Number.MAX_SAFE_INTEGER
+                    const indexB = orderB ? orderB.index : Number.MAX_SAFE_INTEGER
+                    return indexA - indexB
+                })
+            }
+            const clearSelectedNodes = () => {
+                selectedNodesList.value = []
+                selectionOrder.value = {}
+            }
             const isRowSelected = (row) => selectedNodesList.value.some(item => item.nodeHashId === row.nodeHashId)
             const isPageAllSelected = computed(() => {
                 return envNodeList.value.length > 0 && envNodeList.value.every(row => isRowSelected(row))
@@ -434,9 +472,21 @@
             })
             const toggleRowSelected = (row, checked) => {
                 const rest = selectedNodesList.value.filter(item => item.nodeHashId !== row.nodeHashId)
-                selectedNodesList.value = checked ? [...rest, row] : rest
+                if (checked) {
+                    rememberRowOrder(row)
+                    selectedNodesList.value = [...rest, row]
+                    return
+                }
+                forgetRowOrder([row.nodeHashId])
+                selectedNodesList.value = rest
             }
             const selectCurrentPage = () => {
+                const page = pagination.value.current
+                const nextOrder = { ...selectionOrder.value }
+                envNodeList.value.forEach((row, index) => {
+                    nextOrder[row.nodeHashId] = { page, index }
+                })
+                selectionOrder.value = nextOrder
                 const pageIds = new Set(envNodeList.value.map(row => row.nodeHashId))
                 const kept = selectedNodesList.value.filter(row => !pageIds.has(row.nodeHashId))
                 selectedNodesList.value = [...kept, ...envNodeList.value]
@@ -447,6 +497,7 @@
                     return
                 }
                 const pageIds = new Set(envNodeList.value.map(row => row.nodeHashId))
+                forgetRowOrder([...pageIds])
                 selectedNodesList.value = selectedNodesList.value.filter(row => !pageIds.has(row.nodeHashId))
             }
 
@@ -457,12 +508,14 @@
                     const res = await fetchEnvNodeList(searchQuery.value)
                     if (res) {
                         updateCount(res.count)
+                        return true
                     }
                 } catch (err) {
                     console.error('获取节点列表失败:', err)
                 } finally {
                     isLoading.value = false
                 }
+                return false
             }
 
             const removeNodeFn = async (params) => {
@@ -473,6 +526,7 @@
                         theme: 'success'
                     })
                     selectedNodesList.value = []
+                    selectionOrder.value = {}
                     resetPage()
                     fetchData()
                     fetchEnvList()
@@ -513,7 +567,7 @@
             const nodeFailLabel = (row) => String(row?.displayName || '').trim() || String(row?.ip || '').trim() || '-'
 
             const askToggle = (rows, enable) => {
-                const ordered = rows || []
+                const ordered = sortByTableOrder(rows)
                 const targets = ordered.filter(row => !!row.envEnableNode !== enable)
                 const skipped = ordered.filter(row => !!row.envEnableNode === enable)
                 if (!targets.length) {
@@ -631,7 +685,8 @@
                                         ? proxy.$t('environment.enableSuccess')
                                         : proxy.$t('environment.disableSuccess'))
                                 })
-                                fetchData()
+                                await fetchData()
+                                clearSelectedNodes()
                             } catch (err) {
                                 if (err?.message) {
                                     proxy.$bkMessage({
@@ -680,7 +735,7 @@
             }
 
             const copySelectedIps = async () => {
-                const ips = selectedNodesList.value
+                const ips = sortByTableOrder(selectedNodesList.value)
                     .map(row => String(row.ip || '').trim())
                     .filter(Boolean)
                 if (!ips.length) {
