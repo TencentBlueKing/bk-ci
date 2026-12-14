@@ -37,6 +37,7 @@ import com.tencent.devops.common.service.utils.LogUtils
 import com.tencent.devops.common.service.utils.SpringContextUtil
 import com.tencent.devops.common.web.utils.ApiAccessLimitCacheManager
 import com.tencent.devops.process.engine.service.PipelineRepositoryService
+import com.tencent.devops.process.service.ProjectCacheService
 import com.tencent.devops.process.trigger.event.PipelineTimerBuildEvent
 import com.tencent.devops.process.trigger.timer.PipelineTimerService
 import com.tencent.devops.process.trigger.timer.PipelineTimerTriggerLock
@@ -170,7 +171,8 @@ class PipelineJobBean(
     private val redisOperation: RedisOperation,
     private val client: Client,
     private val pipelineRepositoryService: PipelineRepositoryService,
-    private val commonConfig: CommonConfig
+    private val commonConfig: CommonConfig,
+    private val projectCacheService: ProjectCacheService
 ) {
 
     private val logger = LoggerFactory.getLogger(javaClass)!!
@@ -231,6 +233,14 @@ class PipelineJobBean(
                     logger.warn("timePipeline ${pipelineTimer.projectId} router tag is not this cluster")
                     return
                 }
+            }
+
+            // 项目禁用时跳过本次触发，不派发事件、不写触发记录；不删除任务，项目重新启用后自动恢复。
+            // 查不到项目信息时按未禁用处理，避免 project 服务异常导致定时任务全部停摆
+            watcher.start("projectEnableCheck")
+            if (projectCacheService.getProject(projectId)?.enabled == false) {
+                logger.info("[$projectId]|$pipelineId|$taskId|PIPELINE_TIMER|project disabled, skip!")
+                return
             }
 
             var find = false
