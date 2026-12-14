@@ -1,9 +1,9 @@
 package com.tencent.devops.process.trigger.artifact.condition
 
 import com.tencent.devops.common.api.pojo.I18Variable
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants
 import com.tencent.devops.common.webhook.service.code.filter.BranchFilter
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilterResponse
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.process.trigger.artifact.pojo.ArtifactConditionContext
 
 /**
@@ -23,7 +23,7 @@ class ImageNameCondition : ArtifactCondition {
             includedBranches = listOf(imageName),
             excludedBranches = emptyList(),
             includedFailedReason = I18Variable(
-                code = WebhookI18nConstants.BK_ARTIFACT_IMAGE_NAME_NOT_MATCH,
+                code = TriggerMessageCode.BK_ARTIFACT_TRIGGER_IMAGE_NAME_NOT_MATCH,
                 params = listOf()
             ).toJsonStr()
         )

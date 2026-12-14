@@ -21,23 +21,9 @@ enum class YamlFileActionType {
     // 触发
     TRIGGER,
 
-    DEPENDENCY_UPGRADE,
-
-    DEPENDENCY_UPGRADE_AND_TRIGGER,
+    // 文件无变更且不需要触发,检查当前内容是否已生成版本,没有则自动修复
+    CHECK,
 
     // 关闭操作
-    CLOSE,
-
-    // 更新并触发
-    UPDATE_AND_TRIGGER,
-
-    // 已合并
-    MERGED,
-
-    // 校验有问题，改流水线不触发
-    NO_TRIGGER;
-
-    fun isChange(): Boolean {
-        return this == CREATE || this == UPDATE || this == DELETE || this == RENAME
-    }
+    CLOSE
 }

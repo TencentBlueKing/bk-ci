@@ -54,5 +54,7 @@ data class PipelineTriggerEventWithoutBody(
     @get:Schema(title = "事件请求参数, 记录手动/openapi/定时/远程触发启动参数")
     val requestParams: Map<String, String>? = null,
     @get:Schema(title = "触发时间")
-    val createTime: LocalDateTime
+    val createTime: LocalDateTime,
+    @get:Schema(title = "事件主体", required = false)
+    val eventSubject: String? = null
 )

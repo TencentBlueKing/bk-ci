@@ -35,7 +35,7 @@ import com.tencent.devops.process.pojo.pipeline.enums.YamlFileActionType.RENAME
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileActionType.UPDATE
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileType
 import com.tencent.devops.process.trigger.event.PipelineYamlFileEvent
-import com.tencent.devops.process.trigger.scm.ScmWebhookHandler
+import com.tencent.devops.process.trigger.scm.ScmWebhookEventSubscriber
 import com.tencent.devops.process.trigger.scm.listener.WebhookTriggerContext
 import com.tencent.devops.process.trigger.scm.listener.WebhookTriggerManager
 import com.tencent.devops.process.trigger.pac.common.Constansts
@@ -52,16 +52,16 @@ import java.time.LocalDateTime
  * PAC流水线webhook事件监听者
  */
 @Service
-class PacScmWebhookHandler(
+class PacScmWebhookEventSubscriber(
     private val pipelineYamlViewResourceClient: PipelineYamlViewResourceClient,
     private val pipelineYamlService: PipelineYamlService,
     private val webhookTriggerManager: WebhookTriggerManager,
     private val webhookYamlDiffConverterManager: WebhookYamlDiffConverterManager,
     private val sampleEventDispatcher: SampleEventDispatcher,
-) : ScmWebhookHandler {
+) : ScmWebhookEventSubscriber {
 
     companion object {
-        private val logger = LoggerFactory.getLogger(PacScmWebhookHandler::class.java)
+        private val logger = LoggerFactory.getLogger(PacScmWebhookEventSubscriber::class.java)
     }
 
     override fun onEvent(

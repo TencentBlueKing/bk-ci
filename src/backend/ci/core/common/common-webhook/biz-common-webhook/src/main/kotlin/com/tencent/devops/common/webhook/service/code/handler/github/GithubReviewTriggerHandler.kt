@@ -56,6 +56,7 @@ import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
 import com.tencent.devops.common.webhook.service.code.handler.CodeWebhookTriggerHandler
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
 import com.tencent.devops.common.webhook.util.WebhookUtils
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.repository.pojo.Repository
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
@@ -114,6 +115,10 @@ class GithubReviewTriggerHandler @Autowired constructor(
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GithubReviewEvent): String? {
+        return event.pullRequest.number.toString()
+    }
+
     override fun preMatch(event: GithubReviewEvent): WebhookMatchResult {
         // Review事件仅提交操作才触发，评审通过、拒绝、要求修改
         val result = (event.action == "submitted" || event.action == "dismissed") &&
@@ -159,7 +164,7 @@ class GithubReviewTriggerHandler @Autowired constructor(
                 triggerOn = event.convertState(),
                 included = WebhookUtils.convert(includeCrState),
                 failedReason = I18Variable(
-                    code = WebhookI18nConstants.REVIEW_ACTION_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_REVIEW_ACTION_NOT_MATCH_V2,
                     params = listOf()
                 ).toJsonStr()
             )
