@@ -46,6 +46,7 @@ class AllDigitalTwinEnvServiceTest {
     private val service = EnvService(
         dslContext = context,
         objectMapper = mockk(),
+        dockerConfigDao = mockk(),
         envDao = envs,
         nodeDao = mockk(),
         envNodeDao = envNodes,

@@ -49,6 +49,28 @@ class UserEnvironmentNodePermissionResourceTest {
     }
 
     @Test
+    fun `service multi IP filter uses filtered count and preserves original node permission`() {
+        val service = ServiceEnvironmentResourceImpl(envService)
+        val ips = "10.0.0.1,10.0.0.2"
+        listOf(null to AuthPermission.USE, "linux" to AuthPermission.VIEW).forEach { (os, permission) ->
+            service.listNodesNew(
+                userId = "user", projectId = "project", nodeIp = ips, displayName = null,
+                createdUser = null, nodeStatus = null, page = 1, pageSize = 20, envHashId = "env",
+                agentVersion = null, osName = os, keywords = null, lastModifiedUser = null,
+                parallelTaskCount = null, dockerParallelTaskCount = null, ncpus = null,
+                memTotal = null, sortType = null, collation = null
+            )
+            verify(exactly = 1) {
+                envService.listEnvNodes(
+                    userId = "user", projectId = "project", envHashId = "env", envName = null, nodeIp = ips,
+                    displayName = null, createdUser = null, nodeStatus = null, page = 1, pageSize = 20,
+                    nodePermission = permission, osName = os
+                )
+            }
+        }
+    }
+
+    @Test
     fun `list nodes new uses view permission and list use nodes uses use permission`() {
         resource.listNodesNew(
             userId = "user",

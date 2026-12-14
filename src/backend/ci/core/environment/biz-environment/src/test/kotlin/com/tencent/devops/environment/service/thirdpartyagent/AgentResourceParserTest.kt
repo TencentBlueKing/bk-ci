@@ -139,6 +139,20 @@ class AgentResourceParserTest {
     }
 
     @Test
+    fun `latest valid load or system cpu count takes priority over per core fallback`() {
+        val metrics = listOf(
+            metric("load", """{"n_cpus":8}"""),
+            metric("system", """{"n_cpus":4}""", time = now / 1000 - 1),
+            metric("system", """{"n_cpus":0}"""),
+            metric("cpu_detail", """{"idle":99}""", """{"cpu":"cpu0"}""")
+        )
+        val (_, spec) = AgentResourceParser.parseWithSpec(
+            """{"metrics":[${metrics.joinToString(",")}]}""", "/data/agent", now
+        )
+        assertEquals(8, spec?.ncpus)
+    }
+
+    @Test
     fun `parseWithSpec extracts ncpus from system or per-core fallback and formats total memory`() {
         val withSystem = AgentResourceParser.parseWithSpec(
             """{"metrics":[${

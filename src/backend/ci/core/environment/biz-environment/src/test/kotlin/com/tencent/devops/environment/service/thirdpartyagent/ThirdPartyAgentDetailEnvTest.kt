@@ -40,6 +40,7 @@ class ThirdPartyAgentDetailEnvTest {
         thirdPartyAgentDao = agents,
         thirdPartyAgentEnableProjectsDao = mockk(),
         nodeDao = nodes,
+        dockerConfigDao = mockk(),
         envDao = envs,
         agentPipelineRefDao = mockk(),
         slaveGatewayService = mockk(),

@@ -79,7 +79,9 @@ class NodeAgentRuntimeService @Autowired constructor(
         if (agentNodes.isEmpty()) {
             return emptyMap()
         }
-        val agentMap = preloadedAgents ?: loadAgents(projectId, agentNodes.map { it.nodeId })
+        val agentMap = preloadedAgents ?: thirdPartyAgentDao.loadLatestAgentsByNode(
+            dslContext, projectId, agentNodes.map { it.nodeId }
+        )
         if (agentMap.isEmpty()) {
             return emptyMap()
         }
@@ -153,22 +155,6 @@ class NodeAgentRuntimeService @Autowired constructor(
         )
     }
 
-    private fun loadAgents(projectId: String, nodeIds: List<Long>): Map<Long, TEnvironmentThirdpartyAgentRecord> {
-        val result = mutableMapOf<Long, TEnvironmentThirdpartyAgentRecord>()
-        nodeIds.chunked(QUERY_CHUNK_SIZE).forEach { ids ->
-            thirdPartyAgentDao.getAgentsByNodeIds(dslContext, ids, projectId)
-                .filter { it.nodeId != null && it.status != AgentStatus.DELETE.status }
-                .forEach { agent ->
-                    val exist = result[agent.nodeId]
-                    // 同一节点存在多条记录时取最新的一条
-                    if (exist == null || exist.id < agent.id) {
-                        result[agent.nodeId] = agent
-                    }
-                }
-        }
-        return result
-    }
-
     companion object {
         /** 构建并发当前占用 */
         const val SORT_BUSY_TASK_SIZE = "busyTaskSize"
@@ -185,7 +171,26 @@ class NodeAgentRuntimeService @Autowired constructor(
         val HEARTBEAT_SORT_TYPES = setOf(SORT_BUSY_TASK_SIZE, SORT_DOCKER_BUSY_TASK_SIZE)
         val SPEC_SORT_TYPES = setOf(SORT_NCPUS, SORT_MEM_TOTAL)
         val RUNTIME_SORT_TYPES = HEARTBEAT_SORT_TYPES + SPEC_SORT_TYPES
-
-        private const val QUERY_CHUNK_SIZE = 500
     }
 }
+
+/** 展示信息和运行数据都取节点最新的未删除 Agent，大列表分批查询。 */
+internal fun ThirdPartyAgentDao.loadLatestAgentsByNode(
+    context: DSLContext,
+    projectId: String,
+    nodeIds: List<Long>
+): Map<Long, TEnvironmentThirdpartyAgentRecord> {
+    val latest = mutableMapOf<Long, TEnvironmentThirdpartyAgentRecord>()
+    nodeIds.chunked(AGENT_QUERY_CHUNK_SIZE).forEach { ids ->
+        getAgentsByNodeIds(context, ids, projectId).forEach { agent ->
+            val nodeId = agent.nodeId
+            if (nodeId != null && agent.status != AgentStatus.DELETE.status) {
+                val previous = latest[nodeId]
+                if (previous == null || previous.id < agent.id) latest[nodeId] = agent
+            }
+        }
+    }
+    return latest
+}
+
+private const val AGENT_QUERY_CHUNK_SIZE = 500

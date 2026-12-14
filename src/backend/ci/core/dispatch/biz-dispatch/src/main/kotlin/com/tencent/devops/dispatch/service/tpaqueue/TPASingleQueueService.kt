@@ -216,10 +216,11 @@ class TPASingleQueueService @Autowired constructor(
                 return false
             }
             try {
-                // # 10082 设置复用需要的关键字 jobs.<job_id>.container.agent_id，jobId需要为根节点id
-                // 只用给env类型的根节点设置，因为id类型的在引擎 AgentReuseMutexCmd 直接写入了
+                // 环境根 Job 同时写入 agent_id 和 env_id，直选节点仍由引擎 AgentReuseMutexCmd 写入。
                 val dispatch = data.dispatchType
                 if (dispatch.isEnv() && dispatch.reusedInfo != null && dispatch.reusedInfo!!.jobId == null) {
+                    // 沿用先发布选机结果再入队的顺序。Process 的变量事务不包含下方的 inQueue，
+                    // 入队失败时，并行复用的 Job 仍可能读到这次选机结果。
                     client.get(ServiceVarResource::class).setContextVar(
                         SetContextVarData(
                             projectId = data.projectId,
@@ -229,7 +230,8 @@ class TPASingleQueueService @Autowired constructor(
                             contextName = AgentReuseMutex.genAgentContextKey(data.jobId!!),
                             contextVal = agent.agentId,
                             readOnly = true,
-                            rewriteReadOnly = true
+                            rewriteReadOnly = true,
+                            agentEnvId = envId
                         )
                     )
                     // 写 linkTip，方便被阻塞的打印日志
@@ -240,6 +242,8 @@ class TPASingleQueueService @Autowired constructor(
                     )
                 }
             } catch (e: Exception) {
+                // 沿用原有的异常处理，继续入队。若 agent_id 未写入，子 Job 可能一直等不到结果，
+                // 构建结束时也可能无法定位复用锁。同一构建可重入该锁，不能在这里直接解锁。
                 logger.tagError("agentInQueue|${data.toLog()}|setContextVar|error", e)
             }
         } else {

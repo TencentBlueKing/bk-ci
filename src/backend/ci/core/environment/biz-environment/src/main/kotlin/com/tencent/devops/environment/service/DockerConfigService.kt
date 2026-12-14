@@ -5,8 +5,6 @@ import com.tencent.devops.common.api.exception.PermissionForbiddenException
 import com.tencent.devops.common.api.util.HashUtil
 import com.tencent.devops.common.auth.api.AuthPermission
 import com.tencent.devops.common.auth.api.AuthResourceType
-import com.tencent.devops.common.redis.RedisLock
-import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.environment.constant.EnvironmentMessageCode
 import com.tencent.devops.environment.dao.DockerConfigDao
@@ -25,9 +23,7 @@ import com.tencent.devops.model.environment.tables.TNode
 import com.tencent.devops.model.environment.tables.records.TNodeRecord
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
-import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 
 @Service
@@ -36,8 +32,7 @@ class DockerConfigService @Autowired constructor(
     private val dao: DockerConfigDao,
     private val nodeDao: NodeDao,
     private val envDao: EnvDao,
-    private val permissions: EnvironmentPermissionService,
-    private val redisOperation: RedisOperation
+    private val permissions: EnvironmentPermissionService
 ) {
     fun forAgents(projectId: String, nodeIds: Collection<Long>, envId: Long? = null): Map<Long, AgentDockerConfig> {
         val nodes = dao.list(context, DockerConfigScope.NODE, projectId, nodeIds)
@@ -96,27 +91,8 @@ class DockerConfigService @Autowired constructor(
                 throw ErrorCodeException(errorCode = EnvironmentMessageCode.ERROR_DOCKER_CONFIG_NO_LINUX_BUILD_NODE)
             }
             val olds = dao.list(tx, DockerConfigScope.NODE, projectId, eligible)
-            eligible.forEach { id ->
-                dao.save(tx, DockerConfigScope.NODE, projectId, id, merge(olds[id], config), userId)
-            }
+            dao.saveNodes(tx, projectId, eligible.associateWith { merge(olds[it], config) }, userId)
             eligible.size
-        }
-    }
-
-    @Scheduled(initialDelay = 60000, fixedDelay = 60000)
-    fun cleanDeletedResources() {
-        // 多实例部署时只需一个实例执行，抢不到锁直接跳过本轮
-        RedisLock(redisOperation, CLEAN_LOCK_KEY, CLEAN_LOCK_EXPIRED_SECONDS).use { lock ->
-            if (!lock.tryLock()) {
-                logger.info("$CLEAN_LOCK_KEY is locked, skip")
-                return
-            }
-            // 只删明确标记为已删除的节点/环境对应的配置，一次删完不分批
-            val nodeCount = dao.cleanDeletedNodeConfigs(context)
-            val envCount = dao.cleanDeletedEnvConfigs(context)
-            if (nodeCount > 0 || envCount > 0) {
-                logger.info("cleanDeletedResources|node=$nodeCount|env=$envCount")
-            }
         }
     }
 
@@ -194,7 +170,8 @@ class DockerConfigService @Autowired constructor(
     private fun checkEnvScope(tx: DSLContext, projectId: String, id: Long, request: DockerConfigRequest) {
         // 锁住父记录，串行化同一资源的部分字段并发修改
         val env = with(TEnv.T_ENV) {
-            tx.selectFrom(this).where(ENV_ID.eq(id)).and(PROJECT_ID.eq(projectId)).forUpdate().fetchOne()
+            tx.selectFrom(this).where(ENV_ID.eq(id)).and(PROJECT_ID.eq(projectId))
+                .and(IS_DELETED.eq(false)).forUpdate().fetchOne()
         } ?: throw ErrorCodeException(
             errorCode = EnvironmentMessageCode.ERROR_ENV_NOT_EXISTS,
             params = arrayOf(HashUtil.encodeLongId(id))
@@ -242,11 +219,8 @@ class DockerConfigService @Autowired constructor(
     )
 
     companion object {
-        private val logger = LoggerFactory.getLogger(DockerConfigService::class.java)
         private const val LINUX = "LINUX"
         private const val MAX_BATCH_SIZE = 500
-        private const val CLEAN_LOCK_KEY = "environment:docker_config:clean_deleted"
-        private const val CLEAN_LOCK_EXPIRED_SECONDS = 50L
         private val SUPPORTED_NODE_TYPES = setOf(NodeType.THIRDPARTY.name, NodeType.CREATE.name)
     }
 }

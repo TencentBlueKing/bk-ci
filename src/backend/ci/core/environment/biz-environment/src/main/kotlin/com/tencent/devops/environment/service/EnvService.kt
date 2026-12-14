@@ -89,6 +89,7 @@ import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_NODE
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_NODE_NO_VIEW_PERMISSSION
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_NODE_SHARE_PROJECT_TYPE_ERROR
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_QUOTA_LIMIT
+import com.tencent.devops.environment.dao.DockerConfigDao
 import com.tencent.devops.environment.dao.EnvDao
 import com.tencent.devops.environment.dao.EnvNodeDao
 import com.tencent.devops.environment.dao.EnvShareProjectDao
@@ -151,6 +152,7 @@ import kotlin.collections.Map
 class EnvService @Autowired constructor(
     private val dslContext: DSLContext,
     private val objectMapper: ObjectMapper,
+    private val dockerConfigDao: DockerConfigDao,
     private val envDao: EnvDao,
     private val nodeDao: NodeDao,
     private val envNodeDao: EnvNodeDao,
@@ -860,6 +862,7 @@ class EnvService @Autowired constructor(
         dslContext.transaction { configuration ->
             val context = DSL.using(configuration)
             envDao.deleteEnv(context, envId)
+            dockerConfigDao.deleteEnvConfig(context, projectId, envId)
             environmentPermissionService.deleteEnv(projectId, envId)
             // 删除环境时需要同时删除EnvTag,EnvNode和EnvShareProject相关数据
             envTagDao.deleteByEnvId(dslContext, envId)
@@ -1093,8 +1096,12 @@ class EnvService @Autowired constructor(
             memTotalFilter != null ||
             sqlSortType != null ||
             nodeIp?.contains(",") == true
+        val sqlLimit = if (page == -1) null else PageUtil.convertPageSizeToSQLLimit(realPage, realPageSize)
+        // 全量查询或首屏不足一页时，返回条数就是过滤后的总数。后续空页仍需查询总数。
+        fun knownTotal(size: Int): Long? =
+            if (sqlLimit == null || (sqlLimit.offset == 0 && size < sqlLimit.limit)) size.toLong() else null
+
         val (nodeList, count) = if (hasExtendedQuery) {
-            val sqlLimit = if (page == -1) null else PageUtil.convertPageSizeToSQLLimit(realPage, realPageSize)
             val candidateIds = nodeIdMaps.keys.toList()
             val list = nodeDao.listNodesWithPageLimitAndSearchCondition(
                 dslContext = dslContext,
@@ -1124,7 +1131,7 @@ class EnvService @Autowired constructor(
                 includeAllNodeTypes = true,
                 defaultOrderByNodeIdDesc = true
             )
-            val total = nodeDao.countForAuthWithSearchCondition(
+            val total = knownTotal(list.size) ?: nodeDao.countForAuthWithSearchCondition(
                 dslContext = dslContext,
                 projectId = projectId,
                 nodeIp = nodeIp,
@@ -1151,7 +1158,7 @@ class EnvService @Autowired constructor(
             ).toLong()
             list to total
         } else {
-            val list = if (page == -1) {
+            val list = if (sqlLimit == null) {
                 nodeDao.listByIds(
                     dslContext = dslContext,
                     projectId = projectId,
@@ -1162,7 +1169,6 @@ class EnvService @Autowired constructor(
                     nodeStatus = nodeStatus
                 )
             } else {
-                val sqlLimit = PageUtil.convertPageSizeToSQLLimit(realPage, realPageSize)
                 nodeDao.listNodesByIdListWithPageLimit(
                     dslContext = dslContext,
                     projectId = projectId,
@@ -1175,7 +1181,7 @@ class EnvService @Autowired constructor(
                     nodeIds = nodeIdMaps.keys
                 )
             }
-            val total = nodeDao.countNodesByIdList(
+            val total = knownTotal(list.size) ?: nodeDao.countNodesByIdList(
                 dslContext = dslContext,
                 projectId = projectId,
                 nodeIds = nodeIdMaps.keys,
@@ -1231,16 +1237,9 @@ class EnvService @Autowired constructor(
         if (nodeList.isEmpty()) {
             return emptyList()
         }
-        val thirdPartyAgentMap = mutableMapOf<Long, TEnvironmentThirdpartyAgentRecord>()
-        thirdPartyAgentDao.getAgentsByNodeIds(
-            dslContext, nodeList.map { it.nodeId }, projectId
-        ).filter { it.nodeId != null && it.status != AgentStatus.DELETE.status }
-            .forEach { agent ->
-                val exist = thirdPartyAgentMap[agent.nodeId]
-                if (exist == null || exist.id < agent.id) {
-                    thirdPartyAgentMap[agent.nodeId] = agent
-                }
-            }
+        val thirdPartyAgentMap = thirdPartyAgentDao.loadLatestAgentsByNode(
+            dslContext, projectId, nodeList.map { it.nodeId }
+        )
         val runtimeMap = if (includeRuntime && nodeAgentRuntimeService != null) {
             nodeAgentRuntimeService.load(
                 projectId = projectId,
@@ -1652,19 +1651,17 @@ class EnvService @Autowired constructor(
             .setInstanceId(envId.toString())
             .setInstanceName(envInfo.envName)
             .addExtendData("deleteNodeIds", nodeLongIds.toString())
-        // 先查出真正在环境中的节点，只给实际被移除的节点记日志
-        val existNodeIds = envNodeDao.listByEnvAndNodeIds(dslContext, projectId, envId, nodeLongIds)
-            .map { it.nodeId }
+        // 只为仍在本项目的成员记录名称，删除时仍清理已失效的关联。
+        val removedNodes = envNodeDao.listNodesForRemoval(dslContext, projectId, envId, nodeLongIds)
         envNodeDao.batchDeleteEnvNode(
             dslContext = dslContext,
             projectId = projectId,
             envId = envId,
             nodeIds = nodeLongIds
         )
-        if (existNodeIds.isEmpty()) {
+        if (removedNodes.isEmpty()) {
             return
         }
-        val removedNodes = nodeDao.listAllByIds(dslContext, projectId, existNodeIds)
         envOperateLogService.batchAddOperateLog(
             projectId = projectId,
             envId = envId,
@@ -2411,7 +2408,7 @@ class EnvService @Autowired constructor(
 
         val changed = mutableListOf<TNodeRecord>()
         val failed = mutableListOf<Pair<TNodeRecord, String>>()
-        toChange.chunked(ENABLE_NODE_UPDATE_CHUNK_SIZE).forEach { chunk ->
+        toChange.sortedBy { it.nodeId }.chunked(ENABLE_NODE_UPDATE_CHUNK_SIZE).forEach { chunk ->
             val chunkIds = chunk.map { it.nodeId }
             try {
                 if (isTagEnv) {
@@ -2715,12 +2712,24 @@ class EnvService @Autowired constructor(
             return emptyList()
         }
 
+        // 标签环境需动态匹配，创作流还需校验权限、系统和来源。
+        if (envs.all { it.envNodeType == EnvNodeType.NODE.name && it.envType != EnvType.CREATE.name }) {
+            val nodeTypesByEnv = envs.mapNotNull { env ->
+                EnvType.toNodeType(env.envType)?.let { env.envId to it }
+            }.toMap()
+            return envNodeDao.listStaticMembers(dslContext, projectId, nodeTypesByEnv)
+        }
+
         val envMap = envs.associateBy { it.envId }
         val candidates = mutableListOf<EnvNodeCandidate>()
         // 动态
         val tagEnvIds = envs.filter { it.envNodeType == EnvNodeType.TAG.name }.map { it.envId }.toSet()
-        val enableTagNodes = envTagNodeEnableDao.listEnvNodeEnable(dslContext, projectId, tagEnvIds)
-            .groupBy { it.envId }.mapValues { (_, items) -> items.associate { it.nodeId to it.enableNode } }
+        val enableTagNodes = if (tagEnvIds.isEmpty()) {
+            emptyMap()
+        } else {
+            envTagNodeEnableDao.listEnvNodeEnable(dslContext, projectId, tagEnvIds)
+                .groupBy { it.envId }.mapValues { (_, items) -> items.associate { it.nodeId to it.enableNode } }
+        }
         envTagService.batchEnvTagNode(
             projectId = projectId,
             envIds = tagEnvIds

@@ -68,31 +68,40 @@ class ThirdPartyAgentDockerDebugDao {
         }
     }
 
-    fun updateStatusById(
-        dslContext: DSLContext,
-        id: Long,
-        status: PipelineTaskStatus,
-        errMsg: String?
-    ) {
+    /** 多个请求可能读到同一条记录，只有成功将 QUEUE 改为 RUNNING 的请求可以下发调试任务。 */
+    fun claimQueueDebug(dslContext: DSLContext, id: Long, agentId: String): Boolean {
         with(TDispatchThirdpartyAgentDockerDebug.T_DISPATCH_THIRDPARTY_AGENT_DOCKER_DEBUG) {
-            val sql = dslContext.update(this)
-            if (!errMsg.isNullOrBlank()) {
-                sql.set(ERR_MSG, errMsg)
-            }
-            sql.set(STATUS, status.status)
+            return dslContext.update(this)
+                .set(STATUS, PipelineTaskStatus.RUNNING.status)
                 .set(UPDATED_TIME, LocalDateTime.now())
                 .where(ID.eq(id))
-                .execute()
+                .and(AGENT_ID.eq(agentId))
+                .and(STATUS.eq(PipelineTaskStatus.QUEUE.status))
+                .execute() == 1
         }
     }
 
-    fun updateStatus(
+    fun timeoutDebug(dslContext: DSLContext, id: Long, errMsg: String): Boolean {
+        with(TDispatchThirdpartyAgentDockerDebug.T_DISPATCH_THIRDPARTY_AGENT_DOCKER_DEBUG) {
+            return dslContext.update(this)
+                .set(STATUS, PipelineTaskStatus.FAILURE.status)
+                .set(UPDATED_TIME, LocalDateTime.now())
+                .set(ERR_MSG, errMsg)
+                .where(ID.eq(id))
+                .and(STATUS.`in`(PipelineTaskStatus.QUEUE.status, PipelineTaskStatus.RUNNING.status))
+                .execute() == 1
+        }
+    }
+
+    fun finishDebug(
         dslContext: DSLContext,
         id: Long,
-        status: PipelineTaskStatus,
+        agentId: String,
+        success: Boolean,
         debugUrl: String,
         errMsg: String?
     ) {
+        val status = if (success) PipelineTaskStatus.DONE else PipelineTaskStatus.FAILURE
         with(TDispatchThirdpartyAgentDockerDebug.T_DISPATCH_THIRDPARTY_AGENT_DOCKER_DEBUG) {
             dslContext.update(this)
                 .set(STATUS, status.status)
@@ -100,6 +109,8 @@ class ThirdPartyAgentDockerDebugDao {
                 .set(DEBUG_URL, debugUrl)
                 .set(ERR_MSG, errMsg)
                 .where(ID.eq(id))
+                .and(AGENT_ID.eq(agentId))
+                .and(STATUS.eq(PipelineTaskStatus.RUNNING.status))
                 .execute()
         }
     }

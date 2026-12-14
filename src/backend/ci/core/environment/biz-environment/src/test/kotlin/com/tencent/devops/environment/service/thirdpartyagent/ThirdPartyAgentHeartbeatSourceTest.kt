@@ -37,6 +37,7 @@ class ThirdPartyAgentHeartbeatSourceTest {
         thirdPartyAgentDao = agents,
         thirdPartyAgentEnableProjectsDao = mockk(),
         nodeDao = nodes,
+        dockerConfigDao = mockk(),
         envDao = mockk(),
         agentPipelineRefDao = mockk(),
         slaveGatewayService = mockk(),

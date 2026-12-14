@@ -15,6 +15,7 @@ import org.jooq.DSLContext
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
+import java.time.LocalDateTime
 
 @Service
 class EnvOperateLogService @Autowired constructor(
@@ -112,26 +113,14 @@ class EnvOperateLogService @Autowired constructor(
 
     companion object {
         private const val BATCH_INSERT_SIZE = 200
+        private const val LOGS_TO_KEEP = 1000
     }
 
     @Scheduled(cron = "0 5 2 * * ?")
     fun cleanOperateLog() {
-        val now = java.time.LocalDateTime.now()
-        val threeMonthsAgo = now.minusMonths(3)
-
-        // 删除超过 3 个月的记录
-        val oldLogIds = envOperateLogDao.getOldLogIds(dslContext, threeMonthsAgo)
-        if (oldLogIds.isNotEmpty()) {
-            envOperateLogDao.deleteByIds(dslContext, oldLogIds)
-        }
-
-        // 每个 envId 下保留最新 1000 条，删除超出部分
-        val envIds = envOperateLogDao.getAllEnvIds(dslContext)
-        envIds.forEach { envId ->
-            val excessIds = envOperateLogDao.getExcessLogIds(dslContext, envId, 1000)
-            if (excessIds.isNotEmpty()) {
-                envOperateLogDao.deleteByIds(dslContext, excessIds)
-            }
+        envOperateLogDao.deleteExpiredLogs(dslContext, LocalDateTime.now().minusMonths(3))
+        envOperateLogDao.listOverLimitEnvs(dslContext, LOGS_TO_KEEP).forEach { (projectId, envId) ->
+            envOperateLogDao.deleteExcessLogs(dslContext, projectId, envId, LOGS_TO_KEEP)
         }
     }
 }

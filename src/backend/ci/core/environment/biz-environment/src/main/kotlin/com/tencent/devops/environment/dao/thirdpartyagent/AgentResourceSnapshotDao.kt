@@ -3,35 +3,47 @@ package com.tencent.devops.environment.dao.thirdpartyagent
 import com.tencent.devops.environment.pojo.AgentResourceSnapshot
 import com.tencent.devops.model.environment.tables.TAgentResourceSnapshot.T_AGENT_RESOURCE_SNAPSHOT
 import org.jooq.DSLContext
+import org.jooq.Field
+import org.jooq.impl.DSL
 import org.springframework.stereotype.Repository
 
 @Repository
 class AgentResourceSnapshotDao {
 
-    /**
-     * 单个 Agent 的采集循环逐批同步上报，按各指标的采样时间合并，串行处理乱序或重复样本时保留较新值。
-     * 读取旧快照和写回分两步执行；如果同一 Agent 的请求在服务端重叠，后写入的快照可能覆盖另一批的更新。
-     * 快照有效期由读取时的 [AgentResourceSnapshot.MAX_AGE_MILLIS] 判定，Agent 非正常状态时由调用方过滤。
-     */
+    /** 按各自采样时间原子合并，不让乱序或并发到达的批次覆盖同一 Agent 的较新指标。 */
     fun save(context: DSLContext, projectId: String, agentId: Long, value: AgentResourceSnapshot) {
+        val cpuTime = value.cpuTime?.takeIf { it > 0 }
+        val memoryTime = value.memoryTime?.takeIf { it > 0 }
+        val diskTime = value.diskTime?.takeIf { it > 0 }
+        if (cpuTime == null && memoryTime == null && diskTime == null) return
+
+        fun newer(field: Field<Long>, time: Long?) =
+            if (time == null) DSL.falseCondition() else field.isNull.or(field.lt(time))
+
         with(T_AGENT_RESOURCE_SNAPSHOT) {
-            val old = context.selectFrom(this).where(AGENT_ID.eq(agentId)).fetchOne()
-            fun newer(time: Long?, previous: Long?) = time != null && time > (previous ?: 0L)
-            val cpuNew = newer(value.cpuTime, old?.cpuTime)
-            val memoryNew = newer(value.memoryTime, old?.memoryTime)
-            val diskNew = newer(value.diskTime, old?.diskTime)
-            if (!cpuNew && !memoryNew && !diskNew) return
-            val row = context.newRecord(this)
-            row.agentId = agentId
-            row.projectId = projectId
-            row.cpuIdle = if (cpuNew) value.cpu else old?.cpuIdle
-            row.cpuTime = if (cpuNew) value.cpuTime else old?.cpuTime
-            row.memoryAvailable = if (memoryNew) value.memory else old?.memoryAvailable
-            row.memoryTime = if (memoryNew) value.memoryTime else old?.memoryTime
-            row.diskFree = if (diskNew) value.disk else old?.diskFree
-            row.diskTime = if (diskNew) value.diskTime else old?.diskTime
-            row.updatedTime = System.currentTimeMillis()
-            context.insertInto(this).set(row).onDuplicateKeyUpdate().set(row).execute()
+            val cpuNew = newer(CPU_TIME, cpuTime)
+            val memoryNew = newer(MEMORY_TIME, memoryTime)
+            val diskNew = newer(DISK_TIME, diskTime)
+            val changed = cpuNew.or(memoryNew).or(diskNew)
+            val now = System.currentTimeMillis()
+            context.insertInto(
+                this, AGENT_ID, PROJECT_ID, CPU_IDLE, CPU_TIME, MEMORY_AVAILABLE, MEMORY_TIME,
+                DISK_FREE, DISK_TIME, UPDATED_TIME
+            ).values(
+                agentId, projectId, value.cpu.takeIf { cpuTime != null }, cpuTime,
+                value.memory.takeIf { memoryTime != null }, memoryTime,
+                value.disk.takeIf { diskTime != null }, diskTime, now
+            ).onDuplicateKeyUpdate()
+                // MySQL 从左到右赋值，先用原采样时间判断是否刷新，再依次更新指标值和时间。
+                .set(PROJECT_ID, DSL.`when`(changed, projectId).otherwise(PROJECT_ID))
+                .set(UPDATED_TIME, DSL.`when`(changed, DSL.greatest(UPDATED_TIME, DSL.`val`(now))).otherwise(UPDATED_TIME))
+                .set(CPU_IDLE, DSL.`when`(cpuNew, value.cpu).otherwise(CPU_IDLE))
+                .set(CPU_TIME, DSL.`when`(cpuNew, cpuTime).otherwise(CPU_TIME))
+                .set(MEMORY_AVAILABLE, DSL.`when`(memoryNew, value.memory).otherwise(MEMORY_AVAILABLE))
+                .set(MEMORY_TIME, DSL.`when`(memoryNew, memoryTime).otherwise(MEMORY_TIME))
+                .set(DISK_FREE, DSL.`when`(diskNew, value.disk).otherwise(DISK_FREE))
+                .set(DISK_TIME, DSL.`when`(diskNew, diskTime).otherwise(DISK_TIME))
+                .execute()
         }
     }
 

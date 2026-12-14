@@ -18,10 +18,10 @@ import com.tencent.devops.dispatch.pojo.thirdpartyagent.ThirdPartyBuildDockerInf
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.ThirdPartyDockerDebugDoneInfo
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.ThirdPartyDockerDebugInfo
 import com.tencent.devops.dispatch.utils.ThirdPartyAgentDockerDebugDoLock
-import com.tencent.devops.dispatch.utils.ThirdPartyAgentDockerDebugLock
 import com.tencent.devops.dispatch.utils.ThirdPartyAgentUtils
 import com.tencent.devops.environment.api.ServiceNodeResource
 import com.tencent.devops.environment.api.thirdpartyagent.ServiceThirdPartyAgentResource
+import com.tencent.devops.environment.pojo.AgentDockerConfig
 import com.tencent.devops.model.dispatch.tables.records.TDispatchThirdpartyAgentBuildRecord
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
@@ -41,10 +41,18 @@ class ThirdPartyAgentDockerService @Autowired constructor(
     fun startDockerDebug(
         projectId: String,
         agentId: String,
-        secretKey: String
+        secretKey: String,
+        lookupBeforeAuth: Boolean = false
     ): AgentResult<ThirdPartyDockerDebugInfo?> {
         logger.debug("Start the docker debug agent($agentId) of project($projectId)")
         try {
+            // 聚合 ask 由心跳返回节点状态，可提前跳过空队列；独立调试接口仍先鉴权。
+            val queued = if (lookupBeforeAuth) {
+                thirdPartyAgentDockerDebugDao.fetchOneQueueBuild(dslContext, agentId)
+                    ?: return AgentResult(AgentStatus.IMPORT_OK, null)
+            } else {
+                null
+            }
             val agentResult = try {
                 client.get(ServiceThirdPartyAgentResource::class).getAgentById(projectId, agentId)
             } catch (e: RemoteServiceException) {
@@ -61,101 +69,84 @@ class ThirdPartyAgentDockerService @Autowired constructor(
                 throw NotFoundException("Fail to get the agent")
             }
 
-            if (agentResult.data == null) {
+            val agent = agentResult.data ?: run {
                 logger.warn("Get the null third party agent($agentId)")
                 throw NotFoundException("Fail to get the agent")
             }
 
-            if (agentResult.data!!.secretKey != secretKey) {
-                logger.warn(
-                    "The secretKey($secretKey) is not match the expect one(${agentResult.data!!.secretKey} " +
-                        "of project($projectId) and agent($agentId)"
-                )
+            if (agent.secretKey != secretKey) {
+                logger.warn("Invalid secret key for agent($agentId) of project($projectId)")
                 throw NotFoundException("Fail to get the agent")
             }
 
-            if (agentResult.data!!.status != AgentStatus.IMPORT_OK) {
-                logger.warn("The agent($agentId) is not import(${agentResult.data!!.status})")
+            if (agent.status != AgentStatus.IMPORT_OK) {
+                logger.warn("The agent($agentId) is not import(${agent.status})")
                 throw NotFoundException("Fail to get the agent")
             }
 
             logger.debug("Third party agent($agentId) start up")
 
-            val redisLock = ThirdPartyAgentDockerDebugLock(redisOperation, projectId, agentId)
-            try {
-                redisLock.lock()
-                val debug = thirdPartyAgentDockerDebugDao.fetchOneQueueBuild(dslContext, agentId) ?: run {
-                    logger.debug("There is not docker debug by agent($agentId) in queue")
-                    return AgentResult(AgentStatus.IMPORT_OK, null)
-                }
-
-                logger.info("Start the docker debug id(${debug.id}) of agent($agentId)")
-                // 调试容器引擎在启动调试时确定；须在改为运行中之前读取，失败时保持排队，Agent 下次轮询重试
-                val containerRuntime = ThirdPartyAgentUtils.getAgentDockerConfig(client, agentId)?.containerRuntime
-                    ?: return AgentResult(1, "Fail to get the docker config of agent")
-                thirdPartyAgentDockerDebugDao.updateStatusById(
-                    dslContext = dslContext,
-                    id = debug.id,
-                    status = PipelineTaskStatus.RUNNING,
-                    errMsg = null
-                )
-
-                // 第三方构建机docker启动获取镜像凭据
-                val dockerInfo = if (debug.dockerInfo == null) {
-                    logger.warn("There is no docker info debug by agent($agentId) project($projectId)")
-                    return AgentResult(AgentStatus.IMPORT_OK, null)
-                } else {
-                    JsonUtil.getObjectMapper().readValue(
-                        debug.dockerInfo.data(),
-                        object : TypeReference<ThirdPartyAgentDockerInfoDispatch>() {}
-                    )
-                }
-                var errMsg: String? = null
-                val buildDockerInfo: ThirdPartyBuildDockerInfo?
-
-                // 只有凭据ID的参与计算
-                if ((
-                    dockerInfo.credential?.user.isNullOrBlank() &&
-                        dockerInfo.credential?.password.isNullOrBlank()
-                    ) &&
-                    !(dockerInfo.credential?.credentialId.isNullOrBlank())
-                ) {
-                    val (userName, password) = try {
-                        ThirdPartyAgentUtils.getTicket(
-                            client = client,
-                            projectId = projectId,
-                            credInfo = dockerInfo.credential!!
-                        )
-                    } catch (e: Exception) {
-                        logger.error("$projectId agent docker debug get ticket ${dockerInfo.credential} error", e)
-                        errMsg = e.message
-                        Pair(null, null)
-                    }
-                    dockerInfo.credential?.user = userName
-                    dockerInfo.credential?.password = password
-                }
-                buildDockerInfo = ThirdPartyBuildDockerInfo(dockerInfo)
-                buildDockerInfo.credential?.errMsg = errMsg
-
-                return AgentResult(
-                    AgentStatus.IMPORT_OK,
-                    ThirdPartyDockerDebugInfo(
-                        projectId = debug.projectId,
-                        buildId = debug.buildId,
-                        vmSeqId = debug.vmSeqId,
-                        workspace = debug.workspace,
-                        pipelineId = debug.pipelineId,
-                        debugUserId = debug.userId,
-                        debugId = debug.id,
-                        image = buildDockerInfo.image,
-                        credential = buildDockerInfo.credential,
-                        options = buildDockerInfo.options,
-                        containerRuntime = containerRuntime
-                    )
-                )
-            } finally {
-                redisLock.unlock()
+            val debug = queued ?: thirdPartyAgentDockerDebugDao.fetchOneQueueBuild(dslContext, agentId)
+                ?: return AgentResult(AgentStatus.IMPORT_OK, null)
+            if (!thirdPartyAgentDockerDebugDao.claimQueueDebug(dslContext, debug.id, agentId)) {
+                logger.debug("Docker debug(${debug.id}) of agent($agentId) was already claimed or expired")
+                return AgentResult(AgentStatus.IMPORT_OK, null)
             }
+
+            logger.info("Start the docker debug id(${debug.id}) of agent($agentId)")
+            val containerRuntime = agent.dockerConfig?.containerRuntime ?: AgentDockerConfig.DEFAULT_CONTAINER_RUNTIME
+            // 第三方构建机docker启动获取镜像凭据
+            val dockerInfo = if (debug.dockerInfo == null) {
+                logger.warn("There is no docker info debug by agent($agentId) project($projectId)")
+                return AgentResult(AgentStatus.IMPORT_OK, null)
+            } else {
+                JsonUtil.getObjectMapper().readValue(
+                    debug.dockerInfo.data(),
+                    object : TypeReference<ThirdPartyAgentDockerInfoDispatch>() {}
+                )
+            }
+            var errMsg: String? = null
+
+            // 只有凭据ID的参与计算
+            if ((
+                dockerInfo.credential?.user.isNullOrBlank() &&
+                    dockerInfo.credential?.password.isNullOrBlank()
+                ) &&
+                !(dockerInfo.credential?.credentialId.isNullOrBlank())
+            ) {
+                val (userName, password) = try {
+                    ThirdPartyAgentUtils.getTicket(
+                        client = client,
+                        projectId = projectId,
+                        credInfo = dockerInfo.credential!!
+                    )
+                } catch (e: Exception) {
+                    logger.error("$projectId agent docker debug get ticket failed, debugId=${debug.id}", e)
+                    errMsg = e.message
+                    Pair(null, null)
+                }
+                dockerInfo.credential?.user = userName
+                dockerInfo.credential?.password = password
+            }
+            val buildDockerInfo = ThirdPartyBuildDockerInfo(dockerInfo)
+            buildDockerInfo.credential?.errMsg = errMsg
+
+            return AgentResult(
+                AgentStatus.IMPORT_OK,
+                ThirdPartyDockerDebugInfo(
+                    projectId = debug.projectId,
+                    buildId = debug.buildId,
+                    vmSeqId = debug.vmSeqId,
+                    workspace = debug.workspace,
+                    pipelineId = debug.pipelineId,
+                    debugUserId = debug.userId,
+                    debugId = debug.id,
+                    image = buildDockerInfo.image,
+                    credential = buildDockerInfo.credential,
+                    options = buildDockerInfo.options,
+                    containerRuntime = containerRuntime
+                )
+            )
         } catch (ignored: Throwable) {
             logger.warn("Fail to start debug for agent($agentId)", ignored)
             throw ignored
@@ -182,16 +173,13 @@ class ThirdPartyAgentDockerService @Autowired constructor(
             throw NotFoundException("Fail to get the agent")
         }
 
-        thirdPartyAgentDockerDebugDao.updateStatus(
+        thirdPartyAgentDockerDebugDao.finishDebug(
             dslContext = dslContext,
             id = debugInfo.debugId,
+            agentId = agentId,
+            success = debugInfo.success,
             debugUrl = debugInfo.debugUrl,
-            errMsg = debugInfo.error?.errorMessage,
-            status = if (!debugInfo.success) {
-                PipelineTaskStatus.FAILURE
-            } else {
-                PipelineTaskStatus.DONE
-            }
+            errMsg = debugInfo.error?.errorMessage
         )
     }
 
@@ -280,34 +268,22 @@ class ThirdPartyAgentDockerService @Autowired constructor(
             redisLock.unlock()
         }
 
-        // 轮训等待调试任务完成，倒计时 5 分钟如果任务还没结束就返回失败，防止阻塞后台线程
         return loopWait(id)
     }
 
     private fun loopWait(id: Long): String {
-        // 轮训等待调试任务完成，倒计时 5 分钟如果任务还没结束就返回失败，防止阻塞后台线程
-        var shutdownFlag = 150
-        while (true) {
-            shutdownFlag--
+        // 最多等待 5 分钟。到期时若回调已先提交，读取其结果，避免将已完成的调试误判为超时。
+        for (attempt in 1..THIRD_DOCKER_TASK_MAX_POLLS) {
             try {
                 Thread.sleep(THIRD_DOCKER_TASK_INTERVAL)
             } catch (e: InterruptedException) {
                 logger.error("third agent docker wait error", e)
             }
-            if (shutdownFlag <= 0) {
-                logger.error("get debug container url timeout 5m")
-                // 超时时将任务标记失败
-                thirdPartyAgentDockerDebugDao.updateStatusById(
-                    dslContext = dslContext,
-                    id = id,
-                    status = PipelineTaskStatus.FAILURE,
-                    errMsg = "get debug container url timeout 5m"
+            if (attempt == THIRD_DOCKER_TASK_MAX_POLLS) {
+                val timedOut = thirdPartyAgentDockerDebugDao.timeoutDebug(
+                    dslContext, id, "get debug container url timeout 5m"
                 )
-                throw ErrorCodeException(
-                    errorCode = "${ErrorCodeEnum.DEBUG_CONTAINER_URL_ERROR.errorCode}",
-                    defaultMessage = "Get debug container url error.",
-                    params = arrayOf("timeout 5m")
-                )
+                if (timedOut) break
             }
 
             val record = thirdPartyAgentDockerDebugDao.getDoneDebugById(dslContext, id) ?: continue
@@ -321,6 +297,12 @@ class ThirdPartyAgentDockerService @Autowired constructor(
             }
             return record.debugUrl
         }
+        logger.error("get debug container url timeout 5m, id=$id")
+        throw ErrorCodeException(
+            errorCode = "${ErrorCodeEnum.DEBUG_CONTAINER_URL_ERROR.errorCode}",
+            defaultMessage = "Get debug container url error.",
+            params = arrayOf("timeout 5m")
+        )
     }
 
     fun fetchDebugStatus(
@@ -338,5 +320,6 @@ class ThirdPartyAgentDockerService @Autowired constructor(
 
         // 轮询间隔时间，单位为毫秒
         private const val THIRD_DOCKER_TASK_INTERVAL: Long = 2000
+        private const val THIRD_DOCKER_TASK_MAX_POLLS = 150
     }
 }

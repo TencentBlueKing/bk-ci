@@ -143,20 +143,26 @@ object AgentResourceParser {
 
     /**
      * 提取 CPU 核数：
-     * 1. 优先取 telegraf system 指标中的 n_cpus；
-     * 2. 当 system 指标缺失时，回退到 cpu/cpu_detail/win_cpu 的单核 tag 去重计数；
+     * 1. 优先取内网 load 或外部 system 指标中的 n_cpus；
+     * 2. 当无有效 n_cpus 时，回退到 cpu/cpu_detail/win_cpu 的单核 tag 去重计数；
      *    该回退依赖标准 telegraf 单核 tag 形态（见 [PER_CORE_TAG_PATTERN]），不符合格式的 tag 会被忽略。
      */
     private fun extractNcpus(
         valid: List<JsonNode>,
         number: (JsonNode?, Array<out String>) -> Double?
     ): Int? {
-        val systemMetric = valid.filter { it.path("name").asText() == "system" }
-            .maxByOrNull { it.path("timestamp").asLong() }
-        val fromSystem = number(systemMetric, arrayOf("n_cpus"))?.toInt()?.takeIf { it > 0 }
-        if (fromSystem != null) {
-            return fromSystem
-        }
+        val reported = valid.asSequence()
+            .filter {
+                val name = it.path("name").asText()
+                name == "system" || name == "load"
+            }
+            .mapNotNull { metric ->
+                val count = number(metric, arrayOf("n_cpus"))?.toInt()?.takeIf { it > 0 } ?: return@mapNotNull null
+                metric.path("timestamp").asLong() to count
+            }
+            .maxByOrNull { it.first }
+        if (reported != null) return reported.second
+
         val perCoreTags = valid.asSequence()
             .filter { it.path("name").asText() in setOf("cpu", "cpu_detail", "win_cpu") }
             .mapNotNull { metric ->
