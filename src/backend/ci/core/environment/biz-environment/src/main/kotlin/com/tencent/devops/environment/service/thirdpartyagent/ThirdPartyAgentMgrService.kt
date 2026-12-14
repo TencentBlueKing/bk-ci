@@ -70,6 +70,7 @@ import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_NO_P
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_THIRD_PARTY_BUILD_ENV_NODE_NOT_EXIST
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.THIRD_PARTY_BUILD_ENVIRONMENT_NOT_EXIST
 import com.tencent.devops.environment.dao.AgentShareProjectDao
+import com.tencent.devops.environment.dao.DockerConfigDao
 import com.tencent.devops.environment.dao.EnvDao
 import com.tencent.devops.environment.dao.EnvShareProjectDao
 import com.tencent.devops.environment.dao.NodeDao
@@ -82,6 +83,7 @@ import com.tencent.devops.environment.exception.AgentPermissionUnAuthorizedExcep
 import com.tencent.devops.environment.model.AgentHostInfo
 import com.tencent.devops.environment.model.AgentProps
 import com.tencent.devops.environment.permission.EnvironmentPermissionService
+import com.tencent.devops.environment.pojo.AgentDockerConfig
 import com.tencent.devops.environment.pojo.EnvVar
 import com.tencent.devops.environment.pojo.NodeBaseInfo
 import com.tencent.devops.environment.pojo.enums.AgentType
@@ -133,6 +135,7 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
     private val thirdPartyAgentDao: ThirdPartyAgentDao,
     private val thirdPartyAgentEnableProjectsDao: ThirdPartyAgentEnableProjectsDao,
     private val nodeDao: NodeDao,
+    private val dockerConfigDao: DockerConfigDao,
     private val envDao: EnvDao,
     private val agentPipelineRefDao: AgentPipelineRefDao,
     private val slaveGatewayService: SlaveGatewayService,
@@ -824,7 +827,11 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
     @Autowired
     private lateinit var resourceSnapshotDao: AgentResourceSnapshotDao
 
-    fun getAgentByDisplayName(projectId: String, displayName: String): AgentResult<ThirdPartyAgent?> {
+    fun getAgentByDisplayName(
+        projectId: String,
+        displayName: String,
+        envId: Long? = null
+    ): AgentResult<ThirdPartyAgent?> {
         val nodes = nodeDao.getByDisplayName(
             dslContext = dslContext,
             projectId = projectId,
@@ -861,7 +868,7 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
                 parallelTaskCount = agentRecord.parallelTaskCount,
                 dockerParallelTaskCount = agentRecord.dockerParallelTaskCount,
                 masterVersion = agentRecord.masterVersion,
-                dockerConfig = dockerConfigService.forAgents(agentRecord.projectId, listOf(node.nodeId))[node.nodeId]
+                dockerConfig = resolveDockerConfig(agentRecord.projectId, node.nodeId, agentRecord.os, envId)
             )
         )
     }
@@ -872,21 +879,23 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
      */
     fun getAgent(
         projectId: String,
-        agentId: String
+        agentId: String,
+        envId: Long? = null
     ): AgentResult<ThirdPartyAgent?> {
         val id = HashUtil.decodeIdToLong(agentId)
         // 先去寻找当前项目下是否存在这个 agent
         val agentRecord = thirdPartyAgentDao.getAgentByProject(dslContext, id, projectId)
         if (agentRecord != null) {
-            return getResultByRecord(projectId, agentId, agentRecord)
+            return getResultByRecord(projectId, agentId, agentRecord, envId)
         }
         // 如果没有则去全局搜索这个 agent, 没有则说明被删除了
         val agentGlobalRecord = thirdPartyAgentDao.getAgent(dslContext, id)
             ?: return AgentResult(AgentStatus.DELETE, null)
-        // 如果还有则搜索是否被共享给当前项目，没有被共享则不能使用
+        // 跨项目按 ID 查节点仍要求单机共享。仅共享环境时，根 Job 能选中节点，复用 Job 在这里可能被拒绝。
+        // envId 仅用于读取容器配置，不能作为共享授权或节点属于该环境的凭据。
         val isShared = agentShareProjectDao.selectSharedAgentCount(dslContext, id, projectId) > 0
         if (isShared) {
-            return getResultByRecord(projectId, agentId, agentGlobalRecord)
+            return getResultByRecord(projectId, agentId, agentGlobalRecord, envId)
         }
         // 没有则按 agent 的状态返回，但是不返回 agent 实例
         logger.warn("not allow $projectId use agent $agentId")
@@ -916,7 +925,8 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
     private fun getResultByRecord(
         projectId: String,
         agentId: String,
-        agentRecord: TEnvironmentThirdpartyAgentRecord
+        agentRecord: TEnvironmentThirdpartyAgentRecord,
+        envId: Long? = null
     ): AgentResult<ThirdPartyAgent?> {
         val status = AgentStatus.fromStatus(agentRecord.status)
         val nodeId = if (agentRecord.nodeId != null) {
@@ -940,9 +950,22 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
                 parallelTaskCount = agentRecord.parallelTaskCount,
                 dockerParallelTaskCount = agentRecord.dockerParallelTaskCount,
                 masterVersion = agentRecord.masterVersion,
-                agentType = AgentType.fromValue(agentRecord.agentType)
+                agentType = AgentType.fromValue(agentRecord.agentType),
+                dockerConfig = resolveDockerConfig(agentRecord.projectId, agentRecord.nodeId, agentRecord.os, envId)
             )
         )
+    }
+
+    private fun resolveDockerConfig(
+        agentProjectId: String,
+        nodeId: Long?,
+        os: String?,
+        envId: Long? = null
+    ): AgentDockerConfig {
+        if (nodeId == null || !os.equals("LINUX", ignoreCase = true)) {
+            return AgentDockerConfig()
+        }
+        return dockerConfigService.forAgents(agentProjectId, listOf(nodeId), envId)[nodeId] ?: AgentDockerConfig()
     }
 
     fun getAgentByEnvName(projectId: String, envName: String, userId: String?): Pair<Long, List<EnvNodeAgent>> {
@@ -1160,8 +1183,16 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
             nodeIds = nodeIdMap.keys,
             projectId = projectId
         )
-        val snapshots = resourceSnapshotDao.list(dslContext, agents.map { it.id })
-        val dockerConfigs = dockerConfigService.forAgents(projectId, agents.mapNotNull { it.nodeId }, envId)
+        val onlineIds = agents.filter { it.status == AgentStatus.IMPORT_OK.status }.map { it.id }
+        val snapshots = resourceSnapshotDao.list(dslContext, onlineIds)
+        val linuxNodeIds = agents.asSequence()
+            .filter { it.status != AgentStatus.DELETE.status && it.os.equals("LINUX", ignoreCase = true) }
+            .mapNotNull { it.nodeId }.distinct().toList()
+        val dockerConfigs = if (linuxNodeIds.isEmpty()) {
+            emptyMap()
+        } else {
+            dockerConfigService.forAgents(projectId, linuxNodeIds, envId)
+        }
         return agents.map {
             val nodeId = if (it.nodeId != null) {
                 HashUtil.encodeLongId(it.nodeId)
@@ -1183,8 +1214,8 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
                     parallelTaskCount = it.parallelTaskCount,
                     dockerParallelTaskCount = it.dockerParallelTaskCount,
                     masterVersion = it.masterVersion,
-                    resourceSnapshot = snapshots[it.id].takeIf { _ -> it.status == AgentStatus.IMPORT_OK.status },
-                    dockerConfig = dockerConfigs[it.nodeId]
+                    resourceSnapshot = snapshots[it.id],
+                    dockerConfig = dockerConfigs[it.nodeId] ?: AgentDockerConfig()
                 ),
                 enableNode = nodeIdMap[it.nodeId] ?: true,
                 nodeDisplayName = nodeDisplayNameMap?.get(it.nodeId)
@@ -1259,7 +1290,10 @@ class ThirdPartyAgentMgrService @Autowired(required = false) constructor(
                 logger.warn("Can't delete the agent($count)")
             }
 
-            nodeDao.updateNodeStatus(dslContext = context, ids = nodeIds, status = NodeStatus.DELETED)
+            val removedNodeIds = records.mapNotNull { it.nodeId }.toSet()
+            nodeDao.updateNodeStatus(dslContext = context, ids = removedNodeIds, status = NodeStatus.DELETED)
+            dockerConfigDao.deleteNodeConfigs(context, projectId, removedNodeIds)
+            nodeSpecService.deleteByNodeIds(context, projectId, removedNodeIds)
             records.forEach { record ->
                 if (record.nodeId != null) {
                     environmentPermissionService.deleteNode(projectId = projectId, nodeId = record.nodeId)

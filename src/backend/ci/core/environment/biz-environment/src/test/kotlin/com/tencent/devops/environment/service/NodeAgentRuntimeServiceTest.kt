@@ -31,6 +31,27 @@ class NodeAgentRuntimeServiceTest {
             .apply { addAll(records) }
 
     @Test
+    fun `large pages share the latest non-deleted agent per node and split queries`() {
+        val dao = mockk<ThirdPartyAgentDao>()
+        val context = mockk<DSLContext>()
+        fun record(id: Long, node: Long, status: AgentStatus) = TEnvironmentThirdpartyAgentRecord().apply {
+            this.id = id
+            this.nodeId = node
+            this.status = status.status
+        }
+        val latest = record(3, 1, AgentStatus.IMPORT_OK)
+        val other = record(5, 501, AgentStatus.IMPORT_OK)
+        every { dao.getAgentsByNodeIds(context, (1L..500L).toList(), "p") } returns agentResult(
+            latest, record(1, 1, AgentStatus.IMPORT_EXCEPTION), record(4, 1, AgentStatus.DELETE)
+        )
+        every { dao.getAgentsByNodeIds(context, listOf(501L), "p") } returns agentResult(other)
+
+        val result = dao.loadLatestAgentsByNode(context, "p", (1L..501L).toList())
+        assertEquals(mapOf(1L to latest, 501L to other), result)
+        verify(exactly = 2) { dao.getAgentsByNodeIds(context, any(), "p") }
+    }
+
+    @Test
     fun `load reads host specs and busy task counts directly from T_NODE_SPEC and hides busy for offline nodes`() {
         val agentDao = mockk<ThirdPartyAgentDao>()
         val specService = mockk<NodeSpecService>()

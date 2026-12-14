@@ -39,6 +39,7 @@ class EnvCopyCompatibilityTest {
     private val service = EnvService(
         dslContext = context,
         objectMapper = mockk(),
+        dockerConfigDao = mockk(),
         envDao = envs,
         nodeDao = nodes,
         envNodeDao = envNodes,

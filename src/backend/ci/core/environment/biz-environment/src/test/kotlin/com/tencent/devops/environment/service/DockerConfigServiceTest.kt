@@ -20,7 +20,7 @@ class DockerConfigServiceTest {
         every { dao.list(any(), DockerConfigScope.NODE, "owner", listOf(1L)) } returns
             mapOf(1L to AgentDockerConfig("8", "4g", "podman"))
         every { dao.list(any(), DockerConfigScope.ENV, "owner", listOf(2L)) } returns emptyMap()
-        val service = DockerConfigService(mockk(), dao, mockk(), mockk(), mockk(), mockk())
+        val service = DockerConfigService(mockk(), dao, mockk(), mockk(), mockk())
         assertEquals(AgentDockerConfig(null, null, "podman"), service.forAgents("owner", listOf(1L), 2L)[1L])
         assertEquals("8", service.forAgents("owner", listOf(1L))[1L]?.cpus)
     }

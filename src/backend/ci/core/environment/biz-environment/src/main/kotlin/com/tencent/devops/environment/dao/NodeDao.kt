@@ -41,7 +41,6 @@ import com.tencent.devops.model.environment.tables.TEnvironmentThirdpartyAgent
 import com.tencent.devops.model.environment.tables.TNode
 import com.tencent.devops.model.environment.tables.TNodeSpec
 import com.tencent.devops.model.environment.tables.TNodeTags
-import com.tencent.devops.model.environment.tables.records.TEnvironmentThirdpartyAgentRecord
 import com.tencent.devops.model.environment.tables.records.TNodeRecord
 import org.jooq.Condition
 import org.jooq.DSLContext
@@ -52,7 +51,6 @@ import org.jooq.Record1
 import org.jooq.Result
 import org.jooq.SelectConditionStep
 import org.jooq.SelectJoinStep
-import org.jooq.TableField
 import org.jooq.impl.DSL
 import org.springframework.stereotype.Repository
 import java.sql.Timestamp
@@ -451,7 +449,7 @@ class NodeDao {
         nodeIds: List<Long>? = null,
         operatorStatus: NodeOperatorStatus? = null,
         nodeIpList: Set<String>? = null,
-        projectId: String? = null,
+        projectId: String,
         parallelTaskCount: String? = null,
         dockerParallelTaskCount: String? = null,
         parallelAsExists: Boolean = false,
@@ -482,38 +480,26 @@ class NodeDao {
                 }
             }
         }
-        if (!parallelTaskCount.isNullOrBlank()) {
+        if (hasParallelFilter) {
             query.and(
                 parallelTaskCountCondition(
                     projectId = projectId,
-                    value = parallelTaskCount,
-                    field = TEnvironmentThirdpartyAgent.T_ENVIRONMENT_THIRDPARTY_AGENT.PARALLEL_TASK_COUNT,
-                    asExists = parallelAsExists
-                )
-            )
-        }
-        if (!dockerParallelTaskCount.isNullOrBlank()) {
-            query.and(
-                parallelTaskCountCondition(
-                    projectId = projectId,
-                    value = dockerParallelTaskCount,
-                    field = TEnvironmentThirdpartyAgent.T_ENVIRONMENT_THIRDPARTY_AGENT.DOCKER_PARALLEL_TASK_COUNT,
-                    asExists = parallelAsExists
+                    parallelTaskCount = parallelTaskCount,
+                    dockerParallelTaskCount = dockerParallelTaskCount,
+                    asExists = parallelAsExists || !nodeIds.isNullOrEmpty()
                 )
             )
         }
         if (!keywords.isNullOrEmpty()) {
             query.and(NODE_IP.like("%$keywords%").or(DISPLAY_NAME.like("%$keywords%")))
         }
-        if (!nodeIp.isNullOrEmpty()) {
-            // 支持多 IP 搜索：以英文逗号分隔多个 IP；单 IP 沿用模糊匹配以保持向后兼容，
-            // 多 IP 走精确 IN 匹配（更贴合"批量精确查找"的实际使用场景，性能也更好）
-            val nodeIps = nodeIp.split(",")
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-            when {
-                nodeIps.size == 1 -> query.and(NODE_IP.like("%${nodeIps[0]}%"))
-                nodeIps.size > 1 -> query.and(NODE_IP.`in`(nodeIps))
+        if (!nodeIp.isNullOrBlank()) {
+            // 以原始分隔符区分批量查询，去掉空项后仍保持精确匹配。
+            if (',' in nodeIp) {
+                val ips = nodeIp.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                query.and(if (ips.isEmpty()) DSL.falseCondition() else NODE_IP.`in`(ips))
+            } else {
+                query.and(NODE_IP.like("%${nodeIp.trim()}%"))
             }
         } else if (!nodeIpList.isNullOrEmpty()) {
             query.and(NODE_IP.`in`(nodeIpList))
@@ -558,11 +544,13 @@ class NodeDao {
         }
         if (!tagValueIds.isNullOrEmpty()) {
             // 使用 EXISTS 替代 leftJoin，避免单节点命中多标签时行膨胀影响分页与 count
+            val tags = TNodeTags.T_NODE_TAGS
             query.and(
                 DSL.exists(
-                    DSL.selectOne().from(TNodeTags.T_NODE_TAGS)
-                        .where(TNodeTags.T_NODE_TAGS.NODE_ID.eq(NODE_ID))
-                        .and(TNodeTags.T_NODE_TAGS.TAG_VALUE_ID.`in`(tagValueIds))
+                    DSL.selectOne().from(tags)
+                        .where(tags.PROJECT_ID.eq(PROJECT_ID))
+                        .and(tags.NODE_ID.eq(NODE_ID))
+                        .and(tags.TAG_VALUE_ID.`in`(tagValueIds))
                 )
             )
         }
@@ -603,38 +591,46 @@ class NodeDao {
      * - 整数（含 0 不限）：只命中明确配置为该值的节点
      * 仅第三方构建机/创作流节点参与，已释放/已销毁的创作流节点由调用方 conditions 统一排除。
      *
-     * asExists：
-     * - false（分页）：IN 子查询，MySQL 转为以 agent 表驱动的 semi-join，命中少时也不会沿排序索引扫全表
-     * - true（count）：EXISTS 相关子查询，避免 semi-join 与授权节点大 IN 列表叠加时的退化（实测 1.2s → 70ms）
+     * 两种并发上限必须由同一条 Agent 记录满足。
+     * 统计和指定候选节点时用 EXISTS，减少大 IN 列表与半连接叠加的开销。
+     * 无候选范围的列表保留 IN，使 MySQL 在命中较少时可以先筛选 Agent。
      *
      * 已知偏差，本次不改：筛选命中节点下任意一条未删除的 agent 记录即可，
      * 而列表展示时取的是 id 最大的那条（NodeAgentRuntimeService.loadAgents）。同一节点存在多条未删除
      * agent 记录（历史脏数据）时，筛出的结果与展示值可能对不上，属边缘场景。
      */
     private fun TNode.parallelTaskCountCondition(
-        projectId: String?,
-        value: String,
-        field: TableField<TEnvironmentThirdpartyAgentRecord, Int>,
-        asExists: Boolean = false
+        projectId: String,
+        parallelTaskCount: String?,
+        dockerParallelTaskCount: String?,
+        asExists: Boolean
     ): Condition {
         val agent = TEnvironmentThirdpartyAgent.T_ENVIRONMENT_THIRDPARTY_AGENT
-        val valueCondition = if (value.trim().equals(NodeFetchReq.PARALLEL_TASK_COUNT_DEFAULT, ignoreCase = true)) {
-            field.isNull
-        } else {
-            val count = value.trim().toIntOrNull()?.takeIf { it >= 0 } ?: return DSL.falseCondition()
-            field.eq(count)
-        }
-        var subCondition = agent.NODE_ID.isNotNull
+        var subCondition = agent.PROJECT_ID.eq(projectId)
+            .and(agent.NODE_ID.isNotNull)
             .and(agent.STATUS.ne(AgentStatus.DELETE.status))
-            .and(valueCondition)
-        if (!projectId.isNullOrBlank()) {
-            subCondition = subCondition.and(agent.PROJECT_ID.eq(projectId))
+        if (!parallelTaskCount.isNullOrBlank()) {
+            subCondition = subCondition.and(agent.PARALLEL_TASK_COUNT.matchesParallelCount(parallelTaskCount))
+        }
+        if (!dockerParallelTaskCount.isNullOrBlank()) {
+            subCondition = subCondition.and(
+                agent.DOCKER_PARALLEL_TASK_COUNT.matchesParallelCount(dockerParallelTaskCount)
+            )
         }
         return if (asExists) {
             DSL.exists(DSL.selectOne().from(agent).where(agent.NODE_ID.eq(NODE_ID)).and(subCondition))
         } else {
             NODE_ID.`in`(DSL.select(agent.NODE_ID).from(agent).where(subCondition))
         }
+    }
+
+    private fun Field<Int>.matchesParallelCount(value: String): Condition {
+        val filter = value.trim()
+        if (filter.equals(NodeFetchReq.PARALLEL_TASK_COUNT_DEFAULT, ignoreCase = true)) {
+            return isNull
+        }
+        val count = filter.toIntOrNull()?.takeIf { it >= 0 } ?: return DSL.falseCondition()
+        return eq(count)
     }
 
     fun countForAuthWithSearchCondition(

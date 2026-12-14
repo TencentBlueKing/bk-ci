@@ -2,13 +2,10 @@ package com.tencent.devops.environment.dao
 
 import com.tencent.devops.environment.pojo.AgentDockerConfig
 import com.tencent.devops.environment.pojo.DockerConfigScope
-import com.tencent.devops.environment.pojo.enums.NodeStatus
-import com.tencent.devops.model.environment.tables.TEnv
 import com.tencent.devops.model.environment.tables.TEnvDockerConfig
-import com.tencent.devops.model.environment.tables.TNode
 import com.tencent.devops.model.environment.tables.TNodeDockerConfig
 import org.jooq.DSLContext
-import org.jooq.impl.DSL
+import org.jooq.util.mysql.MySQLDSL
 import org.springframework.stereotype.Repository
 import java.time.LocalDateTime
 
@@ -53,16 +50,14 @@ class DockerConfigDao {
         config: AgentDockerConfig,
         userId: String
     ) {
-        val isDefault = config.cpus == null && config.memory == null &&
-            config.containerRuntime == AgentDockerConfig.DEFAULT_CONTAINER_RUNTIME
-        val now = LocalDateTime.now()
         if (scope == DockerConfigScope.ENV) {
             with(TEnvDockerConfig.T_ENV_DOCKER_CONFIG) {
                 // 环境不保存容器引擎，CPU/内存都不限时等同于默认配置
                 if (config.cpus == null && config.memory == null) {
-                    context.deleteFrom(this).where(PROJECT_ID.eq(projectId)).and(RESOURCE_ID.eq(resourceId)).execute()
+                    deleteEnvConfig(context, projectId, resourceId)
                     return
                 }
+                val now = LocalDateTime.now()
                 context.insertInto(this)
                     .set(PROJECT_ID, projectId)
                     .set(RESOURCE_ID, resourceId)
@@ -79,23 +74,29 @@ class DockerConfigDao {
             }
             return
         }
+        saveNodes(context, projectId, mapOf(resourceId to config), userId)
+    }
+
+    /** 调用方在同一事务锁定父节点并合并旧值。默认配置不留行，其余配置按主键批量写入。 */
+    fun saveNodes(context: DSLContext, projectId: String, configs: Map<Long, AgentDockerConfig>, userId: String) {
+        val (defaults, updates) = configs.entries.partition { (_, config) ->
+            config.cpus == null && config.memory == null &&
+                config.containerRuntime == AgentDockerConfig.DEFAULT_CONTAINER_RUNTIME
+        }
+        deleteNodeConfigs(context, projectId, defaults.map { it.key })
+        if (updates.isEmpty()) return
+        val now = LocalDateTime.now()
         with(TNodeDockerConfig.T_NODE_DOCKER_CONFIG) {
-            if (isDefault) {
-                context.deleteFrom(this).where(PROJECT_ID.eq(projectId)).and(RESOURCE_ID.eq(resourceId)).execute()
-                return
+            val step = context.insertInto(
+                this, PROJECT_ID, RESOURCE_ID, CPUS, MEMORY, CONTAINER_RUNTIME, UPDATED_USER, UPDATED_TIME
+            )
+            updates.forEach { (id, config) ->
+                step.values(projectId, id, config.cpus, config.memory, config.containerRuntime, userId, now)
             }
-            context.insertInto(this)
-                .set(PROJECT_ID, projectId)
-                .set(RESOURCE_ID, resourceId)
-                .set(CPUS, config.cpus)
-                .set(MEMORY, config.memory)
-                .set(CONTAINER_RUNTIME, config.containerRuntime)
-                .set(UPDATED_USER, userId)
-                .set(UPDATED_TIME, now)
-                .onDuplicateKeyUpdate()
-                .set(CPUS, config.cpus)
-                .set(MEMORY, config.memory)
-                .set(CONTAINER_RUNTIME, config.containerRuntime)
+            step.onDuplicateKeyUpdate()
+                .set(CPUS, MySQLDSL.values(CPUS))
+                .set(MEMORY, MySQLDSL.values(MEMORY))
+                .set(CONTAINER_RUNTIME, MySQLDSL.values(CONTAINER_RUNTIME))
                 .set(UPDATED_USER, userId)
                 .set(UPDATED_TIME, now)
                 .execute()
@@ -110,38 +111,19 @@ class DockerConfigDao {
         }
     }
 
-    /**
-     * 清理已删除节点（NODE_STATUS = DELETED）的节点容器配置，一次删完不分批。
-     * 只处理明确标记为已删除的节点；节点行不存在时的遗留配置不在此处理，避免把外部数据问题当成删除信号。
-     */
-    fun cleanDeletedNodeConfigs(context: DSLContext): Int {
-        val config = TNodeDockerConfig.T_NODE_DOCKER_CONFIG
-        val node = TNode.T_NODE
-        return context.deleteFrom(config)
-            .where(
-                config.RESOURCE_ID.`in`(
-                    DSL.select(node.NODE_ID).from(node)
-                        .where(node.NODE_STATUS.eq(NodeStatus.DELETED.name))
-                )
-            )
-            .execute()
+    fun deleteNodeConfigs(context: DSLContext, projectId: String, nodeIds: Collection<Long>): Int {
+        if (nodeIds.isEmpty()) return 0
+        with(TNodeDockerConfig.T_NODE_DOCKER_CONFIG) {
+            return nodeIds.chunked(CHUNK_SIZE).sumOf { ids ->
+                context.deleteFrom(this).where(PROJECT_ID.eq(projectId)).and(RESOURCE_ID.`in`(ids)).execute()
+            }
+        }
     }
 
-    /**
-     * 清理已删除环境（IS_DELETED = true）的环境容器配置，一次删完不分批。
-     * 只处理明确标记为已删除的环境；环境行不存在时的遗留配置不在此处理。
-     */
-    fun cleanDeletedEnvConfigs(context: DSLContext): Int {
-        val config = TEnvDockerConfig.T_ENV_DOCKER_CONFIG
-        val env = TEnv.T_ENV
-        return context.deleteFrom(config)
-            .where(
-                config.RESOURCE_ID.`in`(
-                    DSL.select(env.ENV_ID).from(env)
-                        .where(env.IS_DELETED.eq(true))
-                )
-            )
-            .execute()
+    fun deleteEnvConfig(context: DSLContext, projectId: String, envId: Long): Int {
+        with(TEnvDockerConfig.T_ENV_DOCKER_CONFIG) {
+            return context.deleteFrom(this).where(PROJECT_ID.eq(projectId)).and(RESOURCE_ID.eq(envId)).execute()
+        }
     }
 
     companion object {

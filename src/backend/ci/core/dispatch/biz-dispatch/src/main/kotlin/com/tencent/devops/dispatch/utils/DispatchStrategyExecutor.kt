@@ -141,13 +141,10 @@ class DispatchStrategyExecutor(
     }
 
     private fun getCandidates(scope: StrategyScope): List<ThirdPartyAgent> {
-        return when (scope) {
-            StrategyScope.PRE_BUILD -> {
-                val idSet = input.preBuildAgentIds
-                input.allAgents.filter { it.agentId in idSet }
-            }
-
-            StrategyScope.ALL -> input.allAgents
+        if (scope == StrategyScope.ALL && hasTryAgents.isEmpty()) return input.allAgents
+        // 只有 REJECTED 会进入集合，避免重复过滤和打印诊断；LOAD_CHANGED 仍可匹配后续规则。
+        return input.allAgents.filter { agent ->
+            agent.agentId !in hasTryAgents && (scope == StrategyScope.ALL || agent.agentId in input.preBuildAgentIds)
         }
     }
 
@@ -183,7 +180,7 @@ class DispatchStrategyExecutor(
                 } else if (value < minimum) {
                     pipelineLogI18n(
                         "$logTag ", check.lowCode,
-arrayOf(agent.hostname.ifBlank { agent.agentId }, formatPercent(value), minimum.toString())
+                        arrayOf(agent.hostname.ifBlank { agent.agentId }, formatPercent(value), minimum.toString())
                     )
                     passed = false
                 }
@@ -272,7 +269,6 @@ arrayOf(agent.hostname.ifBlank { agent.agentId }, formatPercent(value), minimum.
     ): List<AgentWithLoad> {
         val eligible = mutableListOf<AgentWithLoad>()
         for (agent in agents) {
-            if (agent.agentId in hasTryAgents) continue
             val runningCnt = input.agentRunningCounts[agent.agentId] ?: 0
             val dockerRunningCnt = input.dockerRunningCounts[agent.agentId] ?: 0
             val matched = matchesNodeRule(

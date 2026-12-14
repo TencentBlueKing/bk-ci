@@ -211,17 +211,6 @@ class NodeCountServiceTest {
                 parallelTaskCount = null, dockerParallelTaskCount = null, ncpus = null, memTotal = null
             )
         } returns emptyList()
-        every {
-            nodes.countForAuthWithSearchCondition(
-                dslContext = context, projectId = "project", nodeIp = null, displayName = null,
-                createdUser = null, lastModifiedUser = null, keywords = null, nodeType = null, nodeStatus = null,
-                agentVersion = null, osName = null, latestBuildPipelineId = null, latestBuildTimeStart = null,
-                latestBuildTimeEnd = null, sortType = NodeAgentRuntimeService.SORT_BUSY_TASK_SIZE, collation = "DESC",
-                tagValueIds = null, nodeIds = listOf(1L, 2L), operatorStatus = null, nodeIpList = null,
-                parallelTaskCount = null, dockerParallelTaskCount = null, ncpus = null, memTotal = null
-            )
-        } returns 3000
-
         val page = svc.listNew(
             userId = "user", projectId = "project", page = 1, pageSize = 20, nodeIp = null, displayName = null,
             createdUser = null, lastModifiedUser = null, keywords = null, nodeType = null, nodeStatus = null,
@@ -231,7 +220,7 @@ class NodeCountServiceTest {
             createMode = null, data = null, nodeSource = null, includeRuntime = true
         )
 
-        assertEquals(3000L, page.count)
+        assertEquals(0L, page.count)
         verify(exactly = 1) {
             nodes.listNodesWithPageLimitAndSearchCondition(
                 dslContext = context, projectId = "project", limit = 20, offset = 0,
@@ -245,18 +234,48 @@ class NodeCountServiceTest {
         }
     }
 
-    @Test
-    fun `sql for spec and busy sorts avoids CASE filesort and avoids duplicate NODE_TYPE predicate`() {
-        val executedSqls = mutableListOf<String>()
+    private fun captureNodeSql(executedSqls: MutableList<String>): DSLContext {
         val mockConn = org.jooq.tools.jdbc.MockConnection { ctx ->
             executedSqls.add(ctx.sql())
             arrayOf(org.jooq.tools.jdbc.MockResult(0, org.jooq.impl.DSL.using(org.jooq.SQLDialect.MYSQL).newResult()))
         }
-        val dsl = org.jooq.impl.DSL.using(
+        return org.jooq.impl.DSL.using(
             mockConn,
             org.jooq.SQLDialect.MYSQL,
             org.jooq.conf.Settings().withRenderSchema(false)
         )
+    }
+
+    @Test
+    fun `parallel filters use one agent subquery and switch to exists for candidate nodes`() {
+        fun pageSql(nodeIds: List<Long>?): String {
+            val statements = mutableListOf<String>()
+            NodeDao().listNodesWithPageLimitAndSearchCondition(
+                dslContext = captureNodeSql(statements), projectId = "p1", limit = 20, offset = 0,
+                nodeIp = null, displayName = null, createdUser = null, lastModifiedUser = null, keywords = null,
+                nodeType = null, nodeStatus = null, agentVersion = null, osName = null,
+                latestBuildPipelineId = null, latestBuildTimeStart = null, latestBuildTimeEnd = null,
+                sortType = null, collation = null, tagValueIds = null, nodeIds = nodeIds,
+                parallelTaskCount = "DEFAULT", dockerParallelTaskCount = "0"
+            )
+            return statements.single().lowercase().replace("`", "")
+        }
+
+        val unrestricted = pageSql(null)
+        val restricted = pageSql(listOf(1L, 2L))
+        assertTrue(unrestricted.contains(" in (select t_environment_thirdparty_agent.node_id")) { unrestricted }
+        assertTrue(restricted.contains("exists (select")) { restricted }
+        for (sql in listOf(unrestricted, restricted)) {
+            assertEquals(1, Regex("from t_environment_thirdparty_agent").findAll(sql).count()) { sql }
+            assertTrue(sql.contains(".parallel_task_count is null")) { sql }
+            assertTrue(sql.contains(".docker_parallel_task_count = ?")) { sql }
+        }
+    }
+
+    @Test
+    fun `sql for spec and busy sorts avoids CASE filesort and avoids duplicate NODE_TYPE predicate`() {
+        val executedSqls = mutableListOf<String>()
+        val dsl = captureNodeSql(executedSqls)
         val dao = NodeDao()
 
         dao.listNodesWithPageLimitAndSearchCondition(

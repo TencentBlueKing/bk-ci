@@ -83,11 +83,9 @@ class AgentResourceSnapshotService @Autowired constructor(
     @Scheduled(initialDelay = 60000, fixedDelay = 60000)
     fun cleanExpired() {
         // 多实例部署时只需一个实例执行；读取时仍按 3 分钟有效期过滤，清理延迟不影响调度结果
-        RedisLock(redisOperation, CLEAN_LOCK_KEY, CLEAN_LOCK_EXPIRED_SECONDS).use { lock ->
-            if (!lock.tryLock()) {
-                logger.info("$CLEAN_LOCK_KEY is locked, skip")
-                return
-            }
+        val lock = RedisLock(redisOperation, CLEAN_LOCK_KEY, CLEAN_LOCK_EXPIRED_SECONDS)
+        if (!lock.tryLock()) return
+        lock.use {
             val count = dao.cleanExpired(
                 context = context,
                 expiredBefore = System.currentTimeMillis() - AgentResourceSnapshot.MAX_AGE_MILLIS,

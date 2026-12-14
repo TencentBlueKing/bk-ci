@@ -290,7 +290,7 @@ class ServiceEnvironmentResourceImpl @Autowired constructor(
             ncpus != null ||
             !memTotal.isNullOrBlank() ||
             !sortType.isNullOrBlank()
-        return if (hasExtendedQuery) {
+        return if (hasExtendedQuery || nodeIp?.contains(",") == true) {
             Result(
                 envService.listEnvNodes(
                     userId = userId,
@@ -303,7 +303,8 @@ class ServiceEnvironmentResourceImpl @Autowired constructor(
                     nodeStatus = nodeStatus,
                     page = page,
                     pageSize = pageSize,
-                    nodePermission = AuthPermission.VIEW,
+                    // 仅传多 IP 时沿用普通列表的节点使用权限。
+                    nodePermission = if (hasExtendedQuery) AuthPermission.VIEW else AuthPermission.USE,
                     agentVersion = agentVersion,
                     osName = osName,
                     keywords = keywords,

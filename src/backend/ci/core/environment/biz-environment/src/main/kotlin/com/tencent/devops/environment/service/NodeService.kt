@@ -97,6 +97,7 @@ import com.tencent.devops.environment.service.slave.SlaveGatewayService
 import com.tencent.devops.environment.utils.AgentStatusUtils.getAgentStatus
 import com.tencent.devops.environment.utils.NodeStringIdUtils
 import com.tencent.devops.environment.utils.NodeUtils
+import com.tencent.devops.model.environment.tables.records.TEnvironmentThirdpartyAgentRecord
 import com.tencent.devops.model.environment.tables.records.TNodeRecord
 import jakarta.servlet.http.HttpServletResponse
 import org.jooq.DSLContext
@@ -192,6 +193,7 @@ class NodeService @Autowired constructor(
         dslContext.transaction { configuration ->
             val context = DSL.using(configuration)
             nodeDao.batchDeleteNode(context, projectId, existNodeIdList)
+            dockerConfigDao.deleteNodeConfigs(context, projectId, existNodeIdList)
             envNodeDao.deleteByNodeIds(context, projectId, existNodeIdList)
             existNodeIdList.forEach {
                 environmentPermissionService.deleteNode(projectId, it)
@@ -339,6 +341,9 @@ class NodeService @Autowired constructor(
             val allNodes = nodeDao.listNodes(dslContext, projectId, queryNodeType)
             if (sourceNodeIds == null) allNodes else allNodes.filter { it.nodeId in eligibleNodeIds }
         }
+        if (page != -1 && (page ?: 1) <= 1 && nodeRecordList.isEmpty()) {
+            return Page(page ?: 1, pageSize ?: 20, 0, emptyList())
+        }
         val count = nodeDao.countForAuthWithSearchCondition(
             dslContext = dslContext,
             projectId = projectId,
@@ -369,22 +374,25 @@ class NodeService @Autowired constructor(
             return Page(page ?: 1, pageSize ?: 20, count, emptyList())
         }
 
-        // 列表接口（includeRuntime=true）批量加载运行信息（核数/内存与当前占用全部直读 T_NODE_SPEC，零 Redis 读）；
-        // 导出、下拉及 page=-1 全量列表跳过，避免触发额外查询
-        val runtimeMap = if (includeRuntime && -1 != page) {
-            nodeAgentRuntimeService.load(
-                projectId = projectId,
-                nodeRecords = nodeRecordList
-            )
+        // 运行数据和展示信息共用本页最新的有效 Agent，避免重复查询和选中不同的历史记录。
+        val pageAgents = if (includeRuntime && page != -1) {
+            val ids = nodeRecordList.filter {
+                it.nodeType == NodeType.THIRDPARTY.name || it.nodeType == NodeType.CREATE.name
+            }.map { it.nodeId }
+            thirdPartyAgentDao.loadLatestAgentsByNode(dslContext, projectId, ids)
         } else {
-            emptyMap()
+            null
         }
+        val runtimeMap = pageAgents?.let {
+            nodeAgentRuntimeService.load(projectId, nodeRecordList, preloadedAgents = it)
+        }.orEmpty()
         val formatted = formatNodeWithPermissions(
             userId = userId,
             projectId = projectId,
             nodeRecordList = nodeRecordList,
             resourceType = nodeResourceType,
-            envId = null
+            envId = null,
+            preloadedAgents = pageAgents
         ).let { list ->
             if (runtimeMap.isEmpty()) {
                 list
@@ -625,7 +633,8 @@ class NodeService @Autowired constructor(
         projectId: String,
         nodeRecordList: List<TNodeRecord>,
         resourceType: AuthResourceType = AuthResourceType.ENVIRONMENT_ENV_NODE,
-        envId: Long?
+        envId: Long?,
+        preloadedAgents: Map<Long, TEnvironmentThirdpartyAgentRecord>? = null
     ): List<NodeWithPermission> {
         val nodeListResult = environmentPermissionService.listNodePermission(
             userId = userId,
@@ -657,15 +666,11 @@ class NodeService @Autowired constructor(
             ?.map { HashUtil.decodeIdToLong(it) } ?: emptyList()
         val canDeleteNodeIds = permissionMap[AuthPermission.DELETE]
             ?.map { HashUtil.decodeIdToLong(it) } ?: emptyList()
-        val thirdPartyAgentNodeIds = nodeListResult.filter {
-            it.nodeType == NodeType.THIRDPARTY.name || it.nodeType == NodeType.CREATE.name
-        }.map { it.nodeId }
-        val thirdPartyAgentMap = if (thirdPartyAgentNodeIds.isNotEmpty()) {
-            thirdPartyAgentDao.getAgentsByNodeIds(dslContext, thirdPartyAgentNodeIds, projectId)
-                .associateBy { it.nodeId }
-        } else {
-            emptyMap()
-        }
+        val thirdPartyAgentMap = preloadedAgents ?: thirdPartyAgentDao.loadLatestAgentsByNode(
+            dslContext, projectId, nodeListResult.filter {
+                it.nodeType == NodeType.THIRDPARTY.name || it.nodeType == NodeType.CREATE.name
+            }.map { it.nodeId }
+        )
         val nodeIds = nodeListResult.map { it.nodeId }
         val tagMaps = nodeTagService.fetchNodeTags(projectId, nodeIds.toSet())
         val nodeEnvs = if (envId == null) {

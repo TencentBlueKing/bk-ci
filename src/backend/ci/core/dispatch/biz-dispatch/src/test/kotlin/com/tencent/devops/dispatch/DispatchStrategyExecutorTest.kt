@@ -487,6 +487,22 @@ class DispatchStrategyExecutorTest {
     @DisplayName("hasTryAgents 去重")
     inner class Dedup {
         @Test
+        fun skipRejectedBeforeFilteringButRecheckChangedLoad() {
+            val logs = mutableListOf<String>()
+            val executor = DispatchStrategyExecutor(input(listOf(buildAgent("1"))), logAction = { logs.add(it) })
+            val strategy = buildStrategy(StrategyScope.ALL, NodeRule.IDLE)
+            var attempts = 0
+            val result = executor.executeWithRule(List(3) { strategy }) { _, _ ->
+                attempts++
+                if (attempts == 1) DispatchStrategyExecutor.TryAgentResult.LOAD_CHANGED
+                else DispatchStrategyExecutor.TryAgentResult.REJECTED
+            }
+            assertNull(result)
+            assertEquals(2, attempts)
+            assertTrue(logs.any { it.contains("[Lv.3] No candidates") }, logs.toString())
+        }
+
+        @Test
         fun failedNotRetried() {
             val tried = mutableListOf<String>()
             DispatchStrategyExecutor(input(listOf(buildAgent("1")), preBuild = setOf("1")))
