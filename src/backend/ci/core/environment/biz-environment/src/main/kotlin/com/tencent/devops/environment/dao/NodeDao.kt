@@ -120,7 +120,9 @@ class NodeDao {
         parallelTaskCount: String? = null,
         dockerParallelTaskCount: String? = null,
         ncpus: Int? = null,
-        memTotal: String? = null
+        memTotal: String? = null,
+        includeAllNodeTypes: Boolean = false,
+        defaultOrderByNodeIdDesc: Boolean = false
     ): List<TNodeRecord> {
         if (sortType in NodeAgentRuntimeService.RUNTIME_SORT_TYPES) {
             return listNodesOrderBySpec(
@@ -149,7 +151,9 @@ class NodeDao {
                 parallelTaskCount = parallelTaskCount,
                 dockerParallelTaskCount = dockerParallelTaskCount,
                 ncpus = ncpus,
-                memTotal = memTotal
+                memTotal = memTotal,
+                includeAllNodeTypes = includeAllNodeTypes,
+                defaultOrderByNodeIdDesc = defaultOrderByNodeIdDesc
             )
         }
         return with(TNode.T_NODE) {
@@ -181,7 +185,9 @@ class NodeDao {
                 parallelTaskCount = parallelTaskCount,
                 dockerParallelTaskCount = dockerParallelTaskCount,
                 ncpus = ncpus,
-                memTotal = memTotal
+                memTotal = memTotal,
+                includeAllNodeTypes = includeAllNodeTypes,
+                defaultOrderByNodeIdDesc = defaultOrderByNodeIdDesc
             )
             if (limit != null) {
                 query.limit(limit).offset(offset ?: 0).fetchInto(this)
@@ -224,7 +230,9 @@ class NodeDao {
         parallelTaskCount: String?,
         dockerParallelTaskCount: String?,
         ncpus: Int?,
-        memTotal: String?
+        memTotal: String?,
+        includeAllNodeTypes: Boolean = false,
+        defaultOrderByNodeIdDesc: Boolean = false
     ): List<TNodeRecord> {
         return with(TNode.T_NODE) {
             val spec = TNodeSpec.T_NODE_SPEC
@@ -269,7 +277,8 @@ class NodeDao {
                 ncpus = ncpus,
                 memTotal = memTotal,
                 applyOrder = false,
-                activeAgentConditionApplied = true
+                activeAgentConditionApplied = true,
+                includeAllNodeTypes = includeAllNodeTypes
             )
             // InnoDB 二级索引末尾自带主键剩余列 NODE_ID，同向排序可直接走 IDX_PROJECT_* 避免 filesort
             withSpecQuery.orderBy(
@@ -333,7 +342,8 @@ class NodeDao {
                     ncpus = ncpus,
                     memTotal = memTotal,
                     applyOrder = false,
-                    activeAgentConditionApplied = true
+                    activeAgentConditionApplied = true,
+                    includeAllNodeTypes = includeAllNodeTypes
                 )
                 val withSpecCount = countQuery.fetchOne(0, Int::class.java) ?: 0
                 (safeOffset - withSpecCount).coerceAtLeast(0)
@@ -382,9 +392,10 @@ class NodeDao {
                 ncpus = ncpus,
                 memTotal = memTotal,
                 applyOrder = false,
-                activeAgentConditionApplied = hasSpecFilter
+                activeAgentConditionApplied = hasSpecFilter,
+                includeAllNodeTypes = includeAllNodeTypes
             )
-            withoutSpecQuery.orderBy(LAST_MODIFY_TIME.desc())
+            withoutSpecQuery.orderBy(if (defaultOrderByNodeIdDesc) NODE_ID.desc() else LAST_MODIFY_TIME.desc())
             val withoutSpecRecords = if (limit != null) {
                 withoutSpecQuery.limit(limit - withSpecRecords.size).offset(withoutSpecOffset).fetchInto(this)
             } else {
@@ -447,7 +458,9 @@ class NodeDao {
         ncpus: Int? = null,
         memTotal: String? = null,
         applyOrder: Boolean = true,
-        activeAgentConditionApplied: Boolean = false
+        activeAgentConditionApplied: Boolean = false,
+        includeAllNodeTypes: Boolean = false,
+        defaultOrderByNodeIdDesc: Boolean = false
     ) {
         val hasSpecFilter = ncpus != null || !memTotal.isNullOrBlank()
         val hasParallelFilter = !parallelTaskCount.isNullOrBlank() || !dockerParallelTaskCount.isNullOrBlank()
@@ -516,7 +529,7 @@ class NodeDao {
         }
         if (nodeType != null) {
             query.and(NODE_TYPE.eq(nodeType.name))
-        } else {
+        } else if (!includeAllNodeTypes) {
             /*除非特别指定，暂不显示内部NodeType类型*/
             query.and(NODE_TYPE.`in`(NodeType.coreTypesName()))
         }
@@ -572,7 +585,7 @@ class NodeDao {
                 LAST_BUILD_PIPELINE_ID.transferOrder(collation)
             )
             /*最近执行时间*/"latestBuildTime" -> query.orderBy(LAST_BUILD_TIME.transferOrder(collation))
-            else -> query.orderBy(LAST_MODIFY_TIME.desc())
+            else -> query.orderBy(if (defaultOrderByNodeIdDesc) NODE_ID.desc() else LAST_MODIFY_TIME.desc())
         }
     }
 
@@ -648,7 +661,8 @@ class NodeDao {
         parallelTaskCount: String? = null,
         dockerParallelTaskCount: String? = null,
         ncpus: Int? = null,
-        memTotal: String? = null
+        memTotal: String? = null,
+        includeAllNodeTypes: Boolean = false
     ): Int {
         with(TNode.T_NODE) {
             val dsl = dslContext.selectCount().from(TNode.T_NODE)
@@ -680,7 +694,8 @@ class NodeDao {
                 parallelAsExists = true,
                 ncpus = ncpus,
                 memTotal = memTotal,
-                applyOrder = false
+                applyOrder = false,
+                includeAllNodeTypes = includeAllNodeTypes
             )
             return query.fetchOne(0, Int::class.java)!!
         }

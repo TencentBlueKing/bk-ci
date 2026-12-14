@@ -35,6 +35,7 @@ import org.jooq.SQLDialect
 import org.jooq.impl.DSL
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeAll
@@ -54,6 +55,8 @@ class ListEnvNodesServiceTest {
     private val permissions: EnvironmentPermissionService = mockk()
     private val auth: AuthProjectApi = mockk()
     private val authCode: PipelineAuthServiceCode = mockk()
+    private val nodeSpecs: NodeSpecService = mockk(relaxed = true)
+    private val runtimeService = NodeAgentRuntimeService(context, agents, nodeSpecs)
     private val service = EnvService(
         dslContext = context,
         objectMapper = mockk(),
@@ -63,7 +66,7 @@ class ListEnvNodesServiceTest {
         envTagDao = mockk(),
         envTagService = tagService,
         thirdPartyAgentDao = agents,
-        slaveGatewayService = mockk(),
+        slaveGatewayService = mockk(relaxed = true),
         environmentPermissionService = permissions,
         envShareProjectDao = mockk(),
         envTagNodeEnableDao = tagNodeEnable,
@@ -72,7 +75,8 @@ class ListEnvNodesServiceTest {
         authProjectApi = auth,
         pipelineAuthServiceCode = authCode,
         createEnvService = mockk(),
-        envOperateLogService = mockk()
+        envOperateLogService = mockk(),
+        nodeAgentRuntimeService = runtimeService
     )
     private val env = TEnvRecord().apply {
         envId = 10L
@@ -252,6 +256,134 @@ class ListEnvNodesServiceTest {
         }
         verify(exactly = 0) { envs.list(any(), any(), any(), any(), any(), any(), any()) }
         verify(exactly = 0) { envs.getOrNull(any(), any(), any()) }
+    }
+
+    @Test
+    fun `environment node list fills agent version runtime specs and supports filter and sort`() {
+        val nodeRecord = node(102L).apply { agentVersion = "v4.2.0-beta.126" }
+        val agentRecord = TEnvironmentThirdpartyAgentRecord().apply {
+            id = 5001L
+            nodeId = 102L
+            status = 1
+            parallelTaskCount = null
+            dockerParallelTaskCount = 4
+        }
+        val agentResult = DSL.using(SQLDialect.MYSQL)
+            .newResult(TEnvironmentThirdpartyAgent.T_ENVIRONMENT_THIRDPARTY_AGENT)
+            .apply { add(agentRecord) }
+        every { agents.getAgentsByNodeIds(context, listOf(102L), "project") } returns agentResult
+        val specRecord = com.tencent.devops.model.environment.tables.records.TNodeSpecRecord().apply {
+            projectId = "project"
+            nodeId = 102L
+            ncpus = 8
+            memTotalDisplay = "15.4 GB"
+            memTotalBytes = 16535624089L
+            busyTaskSize = 1
+            dockerBusyTaskSize = 0
+        }
+        every { nodeSpecs.listByNodeIds("project", listOf(102L)) } returns mapOf(102L to specRecord)
+        every {
+            nodes.listNodesWithPageLimitAndSearchCondition(
+                dslContext = context,
+                projectId = "project",
+                limit = 20,
+                offset = 0,
+                nodeIp = null,
+                displayName = null,
+                createdUser = null,
+                lastModifiedUser = null,
+                keywords = null,
+                nodeType = null,
+                nodeStatus = null,
+                agentVersion = "v4.2.0",
+                osName = null,
+                latestBuildPipelineId = null,
+                latestBuildTimeStart = null,
+                latestBuildTimeEnd = null,
+                sortType = NodeAgentRuntimeService.SORT_BUSY_TASK_SIZE,
+                collation = "DESC",
+                tagValueIds = null,
+                nodeIds = listOf(101L, 102L),
+                parallelTaskCount = "DEFAULT",
+                dockerParallelTaskCount = "4",
+                ncpus = 8,
+                memTotal = "15.4",
+                includeAllNodeTypes = true,
+                defaultOrderByNodeIdDesc = true
+            )
+        } returns listOf(nodeRecord)
+        every {
+            nodes.countForAuthWithSearchCondition(
+                dslContext = context,
+                projectId = "project",
+                nodeIp = null,
+                displayName = null,
+                createdUser = null,
+                lastModifiedUser = null,
+                keywords = null,
+                nodeType = null,
+                nodeStatus = null,
+                agentVersion = "v4.2.0",
+                osName = null,
+                latestBuildPipelineId = null,
+                latestBuildTimeStart = null,
+                latestBuildTimeEnd = null,
+                sortType = NodeAgentRuntimeService.SORT_BUSY_TASK_SIZE,
+                collation = "DESC",
+                tagValueIds = null,
+                nodeIds = listOf(101L, 102L),
+                parallelTaskCount = "DEFAULT",
+                dockerParallelTaskCount = "4",
+                ncpus = 8,
+                memTotal = "15.4",
+                includeAllNodeTypes = true
+            )
+        } returns 1
+
+        val page = service.listEnvNodes(
+            userId = "user",
+            projectId = "project",
+            envHashId = hashId,
+            envName = null,
+            nodeIp = null,
+            displayName = null,
+            createdUser = null,
+            nodeStatus = null,
+            page = 1,
+            pageSize = 20,
+            nodePermission = AuthPermission.VIEW,
+            agentVersion = "v4.2.0",
+            parallelTaskCount = "DEFAULT",
+            dockerParallelTaskCount = "4",
+            ncpus = 8,
+            memTotal = "15.4",
+            sortType = NodeAgentRuntimeService.SORT_BUSY_TASK_SIZE,
+            collation = "DESC"
+        )
+        assertEquals(1L, page.count)
+        val item = page.records.single()
+        assertEquals("v4.2.0-beta.126", item.agentVersion)
+        assertEquals(1, item.busyTaskSize)
+        assertNull(item.parallelTaskCount)
+        assertEquals(true, item.parallelTaskCountDefault)
+        assertEquals(0, item.dockerBusyTaskSize)
+        assertEquals(4, item.dockerParallelTaskCount)
+        assertEquals(false, item.dockerParallelTaskCountDefault)
+        assertEquals(8, item.ncpus)
+        assertEquals("15.4 GB", item.memTotal)
+
+        // page = -1 全量查询仍保留 agentVersion，但不额外查询 T_NODE_SPEC
+        clearMocks(nodeSpecs, answers = false)
+        every { nodes.listByIds(context, "project", any(), any(), any(), any(), any()) } returns listOf(nodeRecord)
+        every {
+            nodes.countNodesByIdList(context, "project", setOf(102L), null, null, null, null)
+        } returns 1L
+        val fullPage = service.listEnvNodes(
+            "user", "project", hashId, null, null, null, null, null, -1, 20, AuthPermission.VIEW
+        )
+        assertEquals("v4.2.0-beta.126", fullPage.records.single().agentVersion)
+        assertNull(fullPage.records.single().ncpus)
+        verify(exactly = 0) { nodeSpecs.listByNodeIds(any(), any()) }
     }
 
     private fun node(id: Long) = TNodeRecord().apply {

@@ -273,7 +273,41 @@ interface ApigwEnvironmentResourceV4 {
         pageSize: Int? = 20,
         @Parameter(description = "环境 hashId", required = true)
         @PathParam("envHashId")
-        envHashId: String
+        envHashId: String,
+        @Parameter(description = "Agent 版本", required = false)
+        @QueryParam("agentVersion")
+        agentVersion: String? = null,
+        @Parameter(description = "操作系统", required = false)
+        @QueryParam("osName")
+        osName: String? = null,
+        @Parameter(description = "关键字", required = false)
+        @QueryParam("keywords")
+        keywords: String? = null,
+        @Parameter(description = "最后修改人", required = false)
+        @QueryParam("lastModifiedUser")
+        lastModifiedUser: String? = null,
+        @Parameter(description = "构建并发上限（整数或 DEFAULT）", required = false)
+        @QueryParam("parallelTaskCount")
+        parallelTaskCount: String? = null,
+        @Parameter(description = "Docker 构建并发上限（整数或 DEFAULT）", required = false)
+        @QueryParam("dockerParallelTaskCount")
+        dockerParallelTaskCount: String? = null,
+        @Parameter(description = "CPU 核数", required = false)
+        @QueryParam("ncpus")
+        ncpus: Int? = null,
+        @Parameter(description = "内存（展示数字精确匹配）", required = false)
+        @QueryParam("memTotal")
+        memTotal: String? = null,
+        @Parameter(
+            description = "排序字段，支持 busyTaskSize(构建并发占用)/dockerBusyTaskSize(Docker并发占用)/" +
+                "ncpus(CPU核数)/memTotal(内存) 等，无值的行始终排在最后",
+            required = false
+        )
+        @QueryParam("sortType")
+        sortType: String? = null,
+        @Parameter(description = "正序ASC/倒序DESC (默认倒序)", required = false)
+        @QueryParam("collation")
+        collation: String? = null
     ): Result<Page<NodeBaseInfo>>
 
     @Operation(

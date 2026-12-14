@@ -266,25 +266,72 @@ class ServiceEnvironmentResourceImpl @Autowired constructor(
         nodeStatus: NodeStatus?,
         page: Int?,
         pageSize: Int?,
-        envHashId: String
+        envHashId: String,
+        agentVersion: String?,
+        osName: String?,
+        keywords: String?,
+        lastModifiedUser: String?,
+        parallelTaskCount: String?,
+        dockerParallelTaskCount: String?,
+        ncpus: Int?,
+        memTotal: String?,
+        sortType: String?,
+        collation: String?
     ): Result<Page<NodeBaseInfo>> {
         if (envHashId.isBlank()) {
             throw ErrorCodeException(errorCode = EnvironmentMessageCode.ERROR_ENV_ID_NULL)
         }
-        return Result(
-            envService.listAllEnvNodesNew(
-                userId = userId,
-                projectId = projectId,
-                page = page,
-                pageSize = pageSize,
-                envHashIds = listOf(envHashId),
-                envName = null,
-                nodeIp = nodeIp,
-                displayName = displayName,
-                createdUser = createdUser,
-                nodeStatus = nodeStatus
+        val hasExtendedQuery = !agentVersion.isNullOrBlank() ||
+            !osName.isNullOrBlank() ||
+            !keywords.isNullOrBlank() ||
+            !lastModifiedUser.isNullOrBlank() ||
+            !parallelTaskCount.isNullOrBlank() ||
+            !dockerParallelTaskCount.isNullOrBlank() ||
+            ncpus != null ||
+            !memTotal.isNullOrBlank() ||
+            !sortType.isNullOrBlank()
+        return if (hasExtendedQuery) {
+            Result(
+                envService.listEnvNodes(
+                    userId = userId,
+                    projectId = projectId,
+                    envHashId = envHashId,
+                    envName = null,
+                    nodeIp = nodeIp,
+                    displayName = displayName,
+                    createdUser = createdUser,
+                    nodeStatus = nodeStatus,
+                    page = page,
+                    pageSize = pageSize,
+                    nodePermission = AuthPermission.VIEW,
+                    agentVersion = agentVersion,
+                    osName = osName,
+                    keywords = keywords,
+                    lastModifiedUser = lastModifiedUser,
+                    parallelTaskCount = parallelTaskCount,
+                    dockerParallelTaskCount = dockerParallelTaskCount,
+                    ncpus = ncpus,
+                    memTotal = memTotal,
+                    sortType = sortType,
+                    collation = collation
+                )
             )
-        )
+        } else {
+            Result(
+                envService.listAllEnvNodesNew(
+                    userId = userId,
+                    projectId = projectId,
+                    page = page,
+                    pageSize = pageSize,
+                    envHashIds = listOf(envHashId),
+                    envName = null,
+                    nodeIp = nodeIp,
+                    displayName = displayName,
+                    createdUser = createdUser,
+                    nodeStatus = nodeStatus
+                )
+            )
+        }
     }
 
     @BkTimed(extraTags = ["operate", "getEnv"])

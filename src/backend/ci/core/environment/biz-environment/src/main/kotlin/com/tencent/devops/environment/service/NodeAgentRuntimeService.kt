@@ -29,6 +29,7 @@ package com.tencent.devops.environment.service
 
 import com.tencent.devops.common.api.enums.AgentStatus
 import com.tencent.devops.environment.dao.thirdpartyagent.ThirdPartyAgentDao
+import com.tencent.devops.environment.pojo.NodeBaseInfo
 import com.tencent.devops.environment.pojo.NodeWithPermission
 import com.tencent.devops.environment.pojo.enums.NodeStatus
 import com.tencent.devops.environment.utils.AgentStatusUtils
@@ -68,7 +69,8 @@ class NodeAgentRuntimeService @Autowired constructor(
      */
     fun load(
         projectId: String,
-        nodeRecords: Collection<TNodeRecord>
+        nodeRecords: Collection<TNodeRecord>,
+        preloadedAgents: Map<Long, TEnvironmentThirdpartyAgentRecord>? = null
     ): Map<Long, NodeAgentRuntime> {
         val agentNodes = nodeRecords.filter {
             AgentStatusUtils.isAgentNode(it.nodeType) &&
@@ -77,7 +79,7 @@ class NodeAgentRuntimeService @Autowired constructor(
         if (agentNodes.isEmpty()) {
             return emptyMap()
         }
-        val agentMap = loadAgents(projectId, agentNodes.map { it.nodeId })
+        val agentMap = preloadedAgents ?: loadAgents(projectId, agentNodes.map { it.nodeId })
         if (agentMap.isEmpty()) {
             return emptyMap()
         }
@@ -120,6 +122,22 @@ class NodeAgentRuntimeService @Autowired constructor(
     }
 
     fun fillRuntime(node: NodeWithPermission, runtime: NodeAgentRuntime?): NodeWithPermission {
+        if (runtime == null) {
+            return node
+        }
+        return node.copy(
+            busyTaskSize = runtime.busyTaskSize,
+            parallelTaskCount = runtime.parallelTaskCount,
+            parallelTaskCountDefault = runtime.parallelTaskCountDefault,
+            dockerBusyTaskSize = runtime.dockerBusyTaskSize,
+            dockerParallelTaskCount = runtime.dockerParallelTaskCount,
+            dockerParallelTaskCountDefault = runtime.dockerParallelTaskCountDefault,
+            ncpus = runtime.ncpus,
+            memTotal = runtime.memTotal
+        )
+    }
+
+    fun fillRuntime(node: NodeBaseInfo, runtime: NodeAgentRuntime?): NodeBaseInfo {
         if (runtime == null) {
             return node
         }

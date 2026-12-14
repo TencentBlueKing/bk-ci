@@ -166,7 +166,8 @@ class EnvService @Autowired constructor(
     private val authProjectApi: AuthProjectApi,
     private val pipelineAuthServiceCode: PipelineAuthServiceCode,
     private val createEnvService: CreateEnvService,
-    private val envOperateLogService: EnvOperateLogService
+    private val envOperateLogService: EnvOperateLogService,
+    private val nodeAgentRuntimeService: NodeAgentRuntimeService? = null
 ) : IEnvService {
 
     override fun checkName(projectId: String, envId: Long?, envName: String) {
@@ -927,11 +928,9 @@ class EnvService @Autowired constructor(
             thirdPartyAgentDao.getAgentsByNodeIds(dslContext, nodeIdMaps.keys, projectId).associateBy { it.nodeId }
         return nodeList.map {
             val thirdPartyAgent = thirdPartyAgentMap[it.nodeId]
-            val gatewayShowName = if (thirdPartyAgent != null) {
-                slaveGatewayService.getShowName(thirdPartyAgent.gateway)
-            } else {
-                ""
-            }
+            val gatewayShowName = thirdPartyAgent?.gateway?.let { gw ->
+                slaveGatewayService.getShowName(gw)
+            } ?: ""
             val nodeType = I18nUtil.getCodeLanMessage("ENV_NODE_TYPE_${it.nodeType}")
             val nodeStatus = I18nUtil.getCodeLanMessage("envNodeStatus.${it.nodeStatus}")
             val nodeStringId = NodeStringIdUtils.getNodeStringId(it)
@@ -956,7 +955,8 @@ class EnvService @Autowired constructor(
                     HashUtil.encodeLongId(thirdPartyAgent.id)
                 },
                 agentId = thirdPartyAgent?.id,
-                createWorkspaceId = thirdPartyAgent?.createWorkspaceName
+                createWorkspaceId = thirdPartyAgent?.createWorkspaceName,
+                agentVersion = it.agentVersion
             )
         }
     }
@@ -1011,7 +1011,12 @@ class EnvService @Autowired constructor(
         if (nodeList.isEmpty()) {
             return Page(0, 0, 0, emptyList())
         }
-        val nodeRecList = toEnvNodeBaseInfos(projectId, nodeList, nodeIdMaps)
+        val nodeRecList = toEnvNodeBaseInfos(
+            projectId = projectId,
+            nodeList = nodeList,
+            nodeIdMaps = nodeIdMaps,
+            includeRuntime = page != -1
+        )
         val count = nodeDao.countByNodeIdList(dslContext, projectId, nodeIdMaps.keys).toLong()
         return Page(
             page = page ?: 1,
@@ -1037,7 +1042,17 @@ class EnvService @Autowired constructor(
         nodeStatus: NodeStatus?,
         page: Int?,
         pageSize: Int?,
-        nodePermission: AuthPermission
+        nodePermission: AuthPermission,
+        agentVersion: String? = null,
+        osName: String? = null,
+        keywords: String? = null,
+        lastModifiedUser: String? = null,
+        parallelTaskCount: String? = null,
+        dockerParallelTaskCount: String? = null,
+        ncpus: Int? = null,
+        memTotal: String? = null,
+        sortType: String? = null,
+        collation: String? = null
     ): Page<NodeBaseInfo> {
         val resolvedEnv = resolveSingleEnv(projectId, envHashId, envName)
         val envId = resolvedEnv.id
@@ -1064,8 +1079,103 @@ class EnvService @Autowired constructor(
         if (nodeIdMaps.isEmpty()) {
             return Page(realPage, realPageSize, 0, emptyList())
         }
-        val nodeList = if (page == -1) {
-            nodeDao.listByIds(
+        val parallelFilter = parallelTaskCount?.trim()?.takeIf { it.isNotEmpty() }
+        val dockerParallelFilter = dockerParallelTaskCount?.trim()?.takeIf { it.isNotEmpty() }
+        val memTotalFilter = memTotal?.trim()?.takeIf { it.isNotEmpty() }
+        val sqlSortType = sortType?.trim()?.takeIf { it.isNotEmpty() }
+        val hasExtendedQuery = !keywords.isNullOrBlank() ||
+            !lastModifiedUser.isNullOrBlank() ||
+            !agentVersion.isNullOrBlank() ||
+            !osName.isNullOrBlank() ||
+            parallelFilter != null ||
+            dockerParallelFilter != null ||
+            ncpus != null ||
+            memTotalFilter != null ||
+            sqlSortType != null ||
+            nodeIp?.contains(",") == true
+        val (nodeList, count) = if (hasExtendedQuery) {
+            val sqlLimit = if (page == -1) null else PageUtil.convertPageSizeToSQLLimit(realPage, realPageSize)
+            val candidateIds = nodeIdMaps.keys.toList()
+            val list = nodeDao.listNodesWithPageLimitAndSearchCondition(
+                dslContext = dslContext,
+                projectId = projectId,
+                limit = sqlLimit?.limit,
+                offset = sqlLimit?.offset,
+                nodeIp = nodeIp,
+                displayName = displayName,
+                createdUser = createdUser,
+                lastModifiedUser = lastModifiedUser,
+                keywords = keywords,
+                nodeType = null,
+                nodeStatus = nodeStatus,
+                agentVersion = agentVersion,
+                osName = osName,
+                latestBuildPipelineId = null,
+                latestBuildTimeStart = null,
+                latestBuildTimeEnd = null,
+                sortType = sqlSortType,
+                collation = collation,
+                tagValueIds = null,
+                nodeIds = candidateIds,
+                parallelTaskCount = parallelFilter,
+                dockerParallelTaskCount = dockerParallelFilter,
+                ncpus = ncpus,
+                memTotal = memTotalFilter,
+                includeAllNodeTypes = true,
+                defaultOrderByNodeIdDesc = true
+            )
+            val total = nodeDao.countForAuthWithSearchCondition(
+                dslContext = dslContext,
+                projectId = projectId,
+                nodeIp = nodeIp,
+                displayName = displayName,
+                createdUser = createdUser,
+                lastModifiedUser = lastModifiedUser,
+                keywords = keywords,
+                nodeType = null,
+                nodeStatus = nodeStatus,
+                agentVersion = agentVersion,
+                osName = osName,
+                latestBuildPipelineId = null,
+                latestBuildTimeStart = null,
+                latestBuildTimeEnd = null,
+                sortType = sqlSortType,
+                collation = collation,
+                tagValueIds = null,
+                nodeIds = candidateIds,
+                parallelTaskCount = parallelFilter,
+                dockerParallelTaskCount = dockerParallelFilter,
+                ncpus = ncpus,
+                memTotal = memTotalFilter,
+                includeAllNodeTypes = true
+            ).toLong()
+            list to total
+        } else {
+            val list = if (page == -1) {
+                nodeDao.listByIds(
+                    dslContext = dslContext,
+                    projectId = projectId,
+                    nodeIds = nodeIdMaps.keys,
+                    nodeIp = nodeIp,
+                    displayName = displayName,
+                    createdUser = createdUser,
+                    nodeStatus = nodeStatus
+                )
+            } else {
+                val sqlLimit = PageUtil.convertPageSizeToSQLLimit(realPage, realPageSize)
+                nodeDao.listNodesByIdListWithPageLimit(
+                    dslContext = dslContext,
+                    projectId = projectId,
+                    nodeIp = nodeIp,
+                    displayName = displayName,
+                    createdUser = createdUser,
+                    nodeStatus = nodeStatus,
+                    limit = sqlLimit.limit,
+                    offset = sqlLimit.offset,
+                    nodeIds = nodeIdMaps.keys
+                )
+            }
+            val total = nodeDao.countNodesByIdList(
                 dslContext = dslContext,
                 projectId = projectId,
                 nodeIds = nodeIdMaps.keys,
@@ -1074,34 +1184,18 @@ class EnvService @Autowired constructor(
                 createdUser = createdUser,
                 nodeStatus = nodeStatus
             )
-        } else {
-            val sqlLimit = PageUtil.convertPageSizeToSQLLimit(realPage, realPageSize)
-            nodeDao.listNodesByIdListWithPageLimit(
-                dslContext = dslContext,
-                projectId = projectId,
-                nodeIp = nodeIp,
-                displayName = displayName,
-                createdUser = createdUser,
-                nodeStatus = nodeStatus,
-                limit = sqlLimit.limit,
-                offset = sqlLimit.offset,
-                nodeIds = nodeIdMaps.keys
-            )
+            list to total
         }
-        val count = nodeDao.countNodesByIdList(
-            dslContext = dslContext,
-            projectId = projectId,
-            nodeIds = nodeIdMaps.keys,
-            nodeIp = nodeIp,
-            displayName = displayName,
-            createdUser = createdUser,
-            nodeStatus = nodeStatus
-        )
         return Page(
             page = realPage,
             pageSize = realPageSize,
             count = count,
-            records = toEnvNodeBaseInfos(projectId, nodeList, nodeIdMaps)
+            records = toEnvNodeBaseInfos(
+                projectId = projectId,
+                nodeList = nodeList,
+                nodeIdMaps = nodeIdMaps,
+                includeRuntime = page != -1
+            )
         )
     }
 
@@ -1127,28 +1221,43 @@ class EnvService @Autowired constructor(
     /** 预置环境仅有固定 ID，record 为空；真实环境必须携带已查询的记录。 */
     private data class ResolvedEnv(val id: Long, val record: TEnvRecord?)
 
-    /** 节点记录转换为环境节点列表项，Agent 信息只按当前页节点查询。 */
+    /** 节点记录转换为环境节点列表项，Agent 信息与运行规格只按当前页节点查询。 */
     private fun toEnvNodeBaseInfos(
         projectId: String,
         nodeList: List<TNodeRecord>,
-        nodeIdMaps: Map<Long, Boolean>
+        nodeIdMaps: Map<Long, Boolean>,
+        includeRuntime: Boolean = false
     ): List<NodeBaseInfo> {
         if (nodeList.isEmpty()) {
             return emptyList()
         }
-        val thirdPartyAgentMap = thirdPartyAgentDao.getAgentsByNodeIds(
+        val thirdPartyAgentMap = mutableMapOf<Long, TEnvironmentThirdpartyAgentRecord>()
+        thirdPartyAgentDao.getAgentsByNodeIds(
             dslContext, nodeList.map { it.nodeId }, projectId
-        ).associateBy { it.nodeId }
+        ).filter { it.nodeId != null && it.status != AgentStatus.DELETE.status }
+            .forEach { agent ->
+                val exist = thirdPartyAgentMap[agent.nodeId]
+                if (exist == null || exist.id < agent.id) {
+                    thirdPartyAgentMap[agent.nodeId] = agent
+                }
+            }
+        val runtimeMap = if (includeRuntime && nodeAgentRuntimeService != null) {
+            nodeAgentRuntimeService.load(
+                projectId = projectId,
+                nodeRecords = nodeList,
+                preloadedAgents = thirdPartyAgentMap
+            )
+        } else {
+            emptyMap()
+        }
         return nodeList.map {
             val thirdPartyAgent = thirdPartyAgentMap[it.nodeId]
-            val gatewayShowName = if (thirdPartyAgent != null) {
-                slaveGatewayService.getShowName(thirdPartyAgent.gateway)
-            } else {
-                ""
-            }
+            val gatewayShowName = thirdPartyAgent?.gateway?.let { gw ->
+                slaveGatewayService.getShowName(gw)
+            } ?: ""
             val nodeType = I18nUtil.getCodeLanMessage("ENV_NODE_TYPE_${it.nodeType}")
             val nodeStringId = NodeStringIdUtils.getNodeStringId(it)
-            NodeBaseInfo(
+            val baseInfo = NodeBaseInfo(
                 nodeHashId = HashUtil.encodeLongId(it.nodeId),
                 nodeId = nodeStringId,
                 name = it.nodeName,
@@ -1167,8 +1276,15 @@ class EnvService @Autowired constructor(
                 agentHashId = thirdPartyAgent?.let { agent -> HashUtil.encodeLongId(agent.id) },
                 agentId = thirdPartyAgent?.id,
                 lastModifyTime = it.lastModifyTime?.timestamp(),
-                createWorkspaceId = thirdPartyAgent?.createWorkspaceName
+                createWorkspaceId = thirdPartyAgent?.createWorkspaceName,
+                agentVersion = it.agentVersion
             )
+            val runtime = runtimeMap[it.nodeId]
+            if (runtime != null && nodeAgentRuntimeService != null) {
+                nodeAgentRuntimeService.fillRuntime(baseInfo, runtime)
+            } else {
+                baseInfo
+            }
         }
     }
 

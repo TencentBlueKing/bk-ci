@@ -459,5 +459,40 @@ class AgentFeaturesMysqlTest {
             ncpus = 8
         ).map { it.nodeId }
         assertEquals(listOf(2L), filteredOfflineBusy)
+
+        // 环境节点查询（includeAllNodeTypes=true, defaultOrderByNodeIdDesc=true）：同时涵盖 CREATE / THIRDPARTY / CMDB
+        node(5L, type = "CREATE")
+        specDao.upsert(context, project, 5L, 105L, NodeHostSpec.fromRaw(32, 32.0 * 1024 * 1024 * 1024)!!)
+        specDao.upsertBusyTaskCounts(context, project, 5L, 105L, busyTaskSize = 3, dockerBusyTaskSize = 1)
+        val envDefaultOrder = nodeDao.listNodesWithPageLimitAndSearchCondition(
+            dslContext = context, projectId = project, limit = 20, offset = 0,
+            nodeIp = null, displayName = null, createdUser = null, lastModifiedUser = null, keywords = null,
+            nodeType = null, nodeStatus = null, agentVersion = null, osName = null,
+            latestBuildPipelineId = null, latestBuildTimeStart = null, latestBuildTimeEnd = null,
+            sortType = null, collation = null, tagValueIds = null,
+            nodeIds = listOf(1L, 2L, 3L, 4L, 5L),
+            includeAllNodeTypes = true, defaultOrderByNodeIdDesc = true
+        ).map { it.nodeId }
+        assertEquals(listOf(5L, 4L, 3L, 2L, 1L), envDefaultOrder)
+        val envBusyDesc = nodeDao.listNodesWithPageLimitAndSearchCondition(
+            dslContext = context, projectId = project, limit = 20, offset = 0,
+            nodeIp = null, displayName = null, createdUser = null, lastModifiedUser = null, keywords = null,
+            nodeType = null, nodeStatus = null, agentVersion = null, osName = null,
+            latestBuildPipelineId = null, latestBuildTimeStart = null, latestBuildTimeEnd = null,
+            sortType = NodeAgentRuntimeService.SORT_BUSY_TASK_SIZE, collation = "DESC", tagValueIds = null,
+            nodeIds = listOf(1L, 2L, 3L, 4L, 5L),
+            includeAllNodeTypes = true, defaultOrderByNodeIdDesc = true
+        ).map { it.nodeId }
+        assertEquals(listOf(3L, 5L, 1L, 4L, 2L), envBusyDesc)
+        val envCount = nodeDao.countForAuthWithSearchCondition(
+            dslContext = context, projectId = project,
+            nodeIp = null, displayName = null, createdUser = null, lastModifiedUser = null, keywords = null,
+            nodeType = null, nodeStatus = null, agentVersion = null, osName = null,
+            latestBuildPipelineId = null, latestBuildTimeStart = null, latestBuildTimeEnd = null,
+            sortType = null, collation = null, tagValueIds = null,
+            nodeIds = listOf(1L, 2L, 3L, 4L, 5L),
+            includeAllNodeTypes = true
+        )
+        assertEquals(5, envCount)
     }
 }
