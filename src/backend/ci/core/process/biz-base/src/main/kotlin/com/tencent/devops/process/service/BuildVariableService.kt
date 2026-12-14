@@ -71,19 +71,27 @@ class BuildVariableService @Autowired constructor(
 
     /**
      * 将模板语法中的[template]模板字符串替换成当前构建[buildId]下对应的真正的字符串
+     * [contextMap] 优先于构建变量，用于传入 steps.<stepId>.outputs.<key> 等库里不存在的上下文
      */
-    fun replaceTemplate(projectId: String, buildId: String, template: String?): String {
+    fun replaceTemplate(
+        projectId: String,
+        buildId: String,
+        template: String?,
+        contextMap: Map<String, String>? = null
+    ): String {
         return TemplateFastReplaceUtils.replaceTemplate(templateString = template) { templateWord ->
-            val word = PipelineVarUtil.oldVarToNewVar(templateWord)
-                ?: PipelineVarUtil.fetchVarName(templateWord)
-                ?: templateWord
-            val templateValByType = pipelineBuildVarDao.getVarsWithType(
-                dslContext = commonDslContext,
-                projectId = projectId,
-                buildId = buildId,
-                key = word
-            )
-            if (templateValByType.isNotEmpty()) templateValByType[0].value.toString() else null
+            contextMap?.get(templateWord) ?: run {
+                val word = PipelineVarUtil.oldVarToNewVar(templateWord)
+                    ?: PipelineVarUtil.fetchVarName(templateWord)
+                    ?: templateWord
+                val templateValByType = pipelineBuildVarDao.getVarsWithType(
+                    dslContext = commonDslContext,
+                    projectId = projectId,
+                    buildId = buildId,
+                    key = word
+                )
+                if (templateValByType.isNotEmpty()) templateValByType[0].value.toString() else null
+            }
         }
     }
 
