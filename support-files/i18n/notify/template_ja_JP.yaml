@@ -1111,7 +1111,7 @@
   templateName: "実行キャンセルの通知テンプレートコード"
   notifyTypeScope:
     - "EMAIL"
-    - "RTX"
+    - "WEWORK"
     - "VOICE"
     - "WEWORK_GROUP"
   priority: 1
@@ -1145,7 +1145,7 @@
   templateName: "実行キャンセルの詳細通知テンプレートコード"
   notifyTypeScope:
     - "EMAIL"
-    - "RTX"
+    - "WEWORK"
     - "VOICE"
     - "WEWORK_GROUP"
   priority: 1
@@ -1179,7 +1179,7 @@
   templateName: "新バージョン公開の通知テンプレートコード"
   notifyTypeScope:
     - "EMAIL"
-    - "RTX"
+    - "WEWORK"
     - "VOICE"
     - "WEWORK_GROUP"
   priority: 1
@@ -1213,7 +1213,7 @@
   templateName: "新バージョン公開の詳細通知テンプレートコード"
   notifyTypeScope:
     - "EMAIL"
-    - "RTX"
+    - "WEWORK"
     - "VOICE"
     - "WEWORK_GROUP"
   priority: 1

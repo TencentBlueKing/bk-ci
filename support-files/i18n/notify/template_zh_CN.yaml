@@ -1113,7 +1113,7 @@
   templateName: "执行取消的通知模板代码"
   notifyTypeScope:
     - "EMAIL"
-    - "RTX"
+    - "WEWORK"
     - "VOICE"
     - "WEWORK_GROUP"
   priority: 1
@@ -1147,7 +1147,7 @@
   templateName: "执行取消的详情通知模板代码"
   notifyTypeScope:
     - "EMAIL"
-    - "RTX"
+    - "WEWORK"
     - "VOICE"
     - "WEWORK_GROUP"
   priority: 1
@@ -1181,7 +1181,7 @@
   templateName: "发布新版本的通知模板代码"
   notifyTypeScope:
     - "EMAIL"
-    - "RTX"
+    - "WEWORK"
     - "VOICE"
     - "WEWORK_GROUP"
   priority: 1
@@ -1215,7 +1215,7 @@
   templateName: "发布新版本的详情通知模板代码"
   notifyTypeScope:
     - "EMAIL"
-    - "RTX"
+    - "WEWORK"
     - "VOICE"
     - "WEWORK_GROUP"
   priority: 1
