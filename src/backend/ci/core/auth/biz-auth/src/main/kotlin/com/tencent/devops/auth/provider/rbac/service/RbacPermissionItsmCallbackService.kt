@@ -37,6 +37,7 @@ import org.slf4j.LoggerFactory
 
 class RbacPermissionItsmCallbackService constructor(
     private val traceEventDispatcher: TraceEventDispatcher,
+    private val itsmCreateCallbackService: ItsmCreateCallbackService,
     private val itsmService: ItsmService
 ) : PermissionItsmCallbackService {
 
@@ -45,25 +46,35 @@ class RbacPermissionItsmCallbackService constructor(
     }
 
     override fun createProjectCallBack(itsmCallBackInfo: ItsmCallBackInfo) {
-        logger.info("auth itsm create project callback info:$itsmCallBackInfo")
-        // 校验itsm回调token
-        itsmService.verifyItsmToken(itsmCallBackInfo.token)
+        val sn = itsmCallBackInfo.sn
+        logger.info("itsm create|sn=$sn|step=verify|start")
+        try {
+            itsmService.verifyItsmToken(itsmCallBackInfo.token)
+        } catch (e: Exception) {
+            logger.error("itsm create|sn=$sn|step=verify|failed", e)
+            throw e
+        }
+        itsmCreateCallbackService.cacheVerifiedCallbackResult(itsmCallBackInfo)
+        logger.info(
+            "itsm create|sn=$sn|step=dispatch|status=${itsmCallBackInfo.currentStatus}|" +
+                "approved=${itsmCallBackInfo.approveResult.toBoolean()}"
+        )
         traceEventDispatcher.dispatch(
             AuthItsmCallbackEvent(
                 approveType = AuthItsmApprovalType.CREATE.name,
-                itsmCallBackInfo = itsmCallBackInfo
+                itsmCallBackInfo = itsmCallBackInfo.copy(token = "")
             )
         )
     }
 
     override fun updateProjectCallback(itsmCallBackInfo: ItsmCallBackInfo) {
-        logger.info("auth itsm update callback info:$itsmCallBackInfo")
+        logger.info("auth itsm update callback|sn=${itsmCallBackInfo.sn}")
         // 校验itsm回调token
         itsmService.verifyItsmToken(itsmCallBackInfo.token)
         traceEventDispatcher.dispatch(
             AuthItsmCallbackEvent(
                 approveType = AuthItsmApprovalType.UPDATE.name,
-                itsmCallBackInfo = itsmCallBackInfo
+                itsmCallBackInfo = itsmCallBackInfo.copy(token = "")
             )
         )
     }

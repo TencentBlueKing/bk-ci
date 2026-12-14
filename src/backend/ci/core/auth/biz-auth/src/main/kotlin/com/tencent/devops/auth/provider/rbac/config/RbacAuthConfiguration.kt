@@ -62,6 +62,7 @@ import com.tencent.devops.auth.provider.rbac.service.AuthResourceCodeConverter
 import com.tencent.devops.auth.provider.rbac.service.AuthResourceService
 import com.tencent.devops.auth.provider.rbac.service.BkInternalPermissionReconciler
 import com.tencent.devops.auth.provider.rbac.service.DelegatingPermissionServiceDecorator
+import com.tencent.devops.auth.provider.rbac.service.ItsmCreateCallbackService
 import com.tencent.devops.auth.provider.rbac.service.ItsmService
 import com.tencent.devops.auth.provider.rbac.service.PermissionGradeManagerService
 import com.tencent.devops.auth.provider.rbac.service.PermissionRoutingStrategy
@@ -344,9 +345,11 @@ class RbacAuthConfiguration {
     @Primary
     fun permissionItsmCallbackService(
         traceEventDispatcher: TraceEventDispatcher,
+        itsmCreateCallbackService: ItsmCreateCallbackService,
         itsmService: ItsmService
     ) = RbacPermissionItsmCallbackService(
         traceEventDispatcher = traceEventDispatcher,
+        itsmCreateCallbackService = itsmCreateCallbackService,
         itsmService = itsmService
     )
 

@@ -50,10 +50,8 @@ class ItsmService constructor(
             body = param
         )
         val itsmApiResData = itsmResponseDTO.data
-        logger.info("itsmApiResData:$itsmApiResData")
-
         if (!itsmApiResData?.get("is_passed").toString().toBoolean()) {
-            logger.warn("verify itsm token failed!$token")
+            logger.warn("verify itsm token failed")
             throw ErrorCodeException(
                 errorCode = AuthMessageCode.ERROR_ITSM_VERIFY_TOKEN_FAIL,
                 defaultMessage = "verify itsm token failed!"
