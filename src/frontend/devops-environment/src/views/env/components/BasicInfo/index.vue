@@ -117,7 +117,7 @@
                             class="info-input limit-input"
                             v-model="cpuDraft"
                             :disabled="isSaving"
-                            :placeholder="$t('environment.concurrencyUnlimited')"
+                            :placeholder="$t('environment.exampleValue')"
                             ref="editInput"
                         />
                         <span class="limit-suffix">{{ $t('environment.cpuCore') }}</span>
@@ -167,7 +167,7 @@
                             class="mem-amount"
                             v-model="memAmount"
                             :disabled="isSaving"
-                            :placeholder="$t('environment.concurrencyUnlimited')"
+                            :placeholder="$t('environment.exampleValue')"
                             ref="editInput"
                         />
                         <bk-select
