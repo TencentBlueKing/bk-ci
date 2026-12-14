@@ -88,6 +88,7 @@
             :pagination="pagination"
             @page-change="handlePageChange"
             @page-limit-change="handlePageLimitChange"
+            @sort-change="handleSortChange"
         >
             <bk-table-column
                 fixed="left"
@@ -182,6 +183,48 @@
                             ({{ row.agentVersion }})
                         </span>
                     </div>
+                </template>
+            </bk-table-column>
+            <bk-table-column
+                sortable="custom"
+                :label="$t('environment.buildConcurrency')"
+                min-width="140"
+                prop="busyTaskSize"
+                :render-header="(h) => renderCapacityHeader(h, $t('environment.buildConcurrency'))"
+            >
+                <template slot-scope="{ row }">
+                    {{ formatConcurrency(row, 'host') }}
+                </template>
+            </bk-table-column>
+            <bk-table-column
+                sortable="custom"
+                :label="$t('environment.dockerBuildConcurrency')"
+                min-width="180"
+                prop="dockerBusyTaskSize"
+                :render-header="(h) => renderCapacityHeader(h, $t('environment.dockerBuildConcurrency'))"
+            >
+                <template slot-scope="{ row }">
+                    {{ formatConcurrency(row, 'docker') }}
+                </template>
+            </bk-table-column>
+            <bk-table-column
+                sortable="custom"
+                :label="$t('environment.cpuCores')"
+                min-width="110"
+                prop="ncpus"
+            >
+                <template slot-scope="{ row }">
+                    {{ formatCpu(row) }}
+                </template>
+            </bk-table-column>
+            <bk-table-column
+                sortable="custom"
+                :label="$t('environment.nodeInfo.ram')"
+                min-width="120"
+                prop="memTotal"
+            >
+                <template slot-scope="{ row }">
+                    {{ formatMemory(row) }}
                 </template>
             </bk-table-column>
             <bk-table-column
@@ -308,6 +351,8 @@
             const selectionOrder = ref({})
             const batchMenuOpen = ref(false)
             const searchValue = ref([])
+            const sortQuery = ref({ sortType: '', collation: '' })
+            const DEPLOY_NODE_TYPES = ['CMDB', 'CC', 'UNKNOWN', 'OTHER']
             const runningStatus = ref(['CREATING', 'STARTING', 'STOPPING', 'RESTARTING', 'DELETING', 'BUILDING_IMAGE'])
             const successStatus = ref(['NORMAL', 'BUILD_IMAGE_SUCCESS'])
             const failStatus = ref(['ABNORMAL', 'DELETED', 'LOST', 'BUILD_IMAGE_FAILED', 'UNKNOWN', 'RUNNING'])
@@ -315,6 +360,19 @@
             const resType = computed(() => proxy.$route.params.resType)
             // 是否为动态关联环境（按标签规则关联，envNodeType 为 TAG）
             const isDynamicEnv = computed(() => currentEnv.value?.envNodeType === 'TAG')
+            const limitSearchOptions = (keyword) => {
+                const presets = [
+                    { id: '0', name: proxy.$t('environment.concurrencyUnlimited') },
+                    { id: 'default', name: proxy.$t('environment.concurrencyDefault') }
+                ]
+                const text = String(keyword || '').trim()
+                if (/^\d+$/.test(text)) {
+                    if (text === '0') return Promise.resolve(presets)
+                    return Promise.resolve([{ id: text, name: text }, ...presets])
+                }
+                if (!text) return Promise.resolve(presets)
+                return Promise.resolve(presets.filter(item => item.name.includes(text)))
+            }
             const searchList = computed(() => ([
                 {
                     name: proxy.$t('environment.nodeInfo.displayName'),
@@ -337,15 +395,33 @@
                             id: 'ABNORMAL',
                             name: proxy.$t('environment.nodeStatusMap.ABNORMAL')
                         }
-                        // {
-                        //     id: 'NOT_INSTALLED',
-                        //     name: proxy.$t('environment.nodeStatusMap.NOT_INSTALLED')
-                        // }
                     ]
                 },
                 {
                     name: proxy.$t('environment.operateUser'),
                     id: 'createdUser'
+                },
+                {
+                    name: proxy.$t('environment.nodeInfo.agentVersion'),
+                    id: 'agentVersion'
+                },
+                {
+                    name: proxy.$t('environment.buildConcurrencyLimit'),
+                    id: 'parallelTaskCount',
+                    remoteMethod: limitSearchOptions
+                },
+                {
+                    name: proxy.$t('environment.dockerBuildConcurrencyLimit'),
+                    id: 'dockerParallelTaskCount',
+                    remoteMethod: limitSearchOptions
+                },
+                {
+                    name: proxy.$t('environment.cpuCores'),
+                    id: 'ncpus'
+                },
+                {
+                    name: proxy.$t('environment.nodeInfo.ram'),
+                    id: 'memTotal'
                 }
             ]))
             const filterTips = computed(() => {
@@ -358,7 +434,13 @@
                     return acc
                 }, {
                     page: pagination.value.current,
-                    pageSize: pagination.value.limit
+                    pageSize: pagination.value.limit,
+                    ...(sortQuery.value.sortType && sortQuery.value.collation
+                        ? {
+                            sortType: sortQuery.value.sortType,
+                            collation: sortQuery.value.collation
+                        }
+                        : {})
                 })
             })
 
@@ -855,6 +937,66 @@
                 ])
             }
 
+            const isCapacityBlank = (row) => {
+                if (!row) return true
+                return DEPLOY_NODE_TYPES.includes(row.nodeType)
+            }
+            const formatLimitText = (limit) => {
+                if (limit === 0 || limit === '0') {
+                    return { text: proxy.$t('environment.concurrencyUnlimited'), isDefault: false }
+                }
+                if (limit === null || limit === undefined || limit === '') {
+                    return { text: '4', isDefault: true }
+                }
+                return { text: String(limit), isDefault: false }
+            }
+            const formatConcurrency = (row, kind) => {
+                if (isCapacityBlank(row)) return ''
+                const busyKey = kind === 'docker' ? 'dockerBusyTaskSize' : 'busyTaskSize'
+                const limitKey = kind === 'docker' ? 'dockerParallelTaskCount' : 'parallelTaskCount'
+                const busy = row[busyKey]
+                const busyText = (busy === null || busy === undefined || busy === '') ? '-' : String(busy)
+                const limit = formatLimitText(row[limitKey])
+                const cell = `${busyText}/${limit.text}`
+                return limit.isDefault ? `${cell} ${proxy.$t('environment.concurrencyDefault')}` : cell
+            }
+            const formatCpu = (row) => {
+                if (isCapacityBlank(row)) return ''
+                const text = String(row?.ncpus ?? '').trim()
+                return text && text !== '0' ? text : '-'
+            }
+            const formatMemory = (row) => {
+                if (isCapacityBlank(row)) return ''
+                const text = String(row?.memTotal ?? '').trim()
+                if (!text || text === '0' || /^0(\.0+)?\s/.test(text)) return '-'
+                return text
+            }
+            const renderCapacityHeader = (h, label) => {
+                return h('span', { class: 'capacity-header' }, [
+                    label,
+                    h('i', {
+                        class: 'bk-icon icon-info-circle',
+                        directives: [{
+                            name: 'bkTooltips',
+                            value: proxy.$t('environment.concurrencyColumnTip')
+                        }],
+                        on: {
+                            click: (event) => event.stopPropagation()
+                        }
+                    })
+                ])
+            }
+            const handleSortChange = ({ prop, order }) => {
+                const orderMap = {
+                    ascending: 'ASC',
+                    descending: 'DESC'
+                }
+                sortQuery.value = order
+                    ? { sortType: prop, collation: orderMap[order] }
+                    : { sortType: '', collation: '' }
+                resetPage()
+                fetchData()
+            }
             const handlePageChange = (page) => {
                 pageChange(page)
                 fetchData()
@@ -910,6 +1052,11 @@
                 resetPagination,
                 handlePageChange,
                 handlePageLimitChange,
+                handleSortChange,
+                formatConcurrency,
+                formatCpu,
+                formatMemory,
+                renderCapacityHeader,
                 handleShowAddNodesDialog,
                 handleRelateSuccess,
                 handleBatchRemove,
@@ -1024,6 +1171,16 @@
 }
 </style>
 <style lang="scss">
+.capacity-header {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    .bk-icon {
+        color: #979ba5;
+        font-size: 14px;
+        cursor: pointer;
+    }
+}
 .env-remove-node-dialog {
     .bk-dialog-header {
         .bk-dialog-header-inner {
