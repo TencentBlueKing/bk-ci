@@ -60,6 +60,7 @@ import com.tencent.devops.common.webhook.service.code.filter.GitUrlFilter
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
 import com.tencent.devops.common.webhook.service.code.handler.GitHookTriggerHandler
 import com.tencent.devops.common.webhook.util.WebhookUtils
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.scm.utils.code.git.GitUtils
 
@@ -121,7 +122,7 @@ class TGitIssueTriggerHandler(
                 triggerOn = event.objectAttributes.action ?: "",
                 included = WebhookUtils.convert(includeIssueAction),
                 failedReason = I18Variable(
-                    code = WebhookI18nConstants.ISSUES_ACTION_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_ISSUE_ACTION_NOT_MATCH_V2,
                     params = listOf()
                 ).toJsonStr()
             )
@@ -142,6 +143,10 @@ class TGitIssueTriggerHandler(
                 getUsername(event)
             )
         ).toJsonStr()
+    }
+
+    override fun getEventSubject(event: GitIssueEvent): String? {
+        return event.objectAttributes.iid
     }
 
     override fun getExternalId(event: GitIssueEvent): String {
@@ -165,7 +170,7 @@ class TGitIssueTriggerHandler(
             triggerOn = event.objectAttributes.action ?: "",
             included = WebhookUtils.convert(webHookParams.includeIssueAction),
             failedReason = I18Variable(
-                code = WebhookI18nConstants.ISSUES_ACTION_NOT_MATCH,
+                code = TriggerMessageCode.BK_REPO_TRIGGER_ISSUE_ACTION_NOT_MATCH_V2,
                 params = listOf(
                     "${event.objectAttributes.url}",
                     event.objectAttributes.iid,

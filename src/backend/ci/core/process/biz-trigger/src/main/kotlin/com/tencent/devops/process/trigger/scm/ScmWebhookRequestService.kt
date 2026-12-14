@@ -48,7 +48,7 @@ import org.springframework.stereotype.Service
 import java.time.LocalDateTime
 
 @Service
-class WebhookRequestService(
+class ScmWebhookRequestService(
     private val client: Client,
     private val scmWebhookEventFactory: ScmWebhookEventFactory,
     private val pipelineBuildWebhookMatchService: PipelineBuildWebhookMatchService,
@@ -60,7 +60,7 @@ class WebhookRequestService(
 ) {
 
     companion object {
-        private val logger = LoggerFactory.getLogger(WebhookRequestService::class.java)
+        private val logger = LoggerFactory.getLogger(ScmWebhookRequestService::class.java)
     }
 
     fun handleRequest(scmType: ScmType, request: WebhookRequest) {
@@ -100,7 +100,7 @@ class WebhookRequestService(
         val pacGrayRepo = grayService.isPacGrayRepo(scmType, matcher.getExternalId())
         try {
             // 有一方为灰度, 则不保存request信息, 后续由灰度逻辑统一保存
-            // @see com.tencent.devops.process.trigger.scm.WebhookManager.handleRequestEvent
+            // @see com.tencent.devops.process.trigger.scm.ScmWebhookEventDispatcher.handleRequestEvent
             if (!(grayRepo || pacGrayRepo)) {
                 client.get(ServiceRepositoryWebhookResource::class).saveWebhookRequest(
                     repositoryWebhookRequest = repositoryWebhookRequest

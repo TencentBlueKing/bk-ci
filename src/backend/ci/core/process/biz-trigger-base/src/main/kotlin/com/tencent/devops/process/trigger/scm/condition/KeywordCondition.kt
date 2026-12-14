@@ -3,6 +3,7 @@ package com.tencent.devops.process.trigger.scm.condition
 import com.tencent.devops.common.api.pojo.I18Variable
 import com.tencent.devops.common.webhook.enums.WebhookI18nConstants
 import com.tencent.devops.common.webhook.service.code.filter.KeywordSkipFilter
+import com.tencent.devops.process.constant.TriggerMessageCode
 
 /**
  * 关键字过滤条件
@@ -18,7 +19,7 @@ class KeywordCondition(private val filterType: KeyWordType) : WebhookCondition {
                 )
 
                 else -> Triple(
-                    "",
+                    I18Variable(TriggerMessageCode.BK_REPO_TRIGGER_SKIP_CI).toJsonStr(),
                     KeywordSkipFilter.KEYWORD_SKIP_CI,
                     context.factParam.lastCommitMsg
                 )

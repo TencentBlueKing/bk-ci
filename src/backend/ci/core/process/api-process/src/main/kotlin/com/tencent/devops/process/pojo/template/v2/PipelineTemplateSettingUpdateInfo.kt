@@ -56,6 +56,10 @@ data class PipelineTemplateSettingUpdateInfo(
     val successSubscriptionList: List<Subscription>? = null,
     @get:Schema(title = "订阅失败通知组", required = false)
     val failSubscriptionList: List<Subscription>? = null,
+    @get:Schema(title = "订阅取消通知组", required = false)
+    val cancelSubscriptionList: List<Subscription>? = null,
+    @get:Schema(title = "订阅发布新版本通知组", required = false)
+    val publishSubscriptionList: List<Subscription>? = null,
 
     /* 运行控制、流水线禁用相关配置 */
     @get:Schema(title = "Lock 类型", required = false)
@@ -96,6 +100,8 @@ data class PipelineTemplateSettingUpdateInfo(
         buildNumRule = pipelineSetting.buildNumRule,
         successSubscriptionList = pipelineSetting.successSubscriptionList,
         failSubscriptionList = pipelineSetting.failSubscriptionList,
+        cancelSubscriptionList = pipelineSetting.cancelSubscriptionList,
+        publishSubscriptionList = pipelineSetting.publishSubscriptionList,
         runLockType = pipelineSetting.runLockType,
         waitQueueTimeMinute = pipelineSetting.waitQueueTimeMinute,
         maxQueueSize = pipelineSetting.maxQueueSize,

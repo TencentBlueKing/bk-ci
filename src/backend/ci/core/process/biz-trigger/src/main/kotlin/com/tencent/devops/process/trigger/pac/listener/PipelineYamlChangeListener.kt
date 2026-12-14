@@ -27,6 +27,7 @@
 
 package com.tencent.devops.process.trigger.pac.listener
 
+import com.tencent.devops.process.pojo.pipeline.PipelineYamlVersionFailure
 import java.lang.Exception
 
 /**
@@ -39,4 +40,9 @@ interface PipelineYamlChangeListener {
     fun onChangeSuccess(context: PipelineYamlChangeContext)
 
     fun onChangeError(context: PipelineYamlChangeContext, exception: Exception)
+
+    /**
+     * yaml文件无变更触发时,当前yaml内容此前生成版本失败且不可重试
+     */
+    fun onVersionFailure(context: PipelineYamlChangeContext, failure: PipelineYamlVersionFailure)
 }

@@ -25,7 +25,7 @@ class ScmWebhookReplayService(
     private val pipelineTriggerEventDao: PipelineTriggerEventDao,
     private val grayService: WebhookGrayService,
     private val scmWebhookEventFactory: ScmWebhookEventFactory,
-    private val webhookManager: WebhookManager,
+    private val scmWebhookEventDispatcher: ScmWebhookEventDispatcher,
     private val pipelineBuildWebhookMatchService: PipelineBuildWebhookMatchService
 ) {
 
@@ -79,7 +79,7 @@ class ScmWebhookReplayService(
                     eventId = eventId,
                     eventBody = eventBody
                 )
-                webhookManager.fireEvent(
+                scmWebhookEventDispatcher.fireEvent(
                     eventId = triggerEvent.eventId!!,
                     eventTime = LocalDateTime.now(),
                     repository = repository,
