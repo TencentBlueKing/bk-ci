@@ -33,6 +33,10 @@ data class PipelineTemplateSettingDraftVersion(
     val successSubscriptionList: List<Subscription>?,
     @get:Schema(title = "订阅失败通知组", required = false)
     val failSubscriptionList: List<Subscription>?,
+    @get:Schema(title = "订阅取消通知组", required = false)
+    val cancelSubscriptionList: List<Subscription>? = null,
+    @get:Schema(title = "订阅发布新版本通知组", required = false)
+    val publishSubscriptionList: List<Subscription>? = null,
     @get:Schema(title = "Lock 类型", required = false)
     val runLockType: PipelineRunLockType?,
     @get:Schema(title = "最大排队时长", required = false)
@@ -73,6 +77,8 @@ data class PipelineTemplateSettingDraftVersion(
             failSubscription = failSubscriptionList?.firstOrNull(),
             successSubscriptionList = successSubscriptionList,
             failSubscriptionList = failSubscriptionList,
+            cancelSubscriptionList = cancelSubscriptionList,
+            publishSubscriptionList = publishSubscriptionList,
             runLockType = runLockType ?: PipelineRunLockType.SINGLE_LOCK,
             waitQueueTimeMinute = waitQueueTimeSecond ?: PIPELINE_SETTING_WAIT_QUEUE_TIME_MINUTE_DEFAULT,
             maxQueueSize = maxQueueSize ?: PIPELINE_SETTING_MAX_QUEUE_SIZE_DEFAULT,

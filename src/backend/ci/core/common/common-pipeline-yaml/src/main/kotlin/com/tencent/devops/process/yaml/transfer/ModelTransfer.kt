@@ -49,6 +49,7 @@ import com.tencent.devops.common.pipeline.pojo.setting.BuildCancelPolicy
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineRunLockType
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSettingGroupType
+import com.tencent.devops.common.pipeline.pojo.setting.PipelineSubscriptionType
 import com.tencent.devops.common.pipeline.pojo.setting.RuntimeResource
 import com.tencent.devops.common.pipeline.pojo.setting.RuntimeResourceType
 import com.tencent.devops.common.pipeline.pojo.setting.Subscription
@@ -130,12 +131,20 @@ class ModelTransfer @Autowired constructor(
             labels = yaml2Labels(yamlInput),
             pipelineAsCodeSettings = yamlSyntaxDialect2Setting(yaml.syntaxDialect),
             successSubscriptionList = yamlNotice2Setting(
-                projectId = yamlInput.projectCode,
+                yamlInput = yamlInput,
                 notices = yaml.notices?.filter { it.checkNotifyForSuccess() }
             ),
             failSubscriptionList = yamlNotice2Setting(
-                projectId = yamlInput.projectCode,
+                yamlInput = yamlInput,
                 notices = yaml.notices?.filter { it.checkNotifyForFail() }
+            ),
+            cancelSubscriptionList = yamlNotice2Setting(
+                yamlInput = yamlInput,
+                notices = yaml.notices?.filter { it.checkNotifyForCancel() }
+            ),
+            publishSubscriptionList = yamlNotice2Setting(
+                yamlInput = yamlInput,
+                notices = yaml.notices?.filter { it.checkNotifyForRelease() }
             ),
             failIfVariableInvalid = yaml.failIfVariableInvalid.nullIfDefault(false),
             buildCancelPolicy = BuildCancelPolicy.codeParse(yaml.cancelPolicy),
@@ -211,11 +220,24 @@ class ModelTransfer @Autowired constructor(
         return savedType ?: RuntimeResourceType.AVATAR_GROUP
     }
 
-    private fun yamlNotice2Setting(projectId: String, notices: List<Notices>?): List<Subscription> {
+    private fun yamlNotice2Setting(
+        yamlInput: YamlTransferInput,
+        notices: List<Notices>?
+    ): List<Subscription> {
         if (notices.isNullOrEmpty()) return listOf()
+        val creativeStream = yamlInput.channelCode == ChannelCode.CREATIVE_STREAM
         return notices.map {
-            val res = it.toSubscription()
-            prepareModelGroups(projectId, res)
+            val subscription = prepareModelGroups(yamlInput.projectCode, it.toSubscription())
+            if (creativeStream) {
+                // 创作流渠道将 RTX 归一为 WEWORK
+                subscription.copy(
+                    types = subscription.types.map { type ->
+                        if (type == PipelineSubscriptionType.RTX) PipelineSubscriptionType.WEWORK else type
+                    }.toSet()
+                )
+            } else {
+                subscription
+            }
         }
     }
 
@@ -545,6 +567,18 @@ class ModelTransfer @Autowired constructor(
         setting.failSubscriptionList?.ifEmpty { setting.failSubscription?.let { listOf(it) } }?.forEach {
             if (it.types.isNotEmpty()) {
                 val notice = PacNotices(it, IfType.FAILURE.name)
+                res.add(prepareYamlGroups(setting.projectId, notice))
+            }
+        }
+        setting.cancelSubscriptionList.orEmpty().forEach {
+            if (it.types.isNotEmpty()) {
+                val notice = PacNotices(it, IfType.CANCELED.name)
+                res.add(prepareYamlGroups(setting.projectId, notice))
+            }
+        }
+        setting.publishSubscriptionList.orEmpty().forEach {
+            if (it.types.isNotEmpty()) {
+                val notice = PacNotices(it, IfType.RELEASED.name)
                 res.add(prepareYamlGroups(setting.projectId, notice))
             }
         }
