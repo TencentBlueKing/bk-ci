@@ -89,7 +89,7 @@ task('devops', series([taskGenerator('devops'), renameSvg('devops'), generatorSv
 task('pipeline', series([taskGenerator('pipeline'), renameSvg('pipeline'), generatorSvgJs('pipeline')]))
 task('copy', () => src(['common-lib/**'], { base: '.' }).pipe(dest(`${dist}/`)))
 
-task('build', cb => {
+task('build-apps', cb => {
     const spinner = new Ora('building bk-ci frontend project').start()
     const scopeStr = getScopeStr(scope)
     const cmd = (effect ? 'affected -t public:master' : `run-many -t public:master ${scopeStr}`).trim()
@@ -185,4 +185,6 @@ task('clean', () => {
     return del(dist)
 })
 
-exports.default = series('clean', parallel('devops', 'pipeline', 'copy', 'build'), 'bundle-assets', 'inject-asset')
+task('build', series('build-apps', 'bundle-assets', 'inject-asset'))
+
+exports.default = series('clean', parallel('devops', 'pipeline', 'copy', 'build-apps'), 'bundle-assets', 'inject-asset')
