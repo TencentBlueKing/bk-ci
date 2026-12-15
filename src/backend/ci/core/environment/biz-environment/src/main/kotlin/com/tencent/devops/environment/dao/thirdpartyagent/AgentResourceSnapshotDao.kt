@@ -36,7 +36,10 @@ class AgentResourceSnapshotDao {
             ).onDuplicateKeyUpdate()
                 // MySQL 从左到右赋值，先用原采样时间判断是否刷新，再依次更新指标值和时间。
                 .set(PROJECT_ID, DSL.`when`(changed, projectId).otherwise(PROJECT_ID))
-                .set(UPDATED_TIME, DSL.`when`(changed, DSL.greatest(UPDATED_TIME, DSL.`val`(now))).otherwise(UPDATED_TIME))
+                .set(UPDATED_TIME, DSL.`when`(
+                    /* condition = */ changed,
+                    /* result = */ DSL.greatest(UPDATED_TIME, DSL.`val`(now))
+                ).otherwise(UPDATED_TIME))
                 .set(CPU_IDLE, DSL.`when`(cpuNew, value.cpu).otherwise(CPU_IDLE))
                 .set(CPU_TIME, DSL.`when`(cpuNew, cpuTime).otherwise(CPU_TIME))
                 .set(MEMORY_AVAILABLE, DSL.`when`(memoryNew, value.memory).otherwise(MEMORY_AVAILABLE))
