@@ -35,6 +35,40 @@ class ScriptEnvUtilsTest {
     }
 
     @Test
+    fun cleanWhenEndRemovesOnlyThisTaskDumpDir() {
+        val buildId = "clean_dump_dir_test"
+        val taskId = "task/1"
+        val workspace = File(tmpDir, "clean_dump_dir_test_workspace")
+        workspace.deleteRecursively()
+        workspace.mkdirs()
+
+        val ownDump = ScriptEnvUtils.dumpDir(buildId, taskId)
+        val otherDump = ScriptEnvUtils.dumpDir("other-build", taskId)
+        val userDir = File(workspace, ".bkenv-dump")
+        listOf(ownDump, otherDump, userDir).forEach { dir ->
+            dir.mkdirs()
+            File(dir, "keep.dmp").writeText("x", Charsets.UTF_8)
+        }
+        val userFile = ScriptEnvUtils.dumpDir(buildId, "file-task")
+        userFile.writeText("user-file", Charsets.UTF_8)
+
+        ScriptEnvUtils.cleanWhenEnd(buildId, workspace, taskId)
+
+        Assertions.assertFalse(ownDump.exists())
+        Assertions.assertTrue(ownDump.name.contains("task_1"))
+        Assertions.assertTrue(File(otherDump, "keep.dmp").exists())
+        Assertions.assertTrue(File(userDir, "keep.dmp").exists())
+        Assertions.assertTrue(userFile.isFile)
+        Assertions.assertEquals("user-file", userFile.readText(Charsets.UTF_8))
+        Assertions.assertEquals(tmpDir.canonicalFile, ownDump.parentFile.canonicalFile)
+
+        userFile.delete()
+        otherDump.deleteRecursively()
+        userDir.deleteRecursively()
+        workspace.deleteRecursively()
+    }
+
+    @Test
     fun getMultipleLinesAppendsAcrossWritesTest() {
         /*约束 8：同一 buildId 未清理前多次写入为追加，同 KEY 后写覆盖先写*/
         val buildId = "ml_append_test"
