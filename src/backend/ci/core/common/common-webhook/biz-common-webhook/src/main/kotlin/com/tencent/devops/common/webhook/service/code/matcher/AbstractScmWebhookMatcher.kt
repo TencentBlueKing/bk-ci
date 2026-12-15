@@ -87,6 +87,10 @@ abstract class AbstractScmWebhookMatcher<T : CodeWebhookEvent>(
         return eventHandler.getEventDesc(event)
     }
 
+    override fun getEventSubject(): String? {
+        return eventHandler.getEventSubject(event)
+    }
+
     override fun getExternalId(): String {
         return eventHandler.getExternalId(event)
     }

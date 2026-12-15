@@ -34,7 +34,7 @@ import org.slf4j.LoggerFactory
  * 人工审核 / Stage 审核企业微信模板卡片组装。
  * 按接收人生成独立卡片（独立 task_id），按原型场景选择卡片类型。
  * 层级对齐消息推送模版卡片：标题、horizontal_content_list 键值列表、引用区审核说明。
- * 操作区为通过 / 驳回 + 详情。
+ * 操作区为通过 / 驳回。详情单独占列表最后一行跳转，不进按钮区，点通过后仍可打开构建。
  */
 object WeworkReviewCardBuilder {
 
@@ -77,6 +77,15 @@ object WeworkReviewCardBuilder {
         title: String,
         redisOperation: RedisOperation?
     ): WeworkReviewCardSendPlan? {
+        // 勾选 Markdown 时沿用改卡片前的消息模板：标题、审核说明、电脑端/手机端去审核。
+        // 不在这里重拼正文，避免把卡片键值列表收成引用。
+        if (request.markdownContent == true) {
+            logger.info(
+                "reviewNotifyTrace|hop=notify.card.skip|reason=markdownUsesTemplate|" +
+                    "template=${request.templateCode}"
+            )
+            return null
+        }
         val body = request.bodyParams ?: emptyMap()
         val titles = request.titleParams ?: emptyMap()
         val callback = request.callbackData?.toMutableMap() ?: mutableMapOf()
@@ -204,12 +213,11 @@ object WeworkReviewCardBuilder {
             )
             val perCallback = callback.toMutableMap()
             perCallback["receiver"] = receiver
-            redisOperation?.set(
-                key = WeworkReviewCardConst.REDIS_KEY_PREFIX + taskId,
-                value = JsonUtil.toJson(perCallback, false),
-                expiredInSecond = WeworkReviewCardConst.REDIS_TTL_SECONDS
-            )
             val copy = CardCopy(receiverLanguage(receiver))
+            val productTitle = reviewTitle(projectName, copy)
+            // 未勾选 Markdown 时，用户配置的通知标题作为大标题；项目名退到灰色副标题。
+            // 未配置时保持「<项目名>人工审核」和原来的操作说明。
+            val customTitle = plainQuote(body["notifyTitle"].orEmpty())
             val card = buildCard(
                 taskId = taskId,
                 scene = scene,
@@ -223,12 +231,18 @@ object WeworkReviewCardBuilder {
                 reviewDesc = reviewDesc,
                 reviewUrl = reviewUrl,
                 reviewAppUrl = reviewAppUrl,
-                mainTitleText = reviewTitle(projectName, copy),
-                mainDesc = mainDesc(scene, isStage, copy),
+                mainTitleText = if (customTitle.isNotBlank()) clip(customTitle, TITLE_LIMIT) else productTitle,
+                mainDesc = if (customTitle.isNotBlank()) productTitle else mainDesc(scene, isStage, copy),
                 reviewParams = reviewParams.map { it.localize(copy) },
                 reviewUsers = reviewUsers.ifEmpty { receivers },
                 reviewGroups = reviewGroups,
                 iconUrl = body["cardIconUrl"]
+            )
+            perCallback[WeworkReviewCardConst.REDIS_TEMPLATE_CARD_FIELD] = JsonUtil.toJson(card, false)
+            redisOperation?.set(
+                key = WeworkReviewCardConst.REDIS_KEY_PREFIX + taskId,
+                value = JsonUtil.toJson(perCallback, false),
+                expiredInSecond = WeworkReviewCardConst.REDIS_TTL_SECONDS
             )
             receiverCards[receiver] = card
             logger.info(
@@ -262,6 +276,7 @@ object WeworkReviewCardBuilder {
         reviewGroups: List<ReviewGroupStep>,
         iconUrl: String?
     ): WeworkTemplateCard {
+        val detailUrl = reviewUrl.ifBlank { reviewAppUrl }
         val layout = layout(
             copy = copy,
             isStage = isStage,
@@ -274,9 +289,9 @@ object WeworkReviewCardBuilder {
             reviewParams = reviewParams,
             reviewUsers = reviewUsers,
             reviewGroups = reviewGroups,
-            triggerUser = triggerUser
+            triggerUser = triggerUser,
+            detailUrl = detailUrl
         )
-        val detailUrl = reviewUrl.ifBlank { reviewAppUrl }
         val rejectUrl = WeworkReviewCardConst.appendUrlAction(detailUrl, WeworkReviewCardConst.ACTION_REJECT)
         val approveUrl = WeworkReviewCardConst.appendUrlAction(detailUrl, WeworkReviewCardConst.ACTION_APPROVE)
         val modifyUrl = WeworkReviewCardConst.appendUrlAction(detailUrl, WeworkReviewCardConst.ACTION_MODIFY)
@@ -299,7 +314,7 @@ object WeworkReviewCardBuilder {
                 horizontalContentList = layout.rows,
                 cardAction = cardAction,
                 buttonSelection = reviewParams.first().toButtonSelection(),
-                buttonList = agreeAndRejectButtons(copy, taskId, rejectUrl, detailUrl, withParams = true),
+                buttonList = agreeAndRejectButtons(copy, taskId, rejectUrl, withParams = true),
                 taskId = taskId
             )
             CardScene.C1 -> WeworkTemplateCard(
@@ -329,32 +344,28 @@ object WeworkReviewCardBuilder {
                 quoteArea = layout.quote,
                 horizontalContentList = layout.rows,
                 cardAction = cardAction,
-                buttonList = withDetail(
-                    copy,
-                    listOf(
-                        WeworkTemplateCardButton(
-                            text = copy.t(NotifyMessageCode.BK_REVIEW_CARD_CONFIRM, "确认提交"),
-                            style = 1,
-                            type = 0,
-                            key = WeworkReviewCardConst.buttonKey(
-                                WeworkReviewCardConst.ACTION_APPROVE_WITH_PARAMS,
-                                taskId
-                            )
-                        ),
-                        WeworkTemplateCardButton(
-                            text = copy.t(NotifyMessageCode.BK_REVIEW_CARD_EDIT, "修改参数"),
-                            style = 3,
-                            type = 1,
-                            url = modifyUrl
-                        ),
-                        WeworkTemplateCardButton(
-                            text = copy.t(NotifyMessageCode.BK_REVIEW_CARD_REJECT, "驳回"),
-                            style = 4,
-                            type = 1,
-                            url = rejectUrl
+                buttonList = listOf(
+                    WeworkTemplateCardButton(
+                        text = copy.t(NotifyMessageCode.BK_REVIEW_CARD_CONFIRM, "同意"),
+                        style = 1,
+                        type = 0,
+                        key = WeworkReviewCardConst.buttonKey(
+                            WeworkReviewCardConst.ACTION_APPROVE_WITH_PARAMS,
+                            taskId
                         )
                     ),
-                    detailUrl
+                    WeworkTemplateCardButton(
+                        text = copy.t(NotifyMessageCode.BK_REVIEW_CARD_EDIT, "修改"),
+                        style = 3,
+                        type = 1,
+                        url = modifyUrl
+                    ),
+                    WeworkTemplateCardButton(
+                        text = copy.t(NotifyMessageCode.BK_REVIEW_CARD_REJECT, "驳回"),
+                        style = 4,
+                        type = 1,
+                        url = rejectUrl
+                    )
                 ),
                 taskId = taskId
             )
@@ -366,23 +377,19 @@ object WeworkReviewCardBuilder {
                 quoteArea = layout.quote,
                 horizontalContentList = layout.rows,
                 cardAction = cardAction,
-                buttonList = withDetail(
-                    copy,
-                    listOf(
-                        WeworkTemplateCardButton(
-                            text = copy.t(NotifyMessageCode.BK_REVIEW_CARD_PASS, "通过"),
-                            style = 1,
-                            type = 1,
-                            url = approveUrl
-                        ),
-                        WeworkTemplateCardButton(
-                            text = copy.t(NotifyMessageCode.BK_REVIEW_CARD_REJECT, "驳回"),
-                            style = 4,
-                            type = 1,
-                            url = rejectUrl
-                        )
+                buttonList = listOf(
+                    WeworkTemplateCardButton(
+                        text = copy.t(NotifyMessageCode.BK_REVIEW_CARD_PASS, "通过"),
+                        style = 1,
+                        type = 1,
+                        url = approveUrl
                     ),
-                    detailUrl
+                    WeworkTemplateCardButton(
+                        text = copy.t(NotifyMessageCode.BK_REVIEW_CARD_REJECT, "驳回"),
+                        style = 4,
+                        type = 1,
+                        url = rejectUrl
+                    )
                 ),
                 taskId = taskId
             )
@@ -394,34 +401,16 @@ object WeworkReviewCardBuilder {
                 quoteArea = layout.quote,
                 horizontalContentList = layout.rows,
                 cardAction = cardAction,
-                buttonList = agreeAndRejectButtons(copy, taskId, rejectUrl, detailUrl, withParams = false),
+                buttonList = agreeAndRejectButtons(copy, taskId, rejectUrl, withParams = false),
                 taskId = taskId
             )
         }
-    }
-
-    /**
-     * 按钮交互型不渲染 jump_list。详情做成最后一个按钮。三个按钮同一行时「查看详情」会被截成「查看...」。
-     */
-    private fun withDetail(
-        copy: CardCopy,
-        buttons: List<WeworkTemplateCardButton>,
-        detailUrl: String
-    ): List<WeworkTemplateCardButton> {
-        if (detailUrl.isBlank()) return buttons
-        return buttons + WeworkTemplateCardButton(
-            text = copy.t(NotifyMessageCode.BK_REVIEW_CARD_DETAIL, "详情"),
-            style = 3,
-            type = 1,
-            url = detailUrl
-        )
     }
 
     private fun agreeAndRejectButtons(
         copy: CardCopy,
         taskId: String,
         rejectUrl: String,
-        detailUrl: String,
         withParams: Boolean
     ): List<WeworkTemplateCardButton> {
         val action = if (withParams) {
@@ -429,23 +418,19 @@ object WeworkReviewCardBuilder {
         } else {
             WeworkReviewCardConst.ACTION_AGREE
         }
-        return withDetail(
-            copy,
-            listOf(
-                WeworkTemplateCardButton(
-                    text = copy.t(NotifyMessageCode.BK_REVIEW_CARD_PASS, "通过"),
-                    style = 1,
-                    type = 0,
-                    key = WeworkReviewCardConst.buttonKey(action, taskId)
-                ),
-                WeworkTemplateCardButton(
-                    text = copy.t(NotifyMessageCode.BK_REVIEW_CARD_REJECT, "驳回"),
-                    style = 4,
-                    type = 1,
-                    url = rejectUrl
-                )
+        return listOf(
+            WeworkTemplateCardButton(
+                text = copy.t(NotifyMessageCode.BK_REVIEW_CARD_PASS, "通过"),
+                style = 1,
+                type = 0,
+                key = WeworkReviewCardConst.buttonKey(action, taskId)
             ),
-            detailUrl
+            WeworkTemplateCardButton(
+                text = copy.t(NotifyMessageCode.BK_REVIEW_CARD_REJECT, "驳回"),
+                style = 4,
+                type = 1,
+                url = rejectUrl
+            )
         )
     }
 
@@ -494,7 +479,8 @@ object WeworkReviewCardBuilder {
 
     /**
      * 键值列表对齐文档里的「邀请人」行。审核说明放引用区。
-     * 阶段名是流水线 Stage 名称，审核流只展示当前待审核环节。列表最多 6 行，这两行优先保留。
+     * 步骤名取 Stage 名称或人工审核插件所在步骤，审核流只展示当前待审核环节。列表最多 6 行，这两行优先保留。
+     * 有构建链接时最后一行固定为详情跳转，replace_name 换掉按钮区后这一行仍可点。
      */
     private fun layout(
         copy: CardCopy,
@@ -508,17 +494,20 @@ object WeworkReviewCardBuilder {
         reviewParams: List<ReviewCardParam>,
         reviewUsers: List<String>,
         reviewGroups: List<ReviewGroupStep>,
-        triggerUser: String
+        triggerUser: String,
+        detailUrl: String
     ): CardLayout {
         val states = groupStates(reviewGroups)
         val reviewers = currentReviewers(states, reviewUsers)
+        val detail = detailLink(copy, detailUrl)
+        val contentLimit = if (detail == null) LIST_LIMIT else LIST_LIMIT - 1
         val rows = mutableListOf<WeworkTemplateCardHorizontalContent>()
         addRow(rows, copy.t(NotifyMessageCode.BK_REVIEW_CARD_PIPELINE, "流水线"), pipelineName)
         val buildLabel = buildNum.removePrefix("#")
         if (buildLabel.isNotBlank() && buildLabel != "-") {
             addRow(rows, copy.t(NotifyMessageCode.BK_REVIEW_CARD_BUILD, "构建号"), "#$buildLabel")
         }
-        val stageKey = copy.t(NotifyMessageCode.BK_REVIEW_CARD_STAGE, "阶段名")
+        val stageKey = copy.t(NotifyMessageCode.BK_REVIEW_CARD_STAGE, "步骤名")
         val flowKey = copy.t(NotifyMessageCode.BK_REVIEW_CARD_FLOW, "审核流")
         val triggerKey = copy.t(NotifyMessageCode.BK_REVIEW_CARD_TRIGGER, "触发人")
         val extras = mutableListOf<WeworkTemplateCardHorizontalContent>()
@@ -552,20 +541,39 @@ object WeworkReviewCardBuilder {
                 )
             )
         }
-        pickRows(extras, LIST_LIMIT - rows.size, setOf(stageKey, flowKey, triggerKey)).forEach { row ->
-            addRow(rows, row.keyname, row.value, row.type, row.userid)
+        pickRows(extras, contentLimit - rows.size, setOf(stageKey, flowKey, triggerKey)).forEach { row ->
+            addRow(rows, row.keyname, row.value, row.type, row.userid, limit = contentLimit)
         }
-        val quote = reviewDesc.takeIf { it.isNotBlank() }?.let {
+        if (detail != null && rows.size < LIST_LIMIT) {
+            rows.add(detail)
+        }
+        val note = plainQuote(reviewDesc).takeIf { it.isNotBlank() }?.let { clip(it, QUOTE_LIMIT) }
+        val quote = note?.let {
             WeworkTemplateCardQuoteArea(
                 title = copy.t(NotifyMessageCode.BK_REVIEW_CARD_NOTE, "审核说明"),
-                quoteText = clip(it, QUOTE_LIMIT)
+                quoteText = it
             )
         }
+        // 审核说明只放引用区。没有自定义参数时不写副标题，避免和引用区重复。
         return CardLayout(
             rows = rows.takeIf { it.isNotEmpty() },
             quote = quote,
             subTitle = paramSubTitle(scene, reviewParams)
         )
+    }
+
+    /**
+     * 卡片引用区只接受纯文本，换行会显示成 \n，加粗和链接也不会渲染。
+     */
+    private fun plainQuote(raw: String): String {
+        val unescaped = raw.replace("\\r\\n", " ").replace("\\n", " ").replace("\\t", " ")
+            .replace("\r\n", " ").replace("\n", " ")
+        val linked = Regex("\\[([^\\]]+)]\\(([^)]+)\\)").replace(unescaped) { match ->
+            match.groupValues[1]
+        }
+        return linked.replace(Regex("[*_`>#]+"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
     }
 
     private fun mainDesc(scene: CardScene, isStage: Boolean, copy: CardCopy): String {
@@ -610,7 +618,7 @@ object WeworkReviewCardBuilder {
     }
 
     /**
-     * 阶段名、审核流、触发人优先。剩下的空位再放进度和审核人。
+     * 步骤名、审核流、触发人优先。剩下的空位再放进度和审核人。
      */
     private fun pickRows(
         extras: List<WeworkTemplateCardHorizontalContent>,
@@ -637,14 +645,28 @@ object WeworkReviewCardBuilder {
         userid = userid
     )
 
+    /**
+     * 详情不进 button_list。按钮区会被 replace_name 整排换掉，列表里的跳转行会留下来。
+     */
+    private fun detailLink(copy: CardCopy, detailUrl: String): WeworkTemplateCardHorizontalContent? {
+        if (detailUrl.isBlank()) return null
+        return WeworkTemplateCardHorizontalContent(
+            keyname = copy.t(NotifyMessageCode.BK_REVIEW_CARD_DETAIL, "详情").take(KEY_LIMIT),
+            value = clip(copy.t(NotifyMessageCode.BK_REVIEW_CARD_OPEN_BUILD, "查看构建"), VALUE_LIMIT),
+            type = 1,
+            url = detailUrl
+        )
+    }
+
     private fun addRow(
         rows: MutableList<WeworkTemplateCardHorizontalContent>,
         key: String,
         value: String,
         type: Int? = null,
-        userid: String? = null
+        userid: String? = null,
+        limit: Int = LIST_LIMIT
     ) {
-        if (value.isBlank() || rows.size >= LIST_LIMIT) return
+        if (value.isBlank() || rows.size >= limit) return
         rows.add(
             WeworkTemplateCardHorizontalContent(
                 keyname = key.take(KEY_LIMIT),

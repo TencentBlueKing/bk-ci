@@ -333,6 +333,8 @@
       "greaterThanDays": "Greater than {0} days",
       "total": "Total",
       "items": "items",
+      "keyPlaceholder": "Key, e.g. quality-gate",
+      "valuePlaceholder": "Value, e.g. passed",
       "perPage": "Per page"
     },
     "triggerPanel": {
@@ -745,6 +747,12 @@
         "bkGithubCreateBranchEventDesc": "Branch [{branch}] created by {user}",
         "bkGithubCreateTagEventDesc": "Tag [{tag}] pushed by {user}",
         "bkGithubPrEventDesc": "Pull request [{pr}] by {user} {action}",
+        "bkGithubPrOpenedEventDesc": "Pull request [{pr}] opened by {user}",
+        "bkGithubPrEditedEventDesc": "Pull request [{pr}] edited by {user}",
+        "bkGithubPrClosedEventDesc": "Pull request [{pr}] closed by {user}",
+        "bkGithubPrReopenedEventDesc": "Pull request [{pr}] reopened by {user}",
+        "bkGithubPrPushUpdatedEventDesc": "Pull request [{pr}] push updated by {user}",
+        "bkGithubPrMergedEventDesc": "Pull request [{pr}] merged by {user}",
         "bkP4EventDesc": "Change [{change}] by {user} {action}",
         "bkSvnCommitEventDesc": "Commit [{revision}] pushed by {user}",
         "bkManualStartEventDesc": "Manually triggered by {user}",
@@ -768,6 +776,7 @@
         "bkGitIssueUnassignedEventDesc": "Issue [{issue}] assignee {name} removed by {user}",
         "bkGitIssueLabeledEventDesc": "Issue [{issue}] label {name} added by {user}",
         "bkGitIssueUnlabeledEventDesc": "Issue [{issue}] label {name} removed by {user}",
+        "bkGithubIssueStatusChangedEventDesc": "Issue [{issue}] status changed to {name} by {user}",
         "bkGitPrCreatedEventDesc": "Merge request [{mr}] opened by {user}",
         "bkGitPrUpdatedEventDesc": "Merge request [{mr}] edited by {user}",
         "bkGitPrClosedEventDesc": "Merge request [{mr}] closed by {user}",
@@ -818,7 +827,13 @@
         "bkTapdBugStatusChangeEventDesc": "Status changed on Bug [{issue}] by {user}",
         "bkTapdStoryBugLinkEventDesc": "Story [{issue}] linked to other bug by {user}",
         "bkTapdStoryBugUnlinkEventDesc": "Bug unlinked from Story [{issue}] by {user}",
-        "bkTapdGenericEventDesc": "TAPD {event} event [{issue}] action [{action}] triggered by {user}"
+        "bkTapdGenericEventDesc": "TAPD {event} event [{issue}] action [{action}] triggered by {user}",
+        "bkArtifactFileArrivedEventDesc": "Artifact [{name}] {size}arrived, source {pipeline}, by {user}, {repo}",
+        "bkArtifactFolderArrivedEventDesc": "Artifact directory [{name}] {size}arrived, source {pipeline}, by {user}, {repo}",
+        "bkArtifactImageArrivedEventDesc": "Image [{name}] arrived, source: {pipeline}, by {user}",
+        "bkArtifactRepoPipeline": "Pipeline repository",
+        "bkArtifactRepoCustom": "Custom repository",
+        "bkCdsTriggerDesc": "Cloud Desktop [{name}] has the [{action}] operation performed by [{user}]"
       }
     },
     "delegation": {
