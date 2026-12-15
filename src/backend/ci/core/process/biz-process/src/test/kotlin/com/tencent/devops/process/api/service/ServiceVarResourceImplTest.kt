@@ -51,7 +51,14 @@ class ServiceVarResourceImplTest {
             },
             SQLDialect.MYSQL
         )
-        val variables = BuildVariableService(dsl, PipelineBuildVarDao(), mockk(), mockk())
+        val variables = BuildVariableService(
+            dsl,
+            PipelineBuildVarDao(),
+            mockk(),
+            mockk(),
+            mockk(),
+            mockk()
+        )
         val resource = ServiceVarResourceImpl(variables, mockk(), mockk())
         resource.setContextVar(data)
         resource.setContextVar(data.copy(contextVal = "second", agentEnvId = 42L))

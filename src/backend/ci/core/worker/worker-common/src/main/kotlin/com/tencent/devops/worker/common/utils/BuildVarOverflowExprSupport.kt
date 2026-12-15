@@ -29,6 +29,7 @@ package com.tencent.devops.worker.common.utils
 
 import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.DeserializationFeature
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.ObjectReader
 import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.api.util.ObjectReplaceEnvVarUtil
@@ -137,7 +138,7 @@ object BuildVarOverflowExprSupport {
         }
         val replaced = params.mapValues { (key, value) ->
             val result = try {
-                replaceClassicParam(value, variables, overflowKeys, loader)
+                replaceClassicParam(value, variables, overflowKeys, loader, ::isEngineJson)
             } catch (ignore: Throwable) {
                 logger.warn("CLASSIC_PARAM_REPLACE_FAIL|key=$key|${ignore.message}")
                 replaceClassicParamFallback(value, variables)
@@ -206,11 +207,15 @@ object BuildVarOverflowExprSupport {
         }
     }
 
+    /**
+     * @param jsonChecker 传给 [ObjectReplaceEnvVarUtil] 的"字符串是否为 JSON"判定；为 null 时沿用其默认判定
+     */
     private fun replaceClassicParam(
         value: String,
         variables: Map<String, String>,
         overflowKeys: Set<String>,
-        loader: ((String) -> String?)?
+        loader: ((String) -> String?)?,
+        jsonChecker: ((String) -> Boolean)? = null
     ): String {
         // compressed 必须在替换前算：ObjectReplaceEnvVarUtil 会原地修改容器
         val param = asContainerParam(value)
@@ -222,7 +227,7 @@ object BuildVarOverflowExprSupport {
         } else {
             origin to variables
         }
-        val replaced = ObjectReplaceEnvVarUtil.replaceEnvVar(target, context) ?: return value
+        val replaced = replaceEnvVar(target, context, jsonChecker) ?: return value
         if (param == null) return replaced as? String ?: JsonUtil.toJson(replaced, formatted = false)
         // 引擎压缩下发的 Map/List 参数按压缩输出；JSON 文本型字符串参数按缩进输出，
         // 与 ObjectReplaceEnvVarUtil 处理 JSON 字符串时的 toJson(dataObj, true) 保持一致
@@ -235,7 +240,7 @@ object BuildVarOverflowExprSupport {
     ): String {
         return try {
             val origin = parseJsonContainer(value) ?: value
-            val replaced = ObjectReplaceEnvVarUtil.replaceEnvVar(origin, variables) ?: return value
+            val replaced = replaceEnvVar(origin, variables, ::isEngineJson) ?: return value
             replaced as? String ?: JsonUtil.toJson(replaced, formatted = false)
         } catch (ignore: Throwable) {
             // 保留原参数比输出被拼坏的 JSON 更安全，后续插件仍可按引用串或原表达式处理。
@@ -287,6 +292,33 @@ object BuildVarOverflowExprSupport {
             null
         }
     }
+
+    private fun replaceEnvVar(
+        target: Any,
+        variables: Map<String, String>,
+        jsonChecker: ((String) -> Boolean)?
+    ): Any? = if (jsonChecker == null) {
+        ObjectReplaceEnvVarUtil.replaceEnvVar(target, variables)
+    } else {
+        ObjectReplaceEnvVarUtil.replaceEnvVar(target, variables) { jsonChecker(it) }
+    }
+
+    /**
+     * claim 替换用的"字符串是否为 JSON"判定，必须与引擎侧 [ObjectReplaceEnvVarUtil] 默认使用的
+     * `JsonSchemaUtil.validateJson`（fge 严格解析）结果一致，才能保证替换结果与引擎替换逐字相同。
+     *
+     * 不能直接用 fge：内部构建机打包排除了 Guava，fge 必抛 NoClassDefFoundError 并被吞成 false，
+     * JSON 文本参数会退化成文本拼接，变量值里的 `\` `"` 不再被转义（BKCI #6422）。
+     * 默认配置的 ObjectMapper 与 fge 同样不放开裸控制字符、注释、单引号；另需禁止尾随内容。
+     */
+    internal fun isEngineJson(text: String): Boolean = try {
+        engineJsonReader.readTree(text)?.isMissingNode == false
+    } catch (ignore: Throwable) {
+        false
+    }
+
+    private val engineJsonReader: ObjectReader = ObjectMapper().reader()
+        .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
 
     private fun strictReader(isObject: Boolean) = if (isObject) mapReader else listReader
 
