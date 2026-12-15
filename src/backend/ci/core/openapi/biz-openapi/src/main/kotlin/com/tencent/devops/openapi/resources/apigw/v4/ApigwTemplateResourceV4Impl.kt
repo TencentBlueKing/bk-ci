@@ -29,6 +29,7 @@ package com.tencent.devops.openapi.resources.apigw.v4
 import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.pipeline.Model
+import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
 import com.tencent.devops.common.web.RestResource
 import com.tencent.devops.openapi.api.apigw.v4.ApigwTemplateResourceV4
 import com.tencent.devops.openapi.utils.ApigwParamUtil
@@ -41,6 +42,7 @@ import com.tencent.devops.process.pojo.template.TemplateId
 import com.tencent.devops.process.pojo.template.TemplateListModel
 import com.tencent.devops.process.pojo.template.TemplateModelDetail
 import com.tencent.devops.process.pojo.template.TemplateType
+import com.tencent.devops.process.pojo.template.v2.PipelineTemplateUpdateReq
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 
@@ -172,6 +174,44 @@ class ApigwTemplateResourceV4Impl @Autowired constructor(private val client: Cli
             templateId = templateId,
             versionName = versionName,
             template = template
+        )
+    }
+
+    override fun updateTemplateSetting(
+        appCode: String?,
+        apigwType: String?,
+        userId: String,
+        projectId: String,
+        templateId: String,
+        versionName: String,
+        setting: PipelineSetting
+    ): Result<Long> {
+        logger.info("OPENAPI_TEMPLATE_V4|$userId|update template setting|$projectId|$templateId|$versionName")
+        return client.get(UserPTemplateResource::class).updateTemplateSettingWithVersion(
+            userId = userId,
+            projectId = projectId,
+            templateId = templateId,
+            versionName = versionName,
+            setting = setting
+        )
+    }
+
+    override fun updateTemplateWithSetting(
+        appCode: String?,
+        apigwType: String?,
+        userId: String,
+        projectId: String,
+        templateId: String,
+        versionName: String,
+        updateReq: PipelineTemplateUpdateReq
+    ): Result<Long> {
+        logger.info("OPENAPI_TEMPLATE_V4|$userId|update template with setting|$projectId|$templateId|$versionName")
+        return client.get(UserPTemplateResource::class).updateTemplateWithSetting(
+            userId = userId,
+            projectId = projectId,
+            templateId = templateId,
+            versionName = versionName,
+            updateReq = updateReq
         )
     }
 
