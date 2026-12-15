@@ -144,6 +144,30 @@ class BuildVarOverflowExprSupportTest {
         Assertions.assertEquals("line1\nline2\tend", input["note"])
     }
 
+    /**
+     * 复现 helm 插件 cmd_flags 场景：插件入参本身是「内容为 JSON 文本的字符串」，变量值带 Helm 转义 `\,` `\=` `\"`。
+     * 替换后 cmd_flags 必须仍是合法 JSON，且解析后得到原始变量值。
+     */
+    @Test
+    fun replaceOnWorkerKeepsJsonTextInputValidWhenValueHasBackslash() {
+        val options = "-Dspring.profiles.active=prod\\,prod-rbac -Dtoken=abc\\=\\=\\\""
+        val cmdFlags = "[{\"id\":\"key-value\",\"values\":[{\"id\":\"key\",\"value\":\"--set\"}," +
+            "{\"id\":\"value\",\"value\":\"java.options=\${JAVA_TOOL_OPTIONS}\"}]}]"
+        val data = JsonUtil.toJson(mapOf("input" to mapOf("cmd_flags" to cmdFlags)), formatted = false)
+
+        val replacedData = BuildVarOverflowExprSupport.replaceClassicTaskParams(
+            buildTask(
+                replaceVarOnWorker = true,
+                params = mapOf("data" to data),
+                variables = mapOf("JAVA_TOOL_OPTIONS" to options)
+            )
+        ).params!!["data"]!!
+
+        val replacedFlags = (JsonUtil.toMap(replacedData)["input"] as Map<*, *>)["cmd_flags"] as String
+        val values = (JsonUtil.to(replacedFlags, List::class.java).first() as Map<*, *>)["values"] as List<*>
+        Assertions.assertEquals("java.options=$options", (values[1] as Map<*, *>)["value"])
+    }
+
     @Test
     fun replaceOnWorkerKeepsMarketDataJsonValidWhenValueLooksLikeJson() {
         val payload = "{\"first\":1}{\"second\":2}"
