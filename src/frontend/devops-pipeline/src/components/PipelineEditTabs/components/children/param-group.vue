@@ -111,7 +111,7 @@
                                                 }]"
                                                 v-bk-overflow-tips
                                             >
-                                                {{ param.defaultValue === '' ? '--' : (param.defaultValue ?? '--') }}
+                                                {{ isOverflowReference(param.defaultValue) ? $t('details.longParamUnavailable') : (param.defaultValue === '' ? '--' : (param.defaultValue ?? '--')) }}
                                             </span>
                                         </div>
                                         
@@ -165,6 +165,7 @@
 <script>
     import { bkVarWrapper, copyToClipboard } from '@/utils/util'
     import vueDraggable from 'vuedraggable'
+    import { isOverflowReference } from '@/utils/buildParamLongValue'
     import Logo from '@/components/Logo'
     export default {
         components: {
@@ -233,6 +234,7 @@
             }
         },
         methods: {
+            isOverflowReference,
             bkVarWrapper,
             handleCopy (con) {
                 copyToClipboard(con)
