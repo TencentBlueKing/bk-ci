@@ -143,7 +143,7 @@ class EnvOperateLogDao {
         projectId: String,
         envId: Long,
         operator: String?
-    ):Long {
+    ): Long {
         with(TEnvOperateLog.T_ENV_OPERATE_LOG) {
             val dsl = dslContext.selectCount().from(this).where(PROJECT_ID.eq(projectId)).and(ENV_ID.eq(envId))
             operator?.let { dsl.and(CREATED_USER.eq(operator)) }
