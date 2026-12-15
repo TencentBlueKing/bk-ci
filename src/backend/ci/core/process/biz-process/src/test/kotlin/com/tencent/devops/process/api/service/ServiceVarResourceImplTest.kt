@@ -3,6 +3,7 @@ package com.tencent.devops.process.api.service
 import com.tencent.devops.process.engine.dao.PipelineBuildVarDao
 import com.tencent.devops.process.pojo.SetContextVarData
 import com.tencent.devops.process.service.BuildVariableService
+import com.tencent.devops.process.service.PipelineVarOverflowConfig
 import io.mockk.mockk
 import io.mockk.verify
 import org.jooq.SQLDialect
@@ -51,7 +52,9 @@ class ServiceVarResourceImplTest {
             },
             SQLDialect.MYSQL
         )
-        val variables = BuildVariableService(dsl, PipelineBuildVarDao(), mockk(), mockk())
+        val variables = BuildVariableService(
+            dsl, PipelineBuildVarDao(), mockk(), mockk(), PipelineVarOverflowConfig(), mockk(relaxed = true)
+        )
         val resource = ServiceVarResourceImpl(variables, mockk(), mockk())
         resource.setContextVar(data)
         resource.setContextVar(data.copy(contextVal = "second", agentEnvId = 42L))
