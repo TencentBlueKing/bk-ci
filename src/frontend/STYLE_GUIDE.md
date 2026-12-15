@@ -1,6 +1,6 @@
 # BK-CI 前端代码风格与组件复用规范
 
-本文件适用于 `src/frontend/**`，是 [`AGENTS.md`](./AGENTS.md) 的配套细则：`AGENTS.md` 描述协作流程与工作边界，本文件描述具体的代码风格、组件复用顺序、各技术栈写法和提交校验要求。团队成员和开发代理都以本文件为准。
+本文件适用于 `src/frontend/**`，是 [`AGENTS.md`](./AGENTS.md) 的配套细则：`AGENTS.md` 描述协作流程与工作边界，本文件描述具体的代码风格、组件复用顺序、各技术栈写法和提交校验要求。团队成员和开发代理都以本文件为准。视觉设计取值见 [`DESIGN.md`](./DESIGN.md)。
 
 ## 规则优先级
 
@@ -54,7 +54,7 @@ rg -n '\$bkMessage|\$bkInfo|Message\(|InfoBox\(' <sub-project>/src
 
 复用共享能力时先看这几处：
 
-- `common-lib`：一小组共享资源，目录里实际只有 `docs.js`、`permission-conf.js`、`qrcode.min.js`、`scroll-load-list.vue` 和 `log/`。它虽然在 pnpm 工作区包列表内，但没有任何子工程按包名声明依赖，**按包名 import 会失败**；现有引用一律是相对路径（如 `devops-pipeline/src/main.js:50`、`devops-nav/src/index.ts:17` 都写 `import createDocs from '../../common-lib/docs'`），靠 `webpack.base.js` 的 `include` 参与编译。新增引用照此照抄相对路径。
+- `common-lib`：一小组共享资源，目录里实际只有 `docs.js`、`permission-conf.js`、`qrcode.min.js`、`scroll-load-list.vue` 和 `log/`。它虽然在 pnpm 工作区包列表内，但没有任何子工程按包名声明依赖，**按包名 import 会失败**；现有引用一律是相对路径（如 `devops-pipeline/src/main.js`、`devops-nav/src/index.ts` 中都写 `import createDocs from '../../common-lib/docs'`），靠 `webpack.base.js` 的 `include` 参与编译。新增引用照此照抄相对路径。
 - `bk-pipeline`：流水线组件的唯一源码位置。它是 ESM 包（`"type": "module"`），通过 `exports` 的 `.` / `./vue2` / `./vue3` 分发，消费方按目标 Vue 版本选子路径；它使用可由 ESLint 加载的 `.eslintrc.cjs` 独立正确性基线，不继承前端根的格式规则。
 - `bk-pipeline-vue2`：只是 `bk-pipeline` 的 Vue 2 构建包装，不要往里加源码。
 - `bk-permission`：权限指令与组件，同时覆盖 Vue 2/Vue 3，具体用法见「权限落地」。
@@ -199,8 +199,8 @@ export default defineComponent({
 
 文案**不在子工程内**，而是集中在共享的 `src/frontend/locale/<模块>/{zh-CN,en-US,ja-JP}.json`，由子工程反向导入：
 
-- 相对路径导入，如 `devops-manage/src/main.ts:25-27`、`devops-flow/src/main.ts:10-12` 的 `../../locale/<模块>/`。
-- 目录批量导入，如 `devops-pipeline/src/main.js:57` 的 `require.context('@locale/pipeline/')`；`@locale` 别名定义在 `webpack.base.js:173`。
+- 相对路径导入，如 `devops-manage/src/main.ts`、`devops-flow/src/main.ts` 中的 `../../locale/<模块>/` 文案导入。
+- 目录批量导入，如 `devops-pipeline/src/main.js` 中的 `require.context('@locale/pipeline/')`；`@locale` 别名定义在 `webpack.base.js` 的 `resolve.alias` 中。
 
 因此新增文案要改共享 `locale` 目录，属于跨子工程改动，交付说明里单独点出。另外：
 
@@ -240,6 +240,7 @@ export default defineComponent({
 ## 代码与样式约定
 
 - 以目标子工程的 ESLint、Stylelint、TypeScript、EditorConfig 和相邻代码为准，不凭个人偏好统一缩进、引号或格式。
+- 视觉取值（色值、字号、圆角、间距）以 [`DESIGN.md`](./DESIGN.md) 为准；改旧文件时继续用本子工程已有的样式变量，不修改 `conf.scss` 的变量取值。
 - 样式写法跟随当前子工程（SCSS/Less/CSS Modules、BEM、`scoped`、`::v-deep` 等），并注意构建链路对样式语言有硬限制，见「构建硬边界与全局量」。避免全局选择器泄漏和无依据的固定尺寸。
 - 仓库当前几乎没有无障碍与响应式基线：`aria-*` / `role=` 和 `@media` 在全仓都极少出现，没有可跟随的既有做法。不要求新代码补齐全站，但新增交互不要破坏键盘可达性，也不要写死会在窄屏溢出的固定尺寸。
 - 不静默改变接口契约。字段或返回状态不确定时，先从现有 API 封装、类型定义和调用方确认；仍无法确认时明确标注假设。
@@ -278,10 +279,10 @@ export default defineComponent({
 
 这批包共享 `src/frontend/webpack.base.js`，其中几条限制会直接让构建失败，写代码前先知道：
 
-- `resolve.extensions` 是 `['.js', '.vue', '.json', '.ts', '.scss', '.css']`（`webpack.base.js:167`），**不含 `.tsx` / `.jsx`**；在这些子工程里新增 TSX 文件必须先补齐其既有构建体系所需的最小配置。
+- `resolve.extensions` 是 `['.js', '.vue', '.json', '.ts', '.scss', '.css']`（见 `webpack.base.js` 的 `resolve.extensions`），**不含 `.tsx` / `.jsx`**；在这些子工程里新增 TSX 文件必须先补齐其既有构建体系所需的最小配置。
 - 样式规则只有 `.css` 与 `.scss`，**没有 less-loader**，webpack 系子工程写 Less 会构建失败。Less 出现在 `devops-repo` 和部分 bkui-cli 子工程，`devops-flow` 用 CSS Modules；样式语言按本子工程的构建工具选。
 - scss 链路没有配 `additionalData`，用到 `conf.scss` 里的变量或 mixin 必须在文件内显式 `@import`，不要假设全局可用。
-- `vue`、`vue-router`、`vuex` 被设为 externals（`webpack.base.js:176-180`），由壳层提供，子应用不要再自带或重复打包。
+- `vue`、`vue-router`、`vuex` 被设为 externals（见 `webpack.base.js` 的 `externals`），由壳层提供，子应用不要再自带或重复打包。
 
 Babel、polyfill 与样式构建的覆盖边界：
 
@@ -311,7 +312,7 @@ pnpm --filter <package-name> run <script-name>
 **先确认命令存在再说要跑什么。** 多数子工程并没有独立的校验脚本：`lint` 只在 `devops-flow` 与 `devops-repo` 有，`type-check` 只在 `devops-flow` 有，多数包的 `scripts` 只有 `dev` 和一组 `public:*`（`public:dev|test|master|external`），`locale` 和 `common-lib` 的 `scripts` 是空的。因此：
 
 - 动手前先看目标包 `package.json` 的 `scripts`，按实际存在的命令安排验证，不要照搬 `lint` / `type-check` / `build` 这组名字。
-- webpack 系子工程的构建入口是 `public:*` 里对应环境的那个（不是 `build`），ESLint 由构建链路内联执行（`webpack.base.js:73-84` 的 `eslint-loader`）。注意它的 `test` 是 `/\.(js|vue)$/`，**`.ts` 文件不会被构建期 lint 到**，这类文件的风格问题得靠该子工程自己的 lint 或人工核对。
+- webpack 系子工程的构建入口是 `public:*` 里对应环境的那个（不是 `build`），ESLint 由构建链路内联执行（`webpack.base.js` 中 `module.rules` 的 `eslint-loader` 规则）。注意它的 `test` 是 `/\.(js|vue)$/`，**`.ts` 文件不会被构建期 lint 到**，这类文件的风格问题得靠该子工程自己的 lint 或人工核对。
 - 声明了专用脚本的子工程（`devops-flow` 的 `lint`、`type-check`、`test:unit`、`build`，`devops-repo` 的 `lint`、`test:unit`）优先用自身脚本，不用前端根 ESLint 替代；`test:e2e` 只在交互链路确有需要时运行。
 
 **绝大多数子工程没有单元测试基线。** 除 `devops-nav/src/utils/__tests__/` 与 `devops-pipeline/src/components/ExecDetail/log-panel/__tests__/` 下针对纯逻辑模块的少量 `node:test`（`*.test.mjs`）用例外，其余子工程只有 `devops-flow/e2e/vue.spec.ts` 与 `devops-repo/tests/unit/example.spec.ts` 两个脚手架占位文件。验证以 lint、类型检查、目标子工程构建和浏览器实测为主；确需新增测试时放进已有测试目录、沿用其已配置的运行方式，不要为此引入新的测试工具链。
@@ -331,7 +332,7 @@ pnpm --filter <package-name> run <script-name>
 
 自动修复的影响面不止显式的 lint 脚本：
 
-- `webpack.base.js:73-84` 的 `eslint-loader` 带 `fix: true`，`include` 覆盖 `src`、`common-lib`、`locale`。**跑 `dev` 或 `public:*` 之后必须复查 `git status --short`**，还原与本任务无关的自动改写，尤其是 `common-lib`、`locale` 这些共享目录。
+- `webpack.base.js` 中 `module.rules` 的 `eslint-loader` 规则 带 `fix: true`，`include` 覆盖 `src`、`common-lib`、`locale`。**跑 `dev` 或 `public:*` 之后必须复查 `git status --short`**，还原与本任务无关的自动改写，尤其是 `common-lib`、`locale` 这些共享目录。
 - 部分脚本自身就会改文件：`devops-flow` 的 `lint` 串跑两个 linter 且都带 `--fix`，`devops-repo` 的 `serve` 带 `--fix`，四个配了 Stylelint 的包的 `lint:style` 也带 `--fix`。
 - 不使用会自动修复大量无关文件的命令；确实跑了带 `--fix` 的脚本，提交前逐文件核对 `git diff`。
 
