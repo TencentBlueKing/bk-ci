@@ -214,6 +214,7 @@ object StreamBinding {
     const val PROJECT_UPDATE_FANOUT = "project.update.exchange.fanout"
     const val PROJECT_UPDATE_LOGO_FANOUT = "project.update.logo.exchange.fanout"
     const val PROJECT_ENABLE_FANOUT = "project.enable.exchange.fanout"
+    const val PROJECT_EXT_INIT = "project.ext.init"
 
     // 蓝盾监控数据上报事件广播
     const val ENGINE_ATOM_MONITOR_DATA_REPORT_FANOUT = "engine.atom.monitor.data.report.fanout"
