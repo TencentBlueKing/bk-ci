@@ -33,6 +33,7 @@ import com.tencent.devops.common.pipeline.enums.PipelineVersionAction
 import com.tencent.devops.common.pipeline.enums.PublicVarGroupReferenceTypeEnum
 import com.tencent.devops.common.pipeline.enums.VersionStatus
 import com.tencent.devops.common.redis.RedisOperation
+import com.tencent.devops.process.constant.PacMessageCode
 import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.engine.control.lock.PipelineModelLock
 import com.tencent.devops.process.engine.dao.PipelineResourceDao
@@ -92,7 +93,7 @@ class PipelineDraftReleaseHandler @Autowired constructor(
                 }
                 if (pipelineResourceWithoutVersion.yaml == null) {
                     throw ErrorCodeException(
-                        errorCode = ProcessMessageCode.ERROR_YAML_CONTENT_IS_EMPTY
+                        errorCode = PacMessageCode.ERROR_YAML_CONTENT_IS_EMPTY
                     )
                 }
             }

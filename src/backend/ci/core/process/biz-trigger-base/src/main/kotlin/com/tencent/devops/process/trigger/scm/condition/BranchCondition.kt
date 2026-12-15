@@ -28,17 +28,17 @@
 package com.tencent.devops.process.trigger.scm.condition
 
 import com.tencent.devops.common.api.pojo.I18Variable
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.BRANCH_IGNORED
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.BRANCH_NOT_MATCH
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.SOURCE_BRANCH_IGNORED
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.SOURCE_BRANCH_NOT_MATCH
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.TAG_NAME_IGNORED
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.TAG_NAME_NOT_MATCH
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.TAG_SOURCE_BRANCH_NOT_MATCH
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.TARGET_BRANCH_IGNORED
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.TARGET_BRANCH_NOT_MATCH
 import com.tencent.devops.common.webhook.service.code.filter.BranchFilter
 import com.tencent.devops.common.webhook.util.WebhookUtils.convert
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_BRANCH_IGNORED_V2
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_BRANCH_NOT_MATCH_V2
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_SOURCE_BRANCH_IGNORED_V2
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_SOURCE_BRANCH_NOT_MATCH_V2
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_TAG_NAME_IGNORED_V2
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_TAG_NAME_NOT_MATCH_V2
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_TAG_SOURCE_BRANCH_NOT_MATCH_V2
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_TARGET_BRANCH_IGNORED_V2
+import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_TARGET_BRANCH_NOT_MATCH_V2
 
 /**
  * 分支过滤条件
@@ -49,19 +49,19 @@ class BranchCondition(private val filterType: BranchFilterType) : WebhookConditi
         with(context.webhookParams) {
             val (includedMessageCode, excludedMessageCode) = when (filterType) {
                 BranchFilterType.BRANCH ->
-                    Pair(BRANCH_NOT_MATCH, BRANCH_IGNORED)
+                    Pair(BK_REPO_TRIGGER_BRANCH_NOT_MATCH_V2, BK_REPO_TRIGGER_BRANCH_IGNORED_V2)
 
                 BranchFilterType.SOURCE_BRANCH ->
-                    Pair(SOURCE_BRANCH_NOT_MATCH, SOURCE_BRANCH_IGNORED)
+                    Pair(BK_REPO_TRIGGER_SOURCE_BRANCH_NOT_MATCH_V2, BK_REPO_TRIGGER_SOURCE_BRANCH_IGNORED_V2)
 
                 BranchFilterType.TARGET_BRANCH ->
-                    Pair(TARGET_BRANCH_NOT_MATCH, TARGET_BRANCH_IGNORED)
+                    Pair(BK_REPO_TRIGGER_TARGET_BRANCH_NOT_MATCH_V2, BK_REPO_TRIGGER_TARGET_BRANCH_IGNORED_V2)
 
                 BranchFilterType.TAG_NAME ->
-                    Pair(TAG_NAME_NOT_MATCH, TAG_NAME_IGNORED)
+                    Pair(BK_REPO_TRIGGER_TAG_NAME_NOT_MATCH_V2, BK_REPO_TRIGGER_TAG_NAME_IGNORED_V2)
 
                 BranchFilterType.TAG_CREATE_FROM ->
-                    Pair(TAG_SOURCE_BRANCH_NOT_MATCH, "")
+                    Pair(BK_REPO_TRIGGER_TAG_SOURCE_BRANCH_NOT_MATCH_V2, "")
             }
             val (includedBranches, excludedBranches, triggerOnBranchName) = when (filterType) {
                 BranchFilterType.BRANCH ->

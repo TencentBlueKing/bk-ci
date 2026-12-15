@@ -93,7 +93,7 @@
                         =
                     </span>
                     <bk-select
-                        v-if="isInOperator(parameter)"
+                        v-if="isInOperator(parameter) || isMultipleParam(parameter)"
                         v-model="parameter.value"
                         class="input-com"
                         :disabled="disabled || parameter.disabled"
@@ -195,7 +195,8 @@
                     map.set(item.key, {
                         type: item.type,
                         defaultValue: item.value,
-                        options: item.options || item.list || []
+                        options: item.options || item.list || item.valueList || [],
+                        valueMultiple: item.valueMultiple || item.type === 'MULTIPLE'
                     })
                 })
                 return map
@@ -291,11 +292,25 @@
                         id,
                         type: type || i.key || 'text',
                         operator: condition.operator,
-                        value: this.normalizeValue(condition.value, condition.operator),
+                        value: this.normalizeValue(condition.value, {
+                            operator: condition.operator,
+                            key: i.key,
+                            type
+                        }),
                         hasKey,
                         disabled: !type && !!i.key
                     }
                 })
+                // 历史脏数据：MULTIPLE 以数组落在 store 时，打开即 join 写回，避免 UI/提交不一致
+                // 等 typeMap 就绪后再同步，防止未识别 MULTIPLE 时截断数组丢值
+                const needSync = !this.hasOperatorList
+                    && this.subParamsKeyList.length > 0
+                    && values.some(i => Array.isArray(i.value))
+                if (needSync) {
+                    this.$nextTick(() => {
+                        this.updateParameters()
+                    })
+                }
             },
             addParam () {
                 this.parameters.push({
@@ -315,12 +330,16 @@
                 this.parameters[index].key = isObject(key) ? JSON.stringify(key) : key
                 const info = this.typeMap.get(key)
                 const { type, defaultValue } = info || {}
-                if (defaultValue) {
-                    this.parameters[index].value = isObject(defaultValue) ? JSON.stringify(defaultValue) : defaultValue
-                } else {
-                    this.parameters[index].value = ''
-                }
                 this.parameters[index].type = type || 'text'
+                if (defaultValue !== undefined && defaultValue !== null && defaultValue !== '') {
+                    this.parameters[index].value = this.normalizeValue(defaultValue, {
+                        operator: this.parameters[index].operator,
+                        key,
+                        type
+                    })
+                } else {
+                    this.parameters[index].value = this.isMultipleType(key, type) ? [] : ''
+                }
                 if (this.isInOperator(this.parameters[index]) && !this.supportInOperator(this.parameters[index])) {
                     this.parameters[index].operator = DEFAULT_OPERATOR
                 }
@@ -331,7 +350,11 @@
                 this.parameters[index].operator = operator || DEFAULT_OPERATOR
                 this.parameters[index].value = this.normalizeValue(
                     this.parameters[index].value,
-                    this.parameters[index].operator
+                    {
+                        operator: this.parameters[index].operator,
+                        key: this.parameters[index].key,
+                        type: this.parameters[index].type
+                    }
                 )
                 this.updateParameters()
             },
@@ -344,7 +367,16 @@
             updateParameters () {
                 const res = this.parameters.map((parameter) => {
                     const key = parameter.key
-                    const value = isObject(parameter.value) ? JSON.stringify(parameter.value) : parameter.value
+                    let value = parameter.value
+                    // 定时启动参数 MULTIPLE：数组统一 join 为逗号串，保证 store / YAML / 提交一致
+                    // condition 的 IN 运算符仍保留数组
+                    if (Array.isArray(value)) {
+                        value = (!this.hasOperatorList || this.isMultipleParam(parameter))
+                            ? value.join(',')
+                            : value
+                    } else if (isObject(value)) {
+                        value = JSON.stringify(value)
+                    }
                     if (this.hasOperatorList) {
                         return {
                             key,
@@ -440,17 +472,34 @@
                 return operatorMap[value] || value
             },
 
-            normalizeValue (value, operator) {
-                if (operator === IN_OPERATOR) {
+            normalizeValue (value, { operator, key, type } = {}) {
+                const isMultiSelect = operator === IN_OPERATOR || this.isMultipleType(key, type)
+                if (isMultiSelect) {
                     if (Array.isArray(value)) {
                         return value
+                    }
+                    if (typeof value === 'string' && value) {
+                        return value.split(',').filter(item => item !== '')
                     }
                     return value ? [value] : []
                 }
                 if (Array.isArray(value)) {
+                    // typeMap 未就绪时保留数组，避免先截断再写回导致丢值
+                    if (key && !this.typeMap.has(key)) {
+                        return value
+                    }
                     return value[0] || ''
                 }
                 return isObject(value) ? JSON.stringify(value) : value
+            },
+
+            isMultipleType (key, type) {
+                const info = this.typeMap.get(key)
+                return !!(info?.valueMultiple || info?.type === 'MULTIPLE' || type === 'MULTIPLE')
+            },
+
+            isMultipleParam (parameter) {
+                return !this.hasOperatorList && this.isMultipleType(parameter.key, parameter.type)
             },
 
             isInOperator (parameter) {

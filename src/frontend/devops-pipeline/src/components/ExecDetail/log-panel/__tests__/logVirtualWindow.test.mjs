@@ -18,6 +18,204 @@ function loadLogLinesViewOptions (extraDependencies = {}) {
     return new Function(...names, script)(...names.map(name => dependencies[name]))
 }
 
+function mountVirtualTailView ({ tallBeforeLocate = false } = {}) {
+    const options = loadLogLinesViewOptions()
+    const logs = Array.from({ length: 1000 }, (_, index) => mkLog(8893 + index))
+    let renderedHeight = 16
+    let renderedRows = []
+    let scrollTop = 0
+    const box = {
+        clientHeight: 400,
+        clientWidth: 400,
+        scrollWidth: 400,
+        clientTop: 0,
+        scrollLeft: 0,
+        get scrollHeight () { return Math.max(this.clientHeight, renderedHeight) },
+        get scrollTop () { return scrollTop },
+        set scrollTop (value) { scrollTop = Math.max(0, Math.min(value, this.scrollHeight - this.clientHeight)) },
+        getBoundingClientRect: () => ({ top: 0, height: 400 }),
+        querySelectorAll: () => renderedRows
+    }
+    const View = Vue.extend({
+        ...options,
+        beforeMount () { this.$refs.box = box },
+        render (h) {
+            // The mock geometry changes only when Vue renders the virtual rows and spacers.
+            let top = 8 + this.padTop
+            renderedRows = this.visibleRows.map(({ line, key }) => {
+                const height = tallBeforeLocate && line.lineNo === 9099 ? 1200 : line.lineNo >= 9892 ? 180 : 20
+                const rowTop = top
+                top += height
+                return {
+                    dataset: { lineKey: key, lineNo: String(line.lineNo) },
+                    offsetHeight: height,
+                    getBoundingClientRect: () => ({ top: rowTop - box.scrollTop, bottom: rowTop + height - box.scrollTop, height }),
+                    querySelector: () => null
+                }
+            })
+            renderedHeight = top + this.padBottom + 8
+            return h('div')
+        }
+    })
+    const vm = new View({ propsData: { logs, displayBase: 8893 } }).$mount()
+    const settle = async () => {
+        for (let tick = 0; tick < 18; tick += 1) await Vue.nextTick()
+    }
+    return { vm, box, logs, settle }
+}
+
+test('a fresh and a reopened virtual log mount the latest line at the measured tail', async () => {
+    for (let open = 0; open < 2; open += 1) {
+        const { vm, box, settle } = mountVirtualTailView()
+        try {
+            assert.equal(box.scrollTop, 0)
+            assert.equal(box.scrollHeight, box.clientHeight, 'virtual spacers have not rendered yet')
+            await settle()
+            assert.equal(vm.heightIndex.heights[999], 180)
+            assert.equal(vm.visibleLines.at(-1).displayLineNo, 9892)
+            assert.equal(box.scrollHeight - box.scrollTop - box.clientHeight, 0)
+            assert.ok(box.scrollTop > 0)
+        } finally {
+            vm.$destroy()
+        }
+    }
+})
+
+test('manual history scrolling invalidates the initial tail and stays put on append until End', async () => {
+    const { vm, box, logs, settle } = mountVirtualTailView()
+    try {
+        vm.onNativeInteraction({ type: 'keydown', key: 'PageUp' })
+        await settle()
+        assert.equal(box.scrollTop, 0)
+        vm.onScroll()
+        vm.logs = [...logs, mkLog(9893)]
+        await settle()
+        assert.equal(vm.followIntent, false)
+        assert.equal(box.scrollTop, 0)
+
+        vm.onNativeInteraction({ type: 'keydown', key: 'End' })
+        await settle()
+        vm.logs = [...vm.logs, mkLog(9894)]
+        await settle()
+        assert.equal(vm.followIntent, true)
+        assert.equal(box.scrollHeight - box.scrollTop - box.clientHeight, 0)
+        assert.equal(vm.visibleLines.at(-1).lineNo, 9894)
+
+        const previousTop = box.scrollTop
+        vm.logs = [...vm.logs, mkLog(9895)]
+        vm.onWheel({ cancelable: true, deltaX: 0, deltaY: -300, deltaMode: 0, preventDefault () {} })
+        await settle()
+        assert.equal(vm.followIntent, false, 'append must not cancel the wheel before it changes follow intent')
+        assert.equal(box.scrollTop, previousTop - 300)
+    } finally {
+        vm.$destroy()
+    }
+})
+
+test('unmatched search, search backfill, and an explicit minimap target beat automatic tail following', async () => {
+    const { vm, box, logs, settle } = mountVirtualTailView()
+    try {
+        vm.keyword = 'no match'
+        await settle()
+        assert.equal(vm.followIntent, false)
+        assert.equal(box.scrollTop, 0)
+        vm.displayBase = 8892
+        vm.logs = [mkLog(8892), ...logs, mkLog(9893)]
+        await settle()
+        assert.ok(box.scrollTop < 100, 'before and after responses keep the reading anchor while search has no match')
+        vm.keyword = ''
+        await settle()
+        assert.equal(vm.followIntent, false, 'clearing the keyword does not jump away from history')
+
+        vm.onPan(1)
+        await settle()
+        vm.logs = [...vm.logs, mkLog(9894)]
+        vm.scrollToSourceTarget({ key: '9100', localOffset: 0, line: mkLog(9100) })
+        await settle()
+        assert.equal(vm.followIntent, false)
+        assert.equal(vm.currentLocateLineNo, 9100)
+        assert.ok(box.scrollTop > 3900 && box.scrollTop < 4200, 'the minimap position commits even with an append queued')
+    } finally {
+        vm.$destroy()
+    }
+})
+
+test('a pending line locate survives pagination and centers after a neighboring row is measured', async () => {
+    for (const direction of ['append', 'prepend']) {
+        const { vm, box, logs, settle } = mountVirtualTailView({ tallBeforeLocate: true })
+        const longRowHeight = () => vm.heightIndex.heights[vm.heightIndex.indexOfKey('9099')]
+        try {
+            await settle()
+            assert.equal(longRowHeight(), 20)
+            if (direction === 'prepend') {
+                vm.displayBase = 8793
+                vm.logs = [...Array.from({ length: 100 }, (_, index) => mkLog(8793 + index)), ...logs]
+            } else {
+                vm.logs = [...logs, mkLog(9893)]
+            }
+            vm.scrollToLine(9100)
+            await settle()
+            const target = vm.findLineRow('9100').getBoundingClientRect()
+            assert.equal(longRowHeight(), 1200, direction)
+            assert.equal(target.top, 190, direction)
+            assert.ok(target.bottom <= box.clientHeight, direction)
+            assert.equal(vm.activeLocate, null, 'a completed locate no longer owns the viewport')
+        } finally {
+            vm.$destroy()
+        }
+    }
+})
+
+test('new input and a missing target cancel stale locate calibration', async () => {
+    for (const interruption of ['wheel', 'keyword change', 'another locate', 'target removal']) {
+        const { vm, logs, settle } = mountVirtualTailView({ tallBeforeLocate: true })
+        try {
+            await settle()
+            vm.logs = [...logs, mkLog(9893)]
+            vm.scrollToLine(9100)
+            const generation = vm.locateGeneration
+            if (interruption === 'wheel') vm.onWheel({ cancelable: true, deltaX: 0, deltaY: -300, deltaMode: 0, preventDefault () {} })
+            if (interruption === 'keyword change') vm.keyword = 'new search'
+            if (interruption === 'another locate') vm.scrollToLine(9500)
+            if (interruption === 'target removal') vm.logs = vm.logs.filter(line => line.lineNo !== 9100)
+            await settle()
+            assert.ok(vm.locateGeneration > generation, interruption)
+            assert.equal(vm.activeLocate, null, interruption)
+            const target = vm.findLineRow('9100')?.getBoundingClientRect()
+            assert.notEqual(target?.top, 190, interruption)
+            if (interruption === 'another locate') assert.equal(vm.findLineRow('9500').getBoundingClientRect().top, 190)
+        } finally {
+            vm.$destroy()
+        }
+    }
+})
+
+test('prepend during a pending wheel preserves the same source row and offset as scrolling alone', async () => {
+    const wheelFromSamePosition = async (prepend) => {
+        const { vm, logs, settle } = mountVirtualTailView()
+        try {
+            await settle()
+            vm.onPan(0.6)
+            await settle()
+            if (prepend) {
+                vm.displayBase = 8793
+                vm.logs = [...Array.from({ length: 100 }, (_, index) => mkLog(8793 + index)), ...logs]
+            }
+            vm.onWheel({ cancelable: true, deltaX: 0, deltaY: -300, deltaMode: 0, preventDefault () {} })
+            await settle()
+            await new Promise(resolve => setTimeout(resolve, vw.USER_SCROLL_IDLE_MS + 20))
+            await settle()
+            assert.equal(vm.userScrollPending, false)
+            return vm.captureAnchor()
+        } finally {
+            vm.$destroy()
+        }
+    }
+    const expected = await wheelFromSamePosition(false)
+    assert.equal(expected.lineNo, '9470')
+    assert.deepEqual(await wheelFromSamePosition(true), expected)
+})
+
 function createLayoutRestoreHarness (viewportTop, actualHeight = 720) {
     const options = loadLogLinesViewOptions()
     const logs = Array.from({ length: 1300 }, (_, index) => mkLog(index + 1))
@@ -196,7 +394,6 @@ test('wheel transaction identity rejects canceled nextTick commits and stale DOM
     assert.match(source, /shouldYieldLogWheelToNative\(\{ hasPending: Boolean\(pending\), targetTop: target\.top, scrollTop: el\.scrollTop \}\)/)
     assert.match(source, /cancelPendingWheel \(\) \{[\s\S]*this\._pendingWheel = null[\s\S]*this\.scrollTop = el\.scrollTop/)
     assert.match(source, /@touchstart="onNativeInteraction"[\s\S]*@pointerdown="onNativeInteraction"[\s\S]*@keydown="onNativeInteraction"/)
-    assert.match(source, /logs: \{\s*handler \(\) \{\s*this\.cancelPendingWheel\(\)/)
     assert.match(source, /wrap \(val\) \{\s*this\.cancelPendingWheel\(\)/)
     assert.match(source, /showTime \(\) \{\s*this\.cancelPendingWheel\(\)/)
     assert.match(source, /scrollToBottom \(\) \{\s*this\.cancelPendingWheel\(\)/)

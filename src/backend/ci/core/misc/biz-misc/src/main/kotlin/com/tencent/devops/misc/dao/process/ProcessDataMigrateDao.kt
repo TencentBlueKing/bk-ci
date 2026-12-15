@@ -73,6 +73,7 @@ import com.tencent.devops.model.process.tables.TPipelineYamlBranchFile
 import com.tencent.devops.model.process.tables.TPipelineYamlInfo
 import com.tencent.devops.model.process.tables.TPipelineYamlSync
 import com.tencent.devops.model.process.tables.TPipelineYamlVersion
+import com.tencent.devops.model.process.tables.TPipelineYamlVersionFailure
 import com.tencent.devops.model.process.tables.TPipelineYamlView
 import com.tencent.devops.model.process.tables.TProjectPipelineCallback
 import com.tencent.devops.model.process.tables.TReport
@@ -123,6 +124,7 @@ import com.tencent.devops.model.process.tables.records.TPipelineWebhookVersionRe
 import com.tencent.devops.model.process.tables.records.TPipelineYamlBranchFileRecord
 import com.tencent.devops.model.process.tables.records.TPipelineYamlInfoRecord
 import com.tencent.devops.model.process.tables.records.TPipelineYamlSyncRecord
+import com.tencent.devops.model.process.tables.records.TPipelineYamlVersionFailureRecord
 import com.tencent.devops.model.process.tables.records.TPipelineYamlVersionRecord
 import com.tencent.devops.model.process.tables.records.TPipelineYamlViewRecord
 import com.tencent.devops.model.process.tables.records.TProjectPipelineCallbackRecord
@@ -1192,6 +1194,31 @@ class ProcessDataMigrateDao {
     ) {
         with(TPipelineYamlSync.T_PIPELINE_YAML_SYNC) {
             val insertRecords = pipelineYamlSyncRecords.map { migratingShardingDslContext.newRecord(this, it) }
+            migratingShardingDslContext.batchInsert(insertRecords).execute()
+        }
+    }
+
+    fun getProjectPipelineYamlVersionFailureRecords(
+        dslContext: DSLContext,
+        projectId: String,
+        limit: Int,
+        offset: Int
+    ): List<TPipelineYamlVersionFailureRecord> {
+        with(TPipelineYamlVersionFailure.T_PIPELINE_YAML_VERSION_FAILURE) {
+            return dslContext.selectFrom(this).where(PROJECT_ID.eq(projectId))
+                .orderBy(REPO_HASH_ID.asc(), FILE_PATH.asc(), BLOB_ID.asc()).limit(limit).offset(offset)
+                .fetchInto(TPipelineYamlVersionFailureRecord::class.java)
+        }
+    }
+
+    fun migrateProjectPipelineYamlVersionFailureData(
+        migratingShardingDslContext: DSLContext,
+        pipelineYamlVersionFailureRecords: List<TPipelineYamlVersionFailureRecord>
+    ) {
+        with(TPipelineYamlVersionFailure.T_PIPELINE_YAML_VERSION_FAILURE) {
+            val insertRecords = pipelineYamlVersionFailureRecords.map {
+                migratingShardingDslContext.newRecord(this, it)
+            }
             migratingShardingDslContext.batchInsert(insertRecords).execute()
         }
     }

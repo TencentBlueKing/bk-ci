@@ -137,7 +137,7 @@ class ThirdPartyDispatchService @Autowired constructor(
                     return
                 }
                 // 只要是复用就先拿一下上下文，可能存在同stage但被复用的已经跑完了
-                val agentId = dispatchMessage.getAgentReuseContextVar(dispatchType.displayName)
+                val (agentId, envId) = dispatchMessage.getAgentReuseContext(dispatchType.displayName)
 
                 // 是复用，但是和被复用对象在同一stage且先后顺序未知，且被复用对象还没有跑完，这里拿复用对象的资源调度
                 if (dispatchType.reusedInfo != null && agentId.isNullOrBlank()) {
@@ -166,7 +166,9 @@ class ThirdPartyDispatchService @Autowired constructor(
                         displayName = agentId,
                         agentType = AgentDispatchType.REUSE_JOB_ID,
                         reusedInfo = null
-                    )
+                    ),
+                    // 跨 Stage 时单节点类型的 Job 也可以复用环境根 Job。
+                    envId = envId
                 )
             }
 
@@ -182,12 +184,10 @@ class ThirdPartyDispatchService @Autowired constructor(
                     }
                     return
                 }
-                // 只要是复用就先拿一下上下文，可能存在同stage但又先后的情况
-                val agentId = dispatchMessage.getAgentReuseContextVar(dispatchType.envName)
+                val (agentId, envId) = dispatchMessage.getAgentReuseContext(dispatchType.envName)
 
-                // 是复用，但是和被复用对象在同一stage且先后顺序未知
-                // AgentEnv 类型的需要等到被复用对象选出节点再执行
-                if (dispatchType.reusedInfo != null && agentId.isNullOrBlank()) {
+                // 同一 Stage 并发复用环境时，等待根 Job 发布完整的选机结果。
+                if (dispatchType.reusedInfo != null && (agentId.isNullOrBlank() || envId == null)) {
                     log(
                         dispatchMessage.event,
                         I18nUtil.getCodeLanMessage(
@@ -226,7 +226,8 @@ class ThirdPartyDispatchService @Autowired constructor(
                         agentType = AgentDispatchType.REUSE_JOB_ID,
                         dockerInfo = dispatchType.dockerInfo,
                         reusedInfo = null
-                    )
+                    ),
+                    envId = envId
                 )
                 return
             }
@@ -247,6 +248,8 @@ class ThirdPartyDispatchService @Autowired constructor(
 
             is CreateAgentIdDispatchType -> {
                 val originDispatchType = dispatchMessage.event.dispatchType as CreateAgentIdDispatchType
+                // 创作流按已选定节点的快照调度，环境成员后续变化不影响本次执行，不在此重新校验归属。
+                // 创作流环境没有节点启停语义，不套用普通环境的启用状态校验。
                 buildByAgentId(
                     dispatchMessage = dispatchMessage,
                     dispatchType = ThirdPartyAgentIDDispatchType(
@@ -274,10 +277,10 @@ class ThirdPartyDispatchService @Autowired constructor(
         dispatchMessage.event.dispatchQueueStartTimeMilliSecond = LocalDateTime.now().timestampmilli()
         val agentResult = if (dispatchType.idType()) {
             client.get(ServiceThirdPartyAgentResource::class)
-                .getAgentById(dispatchMessage.event.projectId, dispatchType.displayName)
+                .getAgentById(dispatchMessage.event.projectId, dispatchType.displayName, envId)
         } else {
             client.get(ServiceThirdPartyAgentResource::class)
-                .getAgentByDisplayName(dispatchMessage.event.projectId, dispatchType.displayName)
+                .getAgentByDisplayName(dispatchMessage.event.projectId, dispatchType.displayName, envId)
         }
 
         if (agentResult.isNotOk()) {
@@ -1006,13 +1009,18 @@ class ThirdPartyDispatchService @Autowired constructor(
         )
     }
 
-    private fun DispatchMessage.getAgentReuseContextVar(jobId: String): String? {
-        return client.get(ServiceVarResource::class).getBuildVar(
+    // 直选节点的根 Job 只有 agentId。复用变量沿用 buildId 和根 jobId 定位，不区分执行轮次。
+    // 单独重试子 Job 需要保留根 Job 的选机结果。若整次重试未清理变量，并行子 Job 可能先读到上一轮的结果。
+    private fun DispatchMessage.getAgentReuseContext(jobId: String): Pair<String?, Long?> {
+        val agentKey = AgentReuseMutex.genAgentContextKey(jobId)
+        val envKey = AgentReuseMutex.genEnvContextKey(jobId)
+        val context = client.get(ServiceVarResource::class).getBuildVars(
             projectId = event.projectId,
             pipelineId = event.pipelineId,
             buildId = event.buildId,
-            varName = AgentReuseMutex.genAgentContextKey(jobId)
-        ).data?.get(AgentReuseMutex.genAgentContextKey(jobId))
+            keys = setOf(agentKey, envKey)
+        ).data.orEmpty()
+        return context[agentKey] to context[envKey]?.toLongOrNull()
     }
 
     fun finishBuild(event: PipelineAgentShutdownEvent) {

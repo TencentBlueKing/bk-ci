@@ -28,7 +28,6 @@
 
 package com.tencent.devops.auth.provider.rbac.config
 
-import com.tencent.devops.auth.dao.AuthItsmCallbackDao
 import com.tencent.devops.auth.provider.rbac.listener.AuthItsmCallbackListener
 import com.tencent.devops.auth.provider.rbac.listener.AuthProjectLevelPermissionsSyncListener
 import com.tencent.devops.auth.provider.rbac.listener.AuthResourceGroupCreateListener
@@ -38,17 +37,16 @@ import com.tencent.devops.auth.provider.rbac.pojo.event.AuthItsmCallbackEvent
 import com.tencent.devops.auth.provider.rbac.pojo.event.AuthProjectLevelPermissionsSyncEvent
 import com.tencent.devops.auth.provider.rbac.pojo.event.AuthResourceGroupCreateEvent
 import com.tencent.devops.auth.provider.rbac.pojo.event.AuthResourceGroupModifyEvent
+import com.tencent.devops.auth.provider.rbac.service.ItsmCreateCallbackService
 import com.tencent.devops.auth.provider.rbac.service.PermissionGradeManagerService
 import com.tencent.devops.auth.provider.rbac.service.PermissionSubsetManagerService
 import com.tencent.devops.auth.service.iam.PermissionMigrateService
 import com.tencent.devops.auth.service.iam.PermissionResourceGroupPermissionService
 import com.tencent.devops.auth.service.iam.PermissionResourceGroupSyncService
-import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.event.annotation.EventConsumer
 import com.tencent.devops.common.event.dispatcher.trace.TraceEventDispatcher
 import com.tencent.devops.common.stream.ScsConsumerBuilder
 import com.tencent.devops.project.pojo.mq.ProjectEnableStatusBroadCastEvent
-import org.jooq.DSLContext
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.cloud.stream.function.StreamBridge
@@ -83,16 +81,10 @@ class RbacMQConfiguration {
 
     @Bean
     fun authItsmCallbackListener(
-        client: Client,
-        dslContext: DSLContext,
-        authItsmCallbackDao: AuthItsmCallbackDao,
-        permissionGradeManagerService: PermissionGradeManagerService,
+        itsmCreateCallbackService: ItsmCreateCallbackService,
         traceEventDispatcher: TraceEventDispatcher
     ) = AuthItsmCallbackListener(
-        client = client,
-        dslContext = dslContext,
-        authItsmCallbackDao = authItsmCallbackDao,
-        permissionGradeManagerService = permissionGradeManagerService,
+        itsmCreateCallbackService = itsmCreateCallbackService,
         traceEventDispatcher = traceEventDispatcher
     )
 
