@@ -37,6 +37,7 @@ import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.engine.common.Timeout
+import com.tencent.devops.process.engine.control.CancelTaskSignalService
 import com.tencent.devops.process.engine.control.FastKillUtils
 import com.tencent.devops.process.engine.pojo.PipelineBuildTask
 import com.tencent.devops.process.engine.pojo.event.PipelineBuildContainerEvent
@@ -55,7 +56,8 @@ class PipelineBuildTaskService @Autowired constructor(
     private val pipelineTaskService: PipelineTaskService,
     private val pipelineRuntimeService: PipelineRuntimeService,
     private val pipelineRepositoryService: PipelineRepositoryService,
-    private val pipelineBuildRecordService: PipelineBuildRecordService
+    private val pipelineBuildRecordService: PipelineBuildRecordService,
+    private val cancelTaskSignalService: CancelTaskSignalService
 ) {
 
     /**
@@ -85,6 +87,8 @@ class PipelineBuildTaskService @Autowired constructor(
             redisOperation.leftPush(cancelTaskKey, taskId)
             // 为取消任务设置最大超时时间，防止构建异常产生的脏数据
             redisOperation.expire(cancelTaskKey, TimeUnit.DAYS.toSeconds(Timeout.MAX_JOB_RUN_DAYS))
+            // 入队之后再登记索引，保证索引命中时队列里一定已有数据，心跳才能免掉常态空查
+            cancelTaskSignalService.markCancelSignal(buildId = buildId, containerId = containerId)
         }
         // 如果是取消的构建/超时的构建，则会统一取消子流水线的构建
         if (buildStatus.isPassiveStop() || buildStatus.isCancel() || buildStatus.isTimeout()) {
@@ -156,6 +160,14 @@ class PipelineBuildTaskService @Autowired constructor(
         val subBuildInfo = pipelineRuntimeService.getBuildInfo(buildTask.subProjectId!!, buildTask.subBuildId!!)
         if (subBuildInfo?.status?.isFinish() == false) { // 子流水线状态为未构建结束的，开始下发退出命令
             try {
+                // 只传父构建上已经确认的操作人。jobEnd 把任务收成取消时也会走到这里，
+                // 这时没有真人取消，不能用任务启动人或子流水线代持人冒充。
+                val parentOperator = pipelineBuildRecordService.getInheritedCancelOperator(
+                    projectId = buildTask.projectId,
+                    buildId = buildId,
+                    executeCount = buildTask.executeCount ?: 1
+                )
+                val operatorTip = parentOperator?.let { "，Operator:$it" }.orEmpty()
                 val tasks = pipelineTaskService.getRunningTask(subBuildInfo.projectId, subBuildInfo.buildId)
                 tasks.forEach { task ->
                     val taskId = task["taskId"] ?: ""
@@ -164,7 +176,7 @@ class PipelineBuildTaskService @Autowired constructor(
                     val executeCount = task["executeCount"] ?: 1
                     buildLogPrinter.addYellowLine(
                         buildId = buildId,
-                        message = "Cancelled by pipeline[${buildTask.pipelineId}]，Operator:${buildTask.starter}",
+                        message = "Cancelled by pipeline[${buildTask.pipelineId}]$operatorTip",
                         tag = taskId.toString(),
                         containerHashId = containerId.toString(),
                         executeCount = executeCount as Int,
@@ -175,10 +187,11 @@ class PipelineBuildTaskService @Autowired constructor(
                 if (tasks.isEmpty()) {
                     buildLogPrinter.addYellowLine(
                         buildId = buildId,
-                        message = "cancelled by pipeline[${buildTask.pipelineId}]，Operator:${buildTask.starter}",
+                        message = "cancelled by pipeline[${buildTask.pipelineId}]$operatorTip",
                         tag = "",
                         containerHashId = "",
-                        executeCount = 1,
+                        // 这条日志打在父构建上，执行次数要跟父构建对齐
+                        executeCount = buildTask.executeCount ?: 1,
                         jobId = null,
                         stepId = null
                     )
@@ -189,16 +202,23 @@ class PipelineBuildTaskService @Autowired constructor(
                 val parentBuildNum = pipelineRuntimeService.getBuildInfo(
                     buildTask.projectId, buildId
                 )?.buildNum
-                // 父构建的取消人在cancelBuild中已先于取消事件同步落库，此处可直接读取
-                val parentOperator = pipelineBuildRecordService.getBuildCancelUser(
-                    projectId = buildTask.projectId,
-                    buildId = buildId,
-                    executeCount = buildTask.executeCount ?: 1
-                )
+                // 父构建自身的取消原因，供子构建的取消通知还原父流水线的取消动作；
+                // 读取失败时降级为不还原父取消动作，不阻断子流水线取消
+                val parentCancelReasonCode = runCatching {
+                    pipelineBuildRecordService.getBuildCancelReasonCode(
+                        projectId = buildTask.projectId,
+                        pipelineId = buildTask.pipelineId,
+                        buildId = buildId,
+                        executeCount = buildTask.executeCount ?: 1
+                    )
+                }.onFailure {
+                    logger.warn("ENGINE|$buildId|getParentCancelReasonCode|e=$it")
+                }.getOrNull()
                 pipelineRuntimeService.cancelBuild(
                     projectId = subBuildInfo.projectId,
                     pipelineId = subBuildInfo.pipelineId,
                     buildId = subBuildInfo.buildId,
+                    // 事件沿用子构建启动人推进关机，取消人由下面的 buildEndInfo 决定，不受这里影响
                     userId = subBuildInfo.startUser,
                     executeCount = subBuildInfo.executeCount ?: 1,
                     buildStatus = BuildStatus.CANCELED,
@@ -210,7 +230,8 @@ class PipelineBuildTaskService @Autowired constructor(
                             pipelineName = parentPipelineName,
                             buildId = buildId,
                             buildNum = parentBuildNum,
-                            operator = parentOperator
+                            operator = parentOperator,
+                            cancelReasonCode = parentCancelReasonCode
                         )
                     )
                 )

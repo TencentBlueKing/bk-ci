@@ -15,13 +15,14 @@ REPLACE INTO `T_PIPELINE_SETTING` (
     MAX_CON_RUNNING_QUEUE_SIZE, BUILD_NUM_RULE, CONCURRENCY_GROUP,
     CONCURRENCY_CANCEL_IN_PROGRESS, CLEAN_VARIABLES_WHEN_RETRY,
     PIPELINE_AS_CODE_SETTINGS, VERSION, SUCCESS_SUBSCRIPTION,
-    FAILURE_SUBSCRIPTION, FAIL_IF_VARIABLE_INVALID
+    FAILURE_SUBSCRIPTION, CANCEL_SUBSCRIPTION, PUBLISH_SUBSCRIPTION,
+    FAIL_IF_VARIABLE_INVALID
 ) VALUES (
     '072d516d300b4812a4f652f585eacc36', '', NULL, 'Default',
     '${pipeline.start.user.name}', '${pipeline.start.user.name}',
     '', '', 'EMAIL,RTX', 'EMAIL,RTX', '', 0, '', 0, '', 1, 0, 0,
     '[${project.name.english}] - [${pipeline.name}]#${pipeline.build.num} execution failed, time elapsed: ${pipeline.time.duration}, triggered by: ${pipeline.start.user.name}.',
-    '', 7200, 10, 1, 0, 0, 50, 50, NULL, NULL, 0, 0, NULL, 1, NULL, NULL, NULL
+    '', 7200, 10, 1, 0, 0, 50, 50, NULL, NULL, 0, 0, NULL, 1, NULL, NULL, NULL, NULL, NULL
 );
 
 REPLACE INTO T_PIPELINE_TEMPLATE_INFO

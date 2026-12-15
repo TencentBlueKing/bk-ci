@@ -40,4 +40,6 @@ dependencies {
     api(project(":core:process:api-process"))
     api(project(":core:common:common-websocket"))
     api("org.json:json")
+    implementation(project(":core:dispatch:api-dispatch"))
+    testImplementation(project(":core:common:common-test"))
 }

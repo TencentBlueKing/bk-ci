@@ -161,14 +161,19 @@
                         id: 'eventId'
                     },
                     {
-                        name: this.$t('codelib.触发器类型'),
-                        id: 'triggerType',
-                        children: this.triggerTypeList
+                        name: this.$t('codelib.事件源ID'),
+                        id: 'eventSubject',
+                        description: this.$t('codelib.事件源ID描述')
                     },
                     {
                         name: this.$t('codelib.事件类型'),
                         id: 'eventType',
                         children: this.eventTypeList
+                    },
+                    {
+                        name: this.$t('codelib.触发器类型'),
+                        id: 'triggerType',
+                        children: this.triggerTypeList
                     },
                     {
                         name: this.$t('codelib.触发人'),
@@ -381,6 +386,14 @@
                     this.showEnd = res.count <= this.pageSize
                     this.hasLoadEnd = res.count === this.eventList.length
                     this.page += 1
+                }).catch(e => {
+                    if (this.repoId !== requestRepoId) {
+                        return
+                    }
+                    this.$bkMessage({
+                        theme: 'error',
+                        message: e.message || e
+                    })
                 }).finally(() => {
                     // 若仓库已切换，loading 状态由新请求接管，本处不再清理避免闪烁
                     if (this.repoId !== requestRepoId) {

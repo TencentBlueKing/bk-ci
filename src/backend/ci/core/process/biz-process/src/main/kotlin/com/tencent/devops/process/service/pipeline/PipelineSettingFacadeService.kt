@@ -35,6 +35,7 @@ import com.tencent.devops.common.api.constant.CommonMessageCode
 import com.tencent.devops.common.api.constant.KEY_DEFAULT
 import com.tencent.devops.common.api.exception.PermissionForbiddenException
 import com.tencent.devops.common.api.pojo.PipelineAsCodeSettings
+import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.api.util.MessageUtil
 import com.tencent.devops.common.audit.ActionAuditContent
 import com.tencent.devops.common.auth.api.ActionId
@@ -92,7 +93,8 @@ class PipelineSettingFacadeService @Autowired constructor(
     private val modelCheckPlugin: ModelCheckPlugin,
     private val pipelineEventDispatcher: PipelineEventDispatcher,
     private val pipelineRunEnvOsChangeResolver: PipelineRunEnvOsChangeResolver,
-    private val client: Client
+    private val client: Client,
+    private val matrixConcurrencyCheckService: MatrixConcurrencyCheckService
 ) {
 
     private val logger = LoggerFactory.getLogger(PipelineSettingFacadeService::class.java)
@@ -246,9 +248,9 @@ class PipelineSettingFacadeService @Autowired constructor(
         setting: PipelineSetting,
         savingModel: Model?
     ) {
-        // envHashId 是「运行环境由设置指定」这类渠道特有的字段，为空即本次保存没有设置层面的运行环境。
+        // 运行资源是「运行环境由设置指定」这类渠道特有的字段，为空即本次保存没有设置层面的运行环境。
         // 该判断置于最前，普通流水线保存设置不会走到后面任何一次查询，零额外开销
-        if (setting.envHashId.isNullOrBlank()) return
+        if (setting.runtimeResource() == null) return
         // 渠道以流水线自身记录为准，不能取请求上下文：openapi 的请求渠道由网关部署标签决定
         // (见 ApiGatewayUtil.getChannelCode)，与流水线实际所属渠道无关，取错会让校验静默失效
         val channelCode = pipelineRepositoryService.getPipelineInfo(
@@ -399,6 +401,15 @@ class PipelineSettingFacadeService @Autowired constructor(
                     message = "Need edit permission"
                 )
             }
+        }
+        // 最大并发数支持变量，批量更新模型同样需要解析校验，避免绕过最大并发数的有效性要求
+        pipelineModelVersionList.forEach { pipelineModelVersion ->
+            val model = JsonUtil.to(pipelineModelVersion.model, Model::class.java)
+            matrixConcurrencyCheckService.checkInstanceMatrixMaxConcurrency(
+                projectId = pipelineModelVersion.projectId,
+                pipelineName = model.name,
+                model = model
+            )
         }
         pipelineRepositoryService.batchUpdatePipelineModel(
             userId = userId,

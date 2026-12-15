@@ -50,6 +50,7 @@ import com.tencent.devops.common.pipeline.pojo.transfer.PreStep
 import com.tencent.devops.common.pipeline.pojo.transfer.Resources
 import com.tencent.devops.common.pipeline.type.BuildType
 import com.tencent.devops.common.pipeline.type.StoreDispatchType
+import com.tencent.devops.common.pipeline.type.agent.CreateAgentIdDispatchType
 import com.tencent.devops.common.pipeline.type.agent.ThirdPartyAgentDispatch
 import com.tencent.devops.common.pipeline.type.docker.ImageType
 import com.tencent.devops.common.web.utils.I18nUtil
@@ -61,6 +62,7 @@ import com.tencent.devops.process.yaml.transfer.VariableDefault.DEFAULT_MUTEX_TI
 import com.tencent.devops.process.yaml.transfer.VariableDefault.nullIfDefault
 import com.tencent.devops.process.yaml.transfer.inner.TransferCreator
 import com.tencent.devops.process.yaml.utils.ModelCreateUtil
+import com.tencent.devops.process.yaml.utils.YamlMaxParallelParser
 import com.tencent.devops.process.yaml.v3.models.IfField
 import com.tencent.devops.process.yaml.v3.models.IfField.Mode
 import com.tencent.devops.process.yaml.v3.models.job.Container3
@@ -250,7 +252,10 @@ class ContainerTransfer @Autowired(required = false) constructor(
         channelCode: ChannelCode = ChannelCode.BS
     ): IPreJob {
         val runsOnValue = if (channelCode == ChannelCode.CREATIVE_STREAM) {
-            null
+            // 运行资源配在根级 runs-on 上，Job 级只保留工作空间，避免转 YAML 时丢失。
+            // self-hosted 显式置空，否则会多序列化出一个此处无意义的 `self-hosted: false`
+            (job.dispatchType as? CreateAgentIdDispatchType)?.workspace?.takeIf { it.isNotBlank() }
+                ?.let { RunsOn(selfHosted = null, workspace = it) }
         } else {
             dispatchTransfer.makeRunsOn(job)?.fix(
                 jobId = job.jobId.toString(),
@@ -392,18 +397,22 @@ class ContainerTransfer @Autowired(required = false) constructor(
                 json.remove("include")
                 json.remove("exclude")
 
+                val (maxConcurrency, maxConcurrencyVar) = YamlMaxParallelParser.parse(maxParallel)
                 return MatrixControlOption(
                     strategyStr = YamlUtil.toYaml(json),
                     includeCaseStr = include,
                     excludeCaseStr = exclude,
                     fastKill = fastKill,
-                    maxConcurrency = maxParallel
+                    maxConcurrency = maxConcurrency,
+                    maxConcurrencyVar = maxConcurrencyVar
                 )
             } else {
+                val (maxConcurrency, maxConcurrencyVar) = YamlMaxParallelParser.parse(maxParallel)
                 return MatrixControlOption(
                     strategyStr = matrix.toString(),
                     fastKill = fastKill,
-                    maxConcurrency = maxParallel
+                    maxConcurrency = maxConcurrency,
+                    maxConcurrencyVar = maxConcurrencyVar
                 )
             }
         }
@@ -431,12 +440,14 @@ class ContainerTransfer @Autowired(required = false) constructor(
             } else {
                 exclude.toString()
             }
+            val (maxConcurrency, maxConcurrencyVar) = YamlMaxParallelParser.parse(maxParallel)
             return MatrixControlOption(
                 strategyStr = strategyStr,
                 includeCaseStr = includeCaseStr,
                 excludeCaseStr = excludeCaseStr,
                 fastKill = fastKill,
-                maxConcurrency = maxParallel
+                maxConcurrency = maxConcurrency,
+                maxConcurrencyVar = maxConcurrencyVar
             )
         }
     }
@@ -450,6 +461,7 @@ class ContainerTransfer @Autowired(required = false) constructor(
         val timeoutVar = job.timeoutMinutes ?: VariableDefault.DEFAULT_JOB_MAX_RUNNING_MINUTES.toString()
 
         val dependOnName = job.dependOn?.joinToString(",")
+        val ifField = job.ifField
 
         return if (finalStage) {
             JobControlOption(
@@ -457,11 +469,11 @@ class ContainerTransfer @Autowired(required = false) constructor(
                 timeout = timeout,
                 timeoutVar = timeoutVar,
                 runCondition = when {
-                    job.ifField == null -> JobRunCondition.STAGE_RUNNING
-                    IfType.SUCCESS.name == job.ifField.expression -> JobRunCondition.PREVIOUS_STAGE_SUCCESS
-                    IfType.FAILURE.name == job.ifField.expression -> JobRunCondition.PREVIOUS_STAGE_FAILED
-                    IfType.CANCELLED.name == job.ifField.expression ||
-                        IfType.CANCELED.name == job.ifField.expression -> JobRunCondition.PREVIOUS_STAGE_CANCEL
+                    ifField == null -> JobRunCondition.STAGE_RUNNING
+                    IfType.SUCCESS.name == ifField.expression -> JobRunCondition.PREVIOUS_STAGE_SUCCESS
+                    IfType.FAILURE.name == ifField.expression -> JobRunCondition.PREVIOUS_STAGE_FAILED
+                    IfType.CANCELLED.name == ifField.expression ||
+                        IfType.CANCELED.name == ifField.expression -> JobRunCondition.PREVIOUS_STAGE_CANCEL
 
                     else -> JobRunCondition.STAGE_RUNNING
                 },
@@ -474,10 +486,10 @@ class ContainerTransfer @Autowired(required = false) constructor(
             )
         } else {
             val runCondition = when {
-                job.ifField == null -> JobRunCondition.STAGE_RUNNING
-                !job.ifField.expression.isNullOrBlank() -> JobRunCondition.CUSTOM_CONDITION_MATCH
-                job.ifField.mode == Mode.RUN_WHEN_ALL_PARAMS_MATCH -> JobRunCondition.CUSTOM_VARIABLE_MATCH
-                job.ifField.mode == Mode.NOT_RUN_WHEN_ALL_PARAMS_MATCH -> JobRunCondition.CUSTOM_VARIABLE_MATCH_NOT_RUN
+                ifField == null -> JobRunCondition.STAGE_RUNNING
+                !ifField.expression.isNullOrBlank() -> JobRunCondition.CUSTOM_CONDITION_MATCH
+                ifField.mode == Mode.RUN_WHEN_ALL_PARAMS_MATCH -> JobRunCondition.CUSTOM_VARIABLE_MATCH
+                ifField.mode == Mode.NOT_RUN_WHEN_ALL_PARAMS_MATCH -> JobRunCondition.CUSTOM_VARIABLE_MATCH_NOT_RUN
                 else -> JobRunCondition.STAGE_RUNNING
             }
             JobControlOption(
@@ -552,7 +564,10 @@ class ContainerTransfer @Autowired(required = false) constructor(
             include = matrixControlOption.convertMatrixToYamlInclude(),
             exclude = matrixControlOption.convertMatrixToYamlExclude(),
             fastKill = matrixControlOption.fastKill,
-            maxParallel = matrixControlOption.maxConcurrency
+            maxParallel = YamlMaxParallelParser.format(
+                maxConcurrencyVar = matrixControlOption.maxConcurrencyVar,
+                maxConcurrency = matrixControlOption.maxConcurrency
+            )
         )
     }
 }

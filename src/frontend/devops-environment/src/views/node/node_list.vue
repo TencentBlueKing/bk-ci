@@ -14,6 +14,7 @@
                         <bk-button
                             v-if="!isCreateResType"
                             :key="projectId"
+                            class="mr10"
                             v-perm="{
                                 permissionData: {
                                     projectId: projectId,
@@ -134,7 +135,11 @@
                         @show-detail="handleShowNodeDetail"
                     />
                     <template slot="flod">
-                        <node-detail :install-agent="installAgent" />
+                        <node-detail
+                            :install-agent="installAgent"
+                            :list-node="detailListNode"
+                            @deleted="handleDetailNodeDeleted"
+                        />
                     </template>
                 </CollapseLayout>
             </template>
@@ -315,7 +320,14 @@
     const TABLE_HEADER_HEIGHT = 42
     const PAGINATION_HEIGHT = 64
     const TABLE_MARGIN_TOP = 20
-    import { ENV_ACTIVE_NODE_TYPE, ALLNODE, SERVICE_RESOURCE_TYPE } from '@/store/constants'
+    import {
+        ENV_ACTIVE_NODE_TYPE,
+        ALLNODE,
+        SERVICE_RESOURCE_TYPE,
+        NODE_SOURCE,
+        CREATE_NODE_SOURCE_FILTERS
+    } from '@/store/constants'
+    import useResourceType from '@/hooks/useResourceType'
     import CollapseLayout from '@/components/CollapseLayout'
     import useCollapseLayout from '@/hooks/useCollapseLayout'
     import useUrlQuery from '@/hooks/useUrlQuery'
@@ -483,13 +495,27 @@
                                     name: this.$t('environment.build')
                                 }
                             ]
+                        },
+                        {
+                            name: this.$t('environment.nodeInfo.importer'),
+                            id: 'createdUser'
                         }
-                    ] : [])
-                    ,
-                    {
-                        name: this.$t('environment.nodeInfo.importer'),
-                        id: 'createdUser'
-                    },
+                    ] : [
+                        {
+                            name: this.$t('environment.nodeSourceType'),
+                            id: 'nodeSource',
+                            children: [
+                                {
+                                    id: NODE_SOURCE.IEG_IMATE,
+                                    name: this.$t('environment.digitalTwin')
+                                },
+                                {
+                                    id: NODE_SOURCE.CLOUD_DESKTOP_NODE,
+                                    name: this.$t('environment.cloudDesktop')
+                                }
+                            ]
+                        }
+                    ]),
                     {
                         name: this.$t('environment.status'),
                         id: 'nodeStatus',
@@ -672,6 +698,12 @@
                 if (this.isCreateResType) return true
                 return (this.$route.params.nodeType || ALLNODE) !== 'CMDB'
             },
+            // 当前详情对应的列表行（补齐详情接口缺失的 createWorkspaceSource）
+            detailListNode () {
+                const id = this.queryParams?.nodeHashId
+                if (!id || !this.nodeList?.length) return null
+                return this.nodeList.find(n => n.nodeHashId === id) || null
+            },
             currentResourceType () {
                 return this.isCreateResType ? CREATIVE_NODE_RESOURCE_TYPE : NODE_RESOURCE_TYPE
             },
@@ -718,7 +750,7 @@
                     this.$nextTick(async () => {
                         await this.requestList()
                         // 同时刷新计数数据
-                        await this.requestGetCounts(this.projectId)
+                        await this.requestGetCounts({ projectId: this.projectId, createMode: this.isCreateResType })
                     })
                 }
             },
@@ -745,7 +777,7 @@
             'importDialog.isShow' (v) {
                 if (!v) {
                     this.requestList()
-                    this.requestGetCounts(this.projectId)
+                    this.requestGetCounts({ projectId: this.projectId, createMode: this.isCreateResType })
                 }
             },
             searchValue (val) {
@@ -923,7 +955,7 @@
                             theme: 'success'
                         })
                         this.requestList()
-                        await this.requestGetCounts(this.projectId)
+                        await this.requestGetCounts({ projectId: this.projectId, createMode: this.isCreateResType })
                     }
                 } catch (err) {
                     const message = err.message ? err.message : err
@@ -960,7 +992,7 @@
                             theme: 'success'
                         })
                         this.requestList()
-                        await this.requestGetCounts(this.projectId)
+                        await this.requestGetCounts({ projectId: this.projectId, createMode: this.isCreateResType })
                     }
                 } catch (err) {
                     const message = err.message ? err.message : err
@@ -1000,7 +1032,7 @@
                             console.log(err)
                         } finally {
                             this.requestList()
-                            await this.requestGetCounts(this.projectId)
+                            await this.requestGetCounts({ projectId: this.projectId, createMode: this.isCreateResType })
                         }
                     }
                 })
@@ -1032,8 +1064,10 @@
                 if (!this.$route.params.nodeType) return
             
                 const nodeType = this.$route.params.nodeType
-                if (['allNode', 'THIRDPARTY', 'CMDB'].includes(nodeType)) {
-                    this.currentNodeType = nodeType !== ALLNODE ? nodeType : ''
+                const typeFilters = ['allNode', 'THIRDPARTY', 'CMDB', ...CREATE_NODE_SOURCE_FILTERS]
+                if (typeFilters.includes(nodeType)) {
+                    // 创作流分类走 nodeSource，不写入 currentNodeType
+                    this.currentNodeType = (!this.isCreateResType && nodeType !== ALLNODE) ? nodeType : ''
                     this.currentTags = []
                 } else {
                     this.currentTags = this.findTagByValueId(nodeType)
@@ -1121,7 +1155,10 @@
                 this.tagSearchValue = []
                 this.currentTags = []
                 this.updateTagSearchValue(null)
-                if (!this.currentNodeType && this.$route.params.nodeType !== ALLNODE) {
+                const routeNodeType = this.$route.params.nodeType
+                const isTypeFilter = ['allNode', 'THIRDPARTY', 'CMDB', ...CREATE_NODE_SOURCE_FILTERS].includes(routeNodeType)
+                // 仅当当前路由是「标签值」而非节点类型/分类时，才回退到全部节点
+                if (!this.currentNodeType && !isTypeFilter) {
                     this.$router.push({ name: 'nodeList', params: { nodeType: ALLNODE } })
                 } else {
                     this.requestList()
@@ -1168,14 +1205,14 @@
 
                     // IP 搜索统一走 ipListSearch（请求体，后端按分隔符解析后精确 IN 查询）
                     const { ipListSearch, ...restParams } = params
+                    const { toListQuery } = useResourceType()
+                    const typeQuery = toListQuery(this.$route.params.nodeType, this.isCreateResType)
                     const listParams = {
                         ...restParams,
                         ...(this.currentNodeType ? { nodeType: this.currentNodeType } : {}),
                         page: this.paginationData.current,
                         pageSize: this.paginationData.limit,
-                        ...(this.isCreateResType ? {
-                            nodeType: 'CREATE'
-                        } : {})
+                        ...typeQuery
                     }
                     if (!this.showAgentCapacity) {
                         ['parallelTaskCount', 'dockerParallelTaskCount', 'ncpus', 'memTotal'].forEach((key) => {
@@ -1349,6 +1386,15 @@
             handleShowNodeDetail (nodeHashId) {
                 this.updateNodeHashId(nodeHashId)
                 this.toggleFlod()
+            },
+            // 详情页清理/删除成功：刷新列表、节点计数及创作流分类计数
+            async handleDetailNodeDeleted () {
+                this.requestList()
+                const tasks = [this.requestGetCounts({ projectId: this.projectId, createMode: this.isCreateResType })]
+                if (this.isCreateResType) {
+                    tasks.push(this.$store.dispatch('environment/requestNodeSourceCounts', this.projectId))
+                }
+                await Promise.all(tasks)
             },
 
             handleToPipelineDetail (param) {
@@ -1551,7 +1597,7 @@
     }
 
     .batch-menu {
-        margin: 0 8px;
+        margin-right: 8px;
 
         .disabled {
             color: #C4C6CC !important;
