@@ -82,14 +82,7 @@
                 property="url"
                 error-display-type="normal"
             >
-                <bk-input
-                    v-if="usePacUrlInput"
-                    v-model.trim="codelib.url"
-                    :placeholder="$t('codelib.codelibUrlPlaceholder')"
-                >
-                </bk-input>
                 <bk-select
-                    v-else
                     v-model="codelib.url"
                     v-bind="selectComBindData"
                 >

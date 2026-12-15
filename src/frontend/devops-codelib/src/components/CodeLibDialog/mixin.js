@@ -38,6 +38,7 @@ export default {
             pacProjectName: '', // 已开启PAC的项目名
             isLoadingTickets: false,
             urlErrMsg: '',
+            repoSearchKey: '',
             disabledPACBtn: false,
             placeholders: {
                 url: {
@@ -104,6 +105,10 @@ export default {
                 return []
             }
             const projects = [...(this.oAuth.project || [])]
+            // 正在搜索时只展示接口结果，无匹配则为空，不回填当前地址
+            if (this.repoSearchKey) {
+                return projects
+            }
             const url = this.codelib?.url
             if (this.isEditMode && url && !projects.some(p => p.httpUrl === url)) {
                 projects.unshift({
@@ -222,6 +227,10 @@ export default {
             return this.codelib?.scmCode?.includes('SCM_')
         },
         usePacUrlInput () {
+            // Git / Github 编辑地址始终用授权仓库下拉，已开启 PAC 也不手填
+            if (this.isGit || this.isGithub) {
+                return false
+            }
             return this.isEditMode && this.enablePac && this.isOAUTH
         },
         selectComBindData () {
@@ -373,6 +382,9 @@ export default {
 
         handleSearchCodeLib (search) {
             const { projectId, codelibTypeConstants } = this
+            // 关闭弹窗会清空代码库类型，下拉收起时还会再触发一次远程搜索
+            if (!codelibTypeConstants) return
+            this.repoSearchKey = search || ''
             this.checkOAuth({
                 projectId,
                 type: codelibTypeConstants,
@@ -383,6 +395,7 @@ export default {
 
         handleSearchScmCodeLib (search) {
             const { projectId, codelibTypeConstants } = this
+            if (!codelibTypeConstants || !this.codelib?.scmCode) return
             this.checkScmOAuth({
                 projectId,
                 type: codelibTypeConstants,
