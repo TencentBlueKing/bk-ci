@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { RealtimeConnection, createRefreshTask } from './realtime.js'
+import { watchRealtime } from './bridge.js'
 
 function browser (t) {
     const oldWindow = globalThis.window
@@ -38,7 +39,7 @@ function browser (t) {
 
 const flush = () => new Promise(resolve => setImmediate(resolve))
 
-test('shared topics bind once, skip initial sync, resync after reconnect, and unsub in batches', t => {
+test('shared topics bind once and reconcile once per subscription generation', t => {
     const { Socket } = browser(t)
     t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 100000 })
     const connection = new RealtimeConnection()
@@ -52,8 +53,7 @@ test('shared topics bind once, skip initial sync, resync after reconnect, and un
     assert.equal(socket.sent.length, 1)
     const request = socket.sent[0]
     socket.receive({ op: 'sub_ack', requestId: request.requestId, generation: request.generation, accepted: ['ps:p:a'] })
-    // 首次订阅成功不主动触发 sync，避免首屏重复刷新
-    assert.deepEqual(events, [])
+    assert.deepEqual(events.splice(0), ['sync'])
     socket.receive({ op: 'invalidate', topic: 'ps:p:a', generation: 'stale' })
     assert.equal(events.length, 0)
     socket.receive({ op: 'invalidate', topic: 'ps:p:a', generation: request.generation })
@@ -88,7 +88,7 @@ test('128 list topics subscribe and unsubscribe in four bounded batches', t => {
     assert.ok(unsubFrames.every(frame => frame.op === 'unsub' && frame.topics.length === 32))
 })
 
-test('returning from background reconnects silently without forcing a sync reload', t => {
+test('returning from background or offline reconciles after the new subscription is accepted', t => {
     const { Socket, document } = browser(t)
     t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 100000 })
     const connection = new RealtimeConnection()
@@ -107,7 +107,61 @@ test('returning from background reconnects silently without forcing a sync reloa
     const second = Socket.instances[1]
     second.receive({ op: 'hello', heartbeatInterval: 30000 })
     second.receive({ op: 'sub_ack', requestId: second.sent[0].requestId, generation: second.sent[0].generation, accepted: ['ps:p:a'] })
-    assert.deepEqual(events, ['polling'])
+    assert.deepEqual(events, ['sync', 'polling', 'sync'])
+    window.dispatchEvent(new Event('offline'))
+    window.dispatchEvent(new Event('online'))
+    const third = Socket.instances[2]
+    third.receive({ op: 'hello' })
+    assert.equal(events.at(-1), 'polling')
+    third.receive({ ...third.sent[0], op: 'sub_ack', accepted: ['ps:p:a'] })
+    assert.deepEqual(events, ['sync', 'polling', 'sync', 'polling', 'sync'])
+})
+
+test('disabled v2 and oversized lists stay on the legacy route without opening a socket', t => {
+    const { window, Socket } = browser(t)
+    window.BK_CI_WEBSOCKET_V2 = false
+    assert.equal(watchRealtime({ topics: ['ps:p:a'] }), null)
+    window.BK_CI_WEBSOCKET_V2 = true
+    assert.equal(watchRealtime({ topics: Array.from({ length: 129 }, (_, i) => `ps:p:${i}`) }), null)
+    assert.equal(Socket.instances.length, 0)
+})
+
+test('one rejected topic cannot stop its siblings or reappear in full refreshes', async t => {
+    browser(t)
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100000 })
+    const batches = []
+    const task = createRefreshTask({ topics: ['a', 'b'], load: ids => batches.push(ids) })
+    t.cleanup(() => task.dispose())
+    task.refresh('sync', 'a')
+    task.refresh('forbidden', 'b')
+    t.mock.timers.tick(100)
+    await flush()
+    task.refresh('invalidate', 'a')
+    task.refresh('invalidate', 'b')
+    t.mock.timers.tick(1000)
+    await flush()
+    task.refresh()
+    t.mock.timers.tick(1000)
+    await flush()
+    assert.deepEqual(batches, [['a'], ['a'], ['a']])
+})
+
+test('only unavailable topics poll, and recovery cancels fallback', async t => {
+    browser(t)
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100000 })
+    const batches = []
+    const task = createRefreshTask({ topics: ['a', 'b'], load: ids => batches.push(ids), pollingInterval: 5000 })
+    t.cleanup(() => task.dispose())
+    task.refresh('polling', 'a')
+    t.mock.timers.tick(6000)
+    await flush()
+    t.mock.timers.tick(6000)
+    await flush()
+    task.refresh('sync', 'a')
+    t.mock.timers.tick(1000)
+    await flush()
+    t.mock.timers.tick(120000)
+    assert.deepEqual(batches, [['a'], ['a'], ['a']])
 })
 
 test('dirty during a snapshot triggers one trailing query, never concurrent queries', async t => {

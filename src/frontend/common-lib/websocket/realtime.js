@@ -49,7 +49,7 @@ export class RealtimeConnection {
         unique.forEach(topic => {
             let entry = this.topics.get(topic)
             if (!entry) {
-                entry = { callbacks: new Set(), generation: makeId(), accepted: false, needsResync: false }
+                entry = { callbacks: new Set(), generation: makeId(), accepted: false }
                 this.topics.set(topic, entry)
                 added.push(topic)
             }
@@ -95,7 +95,6 @@ export class RealtimeConnection {
             this.ready = false
             this.pending.clear()
             this.topics.forEach(entry => {
-                if (entry.accepted) entry.needsResync = true
                 entry.accepted = false
             })
             this.notifyAll('polling')
@@ -119,12 +118,10 @@ export class RealtimeConnection {
             this.pending.delete(frame.requestId)
             for (const topic of frame.accepted || []) {
                 const entry = this.topics.get(topic)
-                if (entry?.generation === frame.generation) {
+                if (entry?.generation === frame.generation && !entry.accepted) {
                     entry.accepted = true
-                    if (entry.needsResync) {
-                        entry.needsResync = false
-                        this.notify(topic, 'sync')
-                    }
+                    // 只在订阅生效后补查，覆盖首屏快照与订阅之间、以及断开期间的变化。
+                    this.notify(topic, 'sync')
                 }
             }
             Object.entries(frame.rejected || {}).forEach(([topic, code]) => {
@@ -135,7 +132,9 @@ export class RealtimeConnection {
         } else if (frame.op === 'invalidate') {
             if (this.topics.get(frame.topic)?.generation === frame.generation) this.notify(frame.topic, 'invalidate')
         } else if (frame.op === 'resync_required') {
-            this.notifyAll('sync')
+            this.topics.forEach((entry, topic) => {
+                if (entry.accepted) this.notify(topic, 'sync')
+            })
         } else if (frame.op === 'error' && frame.code === 'FORBIDDEN') {
             this.notify(frame.topic, 'forbidden')
         } else if (frame.op === 'draining') {
@@ -189,10 +188,11 @@ export class RealtimeConnection {
         this.ready = false
         this.pending.clear()
         this.topics.forEach(entry => {
-            if (retry && entry.accepted) entry.needsResync = true
             entry.accepted = false
         })
-        if (socket) { socket.onclose = null; socket.onerror = null; socket.close() }
+        if (socket) {
+            socket.onclose = null; socket.onerror = null; socket.close()
+        }
         this.notifyAll('polling')
         if (retry) this.scheduleRetry()
     }
@@ -211,6 +211,7 @@ export class RealtimeConnection {
 }
 
 export function createRefreshTask ({
+    topics = [],
     load,
     apply = () => {},
     onError = () => {},
@@ -227,8 +228,10 @@ export function createRefreshTask ({
     let failureCount = 0
     let forbidden = false
     let deferred = false
-    let fullRefresh = false
+    let fullRefresh = immediate
     const dirtyTopics = new Set()
+    const denied = new Set()
+    const unavailable = new Set()
     const schedule = (delay) => {
         if (disposed || forbidden || timer) return
         timer = setTimeout(run, Math.max(0, delay))
@@ -242,10 +245,13 @@ export function createRefreshTask ({
         }
         deferred = false
         const version = dirty
-        const isFull = fullRefresh || !dirtyTopics.size
-        const batchTopics = isFull ? null : [...dirtyTopics]
+        const isFull = fullRefresh
+        const batchTopics = isFull
+            ? (denied.size ? topics.filter(topic => !denied.has(topic)) : null)
+            : [...new Set([...dirtyTopics, ...unavailable])].filter(topic => !denied.has(topic))
         fullRefresh = false
         dirtyTopics.clear()
+        if (batchTopics?.length === 0) return
         running = true
         lastStarted = Date.now()
         try {
@@ -256,8 +262,8 @@ export function createRefreshTask ({
             if (isFull) fullRefresh = true
             else batchTopics.forEach(topic => dirtyTopics.add(topic))
             failureCount++
-            const status = error?.status || error?.httpStatus || error?.response?.status || error?.code
-            if (Number(status) === 401 || Number(status) === 403) forbidden = true
+            const statuses = [error?.status, error?.httpStatus, error?.response?.status, error?.code].map(Number)
+            if (statuses.includes(401) || statuses.includes(403)) forbidden = true
             if (!disposed) onError(error)
         }
         running = false
@@ -268,24 +274,40 @@ export function createRefreshTask ({
             }
         } else if (version !== dirty) {
             schedule(Math.max(0, interval - (Date.now() - lastStarted)))
+        } else if (unavailable.size) {
+            schedule(jitter(pollingInterval))
         }
     }
     const refresh = (type = 'invalidate', topic) => {
-        if (disposed || type === 'polling') return
+        if (disposed || forbidden || denied.has(topic)) return
+        if (type === 'polling') {
+            if (!topic || !topics.includes(topic)) return
+            unavailable.add(topic)
+            if (!running && failureCount <= maxRetries) schedule(jitter(pollingInterval))
+            return
+        }
         if (type === 'forbidden') {
+            if (topic) {
+                denied.add(topic)
+                dirtyTopics.delete(topic)
+                unavailable.delete(topic)
+                if (topics.some(value => !denied.has(value))) return
+            }
             forbidden = true
             clearTimeout(timer)
             timer = null
             onError(Object.assign(new Error('Forbidden'), { status: 403 }))
             return
         }
-        if (type === 'sync' || !topic) fullRefresh = true
+        if (type === 'sync') unavailable.delete(topic)
+        if (!topic) fullRefresh = true
         else dirtyTopics.add(topic)
         failureCount = 0
         dirty++
         clearTimeout(timer)
         timer = null
-        if (!running) schedule(Math.max(0, interval - (Date.now() - lastStarted)))
+        // 同一列表的订阅确认可能分批到达，短暂合并后再静默回查。
+        if (!running) schedule(Math.max(type === 'sync' ? 100 : 0, interval - (Date.now() - lastStarted)))
     }
     const visible = () => {
         if (document.hidden || !deferred) return

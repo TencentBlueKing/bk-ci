@@ -135,7 +135,6 @@ export const FlowTable = defineComponent({
       const currentProjectId = projectId.value
       const allIds = flowTableList.value
         .filter((item) => !item.delete)
-        .slice(0, 128)
         .map((item) => item.pipelineId)
       const targetIds = dirtyTopics?.length
         ? dirtyTopics
@@ -159,7 +158,6 @@ export const FlowTable = defineComponent({
           ? []
           : flowTableList.value
               .filter((item) => !item.delete)
-              .slice(0, 128)
               .map((item) => `ps:${projectId.value}:${item.pipelineId}`)
         websocketRegister.setTopics(WS_ID, topics)
       },

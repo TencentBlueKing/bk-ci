@@ -79,21 +79,22 @@ export default {
         startRealtimeStatus () {
             this.realtimeStatus?.dispose()
             const projectId = this.$route.params.projectId
-            const pipelineIds = Object.keys(this.pipelineMap).slice(0, 128)
+            const pipelineIds = Object.keys(this.pipelineMap)
             const denied = new Set()
-            if (!pipelineIds.length) return
             this.realtimeStatus = watchRealtime({
                 topics: pipelineIds.map(id => `ps:${projectId}:${id}`),
                 immediate: false,
                 load: dirtyTopics => {
-                    const candidates = dirtyTopics?.length
+                    const ids = dirtyTopics?.length
                         ? dirtyTopics.map(topic => topic.split(':')[2]).filter(id => id && pipelineIds.includes(id))
                         : pipelineIds
-                    const ids = candidates.filter(id => !denied.has(id))
                     return ids.length ? this.$store.dispatch('pipelines/requestPipelineRuntimeStatus', { projectId, pipelineIds: ids }) : Promise.resolve({})
                 },
                 apply: data => {
-                    if (this.$route.params.projectId === projectId) this.updatePipelineStatus(data)
+                    if (this.$route.params.projectId !== projectId) return
+                    const visible = { ...data }
+                    denied.forEach(id => delete visible[id])
+                    this.updatePipelineStatus(visible)
                 },
                 onForbidden: topic => {
                     const id = topic.split(':')[2]

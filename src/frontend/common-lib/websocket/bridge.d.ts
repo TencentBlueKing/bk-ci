@@ -21,7 +21,7 @@ export function subscribeRealtime(
     callback: (type: string, topic?: string) => void,
 ): () => void
 
-export function watchRealtime(options: WatchRealtimeOptions): RealtimeHandle
+export function watchRealtime(options: WatchRealtimeOptions): RealtimeHandle | null
 
 export function installRealtimeHost(options: {
     getFrame: () => HTMLIFrameElement | null

@@ -27,7 +27,7 @@ class ParentConnection {
                 clearTimeout(this.idleTimer)
                 this.ready = false
                 this.suspended = true
-                this.entries.forEach(entry => entry.callback('polling'))
+                this.entries.forEach(entry => entry.callback('reset'))
                 this.entries.clear()
             }
         }
@@ -66,19 +66,26 @@ class ParentConnection {
     }
 }
 
+// 超出单连接限制时整页保留 STOMP；不能只订阅列表的前一部分。
+function canUseRealtime (topics) {
+    return window.BK_CI_WEBSOCKET_V2 !== false && topics.length > 0 && topics.length <= 128
+}
+
 export function subscribeRealtime (topics, callback) {
-    if (window.BK_CI_WEBSOCKET_V2 === false || !topics.length) return () => {}
+    if (!canUseRealtime(topics)) return () => {}
     if (window.parent === window) return directConnection().subscribe(topics, callback)
     if (!bridge) bridge = new ParentConnection()
     return bridge.subscribe(topics, callback)
 }
 
 export function watchRealtime (options) {
-    const task = createRefreshTask(options)
     const topics = options.topics || []
+    if (!canUseRealtime(topics)) return null
+    const task = createRefreshTask(options)
     const unsubscribe = subscribeRealtime(topics, (type, topic) => {
-        if (type === 'forbidden' && options.onForbidden) options.onForbidden(topic)
-        else task.refresh(type, topic)
+        if (type === 'reset') return task.dispose()
+        task.refresh(type, topic)
+        if (type === 'forbidden') options.onForbidden?.(topic)
     })
     return {
         refresh: task.refresh,

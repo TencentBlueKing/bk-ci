@@ -595,19 +595,9 @@
         mounted () {
             this.loadPipelineExecDetail()
             this.startRealtimeDetail()
-            webSocketMessage.installWsMessage((data) => {
-                if (this.realtimeDetail) {
-                    this.realtimeDetail.refresh()
-                } else {
-                    this.handleRealtimeDetail(data)
-                }
-            })
+            webSocketMessage.installWsMessage((data) => this.handleRealtimeDetail(data))
             webSocketMessage.registeOnReconnect(() => {
-                if (this.realtimeDetail) {
-                    this.realtimeDetail.refresh()
-                } else {
-                    this.loadPipelineExecDetail()
-                }
+                this.loadPipelineExecDetail()
             })
             // 第三方系统、通知等，点击链接进入流水线执行详情页面时，定位到具体的 task/ job (自动打开对应的侧滑框)
             const {
@@ -648,6 +638,7 @@
             startRealtimeDetail () {
                 this.realtimeDetail?.dispose()
                 this.realtimeDetail = null
+                this.detailRefreshPending = false
                 const params = { ...this.routerParams }
                 const { projectId, pipelineId, buildNo, executeCount, archiveFlag } = params
                 if (!projectId || !pipelineId || !buildNo || String(archiveFlag) === 'true') return
@@ -655,7 +646,13 @@
                 this.realtimeDetail = watchRealtime({
                     topics: [`pr:${projectId}:${pipelineId}:${buildNo}:${attempt}`],
                     immediate: false,
-                    load: () => this.loadPipelineExecDetail({ rethrow: true })
+                    load: () => {
+                        if (this.pendingDetailKey) {
+                            this.detailRefreshPending = true
+                            return
+                        }
+                        return this.loadPipelineExecDetail({ rethrow: true })
+                    }
                 })
             },
             captureExecutionDetailContext () {
@@ -751,6 +748,10 @@
                         if (!isCurrentRequest()) return
                         this.pendingDetailKey = ''
                         this.pendingRealtimeDetail = null
+                        if (this.detailRefreshPending) {
+                            this.detailRefreshPending = false
+                            if (!this.hasNoPermission && !this.detailLoadFailed) this.realtimeDetail?.refresh()
+                        }
                     })
             },
             handleRealtimeDetail (data) {

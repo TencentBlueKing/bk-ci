@@ -72,7 +72,10 @@ function loadWebSocketClass ({ useRouteChange = false } = {}) {
                         onError('socket closed')
                     }
                 },
-                subscribe () {},
+                subscribe (destination, receive) {
+                    client.destination = destination
+                    client.receive = receive
+                },
                 send (destination, headers, body) {
                     sends.push({ destination, headers, body })
                 },
@@ -119,6 +122,7 @@ function loadWebSocketClass ({ useRouteChange = false } = {}) {
         'clearTimeout',
         'cookie',
         'X_DEVOPS_PROJECT_ID',
+        'installRealtimeHost',
         source
     )(
         FakeSockJS,
@@ -130,7 +134,8 @@ function loadWebSocketClass ({ useRouteChange = false } = {}) {
         context.setTimeout,
         context.clearTimeout,
         cookie,
-        'project-id'
+        'project-id',
+        options => options
     )
 
     const webSocket = new BlueShieldWebSocket()
@@ -140,6 +145,8 @@ function loadWebSocketClass ({ useRouteChange = false } = {}) {
         const data = JSON.parse(res.body)
         refreshes.push(data.page)
     }
+    // 未收到 v2 hello 时，导航栏在启动延时后建立旧连接。
+    runNextTimer(timers)
 
     return {
         clients,
@@ -160,6 +167,15 @@ function runNextTimer (timers) {
     timer.active = false
     timer.callback()
 }
+
+test('a legacy iframe receives STOMP pushes without a v2 handshake', () => {
+    const { clients, refreshes, route, sockets, webSocket } = loadWebSocketClass()
+    webSocket.connect()
+    sockets[0].onopen()
+    assert.equal(clients[0].destination, `/topic/bk/notify/${webSocket.uuid}`)
+    clients[0].receive({ body: JSON.stringify({ page: route.path }) })
+    assert.deepEqual(refreshes, [route.path])
+})
 
 test('unexpected close preserves STOMP cleanup and reconnects with the current route', () => {
     const { clients, refreshes, route, sockets, timers, webSocket, window } = loadWebSocketClass()

@@ -431,20 +431,8 @@
         },
 
         mounted () {
-            webSocketMessage.installWsMessage((data) => {
-                if (this.$refs.pipelineBox?.realtimeStatus) {
-                    this.$refs.pipelineBox.realtimeStatus.refresh()
-                } else {
-                    this.$refs.pipelineBox?.updatePipelineStatus?.(data)
-                }
-            })
-            webSocketMessage.registeOnReconnect(() => {
-                if (this.$refs.pipelineBox?.realtimeStatus) {
-                    this.$refs.pipelineBox.realtimeStatus.refresh()
-                } else {
-                    this.$refs.pipelineBox?.refresh?.()
-                }
-            })
+            webSocketMessage.installWsMessage((data) => this.$refs.pipelineBox?.updatePipelineStatus?.(data))
+            webSocketMessage.registeOnReconnect(() => this.$refs.pipelineBox?.refresh?.())
             bus.$off(ADD_TO_PIPELINE_GROUP, this.handleAddToGroup)
             bus.$on(ADD_TO_PIPELINE_GROUP, this.handleAddToGroup)
             this.updateTableHeight()

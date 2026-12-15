@@ -1031,8 +1031,8 @@
         },
         mounted () {
             this.startRealtimeHistory()
-            webSocketMessage.installWsMessage(() => this.realtimeHistory?.refresh())
-            webSocketMessage.registeOnReconnect(() => this.realtimeHistory?.refresh())
+            webSocketMessage.installWsMessage(() => this.requestHistory())
+            webSocketMessage.registeOnReconnect(() => this.requestHistory())
             window.addEventListener('resize', this.updateTableHeight)
         },
 
@@ -1046,6 +1046,8 @@
         methods: {
             startRealtimeHistory () {
                 this.realtimeHistory?.dispose()
+                this.realtimeHistory = null
+                this.historyRefreshPending = false
                 if (!this.historyTopic) return
                 this.realtimeHistory = watchRealtime({
                     topics: [this.historyTopic],
@@ -1088,6 +1090,11 @@
                 this.$refs.tableSetting.$parent.instance?.hide()
             },
             async requestHistory (silent = false) {
+                // 首屏和翻页请求拥有 loading；期间的推送只合并为一次尾部回查。
+                if (silent && this.isLoading) {
+                    this.historyRefreshPending = true
+                    return
+                }
                 const requestVersion = (this.historyRequestVersion || 0) + 1
                 this.historyRequestVersion = requestVersion
                 const routeKey = this.$route.fullPath
@@ -1114,6 +1121,8 @@
                     })
                     this.buildHistories = res.records
                 } catch (err) {
+                    if (requestVersion !== this.historyRequestVersion || routeKey !== this.$route.fullPath) return
+                    if (silent) throw err
                     if (err.code === 403) {
                         this.hasNoPermission = true
                     } else {
@@ -1130,6 +1139,10 @@
                 } finally {
                     if (!silent && requestVersion === this.historyRequestVersion) {
                         this.isLoading = false
+                        if (this.historyRefreshPending) {
+                            this.historyRefreshPending = false
+                            this.realtimeHistory?.refresh()
+                        }
                     }
                 }
             },

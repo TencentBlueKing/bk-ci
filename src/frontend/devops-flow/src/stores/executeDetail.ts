@@ -27,6 +27,7 @@ export const useExecuteDetailStore = defineStore('executeDetail', () => {
   const loading = ref(false)
   const executeDetail = ref<ExecuteDetailData | null>(null)
   let requestGeneration = 0
+  let initialLoad: Promise<unknown> | undefined
   const resourceKey = () => JSON.stringify([projectId.value, flowId.value, buildNo.value, route.query.executeCount])
 
   async function getExecuteDetail() {
@@ -47,14 +48,19 @@ export const useExecuteDetailStore = defineStore('executeDetail', () => {
       executeDetail.value = null
       flowInfoStore.reset()
 
-      const [executeRes] = await Promise.all([getExecuteDetail(), flowInfoStore.getFlowInfo()])
+      const pending = Promise.all([getExecuteDetail(), flowInfoStore.getFlowInfo()])
+      initialLoad = pending
+      const [executeRes] = await pending
 
       if (generation === requestGeneration && key === resourceKey()) executeDetail.value = executeRes
     } catch (error) {
       console.error('Failed to fetch execute detail:', error)
       if (generation === requestGeneration) executeDetail.value = null
     } finally {
-      if (generation === requestGeneration) loading.value = false
+      if (generation === requestGeneration) {
+        initialLoad = undefined
+        loading.value = false
+      }
     }
   }
 
@@ -63,10 +69,11 @@ export const useExecuteDetailStore = defineStore('executeDetail', () => {
    * Used for polling to update execution progress without UI loading effect
    */
   async function silentRefreshExecuteDetail() {
-    if (loading.value) return
     const generation = requestGeneration
     const key = resourceKey()
     try {
+      if (initialLoad) await initialLoad
+      if (generation !== requestGeneration || key !== resourceKey()) return
       const executeRes = await getExecuteDetail()
       if (generation === requestGeneration && key === resourceKey()) executeDetail.value = executeRes
       return executeRes
@@ -219,6 +226,8 @@ export const useExecuteDetailStore = defineStore('executeDetail', () => {
   }
 
   function $reset() {
+    requestGeneration++
+    initialLoad = undefined
     loading.value = false
     executeDetail.value = null
     flowInfoStore.reset()

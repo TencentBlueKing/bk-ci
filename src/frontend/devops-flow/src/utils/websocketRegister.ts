@@ -63,12 +63,14 @@ class FlowWebSocket {
           ? [`ph:${projectId}:${flowId}`]
           : [])
     if (!topics.length) return
-    this.realtimeTasks[id] = watchRealtime({
+    const task = watchRealtime({
       topics,
       load: (dirtyTopics) => callback(dirtyTopics),
       interval: buildNo ? 1000 : 3000,
       immediate: false,
     })
+    if (!task) return
+    this.realtimeTasks[id] = task
     this.disconnect(false)
   }
 
