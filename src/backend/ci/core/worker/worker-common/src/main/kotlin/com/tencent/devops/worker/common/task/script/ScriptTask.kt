@@ -38,6 +38,7 @@ import com.tencent.devops.common.pipeline.pojo.element.agent.WindowsScriptElemen
 import com.tencent.devops.process.pojo.BuildTask
 import com.tencent.devops.process.pojo.BuildVariables
 import com.tencent.devops.process.utils.PIPELINE_START_USER_ID
+import com.tencent.devops.process.utils.PIPELINE_TASK_MESSAGE_STRING_LENGTH_MAX
 import com.tencent.devops.store.pojo.app.BuildEnv
 import com.tencent.devops.worker.common.api.ApiFactory
 import com.tencent.devops.worker.common.api.archive.ArchiveSDKApi
@@ -160,15 +161,13 @@ open class ScriptTask : ITask() {
                     )
                 }
             }
-            val errorMsg = (
-                if (ignore is TaskExecuteException) {
-                    ignore.errorMsg
-                } else ""
-                ) + MessageUtil.getMessageByLocale(
+            val causeErrorMsg = if (ignore is TaskExecuteException) ignore.errorMsg else ""
+            val failTip = MessageUtil.getMessageByLocale(
                 messageCode = "$USER_SCRIPT_TASK_FAIL",
                 language = AgentEnv.getLocaleLanguage(),
                 checkUrlDecoder = true
             )
+            val errorMsg = buildScriptFailErrorMsg(causeErrorMsg, failTip)
 
             val userSetError = ScriptEnvUtils.getSetError(buildId, workspace)
             checkUserSetError(userSetError)
@@ -373,6 +372,53 @@ open class ScriptTask : ITask() {
                 result["jobs.$jobId.steps.$stepId.outputs.$key"] = outputValue
             }
             return result
+        }
+
+        private const val ERROR_TRACKING_HEADER = "Error message tracking:\n"
+        private const val TRUNCATE_ELLIPSIS = "...\n"
+
+        /**
+         * 拼接脚本失败原因与固定提示（含 FAQ 链接），总长度控制在 [maxLength] 内，
+         * 避免上报阶段被硬截断把尾部 HTML 链接标签腰斩。
+         */
+        internal fun buildScriptFailErrorMsg(
+            causeErrorMsg: String,
+            failTip: String,
+            maxLength: Int = PIPELINE_TASK_MESSAGE_STRING_LENGTH_MAX
+        ): String {
+            if (causeErrorMsg.isEmpty() || causeErrorMsg.length + failTip.length <= maxLength) {
+                return causeErrorMsg + failTip
+            }
+            val headBudget = maxLength - failTip.length
+            if (headBudget <= 0) {
+                return failTip
+            }
+            val trackingIdx = causeErrorMsg.indexOf(ERROR_TRACKING_HEADER)
+            if (trackingIdx >= 0) {
+                val headerEnd = trackingIdx + ERROR_TRACKING_HEADER.length
+                val header = causeErrorMsg.substring(0, headerEnd)
+                val tailBudget = headBudget - header.length - TRUNCATE_ELLIPSIS.length
+                if (tailBudget > 0) {
+                    val tail = causeErrorMsg.substring(headerEnd)
+                    val rawSlice = if (tail.length > tailBudget) {
+                        tail.substring(tail.length - tailBudget)
+                    } else {
+                        tail
+                    }
+                    val aligned = alignToNextLine(rawSlice)
+                    return header + TRUNCATE_ELLIPSIS + aligned + failTip
+                }
+            }
+            return causeErrorMsg.take(headBudget) + failTip
+        }
+
+        private fun alignToNextLine(slice: String): String {
+            val newlineIdx = slice.indexOf('\n')
+            return if (newlineIdx in 0 until slice.length - 1) {
+                slice.substring(newlineIdx + 1)
+            } else {
+                slice
+            }
         }
     }
 }
