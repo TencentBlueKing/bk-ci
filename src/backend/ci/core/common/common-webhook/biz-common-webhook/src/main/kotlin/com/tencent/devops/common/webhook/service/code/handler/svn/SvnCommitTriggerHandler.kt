@@ -29,6 +29,7 @@ package com.tencent.devops.common.webhook.service.code.handler.svn
 
 import com.tencent.devops.common.api.pojo.I18Variable
 import com.tencent.devops.common.pipeline.pojo.element.trigger.enums.CodeEventType
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_REPO_URL
 import com.tencent.devops.common.webhook.annotation.CodeWebhookHandler
 import com.tencent.devops.common.webhook.enums.WebhookI18nConstants
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_SVN_WEBHOOK_COMMIT_TIME
@@ -43,6 +44,7 @@ import com.tencent.devops.common.webhook.service.code.filter.UserFilter
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
 import com.tencent.devops.common.webhook.service.code.handler.CodeWebhookTriggerHandler
 import com.tencent.devops.common.webhook.util.WebhookUtils
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.scm.utils.code.svn.SvnUtils
 import org.slf4j.LoggerFactory
@@ -92,6 +94,10 @@ class SvnCommitTriggerHandler : CodeWebhookTriggerHandler<SvnCommitEvent> {
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: SvnCommitEvent): String? {
+        return getRevision(event)
+    }
+
     override fun getExternalId(event: SvnCommitEvent): String {
         return event.rep_name
     }
@@ -127,11 +133,11 @@ class SvnCommitTriggerHandler : CodeWebhookTriggerHandler<SvnCommitEvent> {
                 includedUsers = WebhookUtils.convert(includeUsers),
                 excludedUsers = WebhookUtils.convert(excludeUsers),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_NOT_MATCH_V2,
                     params = listOf(userId)
                 ).toJsonStr(),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_IGNORED_V2,
                     params = listOf(userId)
                 ).toJsonStr()
             )
@@ -149,11 +155,11 @@ class SvnCommitTriggerHandler : CodeWebhookTriggerHandler<SvnCommitEvent> {
                     },
                     includedPaths = WebhookUtils.getSvnIncludePaths(webHookParams, projectRelativePath),
                     includedFailedReason = I18Variable(
-                        code = WebhookI18nConstants.PATH_NOT_MATCH,
+                        code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_NOT_MATCH_V2,
                         params = listOf()
                     ).toJsonStr(),
                     excludedFailedReason = I18Variable(
-                        code = WebhookI18nConstants.PATH_IGNORED,
+                        code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_IGNORED_V2,
                         params = listOf()
                     ).toJsonStr()
                 )
@@ -171,6 +177,7 @@ class SvnCommitTriggerHandler : CodeWebhookTriggerHandler<SvnCommitEvent> {
         startParams[BK_REPO_SVN_WEBHOOK_REVERSION] = event.revision.toString()
         startParams[BK_REPO_SVN_WEBHOOK_USERNAME] = event.userName
         startParams[BK_REPO_SVN_WEBHOOK_COMMIT_TIME] = event.commitTime ?: 0L
+        event.repository?.svnHttpUrl?.let { startParams[PIPELINE_GIT_REPO_URL] = it }
         return startParams
     }
 

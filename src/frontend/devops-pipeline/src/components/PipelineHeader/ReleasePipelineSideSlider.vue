@@ -33,7 +33,7 @@
                         </span>
                     </template>
                     <template v-else>
-                        {{ isInstanceCreateType ? $t('template.releasePipelineInstance') : $t('template.updatePipelineInstance') }}
+                        {{ isInstancePublishAsCreate ? $t('template.releasePipelineInstance') : $t('template.updatePipelineInstance') }}
                         <bk-popover
                             theme="light"
                             :tippy-options="{
@@ -54,6 +54,7 @@
                                 >
                                     <span class="instance-name">{{ item.pipelineName }}</span>
                                     <span
+                                        v-if="!isInstanceReleaseFinished"
                                         v-bk-overflow-tips
                                         class="release-pipeline-new-version"
                                     >
@@ -70,6 +71,18 @@
                         v-bkloading="{ isLoading: isLoading || releasing }"
                         class="release-pipeline-pac-form"
                     >
+                        <bk-alert
+                            v-if="draftStatus && [DRAFT_STATUS.BASE_OUTDATED, DRAFT_STATUS.BASE_BRANCH].includes(draftStatus.status)"
+                            type="warning"
+                        >
+                            <template slot="title">
+                                <i18n :path="releaseBaselineNoticePath">
+                                    <span>{{ draftStatus?.draft?.baseVersionName }}</span>
+                                    <span class="red-tip">{{ $t(releaseBaselineNoticeKeyword) }}</span>
+                                    <span>{{ draftStatus?.release?.versionName }}</span>
+                                </i18n>
+                            </template>
+                        </bk-alert>
                         <!-- 构建号重置提醒 -->
                         <bk-alert
                             v-if="isTemplateInstanceMode && !!resetBuildNoInstanceCount"
@@ -88,7 +101,6 @@
                         </bk-alert>
                         
                         <div
-                            v-if="showPacSwitcherConfig"
                             class="release-pipeline-pac-conf"
                         >
                             <aside class="release-pipeline-pac-conf-leftside">
@@ -114,10 +126,15 @@
                                 <label for="enablePac">
                                     {{ $t("codelibSrc") }}
                                 </label>
-                                <bk-radio-group v-model="releaseParams.scmType">
+                                <bk-radio-group
+                                    v-model="releaseParams.scmType"
+                                    @change="handleScmTypeChange"
+                                >
                                     <bk-radio
                                         v-for="item in pacSupportScmTypeList"
                                         :key="item.id"
+                                        :disabled="disabledScmType"
+                                        class="scm-type-radio"
                                         :value="item.id"
                                     >
                                         {{ $t(item.value) }}
@@ -443,14 +460,37 @@
                             height: `${isFooterFixed ? '47' : '48'}px`
                         }"
                     >
-                        <bk-button
-                            theme="primary"
-                            :loading="releasing"
-                            :disabled="releasing"
-                            @click="releasePipeline(false)"
+                        <bk-popconfirm
+                            ref="releasePopconfirm"
+                            ext-popover-cls="confirm-popper"
+                            trigger="manual"
+                            z-index="3000"
+                            width="288"
+                            :on-hide="handleCancelConfirmPublish"
+                            :confirm-text="$t('confirmPublish')"
+                            @confirm="releaseConfirm"
+                            @cancel="handleCancelConfirmPublish"
                         >
-                            {{ $t("release") }}
-                        </bk-button>
+                            <div slot="content">
+                                <div class="confirm-publish-title">{{ $t('confirmPublish') }}</div>
+                                <i18n
+                                    path="confirmPublishTips"
+                                    tag="div"
+                                    class="confirm-publish-tips"
+                                >
+                                    <b>{{ releaseStatus?.draft?.baseVersionName }}</b>
+                                    <b>{{ releaseStatus?.release?.versionName }}</b>
+                                </i18n>
+                            </div>
+                            <bk-button
+                                theme="primary"
+                                :loading="releasing"
+                                :disabled="releasing"
+                                @click="releasePipeline"
+                            >
+                                {{ $t("release") }}
+                            </bk-button>
+                        </bk-popconfirm>
                         <version-diff-entry
                             v-if="!isTemplateInstanceMode"
                             :text="false"
@@ -480,6 +520,7 @@
                         <release-task-status
                             :instance-num="instanceList.length"
                             @cancel="cancelRelease"
+                            @status-change="handleInstanceReleaseStatusChange"
                         />
                     </section>
                 </template>
@@ -496,26 +537,50 @@
             <p>{{ $t('template.versionNameExistTips', [existingVersionName]) }}</p>
             <p style="color: #979BA5; margin-top: 8px;">{{ $t('template.versionNameExistSubTips') }}</p>
         </bk-dialog>
+        <ReleaseConflictDialog
+            v-model="isPublishedDialogShow"
+            :release-status="releaseStatus?.status"
+            :laster-draft-info="lasterDraftInfo"
+            :current-editing-data="currentEditingData"
+            @new-draft="handleNewDraft"
+            @save-draft="handleSaveDraft"
+            @re-save-draft="handleReSaveDraft"
+            @go-pipeline-model="goPipelineModel"
+        />
     </div>
 </template>
 
 <script>
     import Logo from '@/components/Logo'
     import PacTag from '@/components/PacTag.vue'
-    import VersionDiffEntry from '@/components/PipelineDetailTabs/VersionDiffEntry'
+    import VersionDiffEntry from '@/components/PipelineDetailTabs/VersionDiffEntry.vue'
     import ReleaseTaskStatus from '@/components/Template/ReleaseTaskStatus'
+    import ReleaseConflictDialog from './ReleaseConflictDialog'
     import {
+        INSTANCE_OPERATE_TYPE,
+        RELEASE_STATUS,
         SET_RELEASE_ING,
         SHOW_TASK_DETAIL
     } from '@/store/modules/templates/constants'
     import { RESOURCE_TYPE } from '@/utils/permission'
-    import { TARGET_ACTION_ENUM, VERSION_STATUS_ENUM } from '@/utils/pipelineConst'
+    import {
+        isInstancePublishAsCreate as isPublishAsCreate,
+        resolveReleasePipelineId,
+        isPacSwitcherDisabled,
+        isScmTypeDisabled,
+        isYamlCodeLibDisabled,
+        shouldBackfillInstanceRepo,
+        shouldSyncInheritedPac
+    } from '@/utils/templateInstancePac'
+    import { TARGET_ACTION_ENUM, VERSION_STATUS_ENUM, DRAFT_STATUS } from '@/utils/pipelineConst'
     import { mapActions, mapGetters, mapState } from 'vuex'
+
     export default {
         components: {
             VersionDiffEntry,
             PacTag,
-            ReleaseTaskStatus
+            ReleaseTaskStatus,
+            ReleaseConflictDialog
         },
         props: {
             value: {
@@ -546,7 +611,15 @@
             handleChangeFilePath: {
                 type: Function,
                 default: () => {}
-            }
+            },
+            draftStatus: {
+                type: Object,
+                default: null
+            },
+            currentEditingData: {
+                type: Object,
+                default: null
+            },
         },
         data () {
             return {
@@ -577,6 +650,7 @@
                     repoHashId: ''
                 },
                 newReleaseVersionNameList: [],
+                instanceReleaseStatus: '',
                 TARGET_ACTION_ENUM,
                 customVersionName: '',
                 currentSidesliderContentHeight: 0,
@@ -587,6 +661,10 @@
                 isLoadingVersionList: false,
                 showVersionNameExistDialog: false,
                 existingVersionName: '',
+                skipVersionNameCheck: false,
+                isPublishedDialogShow: false,
+                lasterDraftInfo: null,
+                releaseStatus: null,
             }
         },
         computed: {
@@ -610,6 +688,14 @@
             },
             baseVersionBranch () {
                 return this.pipelineInfo?.baseVersionName || '--'
+            },
+            releaseBaselineNoticePath () {
+                return this.draftStatus?.status === DRAFT_STATUS.BASE_BRANCH
+                    ? 'releaseBaselineWarning'
+                    : 'draftPublished'
+            },
+            releaseBaselineNoticeKeyword () {
+                return this.draftStatus?.status === DRAFT_STATUS.BASE_BRANCH ? 'no' : 'Earlier'
             },
             pipelineName () {
                 return this.pipelineSetting?.pipelineName
@@ -712,14 +798,48 @@
             templateInstanceEnablePac () {
                 return this.instanceList.length > 0 && this.instanceList.every(i => i.enabledPac)
             },
-            showPacSwitcherConfig () {
-                return this.isTemplateInstanceMode ? !this.templateInstanceEnablePac : !this.pacEnabled
+            // 复制与新增共用发布：不继承原实例 PAC。升级仍按实例是否已开启 PAC 锁定。
+            isInstancePublishAsCreate () {
+                return isPublishAsCreate({
+                    isTemplateInstanceMode: this.isTemplateInstanceMode,
+                    isInstanceCreateType: this.isInstanceCreateType,
+                    routeType: this.$route.params?.type,
+                    copyType: INSTANCE_OPERATE_TYPE.COPY
+                })
+            },
+            // 首个实例已绑定的 PAC 仓库信息，用于模板实例模式回显
+            firstInstancePacInfo () {
+                const firstInstance = this.instanceList[0] ?? {}
+                return {
+                    repoHashId: firstInstance.repoHashId ?? '',
+                    scmType: firstInstance.scmType ?? ''
+                }
             },
             disabledPacSwitcher () {
-                return this.isTemplateInstanceMode ? false : this.pacEnabled
+                return isPacSwitcherDisabled({
+                    isTemplateInstanceMode: this.isTemplateInstanceMode,
+                    isPublishAsCreate: this.isInstancePublishAsCreate,
+                    templateRefType: this.templateRefType,
+                    templateInstanceEnablePac: this.templateInstanceEnablePac,
+                    pacEnabled: this.pacEnabled
+                })
+            },
+            disabledScmType () {
+                return isScmTypeDisabled({
+                    isTemplateInstanceMode: this.isTemplateInstanceMode,
+                    isPublishAsCreate: this.isInstancePublishAsCreate,
+                    templateInstanceEnablePac: this.templateInstanceEnablePac,
+                    pacEnabled: this.pacEnabled,
+                    hasYamlInfo: !!this.yamlInfo
+                })
             },
             disabledYamlCodeLib () {
-                return this.isTemplateInstanceMode ? this.templateInstanceEnablePac : this.pacEnabled
+                return isYamlCodeLibDisabled({
+                    isTemplateInstanceMode: this.isTemplateInstanceMode,
+                    isPublishAsCreate: this.isInstancePublishAsCreate,
+                    templateInstanceEnablePac: this.templateInstanceEnablePac,
+                    pacEnabled: this.pacEnabled
+                })
             },
             renderInstanceList () {
                 return this.instanceList.map(i => ({
@@ -739,11 +859,21 @@
             },
             versionName () {
                 return this.$route.query?.versionName
-            }
+            },
+            // 实例化发布任务是否已进入运行结束态（成功/失败/部分成功）
+            isInstanceReleaseFinished () {
+                return this.isInstanceReleasing && [
+                    RELEASE_STATUS.SUCCESS,
+                    RELEASE_STATUS.FAILED,
+                    RELEASE_STATUS.PARTIAL_SUCCESS
+                ].includes(this.instanceReleaseStatus)
+            },
         },
         watch: {
             value (val) {
                 if (val) {
+                    // 每次打开时重置发布任务状态，避免上一次的结束态影响本次展示
+                    this.instanceReleaseStatus = ''
                     this.init()
                     this.$nextTick()
                     const winHeight = window.innerHeight
@@ -766,9 +896,30 @@
             },
             templateInstanceEnablePac: {
                 handler: function (val) {
-                    if (!this.isTemplateInstanceMode) return
+                    if (!shouldSyncInheritedPac({
+                        isTemplateInstanceMode: this.isTemplateInstanceMode,
+                        isPublishAsCreate: this.isInstancePublishAsCreate
+                    })) return
                     this.releaseParams.enablePac = val
-                    this.releaseParams.repoHashId = this.instanceList[0]?.repoHashId
+                    const firstInstance = this.instanceList[0]
+                    this.releaseParams.repoHashId = firstInstance?.repoHashId
+                    this.releaseParams.scmType = firstInstance?.scmType ?? ''
+                },
+                immediate: true
+            },
+            // 实例详情（含 scmType/repoHashId）可能晚于侧栏初始化返回，此时 templateInstanceEnablePac 布尔值不变、上方 watcher 不会触发，这里补充回填
+            firstInstancePacInfo: {
+                handler: function ({ repoHashId, scmType }) {
+                    if (!shouldSyncInheritedPac({
+                        isTemplateInstanceMode: this.isTemplateInstanceMode,
+                        isPublishAsCreate: this.isInstancePublishAsCreate
+                    }) || !this.templateInstanceEnablePac) return
+                    if (repoHashId) {
+                        this.releaseParams.repoHashId = repoHashId
+                    }
+                    if (scmType) {
+                        this.releaseParams.scmType = scmType
+                    }
                 },
                 immediate: true
             },
@@ -847,13 +998,19 @@
                 }
             },
             releaseType: {
-                handler: function (val) {
-                    if (val && this.versionName) {
-                        this.releaseParams.description = this.$t('rollbackToVersion', [this.versionName])
-                    }
+                handler: function () {
+                    this.updateRollbackDesc()
+                }
+            },
+            draftStatus: {
+                handler: function () {
+                    this.updateRollbackDesc()
                 },
                 immediate: true
             }
+        },
+        created () {
+            this.DRAFT_STATUS = DRAFT_STATUS
         },
         mounted () {
             this.preZIndex = window.__bk_zIndex_manager.zIndex
@@ -871,6 +1028,7 @@
                 'requestPipelineSummary',
                 'requestTemplateSummary',
                 'setSaveStatus',
+                'requestPipeline',
                 'prefetchPipelineVersion',
                 'requestScmBranchList',
                 'prefetchTemplateVersion'
@@ -880,7 +1038,19 @@
                 'requestTemplateVersionList',
                 'checkTemplateVersionNameExist'
             ]),
-            ...mapActions('common', ['isPACOAuth', 'getSupportPacScmTypeList', 'getPACRepoList']),
+            ...mapActions('common', [
+                'isPACOAuth',
+                'getSupportPacScmTypeList',
+                'getPACRepoList',
+                'getDraftStatus',
+                'getTemplateDraftStatus'
+            ]),
+            updateRollbackDesc () {
+                // 草稿状态为 NORMAL 且是回滚类型时，才设置回滚描述
+                if (this.releaseType && this.versionName && this.draftStatus?.status !== 'NORMAL') {
+                    this.releaseParams.description = this.$t('rollbackToVersion', [this.versionName])
+                }
+            },
             errorHandler (error) {
                 const resourceType = this.isTemplate ? RESOURCE_TYPE.TEMPLATE : RESOURCE_TYPE.PIPELINE
                 this.handleError(error, {
@@ -898,7 +1068,11 @@
                 try {
                     this.isLoading = true
                     const enablePac = this.releaseParams.enablePac
-                    if (this.isTemplateInstanceMode && enablePac) {
+                    if (shouldBackfillInstanceRepo({
+                        isTemplateInstanceMode: this.isTemplateInstanceMode,
+                        enablePac,
+                        isPublishAsCreate: this.isInstancePublishAsCreate
+                    })) {
                         this.releaseParams.repoHashId = this.instanceList[0]?.repoHashId ?? ''
                     }
                     if (this.isTemplateInstanceMode && this.templateRefType === 'PATH') {
@@ -916,10 +1090,16 @@
                     ])
 
                     if (enablePac && this.hasPacSupportScmTypeList) {
-                        this.releaseParams.scmType = this.pacSupportScmTypeList[0]?.id
+                        // 优先使用 yamlInfo 中的仓库类型（已通过 yamlInfo watch 写入），仅在缺失或不受支持时回退到列表第一项
+                        const scmType = this.releaseParams.scmType
+                        const scmTypeSupported = scmType && this.pacSupportScmTypeList.some(item => item.id === scmType)
+                        this.releaseParams.scmType = scmTypeSupported
+                            ? scmType
+                            : this.pacSupportScmTypeList[0]?.id
                         this.$nextTick(() => {
                             this.fetchPacEnableCodelibList(true)
-                            if (this.isDraftBaseBranchVersion) {
+                            // 模板实例化发布的 targetActionOptions 不含源分支选项，不应自动赋默认值，需由用户主动选择
+                            if (this.isDraftBaseBranchVersion && !this.isTemplateInstanceMode) {
                                 this.releaseParams.targetAction = TARGET_ACTION_ENUM.COMMIT_TO_SOURCE_BRANCH_AND_REQUEST_MERGE
                             }
                         })
@@ -948,7 +1128,13 @@
                             params: {
                                 ...this.releaseParams,
                                 useTemplateSettings: this.useTemplateSettings,
-                                instanceReleaseInfos: this.instanceList,
+                                instanceReleaseInfos: this.instanceList.map(item => ({
+                                    ...item,
+                                    pipelineId: resolveReleasePipelineId(
+                                        item.pipelineId,
+                                        this.$route.params?.type === INSTANCE_OPERATE_TYPE.COPY
+                                    )
+                                })),
                                 customVersionName: this.customVersionName?.trim()
                             }
                         })
@@ -997,6 +1183,8 @@
                         page: this.scrollLoadmoreConf.page,
                         pageSize: this.scrollLoadmoreConf.pageSize
                     })
+                    // 请求期间切换了代码库源，丢弃过期响应，避免旧数据污染新列表
+                    if (scmType !== this.releaseParams.scmType) return
                     Object.assign(this.scrollLoadmoreConf, {
                         total: response.count,
                         page: response.page,
@@ -1018,6 +1206,18 @@
                     this.fetchPacEnableCodelibList(true)
                 }
             },
+            handleScmTypeChange () {
+                // 切换代码库源后，清空已选代码库并重置分页状态，重新拉取对应类型的代码库列表
+                this.releaseParams.repoHashId = ''
+                this.pacEnableCodelibList = []
+                this.isInitPacRepo = false
+                Object.assign(this.scrollLoadmoreConf, {
+                    page: 1,
+                    total: 0,
+                    isLoading: false
+                })
+                this.fetchPacEnableCodelibList(true)
+            },
             async fetchBranchList (search) {
                 try {
                     const res = await this.requestScmBranchList({
@@ -1037,7 +1237,326 @@
                 this.showPacCodelibSetting = val
                 this.$nextTick(this.getSidesliderContentHeight)
             },
-            async releasePipeline (skipVersionNameCheck = false) {
+            handleCancelConfirmPublish () {
+                this.showConfirmPublish = false
+            },
+            // 发布逻辑
+            async releaseConfirm () {
+                const { projectId, templateId, pipelineId } = this.$route.params
+                const releaseFn = this.isTemplate ? this.releaseDraftTemplate : this.releaseDraftPipeline
+                try {
+                    if (this.releasing) return
+                    this.releasing = true
+                    this.setSaveStatus(true)
+                    await this.$refs?.releaseForm?.validate?.()
+                    
+                    // 检查版本名是否存在（仅对模板生效且有自定义版本名时）
+                    const versionNameToCheck = this.customVersionName?.trim()
+                    if (this.isTemplate && versionNameToCheck && !this.skipVersionNameCheck) {
+                        const isExist = await this.checkTemplateVersionNameExist({
+                            projectId,
+                            templateId,
+                            versionName: versionNameToCheck
+                        })
+                        if (isExist) {
+                            this.existingVersionName = versionNameToCheck
+                            this.showVersionNameExistDialog = true
+                            this.releasing = false
+                            this.setSaveStatus(false)
+                            return
+                        }
+                    }
+                    const {
+                        fileUrl,
+                        webUrl,
+                        pathWithNamespace,
+                        repoHashId,
+                        scmType,
+                        filePath,
+                        targetAction,
+                        ...rest
+                    } = this.releaseParams
+                    const {
+                        data: { versionName, targetUrl, updateBuildNo }
+                    } = await releaseFn({
+                        ...this.$route.params,
+                        version: this.version,
+                        params: {
+                            ...rest,
+                            customVersionName: this.customVersionName?.trim(),
+                            ...(rest.enablePac
+                                ? {
+                                    targetAction
+                                }
+                                : {}
+                            ),
+                            yamlInfo: rest.enablePac
+                                ? {
+                                    scmType,
+                                    repoHashId,
+                                    filePath: `${this.filePathDir}${filePath}`
+                                }
+                                : null
+                        }
+                    })
+                    if (this.isTemplate) {
+                        await this.requestTemplateSummary(this.$route.params)
+                    } else {
+                        await this.requestPipelineSummary(this.$route.params)
+                    }
+                    
+                    const { storeFlag, publishStrategy } = this.pipelineInfo
+                    const isManual = publishStrategy && publishStrategy === 'MANUAL'
+
+                    this.customVersionName = ''
+                    const tipsI18nKey = this.releaseParams.enablePac
+                        ? 'pacPipelineReleaseTips'
+                        : 'releaseTips'
+                    const tipsArrayLength = this.releaseParams.enablePac ? (this.isTemplate ? 1 : 2) : 0
+                    const isPacMR
+                        = this.releaseParams.enablePac
+                            && [
+                                TARGET_ACTION_ENUM.CHECKOUT_BRANCH_AND_REQUEST_MERGE,
+                                TARGET_ACTION_ENUM.COMMIT_TO_SOURCE_BRANCH_AND_REQUEST_MERGE
+                            ].includes(this.releaseParams.targetAction)
+
+                    const getReleaseTitleKey = () => {
+                        if (isPacMR) return 'pacMRRelaseTips'
+                        if (storeFlag) return 'template.versionReleaseSuc'
+                        return 'releaseSuc'
+                    }
+                    const getReleaseContentKey = () => {
+                        if (isPacMR) return 'pacMRRelaseSuc'
+                        if (storeFlag) return isManual ? 'template.manualUpdate' : 'template.autoUpdate'
+                        return 'relaseSucTips'
+                    }
+                    const h = this.$createElement
+                    const instance = this.$bkInfo({
+                        width: 600,
+                        position: {
+                            top: 100,
+                            left: 100
+                        },
+                        extCls: 'release-info-dialog',
+                        showFooter: false,
+                        subHeader: h('div', {
+                            attrs: {
+                                class: 'release-info-content'
+                            }
+                        }, [
+                            isPacMR
+                                ? h('span', {
+                                    attrs: {
+                                        class: 'part-of-mr'
+                                    }
+                                })
+                                : h('i', {
+                                    attrs: {
+                                        class: 'devops-icon icon-check-small release-success-icon'
+                                    }
+                                }),
+                            h('p', {
+                                attrs: {
+                                    class: 'release-info-title'
+                                }
+                            }, this.$t(getReleaseTitleKey(), [versionName])),
+                            h('h3', {
+                                class: 'release-info-text',
+                                domProps: {
+                                    innerHTML: this.$t(getReleaseContentKey(), [
+                                        versionName
+                                    ])
+                                }
+                            }),
+                            updateBuildNo && !tipsArrayLength
+                                ? h('div', { class: 'warning-box' }, [
+                                    h(Logo, { size: 14, name: 'warning-circle-fill' }),
+                                    h('span', this.$t('buildNoBaseline.resetRequiredTips'))
+                                ])
+                                : null,
+                            ...(tipsArrayLength > 0
+                                ? [
+                                    h(
+                                        'p',
+                                        {
+                                            attrs: {
+                                                class: 'pipeline-release-suc-tips'
+                                            }
+                                        },
+                                        [
+                                            h('h3', {}, this.$t('pacPipelineConfRule')),
+                                            ...Array.from({ length: tipsArrayLength }).map((_, index) => {
+                                                if (index === 1 && this.releaseParams.enablePac) {
+                                                    return h('ul', {}, [
+                                                        h('span', {}, this.$t(`${tipsI18nKey}${index}`)),
+                                                        Array(3)
+                                                            .fill(0)
+                                                            .map((_, i) =>
+                                                                h(
+                                                                    'li',
+                                                                    {
+                                                                        domProps: {
+                                                                            innerHTML: this.$t(
+                                                                                `${tipsI18nKey}${index}-${i}`
+                                                                            )
+                                                                        },
+                                                                        style: {
+                                                                            marginLeft: '32px',
+                                                                            listStyle: 'disc'
+                                                                        }
+                                                                    }
+                                                                )
+                                                            )
+                                                    ])
+                                                }
+                                                return h('span', {}, this.$t(`${tipsI18nKey}${index}`))
+                                            })
+                                        ]
+                                    )]
+                                : []),
+                            h(
+                                'footer',
+                                {
+                                    style: {
+                                        display: 'flex',
+                                        gridGap: '10px',
+                                        marginTop: '20px',
+                                        justifyContent: 'center'
+                                    }
+                                },
+                                [
+                                    this.releaseParams.enablePac && isPacMR
+                                        ? h(
+                                            'bk-button',
+                                            {
+                                                props: {
+                                                    theme: 'primary'
+                                                },
+                                                on: {
+                                                    click: () => {
+                                                        this.$bkInfo.close(instance.id)
+                                                        window.open(targetUrl, '_blank')
+                                                    }
+                                                }
+                                            },
+                                            this.$t('dealMR')
+                                        )
+                                        : !this.isTemplate
+                                            ? h(
+                                                'bk-button',
+                                                {
+                                                    props: {
+                                                        theme: 'primary'
+                                                    },
+                                                    on: {
+                                                        click: () => {
+                                                            this.$bkInfo.close(instance.id)
+                                                            if (!updateBuildNo) {
+                                                                this.$router.push({
+                                                                    name: 'executePreview',
+                                                                    params: {
+                                                                        ...this.$route.params,
+                                                                        version: this.pipelineInfo?.releaseVersion
+                                                                    }
+                                                                })
+                                                            } else {
+                                                                this.$router.push({
+                                                                    name: 'pipelinesHistory',
+                                                                    params: {
+                                                                        ...this.$route.params,
+                                                                        type: 'pipeline',
+                                                                        isDirectShowVersion: true,
+                                                                        version: this.pipelineInfo?.releaseVersion
+                                                                    }
+                                                                })
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                this.$t(!updateBuildNo ? 'goExec' : 'buildNoBaseline.goReset')
+                                            )
+                                            : null,
+                                    storeFlag && isManual && !isPacMR
+                                        ? h('bk-button', {
+                                            props: {
+                                                theme: 'primary'
+                                            },
+                                            on: {
+                                                click: () => {
+                                                    this.$bkInfo.close(instance.id)
+                                                    if (!this.pipelineInfo.permissions.canEdit) return
+                                                    const href = `${WEB_URL_PREFIX}/store/editTemplate/${this.pipelineInfo.id}?hasSourceInfo=true`
+                                                    window.open(href, '_blank')
+                                                }
+                                            },
+                                        }, this.$t('template.toStoreUpdate')) : null,
+                                    h(
+                                        'bk-button',
+                                        {
+                                            on: {
+                                                click: () => {
+                                                    this.$bkInfo.close(instance.id)
+                                                    !updateBuildNo && this.$router.push({
+                                                        name: this.isTemplate ? 'TemplateOverview' : 'pipelinesHistory',
+                                                        params: {
+                                                            ...this.$route.params,
+                                                            type: 'pipeline',
+                                                            version: this.pipelineInfo?.releaseVersion
+                                                        }
+                                                    })
+                                                }
+                                            }
+                                        },
+                                        this.$t(!updateBuildNo ? (this.isTemplate ? 'checkTemplate' : 'checkPipeline') : 'return')
+                                    ),
+                                    this.isTemplate ? h(
+                                        'bk-button',
+                                        {
+                                            props: {
+                                                theme: 'primary'
+                                            },
+                                            on: {
+                                                click: () => {
+                                                    this.$bkInfo.close(instance.id)
+                                                    this.$router.push({
+                                                        name: 'TemplateOverview',
+                                                        params: {
+                                                            ...this.$route.params,
+                                                            version: this.pipelineInfo?.releaseVersion,
+                                                            type: 'instanceList'
+                                                        }
+                                                    })
+                                                }
+                                            }
+                                        },
+                                        this.$t('template.toInstance')
+                                    ) : null
+
+                                ]
+                            )
+                        ])
+                    })
+                    // 发布成功，触发事件通知父组件刷新草稿列表
+                    this.$emit('release-success')
+                    
+                    this.hideReleaseSlider()
+                } catch (e) {
+                    if (e.state === 'error') {
+                        e.message = e.content
+                    }
+                    this.errorHandler(e)
+                    return {
+                        code: e.code,
+                        message: e.message
+                    }
+                } finally {
+                    this.setSaveStatus(false)
+                    this.releasing = false
+                }
+            },
+            async releasePipeline () {
+                // 每次点击发布重置，仅在版本名重复弹窗确认后置为 true
+                this.skipVersionNameCheck = false
                 if (this.isTemplateInstanceMode) {
                     try {
                         if (this.releasing) return
@@ -1059,321 +1578,84 @@
                         this.releasing = false
                     }
                 } else {
-                    const releaseFn = this.isTemplate ? this.releaseDraftTemplate : this.releaseDraftPipeline
-                    try {
-                        if (this.releasing) return
-                        this.releasing = true
-                        this.setSaveStatus(true)
-                        await this.$refs?.releaseForm?.validate?.()
-                        
-                        // 检查版本名是否存在（仅对模板生效且有自定义版本名时）
-                        const versionNameToCheck = this.customVersionName?.trim()
-                        if (this.isTemplate && versionNameToCheck && !skipVersionNameCheck) {
-                            const { projectId, templateId } = this.$route.params
-                            const isExist = await this.checkTemplateVersionNameExist({
-                                projectId,
-                                templateId,
-                                versionName: versionNameToCheck
-                            })
-                            if (isExist) {
-                                this.existingVersionName = versionNameToCheck
-                                this.showVersionNameExistDialog = true
-                                this.releasing = false
-                                this.setSaveStatus(false)
-                                return
-                            }
-                        }
-                        const {
-                            fileUrl,
-                            webUrl,
-                            pathWithNamespace,
-                            repoHashId,
-                            scmType,
-                            filePath,
-                            targetAction,
-                            ...rest
-                        } = this.releaseParams
-                        const {
-                            data: { versionName, targetUrl, updateBuildNo }
-                        } = await releaseFn({
-                            ...this.$route.params,
-                            version: this.version,
-                            params: {
-                                ...rest,
-                                customVersionName: this.customVersionName?.trim(),
-                                ...(rest.enablePac
-                                    ? {
-                                        targetAction
-                                    }
-                                    : {}
-                                ),
-                                yamlInfo: rest.enablePac
-                                    ? {
-                                        scmType,
-                                        repoHashId,
-                                        filePath: `${this.filePathDir}${filePath}`
-                                    }
-                                    : null
-                            }
-                        })
-                        if (this.isTemplate) {
-                            await this.requestTemplateSummary(this.$route.params)
-                        } else {
-                            await this.requestPipelineSummary(this.$route.params)
-                        }
-                        
-                        const { storeFlag, publishStrategy } = this.pipelineInfo
-                        const isManual = publishStrategy && publishStrategy === 'MANUAL'
-
-                        this.customVersionName = ''
-                        const tipsI18nKey = this.releaseParams.enablePac
-                            ? 'pacPipelineReleaseTips'
-                            : 'releaseTips'
-                        const tipsArrayLength = this.releaseParams.enablePac ? (this.isTemplate ? 1 : 2) : 0
-                        const isPacMR
-                            = this.releaseParams.enablePac
-                                && [
-                                    TARGET_ACTION_ENUM.CHECKOUT_BRANCH_AND_REQUEST_MERGE,
-                                    TARGET_ACTION_ENUM.COMMIT_TO_SOURCE_BRANCH_AND_REQUEST_MERGE
-                                ].includes(this.releaseParams.targetAction)
-
-                        const getReleaseTitleKey = () => {
-                            if (isPacMR) return 'pacMRRelaseTips'
-                            if (storeFlag) return 'template.versionReleaseSuc'
-                            return 'releaseSuc'
-                        }
-                        const getReleaseContentKey = () => {
-                            if (isPacMR) return 'pacMRRelaseSuc'
-                            if (storeFlag) return isManual ? 'template.manualUpdate' : 'template.autoUpdate'
-                            return 'relaseSucTips'
-                        }
-                        const h = this.$createElement
-                        const instance = this.$bkInfo({
-                            width: 600,
-                            position: {
-                                top: 100,
-                                left: 100
-                            },
-                            extCls: 'release-info-dialog',
-                            showFooter: false,
-                            subHeader: h('div', {
-                                attrs: {
-                                    class: 'release-info-content'
-                                }
-                            }, [
-                                isPacMR
-                                    ? h('span', {
-                                        attrs: {
-                                            class: 'part-of-mr'
-                                        }
-                                    })
-                                    : h('i', {
-                                        attrs: {
-                                            class: 'devops-icon icon-check-small release-success-icon'
-                                        }
-                                    }),
-                                h('p', {
-                                    attrs: {
-                                        class: 'release-info-title'
-                                    }
-                                }, this.$t(getReleaseTitleKey(), [versionName])),
-                                h('h3', {
-                                    class: 'release-info-text',
-                                    domProps: {
-                                        innerHTML: this.$t(getReleaseContentKey(), [
-                                            versionName
-                                        ])
-                                    }
-                                }),
-                                updateBuildNo && !tipsArrayLength
-                                    ? h('div', { class: 'warning-box' }, [
-                                        h(Logo, { size: 14, name: 'warning-circle-fill' }),
-                                        h('span', this.$t('buildNoBaseline.resetRequiredTips'))
-                                    ])
-                                    : null,
-                                ...(tipsArrayLength > 0
-                                    ? [
-                                        h(
-                                            'p',
-                                            {
-                                                attrs: {
-                                                    class: 'pipeline-release-suc-tips'
-                                                }
-                                            },
-                                            [
-                                                h('h3', {}, this.$t('pacPipelineConfRule')),
-                                                ...Array.from({ length: tipsArrayLength }).map((_, index) => {
-                                                    if (index === 1 && this.releaseParams.enablePac) {
-                                                        return h('ul', {}, [
-                                                            h('span', {}, this.$t(`${tipsI18nKey}${index}`)),
-                                                            Array(3)
-                                                                .fill(0)
-                                                                .map((_, i) =>
-                                                                    h(
-                                                                        'li',
-                                                                        {
-                                                                            domProps: {
-                                                                                innerHTML: this.$t(
-                                                                                    `${tipsI18nKey}${index}-${i}`
-                                                                                )
-                                                                            },
-                                                                            style: {
-                                                                                marginLeft: '32px',
-                                                                                listStyle: 'disc'
-                                                                            }
-                                                                        }
-                                                                    )
-                                                                )
-                                                        ])
-                                                    }
-                                                    return h('span', {}, this.$t(`${tipsI18nKey}${index}`))
-                                                })
-                                            ]
-                                        )]
-                                    : []),
-                                h(
-                                    'footer',
-                                    {
-                                        style: {
-                                            display: 'flex',
-                                            gridGap: '10px',
-                                            marginTop: '20px',
-                                            justifyContent: 'center'
-                                        }
-                                    },
-                                    [
-                                        this.releaseParams.enablePac && isPacMR
-                                            ? h(
-                                                'bk-button',
-                                                {
-                                                    props: {
-                                                        theme: 'primary'
-                                                    },
-                                                    on: {
-                                                        click: () => {
-                                                            this.$bkInfo.close(instance.id)
-                                                            window.open(targetUrl, '_blank')
-                                                        }
-                                                    }
-                                                },
-                                                this.$t('dealMR')
-                                            )
-                                            : !this.isTemplate
-                                                ? h(
-                                                    'bk-button',
-                                                    {
-                                                        props: {
-                                                            theme: 'primary'
-                                                        },
-                                                        on: {
-                                                            click: () => {
-                                                                this.$bkInfo.close(instance.id)
-                                                                if (!updateBuildNo) {
-                                                                    this.$router.push({
-                                                                        name: 'executePreview',
-                                                                        params: {
-                                                                            ...this.$route.params,
-                                                                            version: this.pipelineInfo?.releaseVersion
-                                                                        }
-                                                                    })
-                                                                } else {
-                                                                    this.$router.push({
-                                                                        name: 'pipelinesHistory',
-                                                                        params: {
-                                                                            ...this.$route.params,
-                                                                            type: 'pipeline',
-                                                                            isDirectShowVersion: true,
-                                                                            version: this.pipelineInfo?.releaseVersion
-                                                                        }
-                                                                    })
-                                                                }
-                                                            }
-                                                        }
-                                                    },
-                                                    this.$t(!updateBuildNo ? 'goExec' : 'buildNoBaseline.goReset')
-                                                )
-                                                : null,
-                                        storeFlag && isManual && !isPacMR
-                                            ? h('bk-button', {
-                                                props: {
-                                                    theme: 'primary'
-                                                },
-                                                on: {
-                                                    click: () => {
-                                                        this.$bkInfo.close(instance.id)
-                                                        if (!this.pipelineInfo.permissions.canEdit) return
-                                                        const href = `${WEB_URL_PREFIX}/store/editTemplate/${this.pipelineInfo.id}?hasSourceInfo=true`
-                                                        window.open(href, '_blank')
-                                                    }
-                                                },
-                                            }, this.$t('template.toStoreUpdate')) : null,
-                                        h(
-                                            'bk-button',
-                                            {
-                                                on: {
-                                                    click: () => {
-                                                        this.$bkInfo.close(instance.id)
-                                                        !updateBuildNo && this.$router.push({
-                                                            name: this.isTemplate ? 'TemplateOverview' : 'pipelinesHistory',
-                                                            params: {
-                                                                ...this.$route.params,
-                                                                type: 'pipeline',
-                                                                version: this.pipelineInfo?.releaseVersion
-                                                            }
-                                                        })
-                                                    }
-                                                }
-                                            },
-                                            this.$t(!updateBuildNo ? (this.isTemplate ? 'checkTemplate' : 'checkPipeline') : 'return')
-                                        ),
-                                        this.isTemplate ? h(
-                                            'bk-button',
-                                            {
-                                                props: {
-                                                    theme: 'primary'
-                                                },
-                                                on: {
-                                                    click: () => {
-                                                        this.$bkInfo.close(instance.id)
-                                                        this.$router.push({
-                                                            name: 'TemplateOverview',
-                                                            params: {
-                                                                ...this.$route.params,
-                                                                version: this.pipelineInfo?.releaseVersion,
-                                                                type: 'instanceList'
-                                                            }
-                                                        })
-                                                    }
-                                                }
-                                            },
-                                            this.$t('template.toInstance')
-                                        ) : null
-
-                                    ]
-                                )
-                            ])
-                        })
-                        this.hideReleaseSlider()
-                    } catch (e) {
-                        if (e.state === 'error') {
-                            e.message = e.content
-                        }
-                        this.errorHandler(e)
-                        return {
-                            code: e.code,
-                            message: e.message
-                        }
-                    } finally {
-                        this.setSaveStatus(false)
-                        this.releasing = false
+                    // 检查草稿状态
+                    const { projectId, templateId, pipelineId } = this.$route.params
+                    const request = this.isTemplate ? this.getTemplateDraftStatus : this.getDraftStatus
+                    const { releaseVersion, version, draftVersion, versionStatus } = this.pipelineInfo ?? {}
+                    const params = {
+                        projectId,
+                        actionType: 'RELEASE',
+                        version,
+                        versionStatus,
+                        releaseVersion,
+                        baseDraftVersion: draftVersion,
+                        ...(this.isTemplate ? { templateId } : { pipelineId })
                     }
+                    const draftStatus = await request(params)
+                    this.releaseStatus = draftStatus
+
+                    if ([DRAFT_STATUS.PUBLISHED, DRAFT_STATUS.CONFLICT, DRAFT_STATUS.DELETED].includes(draftStatus.status)) {
+                        this.lasterDraftInfo = draftStatus.status === DRAFT_STATUS.PUBLISHED ? draftStatus.release : draftStatus.draft
+                        this.isPublishedDialogShow = true
+                        return
+                    }
+                    if ([DRAFT_STATUS.BASE_OUTDATED, DRAFT_STATUS.BASE_BRANCH].includes(draftStatus.status)) {
+                        this.$nextTick(() => {
+                            this.$refs.releasePopconfirm?.$refs?.popover?.showHandler()
+                        })
+                        return
+                    }
+
+                    this.releaseConfirm()
                 }
+            },
+            async handleNewDraft () {
+                this.isPublishedDialogShow = false
+                const { projectId, templateId, pipelineId } = this.$route.params
+                // 重新获取流水线摘要信息
+                if (this.isTemplate) {
+                    await this.requestTemplateSummary(this.$route.params)
+                } else {
+                    await this.requestPipelineSummary(this.$route.params)
+                }
+                this.$emit('release-success')
+                await this.requestPipeline({
+                    source: 'EDIT',
+                    projectId,
+                    ...(this.isTemplate ? { templateId } : {pipelineId}),
+                    version: this.pipelineInfo?.version
+                })
+                this.$emit('close-slider')
+            },
+            handleSaveDraft () {
+                this.isPublishedDialogShow = false
+                this.$emit('save-draft')
+            },
+            handleReSaveDraft () {
+                this.isPublishedDialogShow = false
+                this.$emit('re-save-draft')
+            },
+            async goPipelineModel () {
+                const routerName = this.isTemplate ? 'TemplateOverview' : 'pipelinesHistory'
+                if (this.isTemplate) {
+                    await this.requestTemplateSummary(this.$route.params)
+                }
+                this.$router.push({
+                    name: routerName,
+                    params: {
+                        ...this.$route.params,
+                        version: this.pipelineInfo?.releaseVersion,
+                        type: 'pipeline'
+                    },
+                    ...(this.isTemplate ? {} : { query: this.$route.query })
+                })
             },
             showReleaseSlider () {
                 this.$emit('input', true)
             },
             hideReleaseSlider () {
                 this.cancelRelease()
+                this.skipVersionNameCheck = false
                 this.releaseParams = {
                     enablePac: this.isTemplateInstanceMode ? this.templateInstanceEnablePac : this.pacEnabled,
                     description: '',
@@ -1393,6 +1675,9 @@
             },
             resetReleasing () {
                 this.releasing = false
+            },
+            handleInstanceReleaseStatusChange (status) {
+                this.instanceReleaseStatus = status
             },
             togglePacCodelibSettingForm () {
                 this.showPacCodelibSetting = !this.showPacCodelibSetting
@@ -1507,10 +1792,13 @@
             },
             handleConfirmVersionNameExist () {
                 this.showVersionNameExistDialog = false
-                this.releasePipeline(true)
+                // 已确认重复版本名；直接继续发布，避免再走 releasePipeline 因基线状态 return
+                this.skipVersionNameCheck = true
+                this.releaseConfirm()
             },
             handleCancelVersionNameExist () {
                 this.showVersionNameExistDialog = false
+                this.skipVersionNameCheck = false
             }
         }
     }
@@ -1606,6 +1894,10 @@
 .release-pipeline-pac-form {
     overflow: auto;
 
+    .red-tip {
+        color: #ff7e73;
+    }
+
     .release-pac-pipeline-form-header {
         display: flex;
         align-items: center;
@@ -1655,6 +1947,10 @@
             &.release-pipeline-pac-conf-leftside {
                 width: 176px;
                 flex-shrink: 0;
+            }
+
+            .scm-type-radio {
+                margin-right: 14px;
             }
         }
     }
@@ -1715,6 +2011,18 @@
 .release-pipeline-pac-footer {
     width: 100%;
     padding: 8px 24px;
+}
+.confirm-popper {
+    .confirm-publish-title {
+        font-size: 14px;
+    }
+    .confirm-publish-tips {
+        margin: 10px 0;
+    }
+}
+.bk-popconfirm-content.confirm-popper .popconfirm-operate button[type=button].primary {
+    background: #ff9c04 !important;
+    border-color: #ff9c04 !important;
 }
 
 .release-info-dialog {

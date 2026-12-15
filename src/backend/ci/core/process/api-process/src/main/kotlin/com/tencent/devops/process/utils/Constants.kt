@@ -59,6 +59,15 @@ const val PIPELINE_TIMER_DISABLE = "BK_CI_TIMER_DISABLE"
 // 子流水线运行方式
 const val PIPELINE_START_SUB_RUN_MODE = "BK_CI_SUB_PIPELINE_RUN_MODE"
 
+// #8609 子流水线重试同步开关变量（由父步骤插件参数透传，供子构建重试时前置过滤存量调用）
+const val PIPELINE_START_SUB_RETRY_SYNC = "BK_CI_SUB_PIPELINE_RETRY_SYNC"
+
+// #8609 多级子流水线重试联动回溯链路（JSON 列表，用于环路/深度保护与日志追溯）
+const val PIPELINE_SUB_PIPELINE_RETRY_SYNC_CHAIN = "BK_CI_SUB_PIPELINE_RETRY_SYNC_CHAIN"
+
+// #8609 子流水线调用插件参数名：同步模式下是否开启重试状态回写
+const val SUB_PIPELINE_ENABLE_RETRY_SYNC_PARAM = "enableRetrySync"
+
 const val GIT_MR_NUMBER = "BK_CI_GIT_MR_NUMBER" // git_mr_number
 const val GITHUB_PR_NUMBER = "BK_CI_GITHUB_PR_NUMBER" // github_pr_number
 
@@ -81,6 +90,12 @@ const val PROJECT_NAME_CHINESE = "BK_CI_PROJECT_NAME_CN" // "project.name.chines
 const val PIPELINE_START_MOBILE = "BK_CI_IS_MOBILE" // "pipeline.start.isMobile"
 
 const val PIPELINE_START_TASK_ID = "BK_CI_START_TASK_ID" // "pipeline.start.task.id"
+// 定时触发可以有多个，重放只能靠元素 id 认定当初那一个；记在新构建上，否则再重放时对不上
+const val PIPELINE_REPLAY_ORIGIN_TASK_ID = "BK_CI_REPLAY_ORIGIN_TASK_ID"
+// 被重放的那个构建。重放出来的是一个新构建，没有这个标记就分不出「重跑历史构建」和「新发起一次构建」
+const val PIPELINE_REPLAY_ORIGIN_BUILD_ID = "BK_CI_REPLAY_ORIGIN_BUILD_ID"
+const val PIPELINE_TRIGGER_EVENT_ID = "BK_CI_TRIGGER_EVENT_ID"
+const val PIPELINE_TRIGGER_DETAIL_ID = "BK_CI_TRIGGER_DETAIL_ID"
 const val PIPELINE_RETRY_COUNT = "BK_CI_RETRY_COUNT" // "pipeline.retry.count"
 const val PIPELINE_RETRY_BUILD_ID = "BK_CI_RETRY_BUILD_ID" // "pipeline.retry.build.id"
 const val PIPELINE_RETRY_START_TASK_ID = "BK_CI_RETRY_TASK_ID" // "pipeline.retry.start.task.id"
@@ -89,6 +104,12 @@ const val PIPELINE_SKIP_FAILED_TASK = "BK_CI_SKIP_FAILED_TASK"
 const val PIPELINE_RETRY_RUNNING_BUILD = "BK_CI_RETRY_RUNNING_BUILD"
 const val PIPELINE_RETRY_TASK_IN_STAGE_ID = "BK_CI_RETRY_TASK_IN_STAGE_ID"
 const val PIPELINE_RETRY_TASK_IN_CONTAINER_ID = "BK_CI_RETRY_TASK_IN_CONTAINER_ID"
+
+// 矩阵局部重试：目标父矩阵容器ID（存在则表示本次为矩阵组内的局部重试，不做整组重新分裂）
+const val PIPELINE_RETRY_MATRIX_GROUP_ID = "BK_CI_RETRY_MATRIX_GROUP_ID"
+
+// 矩阵局部重试：目标子容器ID（为空时配合 PIPELINE_RETRY_ALL_FAILED_CONTAINER 表示重试该矩阵下所有失败子Job）
+const val PIPELINE_RETRY_MATRIX_CONTAINER_ID = "BK_CI_RETRY_MATRIX_CONTAINER_ID"
 
 const val BK_CI_BUILD_FAIL_TASKS = "BK_CI_BUILD_FAIL_TASKS"
 const val BK_CI_BUILD_FAIL_TASKNAMES = "BK_CI_BUILD_FAIL_TASKNAMES"
@@ -169,16 +190,6 @@ const val PIPELINE_SETTING_MAX_QUEUE_SIZE_MIN = 0
 const val PIPELINE_SETTING_MAX_QUEUE_SIZE_MAX = 200
 
 /**
- * 流水线设置-最大并发数量-默认值
- */
-const val PIPELINE_SETTING_MAX_CON_QUEUE_SIZE_DEFAULT = 50
-
-/**
- * 流水线设置-最大并发数量-最大值
- */
-const val PIPELINE_SETTING_MAX_CON_QUEUE_SIZE_MAX = 200
-
-/**
  * 流水线设置-最大排队时间-默认值 单位:分钟
  */
 const val PIPELINE_SETTING_WAIT_QUEUE_TIME_MINUTE_DEFAULT = 1
@@ -229,9 +240,43 @@ const val PIPELINE_STAGE_CONTAINERS_COUNT_MAX = 256
 const val PIPELINE_CONDITION_EXPRESSION_LENGTH_MAX = 512
 
 /**
- * 入库VAR表，流水线变量最大长度
+ * 入库VAR表，流水线变量主表 VALUE 列最大长度。
+ * 超过该长度的值以文件形式存入制品库，主表只保存大变量引用串（见 [PIPELINE_VARIABLES_OVERFLOW_PREFIX]）。
  */
 const val PIPELINE_VARIABLES_STRING_LENGTH_MAX = 4000
+
+/**
+ * 大变量单值上限的默认值（UTF-8 字节数，256KB）。超过则不能作为大变量存入制品库。
+ *
+ * 运行时覆盖：process / engine 配置 `pipeline.variables.largeValueMaxBytes`；
+ * 构建机使用同名环境变量、JVM 系统属性或 `.agent.properties`。两边应配成同一个值。
+ */
+const val PIPELINE_VARIABLES_LARGE_VALUE_MAX_BYTES = 256 * 1024
+
+/**
+ * 大变量引用前缀。主表中大变量的值为引用串：
+ *
+ *     __BK_OVF__:<字符长度>:<写入时的执行次数>:<UTF-8 内容的 sha256 十六进制>
+ *
+ * 真实值以文件形式存放在制品库（见 [BuildVarOverflowUtils.blobPath]），按需下载。
+ */
+const val PIPELINE_VARIABLES_OVERFLOW_PREFIX = "__BK_OVF__:"
+
+/**
+ * 服务端单次表达式求值会话允许从制品库加载的大变量总字符数上限，默认 2M。
+ * 约等于 8 个打满 256KB 的 ASCII 大变量。超过后抛 BuildVarOverflowBudgetExceededException。
+ *
+ * **运营可配置**：`pipeline.variables.lazyLoad.budgetMax`
+ */
+const val PIPELINE_VARIABLES_LAZY_LOAD_BUDGET_MAX = 2 * 1024 * 1024
+
+/**
+ * 服务端单次求值会话内大变量缓存的最大字符数，默认 1M。
+ * 约等于 4 个打满 256KB 的 ASCII 大变量，且不超过预算。
+ *
+ * **运营可配置**：`pipeline.variables.lazyLoad.cacheMax`
+ */
+const val PIPELINE_VARIABLES_LAZY_LOAD_CACHE_MAX = 1 * 1024 * 1024
 
 const val PIPELINE_TIME_START = "BK_CI_BUILD_START_TIME" // "pipeline.time.start"
 
@@ -246,6 +291,9 @@ const val NODE_OS = "BK_CI_NODE_OS"
 const val NODE_HASH_ID = "BK_CI_NODE_HASH_ID"
 
 const val NODE_ENV_HASH_ID = "BK_CI_NODE_ENV_HASH_ID"
+
+// 运行资源级工作空间，Job 未指定工作空间时回落到该值
+const val NODE_WORKSPACE = "BK_CI_NODE_WORKSPACE"
 
 /**
  * 保存流水线编排的最大个数

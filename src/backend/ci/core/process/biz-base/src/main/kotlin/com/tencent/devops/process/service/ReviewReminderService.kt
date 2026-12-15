@@ -28,8 +28,10 @@
 package com.tencent.devops.process.service
 
 import com.tencent.devops.common.api.util.JsonUtil
+import com.tencent.devops.common.api.util.ShaUtils
 import com.tencent.devops.common.event.dispatcher.pipeline.PipelineEventDispatcher
 import com.tencent.devops.process.engine.pojo.event.PipelineBuildReviewReminderEvent
+import com.tencent.devops.common.notify.enums.NotifyType
 import com.tencent.devops.common.notify.utils.NotifyUtils
 import com.tencent.devops.common.pipeline.pojo.element.agent.ManualReviewUserTaskElement
 import com.tencent.devops.common.service.prometheus.BkTimed
@@ -41,6 +43,7 @@ import com.tencent.devops.process.engine.service.PipelineTaskService
 import com.tencent.devops.process.pojo.PipelineNotifyTemplateEnum
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 
 /**
@@ -59,6 +62,9 @@ class ReviewReminderService @Autowired constructor(
     companion object {
         private val LOG = LoggerFactory.getLogger(ReviewReminderService::class.java)
     }
+
+    @Value("\${esb.appSecret:#{null}}")
+    private val appSecret: String? = null
 
     /**
      * 入口
@@ -109,6 +115,10 @@ class ReviewReminderService @Autowired constructor(
             null
         }
 
+        val triggerUser = buildInfo?.triggerUser?.takeIf { it.isNotBlank() }.orEmpty()
+        val notifyType = NotifyUtils.checkNotifyType(param.notifyType)
+        // 与人工审核插件一致：勾选企业微信群消息时，催审群通知 @审核人
+        val mentionReceivers = notifyType.contains(NotifyType.WEWORK_GROUP.name)
         pipelineEventDispatcher.dispatch(
             PipelineBuildNotifyEvent(
                 notifyTemplateEnum = PipelineNotifyTemplateEnum
@@ -116,11 +126,18 @@ class ReviewReminderService @Autowired constructor(
                 source = "ManualReviewTaskAtom", projectId = projectId, pipelineId = pipelineId,
                 userId = buildTask.starter, buildId = buildId,
                 receivers = reviewUsers.toList(),
-                notifyType = NotifyUtils.checkNotifyType(param.notifyType),
+                notifyType = notifyType,
                 titleParams = mutableMapOf(),
                 bodyParams = mutableMapOf(
                     "title" to notifyTitle,
                     "body" to notifyBody,
+                    "reviewDesc" to notifyBody,
+                    "reviewers" to reviewUsers.joinToString(","),
+                    "hasRequiredParams" to (param.params.any { it.required }).toString(),
+                    "suggestRequired" to (param.suggestRequired == true).toString(),
+                    "reviewParams" to JsonUtil.toJson(param.params, false),
+                    "triggerUser" to triggerUser,
+                    "reviewStage" to "[${buildTask.taskSeq}]${param.name.ifBlank { "人工审核" }}",
                     "reviewUrl" to pipelineUrlBean.genBuildDetailUrl(
                         projectCode = projectId,
                         pipelineId = pipelineId,
@@ -136,10 +153,27 @@ class ReviewReminderService @Autowired constructor(
                     ),
                     // 企业微信组
                     NotifyUtils.WEWORK_GROUP_KEY to (weworkGroup.joinToString(separator = ","))
-                ),
+                ).apply {
+                    if (!param.notifyTitle.isNullOrBlank()) {
+                        this["notifyTitle"] = notifyTitle
+                    }
+                },
                 position = null,
                 stageId = null,
-                markdownContent = param.markdownContent
+                taskId = taskId,
+                markdownContent = param.markdownContent,
+                mentionReceivers = mentionReceivers,
+                callbackData = mapOf(
+                    "reviewType" to "ATOM",
+                    "projectId" to projectId,
+                    "pipelineId" to pipelineId,
+                    "buildId" to buildId,
+                    "elementId" to taskId,
+                    "reviewUsers" to reviewUsers.joinToString(","),
+                    "hasRequiredParams" to (param.params.any { it.required }).toString(),
+                    "suggestRequired" to (param.suggestRequired == true).toString(),
+                    "signature" to ShaUtils.sha256(projectId + buildId + taskId + (appSecret ?: ""))
+                )
             ),
             this.copy(reminderCount = reminderCount + 1)
         )

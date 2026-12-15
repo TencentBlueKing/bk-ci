@@ -44,13 +44,13 @@
             :label="$t('editPage.repoName')"
             :desc="$t('editPage.referencedTips', ['${{ variables.' + `${param.id}` + '.repo-name }}'])"
             :required="true"
-            :is-error="!param.defaultValue['repo-name']"
-            :error-msg="errors.first(`pipelineParam.defaultValue`)"
+            :is-error="errors.has(`pipelineParam.repoName`)"
+            :error-msg="errors.first(`pipelineParam.repoName`)"
         >
             <request-selector
                 v-bind="getRepoOption('CODE_GIT,CODE_GITLAB,GITHUB,CODE_TGIT,CODE_SVN', 'aliasName')"
                 :disabled="disabled"
-                name="defaultValue"
+                name="repoName"
                 :value="param.defaultValue['repo-name']"
                 :handle-change="(name, value) => handleChangeCodeRepo(name, value)"
                 v-validate="'required'"
@@ -66,14 +66,14 @@
             :label="$t('editPage.branchName')"
             :desc="$t('editPage.referencedTips', ['${{ variables.' + `${param.id}` + '.branch }}'])"
             :required="true"
-            :is-error="!param.defaultValue.branch"
-            :error-msg="errors.first(`pipelineParam.defaultValue`)"
+            :is-error="errors.has(`pipelineParam.branchName`)"
+            :error-msg="errors.first(`pipelineParam.branchName`)"
             :key="param.defaultValue['repo-name']"
         >
             <request-selector
                 v-bind="getBranchOption(param.defaultValue['repo-name'])"
                 :disabled="disabled || !param.defaultValue"
-                name="defaultValue"
+                name="branchName"
                 :value="param.defaultValue.branch"
                 :handle-change="handleChangeBranch"
                 v-validate="'required'"
@@ -113,20 +113,22 @@
             :reset-default-val="handleResetDefaultVal"
         />
         <constraint-wraper
+            v-if="!isRepoParam(param.type)"
+            class="form-field bk-form-item"
             :label="valueRequired ? $t('newui.pipelineParam.constValue') : $t(`editPage.${getParamsDefaultValueLabel(param.type)}`)"
             :classify="CLASSIFY_ENUM.PARAM"
             :field="param.id"
-            :disabled="valueRequired"
+            :required="valueRequired"
+            :disabled="valueRequired || isPublicVar"
             @toggleConstraint="handleToggleConstraint"
         >
-            <template #constraint-area="{ props: { isOverride } }">
+            <template #constraint-area="{ props: { isOverride, isTemplateInstance } }">
                 <form-field
-                    v-if="!isRepoParam(param.type)"
                     :hide-colon="true"
                     :required="valueRequired"
                     :is-error="errors.has(`pipelineParam.defaultValue`)"
                     :error-msg="errors.first(`pipelineParam.defaultValue`)"
-                    :disabled="!isOverride"
+                    :disabled="isTemplateInstance && !isOverride"
                     :desc="valueRequired ? undefined : $t(`editPage.${getParamsDefaultValueLabelTips(param.type)}`)"
                 >
                     <template v-if="isSelectorParam(param.type)">
@@ -174,7 +176,7 @@
                         :disabled="disabled && !isOverride"
                         :handle-change="handleChange"
                         name="defaultValue"
-                        v-validate="{ required: valueRequired }"
+                        v-validate="varLengthRule"
                         :data-vv-scope="'pipelineParam'"
                         :click-unfold="true"
                         :placeholder="$t('editPage.defaultValueTips')"
@@ -195,7 +197,7 @@
                         :disabled="disabled && !isOverride"
                         :handle-change="handleChange"
                         name="defaultValue"
-                        v-validate="{ required: valueRequired }"
+                        v-validate="varLengthRule"
                         :data-vv-scope="'pipelineParam'"
                         :placeholder="$t('editPage.defaultValueTips')"
                         :value="param.defaultValue"
@@ -225,10 +227,21 @@
                         :data-vv-scope="'pipelineParam'"
                         :value="param.defaultValue"
                         :handle-change="handleChange"
-                        :replace-key="param.replaceKey"
-                        :search-url="param.searchUrl"
+                        replace-key="{keyword}"
+                        :search-url="getSubPipelineSearchUrl()"
                     >
                     </request-selector>
+                    <p
+                        v-if="param.published"
+                        class="public-var-published-tips"
+                    >
+                        <logo
+                            size="12"
+                            class="warning-icon"
+                            name="warning-circle"
+                        />
+                        {{ param.constant ? $t('publicVar.constantDefaultValueChangeTips') : $t('publicVar.paramDefaultValueChangeTips') }}
+                    </p>
                 </form-field>
             </template>
         </constraint-wraper>
@@ -288,6 +301,7 @@
 </template>
 
 <script>
+    import Logo from '@/components/Logo'
     import FormField from '@/components/AtomPropertyPanel/FormField'
     import ConstraintWraper from '@/components/ConstraintWraper.vue'
     import EnumInput from '@/components/atomFormField/EnumInput'
@@ -337,6 +351,7 @@
 
     export default {
         components: {
+            Logo,
             SelectTypeParam,
             FormField,
             VuexInput,
@@ -351,6 +366,11 @@
         mixins: [validMixins],
         props: {
             disabled: {
+                type: Boolean,
+                default: false
+            },
+            // 是否为公共变量（新增/编辑态也复用此表单；仅用于禁止切换模板约束，不禁用默认值编辑）
+            isPublicVar: {
                 type: Boolean,
                 default: false
             },
@@ -386,19 +406,13 @@
         },
         computed: {
             ...mapGetters('atom', [
-                'osList',
-                'failIfVariableInvalid'
+                'osList'
             ]),
             ...mapState('atom', [
                 'pipeline'
             ]),
             varLengthRule () {
-
-                return Object.assign({
-                    required: this.valueRequired
-                }, this.failIfVariableInvalid ? {
-                    max: VAR_MAX_LENGTH
-                } : {})
+                return { required: this.valueRequired, max: VAR_MAX_LENGTH }
             },
             baseOSList () {
                 return this.osList.filter(os => os.value !== 'NONE').map(os => ({
@@ -505,6 +519,12 @@
             getSearchUrl (type) {
                 return `${this.getCodeUrl(type)}&aliasName={keyword}`
             },
+            getSubPipelineSearchUrl () {
+                const { projectId, pipelineId } = this.$route.params
+                const query = `permission=EXECUTE&excludePipelineId=${pipelineId}`
+                    + '&pipelineName={keyword}&page=1&pageSize=100'
+                return `/process/api/user/pipelineInfos/${projectId}/idAndNames?${query}`
+            },
             getSearchBranchUrl () {
                 return `/${PROCESS_API_URL_PREFIX}/user/buildParam/${this.$route.params.projectId}/repository/refs?search={keyword}&repositoryType=NAME&repositoryId=${this.param.defaultValue['repo-name']}`
             },
@@ -554,18 +574,19 @@
                 }
             },
             handleChangeCodeRepo (key, value) {
-                this.handleChange(key, {
+                this.handleChange('defaultValue', {
                     'repo-name': value,
                     branch: ''
                 })
             },
             handleChangeBranch (key, value) {
-                this.handleChange(key, {
+                this.handleChange('defaultValue', {
                     ...this.param.defaultValue,
                     branch: value
                 })
             },
             handleToggleConstraint (isOverride) {
+                if (!this.pipeline || this.isPublicVar) return
                 if (!isOverride) {
                     const param = this.pipeline.stages[0].containers[0].params.find(item => item.id === this.param.id)
                     this.handleChange('defaultValue', param.defaultValue)
@@ -573,7 +594,27 @@
                     this.handleChange('defaultValue', this.initParamItem.defaultValue)
                 }
                 
+            },
+            handleProperties (key, value, index) {
+                const properties = {}
+                value.forEach((val) => {
+                    properties[val.key] = val.value
+                })
+                this.handleChange(key, properties)
             }
         }
     }
 </script>
+
+<style lang="scss">
+    .public-var-published-tips {
+        font-size: 12px;
+        color: #979BA5;
+        .warning-icon {
+            display: inline-block;
+            vertical-align: -1px;
+            color: #f6b026;
+            font-size: 0;
+        }
+    }
+</style>

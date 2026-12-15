@@ -61,8 +61,10 @@ import com.tencent.devops.model.process.tables.TPipelinePauseValue
 import com.tencent.devops.model.process.tables.TPipelineRecentUse
 import com.tencent.devops.model.process.tables.TPipelineRemoteAuth
 import com.tencent.devops.model.process.tables.TPipelineResource
+import com.tencent.devops.model.process.tables.TPipelineResourceDraftVersion
 import com.tencent.devops.model.process.tables.TPipelineResourceVersion
 import com.tencent.devops.model.process.tables.TPipelineSetting
+import com.tencent.devops.model.process.tables.TPipelineSettingDraftVersion
 import com.tencent.devops.model.process.tables.TPipelineSettingVersion
 import com.tencent.devops.model.process.tables.TPipelineSubRef
 import com.tencent.devops.model.process.tables.TPipelineTimer
@@ -72,10 +74,10 @@ import com.tencent.devops.model.process.tables.TPipelineTriggerEvent
 import com.tencent.devops.model.process.tables.TPipelineTriggerReview
 import com.tencent.devops.model.process.tables.TPipelineView
 import com.tencent.devops.model.process.tables.TPipelineViewGroup
-import com.tencent.devops.model.process.tables.TPipelineVisibility
 import com.tencent.devops.model.process.tables.TPipelineViewTop
 import com.tencent.devops.model.process.tables.TPipelineViewUserLastView
 import com.tencent.devops.model.process.tables.TPipelineViewUserSettings
+import com.tencent.devops.model.process.tables.TPipelineVisibility
 import com.tencent.devops.model.process.tables.TPipelineWebhook
 import com.tencent.devops.model.process.tables.TPipelineWebhookBuildParameter
 import com.tencent.devops.model.process.tables.TPipelineWebhookVersion
@@ -83,10 +85,13 @@ import com.tencent.devops.model.process.tables.TPipelineYamlBranchFile
 import com.tencent.devops.model.process.tables.TPipelineYamlInfo
 import com.tencent.devops.model.process.tables.TPipelineYamlSync
 import com.tencent.devops.model.process.tables.TPipelineYamlVersion
+import com.tencent.devops.model.process.tables.TPipelineYamlVersionFailure
 import com.tencent.devops.model.process.tables.TPipelineYamlView
 import com.tencent.devops.model.process.tables.TProjectPipelineCallback
 import com.tencent.devops.model.process.tables.TProjectPipelineCallbackHistory
 import com.tencent.devops.model.process.tables.TReport
+import com.tencent.devops.model.process.tables.TPipelineTemplateResourceDraftVersion
+import com.tencent.devops.model.process.tables.TPipelineTemplateSettingDraftVersion
 import com.tencent.devops.model.process.tables.TTemplate
 import com.tencent.devops.model.process.tables.TTemplatePipeline
 import org.jooq.Condition
@@ -123,6 +128,11 @@ class ProcessDataDeleteDao {
             JooqUtils.retryWhenDeadLock {
                 deletePipelineBuildTemplateAcrossInfo(dslContext, projectId, pipelineId, buildIds)
             }
+        } else {
+            // 归档库：变量主表 T_PIPELINE_BUILD_VAR 随归档构建一起迁入（见 PipelineBuildLinkedDataMigrationStrategy），
+            // 归档过期清理 / 迁移回滚时必须同步删除，否则会残留孤儿；
+            // 非归档库该表删除仍按原有 clearBaseBuildData 开关控制，此处不改变其行为。
+            deletePipelineBuildVar(dslContext, projectId, buildIds)
         }
         deleteReport(dslContext, projectId, pipelineId, buildIds)
         deletePipelineTriggerReview(dslContext, projectId, buildIds)
@@ -192,6 +202,8 @@ class ProcessDataDeleteDao {
                 deletePipelineBuildParamCombinationDetail(dslContext, projectId, pipelineId)
                 deletePipelineBuildParamCombination(dslContext, projectId, pipelineId)
                 deletePipelineVisibility(dslContext, projectId, pipelineId)
+                deletePipelineResourceDraftVersion(dslContext, projectId, pipelineId)
+                deletePipelineSettingDraftVersion(dslContext, projectId, pipelineId)
                 if (broadcastTableDeleteFlag) {
                     deletePipelineRemoteAuth(dslContext, projectId, pipelineId)
                     deletePipelineWebhook(dslContext, projectId, pipelineId)
@@ -299,6 +311,7 @@ class ProcessDataDeleteDao {
     }
 
     fun deletePipelineBuildVar(dslContext: DSLContext, projectId: String, buildIds: List<String>) {
+        if (buildIds.isEmpty()) return
         with(TPipelineBuildVar.T_PIPELINE_BUILD_VAR) {
             dslContext.deleteFrom(this)
                 .where(PROJECT_ID.eq(projectId).and(BUILD_ID.`in`(buildIds)))
@@ -672,6 +685,14 @@ class ProcessDataDeleteDao {
         }
     }
 
+    fun deletePipelineYamlVersionFailure(dslContext: DSLContext, projectId: String) {
+        with(TPipelineYamlVersionFailure.T_PIPELINE_YAML_VERSION_FAILURE) {
+            dslContext.deleteFrom(this)
+                .where(PROJECT_ID.eq(projectId))
+                .execute()
+        }
+    }
+
     fun deletePipelineYamlBranchFile(dslContext: DSLContext, projectId: String) {
         with(TPipelineYamlBranchFile.T_PIPELINE_YAML_BRANCH_FILE) {
             dslContext.deleteFrom(this)
@@ -740,6 +761,107 @@ class ProcessDataDeleteDao {
         with(TPipelineVisibility.T_PIPELINE_VISIBILITY) {
             dslContext.deleteFrom(this)
                 .where(PROJECT_ID.eq(projectId).and(PIPELINE_ID.eq(pipelineId)))
+                .execute()
+        }
+    }
+
+    fun deletePipelineResourceDraftVersion(
+        dslContext: DSLContext,
+        projectId: String,
+        pipelineId: String,
+        versions: List<Int>
+    ): Int {
+        with(TPipelineResourceDraftVersion.T_PIPELINE_RESOURCE_DRAFT_VERSION) {
+            return dslContext.deleteFrom(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(PIPELINE_ID.eq(pipelineId))
+                .and(VERSION.`in`(versions))
+                .execute()
+        }
+    }
+
+    fun deletePipelineResourceDraftVersion(
+        dslContext: DSLContext,
+        projectId: String,
+        pipelineId: String
+    ) {
+        with(TPipelineResourceDraftVersion.T_PIPELINE_RESOURCE_DRAFT_VERSION) {
+            dslContext.deleteFrom(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(PIPELINE_ID.eq(pipelineId))
+                .execute()
+        }
+    }
+
+    fun deletePipelineSettingDraftVersion(
+        dslContext: DSLContext,
+        projectId: String,
+        pipelineId: String,
+        versions: List<Int>
+    ): Int {
+        with(TPipelineSettingDraftVersion.T_PIPELINE_SETTING_DRAFT_VERSION) {
+            return dslContext.deleteFrom(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(PIPELINE_ID.eq(pipelineId))
+                .and(VERSION.`in`(versions))
+                .execute()
+        }
+    }
+
+    fun deletePipelineSettingDraftVersion(
+        dslContext: DSLContext,
+        projectId: String,
+        pipelineId: String
+    ) {
+        with(TPipelineSettingDraftVersion.T_PIPELINE_SETTING_DRAFT_VERSION) {
+            dslContext.deleteFrom(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(PIPELINE_ID.eq(pipelineId))
+                .execute()
+        }
+    }
+
+    fun deletePipelineBuildHistoryDebug(
+        dslContext: DSLContext,
+        projectId: String,
+        pipelineId: String,
+        versions: List<Int>
+    ): Int {
+        with(TPipelineBuildHistoryDebug.T_PIPELINE_BUILD_HISTORY_DEBUG) {
+            return dslContext.deleteFrom(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(PIPELINE_ID.eq(pipelineId))
+                .and(VERSION.`in`(versions))
+                .execute()
+        }
+    }
+
+    fun deleteTemplateResourceDraftVersion(
+        dslContext: DSLContext,
+        projectId: String,
+        templateId: String,
+        versions: List<Long>
+    ): Int {
+        with(TPipelineTemplateResourceDraftVersion.T_PIPELINE_TEMPLATE_RESOURCE_DRAFT_VERSION) {
+            return dslContext.deleteFrom(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(TEMPLATE_ID.eq(templateId))
+                .and(VERSION.`in`(versions))
+                .execute()
+        }
+    }
+
+    fun deleteTemplateSettingDraftVersion(
+        dslContext: DSLContext,
+        projectId: String,
+        templateId: String,
+        versions: List<Long>
+    ): Int {
+        with(TPipelineTemplateSettingDraftVersion.T_PIPELINE_TEMPLATE_SETTING_DRAFT_VERSION) {
+            return dslContext.deleteFrom(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(TEMPLATE_ID.eq(templateId))
+                .and(VERSION.`in`(versions))
                 .execute()
         }
     }

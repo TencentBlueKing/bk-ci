@@ -28,13 +28,14 @@
 package com.tencent.devops.process.yaml.transfer
 
 import com.tencent.devops.common.api.constant.CommonMessageCode.YAML_NOT_VALID
+import com.tencent.devops.common.api.enums.ScmType
 import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.pipeline.Model
 import com.tencent.devops.common.pipeline.container.Stage
 import com.tencent.devops.common.pipeline.container.TriggerContainer
 import com.tencent.devops.common.pipeline.dialect.PipelineDialectType
+import com.tencent.devops.common.pipeline.pojo.PublicVarGroupRef
 import com.tencent.devops.common.pipeline.pojo.setting.BuildCancelPolicy
-import com.tencent.devops.common.pipeline.pojo.setting.PipelineRunLockType
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
 import com.tencent.devops.common.pipeline.template.ITemplateModel
 import com.tencent.devops.common.pipeline.template.JobTemplateModel
@@ -48,10 +49,14 @@ import com.tencent.devops.process.yaml.transfer.pojo.YamlTransferInput
 import com.tencent.devops.process.yaml.v3.enums.SyntaxDialectType
 import com.tencent.devops.process.yaml.v3.models.IPreTemplateScriptBuildYamlParser
 import com.tencent.devops.process.yaml.v3.models.PreTemplateScriptBuildYamlV3Parser
+import com.tencent.devops.process.yaml.v3.models.TriggerType
+import com.tencent.devops.process.yaml.v3.models.VariableTemplate
 import com.tencent.devops.process.yaml.v3.models.on.IPreTriggerOn
 import com.tencent.devops.process.yaml.v3.models.on.PreTriggerOn
 import com.tencent.devops.process.yaml.v3.models.on.PreTriggerOnV3
+import com.tencent.devops.process.yaml.v3.models.on.TriggerOn
 import com.tencent.devops.process.yaml.v3.models.stage.PreStage
+import com.tencent.devops.process.yaml.v3.parsers.template.Constants.TEMPLATE_KEY
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
@@ -87,6 +92,10 @@ class TemplateModelTransfer @Autowired constructor(
                     instanceFromTemplate = false,
                     pipelineCreator = yamlInput.userId
                 )
+                model.projectId = yamlInput.projectCode
+                model.publicVarGroups = yamlInput.yaml.formatVariableTemplates().map {
+                    PublicVarGroupRef.create(groupName = it.name, versionName = it.version)
+                }
 
                 // 蓝盾引擎会将stageId从1开始顺序强制重写，因此在生成model时保持一致
                 var stageIndex = 1
@@ -180,7 +189,9 @@ class TemplateModelTransfer @Autowired constructor(
             stages.add(ymlStage)
         }
         baseYaml.stages = stages.ifEmpty { null }?.let { TransferMapper.anyTo(stages) }
-        baseYaml.variables = model.triggerContainer()?.let { variableTransfer.makeVariableFromModel(it) }
+        baseYaml.variables = model.triggerContainer()?.let { triggerContainer ->
+            makeVariablesYaml(modelInput, triggerContainer)
+        }
         val lastStage = model.stages()?.last()
         val finally = if (lastStage?.finally == true) {
             modelInput.aspectWrapper.setModelStage4Model(lastStage, PipelineTransferAspectWrapper.AspectType.BEFORE)
@@ -204,7 +215,7 @@ class TemplateModelTransfer @Autowired constructor(
             baseYaml.syntaxDialect = makeSyntaxDialect(setting)
             baseYaml.concurrency = modelTransfer.makeConcurrency(setting)
             baseYaml.customBuildNum = setting.buildNumRule
-            baseYaml.disablePipeline = (setting.runLockType == PipelineRunLockType.LOCK).nullIfDefault(false)
+            baseYaml.disablePipeline = setting.yamlDisabled().nullIfDefault(false)
             baseYaml.failIfVariableInvalid = setting.failIfVariableInvalid.nullIfDefault(false)
             baseYaml.cancelPolicy =
                 setting.buildCancelPolicy.nullIfDefault(BuildCancelPolicy.EXECUTE_PERMISSION)?.yamlCode()
@@ -213,12 +224,46 @@ class TemplateModelTransfer @Autowired constructor(
         return baseYaml
     }
 
+    private fun makeVariablesYaml(
+        modelInput: TemplateModelTransferInput,
+        triggerContainer: TriggerContainer
+    ): Map<String, Any>? {
+        modelInput.model.handlePublicVarInfo()
+        val variables = mutableMapOf<String, Any>()
+        val publicVarGroups = modelInput.model.getPublicVarGroups()
+        if (!publicVarGroups.isNullOrEmpty()) {
+            variables[TEMPLATE_KEY] = publicVarGroups.map {
+                VariableTemplate(it.groupName, it.versionName)
+            }
+        }
+        // 模板实例化流水线：仅输出公共变量组引用，不输出模板参数变量
+        if ((modelInput.model as? Model)?.template == null) {
+            variableTransfer.makeVariableFromModel(triggerContainer)?.let { variables.putAll(it) }
+        }
+        return variables.ifEmpty { null }
+    }
+
     private fun ITemplateModel.triggerContainer() = when (this) {
         is Model -> stages[0].containers[0] as TriggerContainer
         is StageTemplateModel -> null
         is JobTemplateModel -> null
         is StepTemplateModel -> null
         else -> null
+    }
+
+    private fun ITemplateModel.handlePublicVarInfo() = when (this) {
+        is Model -> handlePublicVarInfo()
+        is StageTemplateModel -> null
+        is JobTemplateModel -> null
+        is StepTemplateModel -> null
+        else -> null
+    }
+
+    private fun ITemplateModel.getPublicVarGroups(): List<PublicVarGroupRef>? {
+        if (this !is Model) {
+            return null
+        }
+        return publicVarGroups
     }
 
     private fun ITemplateModel.stages() = when (this) {
@@ -243,68 +288,112 @@ class TemplateModelTransfer @Autowired constructor(
             PipelineTransferAspectWrapper.AspectType.BEFORE
         )
         val triggers = (model.getTriggerContainer()).elements
-        val baseTrigger = elementTransfer.baseTriggers2yaml(triggers, modelInput.aspectWrapper)
-            ?.toPre(modelInput.version)
+        val baseTrigger = elementTransfer.baseTriggers2yaml(
+            elements = triggers,
+            aspectWrapper = modelInput.aspectWrapper,
+            userId = modelInput.userId,
+            projectId = modelInput.projectId
+        )?.toPre(modelInput.version)
         val scmTrigger = elementTransfer.scmTriggers2Yaml(
             triggers, modelInput.projectId, modelInput.aspectWrapper
         )
-        when (modelInput.version) {
-            YamlVersion.V2_0 -> {
-                // 融合默认git触发器 + 基础触发器
-                if (scmTrigger[modelInput.defaultScmType] != null &&
-                    scmTrigger[modelInput.defaultScmType]!!.size == 1
-                ) {
-                    val res = scmTrigger[modelInput.defaultScmType]!!.first().toPre(modelInput.version) as PreTriggerOn
-                    return listOf(
-                        res.copy(
-                            manual = baseTrigger?.manual,
-                            schedules = baseTrigger?.schedules,
-                            remote = baseTrigger?.remote
-                        )
-                    )
-                }
-                // 只带基础触发器
-                if (baseTrigger != null) {
-                    return listOf(baseTrigger)
-                }
-                // 不带触发器
-                return emptyList()
-            }
-
-            YamlVersion.V3_0 -> {
-                val trigger = mutableListOf<IPreTriggerOn>()
-                val triggerV3 = mutableListOf<IPreTriggerOn>()
-                scmTrigger.map { on ->
-                    on.value.forEach { pre ->
-                        triggerV3.add(pre.toPre(modelInput.version).also {
-                            it as PreTriggerOnV3
-                            if (!it.repoName.isNullOrBlank()) {
-                                it.type = on.key.alis
-                            }
-                        })
-                    }
-                }
-                if (baseTrigger != null) {
-                    when (triggerV3.size) {
-                        // 只带基础触发器
-                        0 -> return listOf(baseTrigger)
-                        // 融合一个git触发器 + 基础触发器
-                        1 -> return listOf(
-                            (triggerV3.first() as PreTriggerOnV3).copy(
-                                manual = baseTrigger.manual,
-                                schedules = baseTrigger.schedules,
-                                remote = baseTrigger.remote,
-                                tapd = baseTrigger.tapd
-                            )
-                        )
-                        // 队列首插入基础触发器
-                        else -> trigger.add(0, baseTrigger)
-                    }
-                }
-                trigger.addAll(triggerV3)
-                return trigger
-            }
+        // TAPD 触发独立聚合，与代码库触发平级
+        val tapdTrigger = elementTransfer.tapdTriggers2Yaml(triggers, modelInput.aspectWrapper)
+            .map { it.toPre(modelInput.version) }
+        // 统一框架触发器（如制品到达）：注册表驱动，已带 type 标识，与代码库触发平级
+        val registryTrigger = elementTransfer.registryTriggers2Yaml(
+            triggers, modelInput.version, modelInput.aspectWrapper
+        )
+        return when (modelInput.version) {
+            YamlVersion.V2_0 -> makeTriggerOnV2(modelInput, scmTrigger, baseTrigger)
+            YamlVersion.V3_0 -> makeTriggerOnV3(
+                version = modelInput.version,
+                scmTrigger = scmTrigger,
+                tapdTrigger = tapdTrigger,
+                registryTrigger = registryTrigger,
+                baseTrigger = baseTrigger
+            )
         }
+    }
+
+    private fun makeTriggerOnV2(
+        modelInput: TemplateModelTransferInput,
+        scmTrigger: Map<ScmType, List<TriggerOn>>,
+        baseTrigger: IPreTriggerOn?
+    ): List<IPreTriggerOn> {
+        val defaultScm = scmTrigger[modelInput.defaultScmType]
+        // 融合默认git触发器 + 基础触发器
+        if (defaultScm != null && defaultScm.size == 1) {
+            val res = defaultScm.first().toPre(modelInput.version) as PreTriggerOn
+            return listOf(
+                res.copy(
+                    manual = baseTrigger?.manual,
+                    schedules = baseTrigger?.schedules,
+                    remote = baseTrigger?.remote
+                )
+            )
+        }
+        // 只带基础触发器 / 不带触发器
+        return if (baseTrigger != null) listOf(baseTrigger) else emptyList()
+    }
+
+    private fun makeTriggerOnV3(
+        version: YamlVersion,
+        scmTrigger: Map<ScmType, List<TriggerOn>>,
+        tapdTrigger: List<IPreTriggerOn>,
+        registryTrigger: List<IPreTriggerOn>,
+        baseTrigger: IPreTriggerOn?
+    ): List<IPreTriggerOn> {
+        val triggerV3 = collectTriggerOnV3(version, scmTrigger, tapdTrigger)
+        triggerV3.addAll(registryTrigger)
+        return mergeBaseTriggerOnV3(baseTrigger, triggerV3)
+    }
+
+    private fun collectTriggerOnV3(
+        version: YamlVersion,
+        scmTrigger: Map<ScmType, List<TriggerOn>>,
+        tapdTrigger: List<IPreTriggerOn>
+    ): MutableList<IPreTriggerOn> {
+        val triggerV3: MutableList<IPreTriggerOn> = scmTrigger.flatMap { (scmType, triggerOns) ->
+            triggerOns.map { pre ->
+                val preV3 = pre.toPre(version) as PreTriggerOnV3
+                if (!preV3.repoName.isNullOrBlank() || scmType != ScmType.CODE_GIT) {
+                    preV3.type = scmType.alis
+                }
+                preV3
+            }
+        }.toMutableList()
+        tapdTrigger.forEach { pre ->
+            (pre as? PreTriggerOnV3)?.type = TriggerType.TAPD.alis
+            triggerV3.add(pre)
+        }
+        return triggerV3
+    }
+
+    private fun mergeBaseTriggerOnV3(
+        baseTrigger: IPreTriggerOn?,
+        triggerV3: List<IPreTriggerOn>
+    ): List<IPreTriggerOn> {
+        if (baseTrigger == null) return triggerV3
+        return when (triggerV3.size) {
+            // 只带基础触发器
+            0 -> listOf(baseTrigger)
+            1 -> listOf(mergeSingleTriggerOnV3(baseTrigger, triggerV3.first() as PreTriggerOnV3))
+            // 队列首插入基础触发器
+            else -> listOf(baseTrigger) + triggerV3
+        }
+    }
+
+    private fun mergeSingleTriggerOnV3(
+        baseTrigger: IPreTriggerOn,
+        only: PreTriggerOnV3
+    ): IPreTriggerOn {
+        // 融合唯一触发器（代码库 / TAPD / 通用框架触发器）+ 基础触发器
+        return only.copy(
+            manual = baseTrigger.manual,
+            schedules = baseTrigger.schedules,
+            remote = baseTrigger.remote
+        )
     }
 
     private fun makeSyntaxDialect(setting: PipelineSetting): String? {

@@ -164,7 +164,7 @@
 /* Pipeline preview section */
 .pipelinePreviewSection {
   min-height: 200px;
-  overflow: visible;
+  overflow-x: auto;
   background: var(--bg-tertiary);
   padding: var(--spacing-lg);
 }
@@ -185,8 +185,13 @@
 }
 
 .paramLabelText {
-  font-weight: 500;
+  font-size: 12px;
   color: var(--color-text-primary);
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
 }
 
 .paramDesc {

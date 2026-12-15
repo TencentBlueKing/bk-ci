@@ -53,7 +53,7 @@ data class TriggerContainer(
     @Deprecated("即将被timeCost代替")
     override var elementElapsed: Long? = null,
     @get:Schema(title = "参数化构建", required = false)
-    var params: List<BuildFormProperty> = listOf(),
+    var params: MutableList<BuildFormProperty> = mutableListOf(),
     @get:Schema(title = "模板参数构建", required = false)
     var templateParams: List<BuildFormProperty>? = null,
     @get:Schema(title = "构建版本号", required = false)
@@ -82,7 +82,11 @@ data class TriggerContainer(
     @get:Schema(title = "各项耗时", required = true)
     override var timeCost: BuildRecordTimeCost? = null,
     @get:Schema(title = "开机任务序号", required = false, readOnly = true)
-    override var startVMTaskSeq: Int? = null
+    override var startVMTaskSeq: Int? = null,
+    @get:Schema(title = "作业开始时间（毫秒时间戳）", required = false, readOnly = true)
+    override var startTime: Long? = null,
+    @get:Schema(title = "作业结束时间（毫秒时间戳）", required = false, readOnly = true)
+    override var endTime: Long? = null
 ) : Container {
     companion object {
         const val classType = "trigger"

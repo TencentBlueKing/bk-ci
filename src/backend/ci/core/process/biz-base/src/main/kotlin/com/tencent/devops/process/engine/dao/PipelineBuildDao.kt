@@ -50,11 +50,14 @@ import com.tencent.devops.model.process.tables.records.TPipelineBuildHistoryReco
 import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.engine.pojo.BuildInfo
 import com.tencent.devops.process.engine.pojo.BuildRetryInfo
+import com.tencent.devops.process.engine.pojo.ConcurrencyGroupBuild
+import com.tencent.devops.process.engine.pojo.QueueRelatedBuild
 import com.tencent.devops.process.engine.pojo.builds.BuildHistoryQueryParam
 import com.tencent.devops.process.engine.pojo.builds.HistoryConditionQueryParam
 import com.tencent.devops.process.engine.pojo.builds.HistoryConditionQueryResult
 import com.tencent.devops.process.enums.HistorySearchType
 import com.tencent.devops.process.pojo.BuildStageStatus
+import com.tencent.devops.process.pojo.ConcurrencyQueueBuild
 import com.tencent.devops.process.pojo.LightBuildHistory
 import com.tencent.devops.process.pojo.LightBuildParameter
 import com.tencent.devops.process.pojo.PipelineBuildMaterial
@@ -63,9 +66,12 @@ import com.tencent.devops.process.pojo.code.WebhookInfo
 import com.tencent.devops.process.utils.NODE_HASH_ID
 import jakarta.ws.rs.core.Response
 import java.sql.Timestamp
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.Field
 import org.jooq.DatePart
 import org.jooq.Record15
 import org.jooq.Record2
@@ -116,6 +122,7 @@ class PipelineBuildDao {
                         BUILD_MSG,
                         BUILD_NUM_ALIAS,
                         CONCURRENCY_GROUP,
+                        CONCURRENCY_SUB_GROUP,
                         VERSION_NAME,
                         YAML_VERSION,
                         EXECUTE_COUNT,
@@ -143,6 +150,7 @@ class PipelineBuildDao {
                         startBuildContext.buildMsg,
                         startBuildContext.buildNumAlias,
                         startBuildContext.concurrencyGroup,
+                        startBuildContext.concurrencySubGroup,
                         startBuildContext.versionName,
                         startBuildContext.yamlVersion,
                         startBuildContext.executeCount,
@@ -175,10 +183,12 @@ class PipelineBuildDao {
                         BUILD_MSG,
                         BUILD_NUM_ALIAS,
                         CONCURRENCY_GROUP,
+                        CONCURRENCY_SUB_GROUP,
                         YAML_VERSION,
                         RESOURCE_MODEL,
                         EXECUTE_COUNT,
-                        NODE_HASH_ID
+                        NODE_HASH_ID,
+                        DRAFT_VERSION
                     ).values(
                         startBuildContext.buildId,
                         startBuildContext.buildNum,
@@ -201,10 +211,12 @@ class PipelineBuildDao {
                         startBuildContext.buildMsg,
                         startBuildContext.buildNumAlias,
                         startBuildContext.concurrencyGroup,
+                        startBuildContext.concurrencySubGroup,
                         startBuildContext.yamlVersion,
                         startBuildContext.debugModelStr,
                         startBuildContext.executeCount,
-                        nodeHashId
+                        nodeHashId,
+                        startBuildContext.draftVersion
                     ).execute()
                 }
             }
@@ -230,7 +242,10 @@ class PipelineBuildDao {
                 .set(QUEUE_TIME, retryInfo.nowTime)
                 .set(STATUS, retryInfo.status.ordinal)
                 .set(CONCURRENCY_GROUP, retryInfo.concurrencyGroup)
+                .set(CONCURRENCY_SUB_GROUP, retryInfo.concurrencySubGroup)
                 .set(EXECUTE_COUNT, retryInfo.executeCount)
+                // 触发类型(TRIGGER)与触发人(TRIGGER_USER)保留首次的，只把执行人对齐到本次操作人
+                .set(START_USER, retryInfo.startUser)
             retryInfo.buildParameters?.let {
                 update.set(BUILD_PARAMETERS, JsonUtil.toJson(it, formatted = false))
             }
@@ -246,7 +261,9 @@ class PipelineBuildDao {
                 .set(QUEUE_TIME, retryInfo.nowTime)
                 .set(STATUS, retryInfo.status.ordinal)
                 .set(CONCURRENCY_GROUP, retryInfo.concurrencyGroup)
+                .set(CONCURRENCY_SUB_GROUP, retryInfo.concurrencySubGroup)
                 .set(EXECUTE_COUNT, retryInfo.executeCount)
+                .set(START_USER, retryInfo.startUser)
             retryInfo.buildParameters?.let {
                 update.set(BUILD_PARAMETERS, JsonUtil.toJson(it, formatted = false))
             }
@@ -287,6 +304,112 @@ class PipelineBuildDao {
         } else normal
     }
 
+    /**
+     * 运行态排队列表专用：只查展示所需列，正式表与调试表合并。
+     *
+     * [pipelineId] 与 [concurrencyGroup] 二选一；并发组可跨流水线，不能再按 pipelineId 收窄。
+     */
+    fun listQueueRelatedBuilds(
+        dslContext: DSLContext,
+        projectId: String,
+        statusSet: Collection<BuildStatus>,
+        pipelineId: String? = null,
+        concurrencyGroup: String? = null
+    ): List<QueueRelatedBuild> {
+        require(pipelineId != null || concurrencyGroup != null) {
+            "listQueueRelatedBuilds requires pipelineId or concurrencyGroup"
+        }
+        val statuses = statusSet.map { it.ordinal }
+        val normal = with(T_PIPELINE_BUILD_HISTORY) {
+            val where = dslContext.select(
+                PROJECT_ID, PIPELINE_ID, BUILD_ID, BUILD_NUM, STATUS,
+                QUEUE_TIME, START_TIME, TRIGGER_USER, START_USER, TRIGGER, CHANNEL, WEBHOOK_TYPE, BUILD_MSG
+            ).from(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(STATUS.`in`(statuses))
+            pipelineId?.let { where.and(PIPELINE_ID.eq(it)) }
+            concurrencyGroup?.let { where.and(CONCURRENCY_GROUP.eq(it)) }
+            where.fetch { rec ->
+                toQueueRelatedBuild(
+                    projectId = rec.value1(),
+                    pipelineId = rec.value2(),
+                    buildId = rec.value3(),
+                    buildNum = rec.value4(),
+                    status = rec.value5(),
+                    queueTime = rec.value6(),
+                    startTime = rec.value7(),
+                    triggerUser = rec.value8(),
+                    startUser = rec.value9(),
+                    trigger = rec.value10(),
+                    channel = rec.value11(),
+                    webhookType = rec.value12(),
+                    buildMsg = rec.value13()
+                )
+            }
+        }
+        val debug = with(T_PIPELINE_BUILD_HISTORY_DEBUG) {
+            val where = dslContext.select(
+                PROJECT_ID, PIPELINE_ID, BUILD_ID, BUILD_NUM, STATUS,
+                QUEUE_TIME, START_TIME, TRIGGER_USER, START_USER, TRIGGER, CHANNEL, WEBHOOK_TYPE, BUILD_MSG
+            ).from(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(STATUS.`in`(statuses))
+                .and(DELETE_TIME.isNull)
+            pipelineId?.let { where.and(PIPELINE_ID.eq(it)) }
+            concurrencyGroup?.let { where.and(CONCURRENCY_GROUP.eq(it)) }
+            where.fetch { rec ->
+                toQueueRelatedBuild(
+                    projectId = rec.value1(),
+                    pipelineId = rec.value2(),
+                    buildId = rec.value3(),
+                    buildNum = rec.value4(),
+                    status = rec.value5(),
+                    queueTime = rec.value6(),
+                    startTime = rec.value7(),
+                    triggerUser = rec.value8(),
+                    startUser = rec.value9(),
+                    trigger = rec.value10(),
+                    channel = rec.value11(),
+                    webhookType = rec.value12(),
+                    buildMsg = rec.value13()
+                )
+            }
+        }
+        if (debug.isEmpty()) return normal
+        if (normal.isEmpty()) return debug
+        val seen = normal.mapTo(HashSet()) { it.buildId }
+        return normal + debug.filter { it.buildId !in seen }
+    }
+
+    private fun toQueueRelatedBuild(
+        projectId: String,
+        pipelineId: String,
+        buildId: String,
+        buildNum: Int?,
+        status: Int?,
+        queueTime: LocalDateTime?,
+        startTime: LocalDateTime?,
+        triggerUser: String?,
+        startUser: String?,
+        trigger: String?,
+        channel: String?,
+        webhookType: String?,
+        buildMsg: String?
+    ) = QueueRelatedBuild(
+        projectId = projectId,
+        pipelineId = pipelineId,
+        buildId = buildId,
+        buildNum = buildNum ?: 0,
+        status = status?.let { BuildStatus.values().getOrNull(it) } ?: BuildStatus.QUEUE,
+        queueTime = queueTime?.timestampmilli() ?: 0L,
+        startTime = startTime?.timestampmilli(),
+        triggerUser = triggerUser ?: startUser.orEmpty(),
+        trigger = trigger.orEmpty(),
+        channelCode = channel?.let { runCatching { ChannelCode.valueOf(it) }.getOrNull() },
+        webhookType = webhookType,
+        buildMsg = buildMsg
+    )
+
     fun countAllBuildWithStatus(
         dslContext: DSLContext,
         projectId: String,
@@ -314,21 +437,32 @@ class PipelineBuildDao {
         dslContext: DSLContext,
         projectId: String,
         concurrencyGroup: String,
-        statusSet: List<BuildStatus>
-    ): List<Record2<String, String>> {
+        statusSet: List<BuildStatus>,
+        excludeBuildId: String? = null
+    ): List<ConcurrencyGroupBuild> {
         val normal = with(T_PIPELINE_BUILD_HISTORY) {
-            dslContext.select(PIPELINE_ID, BUILD_ID).from(this)
+            val where = dslContext.select(PIPELINE_ID, BUILD_ID, BUILD_NUM, CONCURRENCY_SUB_GROUP).from(this)
                 .where(PROJECT_ID.eq(projectId))
                 .and(STATUS.`in`(statusSet.map { it.ordinal }))
-                .and(CONCURRENCY_GROUP.eq(concurrencyGroup)).orderBy(START_TIME.asc())
-                .fetch()
+                .and(CONCURRENCY_GROUP.eq(concurrencyGroup))
+            if (!excludeBuildId.isNullOrBlank()) {
+                where.and(BUILD_ID.ne(excludeBuildId))
+            }
+            where.orderBy(START_TIME.asc()).fetch().map { record ->
+                toConcurrencyGroupBuild(record.value1(), record.value2(), record.value3(), record.value4())
+            }
         }
         val debug = with(T_PIPELINE_BUILD_HISTORY_DEBUG) {
-            dslContext.select(PIPELINE_ID, BUILD_ID).from(this)
+            val where = dslContext.select(PIPELINE_ID, BUILD_ID, BUILD_NUM, CONCURRENCY_SUB_GROUP).from(this)
                 .where(PROJECT_ID.eq(projectId))
                 .and(STATUS.`in`(statusSet.map { it.ordinal }))
-                .and(CONCURRENCY_GROUP.eq(concurrencyGroup)).orderBy(START_TIME.asc())
-                .fetch()
+                .and(CONCURRENCY_GROUP.eq(concurrencyGroup))
+            if (!excludeBuildId.isNullOrBlank()) {
+                where.and(BUILD_ID.ne(excludeBuildId))
+            }
+            where.orderBy(START_TIME.asc()).fetch().map { record ->
+                toConcurrencyGroupBuild(record.value1(), record.value2(), record.value3(), record.value4())
+            }
         }
         return normal.plus(debug)
     }
@@ -337,26 +471,49 @@ class PipelineBuildDao {
         dslContext: DSLContext,
         projectId: String,
         pipelineId: String,
-        statusSet: List<BuildStatus>
-    ): List<Record2<String, String>> {
+        statusSet: List<BuildStatus>,
+        excludeBuildId: String? = null
+    ): List<ConcurrencyGroupBuild> {
         val normal = with(T_PIPELINE_BUILD_HISTORY) {
-            dslContext.select(PIPELINE_ID, BUILD_ID).from(this)
+            val where = dslContext.select(PIPELINE_ID, BUILD_ID, BUILD_NUM).from(this)
                 .where(PROJECT_ID.eq(projectId))
                 .and(PIPELINE_ID.eq(pipelineId))
                 .and(STATUS.`in`(statusSet.map { it.ordinal }))
-                .and(CONCURRENCY_GROUP.isNull).orderBy(START_TIME.asc())
-                .fetch()
+                .and(CONCURRENCY_GROUP.isNull)
+            if (!excludeBuildId.isNullOrBlank()) {
+                where.and(BUILD_ID.ne(excludeBuildId))
+            }
+            where.orderBy(START_TIME.asc()).fetch().map { record ->
+                toConcurrencyGroupBuild(record.value1(), record.value2(), record.value3())
+            }
         }
         val debug = with(T_PIPELINE_BUILD_HISTORY_DEBUG) {
-            dslContext.select(PIPELINE_ID, BUILD_ID).from(this)
+            val where = dslContext.select(PIPELINE_ID, BUILD_ID, BUILD_NUM).from(this)
                 .where(PROJECT_ID.eq(projectId))
                 .and(PIPELINE_ID.eq(pipelineId))
                 .and(STATUS.`in`(statusSet.map { it.ordinal }))
-                .and(CONCURRENCY_GROUP.isNull).orderBy(START_TIME.asc())
-                .fetch()
+                .and(CONCURRENCY_GROUP.isNull)
+            if (!excludeBuildId.isNullOrBlank()) {
+                where.and(BUILD_ID.ne(excludeBuildId))
+            }
+            where.orderBy(START_TIME.asc()).fetch().map { record ->
+                toConcurrencyGroupBuild(record.value1(), record.value2(), record.value3())
+            }
         }
         return normal.plus(debug)
     }
+
+    private fun toConcurrencyGroupBuild(
+        pipelineId: String,
+        buildId: String,
+        buildNum: Int?,
+        concurrencySubGroup: String? = null
+    ) = ConcurrencyGroupBuild(
+        pipelineId = pipelineId,
+        buildId = buildId,
+        buildNum = buildNum ?: 0,
+        concurrencySubGroup = concurrencySubGroup
+    )
 
     /**
      * 查询BuildInfo，兼容所有运行时调用，不排除已删除的调试记录
@@ -659,6 +816,46 @@ class PipelineBuildDao {
             debug == null -> release
             release.queueTime > debug.queueTime -> debug
             else -> release
+        }
+    }
+
+    /**
+     * 按排队时间正序取出并发组[concurrencyGroup]内流水线[pipelineId]处于[statusSet]的构建，最多[limit]个。
+     *
+     * 用于排队数量超限时的收敛淘汰：排在最前面的是排队最久的构建，按现有的语义应被优先淘汰。
+     */
+    fun listConcurrencyQueueBuilds(
+        dslContext: DSLContext,
+        projectId: String,
+        concurrencyGroup: String,
+        pipelineId: String,
+        statusSet: List<BuildStatus>,
+        limit: Int
+    ): List<BuildInfo> {
+        val release = with(T_PIPELINE_BUILD_HISTORY) {
+            dslContext.selectFrom(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(PIPELINE_ID.eq(pipelineId))
+                .and(CONCURRENCY_GROUP.eq(concurrencyGroup))
+                .and(STATUS.`in`(statusSet.map { it.ordinal }))
+                .orderBy(QUEUE_TIME.asc(), BUILD_NUM.asc())
+                .limit(limit)
+                .fetch(mapper)
+        }
+        val debug = with(T_PIPELINE_BUILD_HISTORY_DEBUG) {
+            dslContext.selectFrom(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(PIPELINE_ID.eq(pipelineId))
+                .and(CONCURRENCY_GROUP.eq(concurrencyGroup))
+                .and(STATUS.`in`(statusSet.map { it.ordinal }))
+                .orderBy(QUEUE_TIME.asc(), BUILD_NUM.asc())
+                .limit(limit)
+                .fetch(debugMapper)
+        }
+        return if (debug.isEmpty()) {
+            release
+        } else {
+            release.plus(debug).sortedBy { it.queueTime }.take(limit)
         }
     }
 
@@ -1997,6 +2194,7 @@ class PipelineBuildDao {
                     executeCount = t.executeCount ?: 1,
                     executeTime = t.executeTime ?: 0,
                     concurrencyGroup = t.concurrencyGroup,
+                    concurrencySubGroup = t.concurrencySubGroup,
                     webhookType = t.webhookType,
                     webhookInfo = t.webhookInfo?.let { JsonUtil.to(t.webhookInfo, WebhookInfo::class.java) },
                     buildMsg = t.buildMsg,
@@ -2035,8 +2233,8 @@ class PipelineBuildDao {
                     queueTime = t.queueTime?.timestampmilli() ?: 0L,
                     startUser = t.startUser,
                     triggerUser = t.triggerUser ?: t.startUser ?: "",
-                    startTime = t.startTime?.timestampmilli() ?: 0L,
-                    endTime = t.endTime?.timestampmilli() ?: 0L,
+                    startTime = t.startTime?.timestampmilli(),
+                    endTime = t.endTime?.timestampmilli(),
                     taskCount = t.taskCount,
                     firstTaskId = t.firstTaskId,
                     parentBuildId = t.parentBuildId,
@@ -2059,6 +2257,7 @@ class PipelineBuildDao {
                     executeCount = t.executeCount ?: 1,
                     executeTime = t.executeTime ?: 0,
                     concurrencyGroup = t.concurrencyGroup,
+                    concurrencySubGroup = t.concurrencySubGroup,
                     webhookType = t.webhookType,
                     webhookInfo = t.webhookInfo?.let { JsonUtil.to(t.webhookInfo, WebhookInfo::class.java) },
                     artifactList = t.artifactInfo?.let { self ->
@@ -2080,7 +2279,8 @@ class PipelineBuildDao {
                     remark = t.remark,
                     debug = true, // #8164 原历史表中查出的记录均为非调试的记录
                     versionChange = t.versionChange,
-                    nodeHashId = t.nodeHashId
+                    nodeHashId = t.nodeHashId,
+                    draftVersion = t.draftVersion
                 )
             }
         }
@@ -2182,6 +2382,320 @@ class PipelineBuildDao {
         )
     }
 
+    /**
+     * 互斥组排队展示用的只读查询。排序与 [getOneConcurrencyQueueBuild] 一致：
+     * QUEUE_TIME、PIPELINE_ID、BUILD_NUM。不改变入队和出队。
+     */
+    fun listConcurrencyQueueCards(
+        dslContext: DSLContext,
+        projectId: String,
+        concurrencyGroup: String? = null,
+        nullGroupPipelineId: String? = null,
+        statusSet: List<BuildStatus>,
+        beforeQueueTime: Long? = null,
+        beforePipelineId: String? = null,
+        beforeBuildNum: Int? = null,
+        excludeBuildId: String? = null,
+        limit: Int,
+        orderByStartTime: Boolean = false
+    ): List<ConcurrencyQueueBuild> {
+        if (concurrencyGroup.isNullOrBlank() && nullGroupPipelineId.isNullOrBlank()) {
+            return emptyList()
+        }
+        val normal = selectConcurrencyQueueCards(
+            dslContext = dslContext,
+            debug = false,
+            projectId = projectId,
+            concurrencyGroup = concurrencyGroup,
+            nullGroupPipelineId = nullGroupPipelineId,
+            statusSet = statusSet,
+            beforeQueueTime = beforeQueueTime,
+            beforePipelineId = beforePipelineId,
+            beforeBuildNum = beforeBuildNum,
+            excludeBuildId = excludeBuildId,
+            limit = limit,
+            orderByStartTime = orderByStartTime
+        )
+        val debug = selectConcurrencyQueueCards(
+            dslContext = dslContext,
+            debug = true,
+            projectId = projectId,
+            concurrencyGroup = concurrencyGroup,
+            nullGroupPipelineId = nullGroupPipelineId,
+            statusSet = statusSet,
+            beforeQueueTime = beforeQueueTime,
+            beforePipelineId = beforePipelineId,
+            beforeBuildNum = beforeBuildNum,
+            excludeBuildId = excludeBuildId,
+            limit = limit,
+            orderByStartTime = orderByStartTime
+        )
+        val merged = normal + debug
+        val sorted = if (orderByStartTime) {
+            merged.sortedBy { it.startTime ?: Long.MAX_VALUE }
+        } else {
+            merged.sortedWith(compareBy({ it.queueTime }, { it.pipelineId }, { it.buildNum }))
+        }
+        return sorted.take(limit)
+    }
+
+    fun countConcurrencyQueueCards(
+        dslContext: DSLContext,
+        projectId: String,
+        concurrencyGroup: String,
+        statusSet: List<BuildStatus>,
+        beforeQueueTime: Long,
+        beforePipelineId: String,
+        beforeBuildNum: Int,
+        excludeBuildId: String?
+    ): Int {
+        return countConcurrencyQueueCards(
+            dslContext = dslContext,
+            debug = false,
+            projectId = projectId,
+            concurrencyGroup = concurrencyGroup,
+            statusSet = statusSet,
+            beforeQueueTime = beforeQueueTime,
+            beforePipelineId = beforePipelineId,
+            beforeBuildNum = beforeBuildNum,
+            excludeBuildId = excludeBuildId
+        ) + countConcurrencyQueueCards(
+            dslContext = dslContext,
+            debug = true,
+            projectId = projectId,
+            concurrencyGroup = concurrencyGroup,
+            statusSet = statusSet,
+            beforeQueueTime = beforeQueueTime,
+            beforePipelineId = beforePipelineId,
+            beforeBuildNum = beforeBuildNum,
+            excludeBuildId = excludeBuildId
+        )
+    }
+
+    private fun selectConcurrencyQueueCards(
+        dslContext: DSLContext,
+        debug: Boolean,
+        projectId: String,
+        concurrencyGroup: String?,
+        nullGroupPipelineId: String?,
+        statusSet: List<BuildStatus>,
+        beforeQueueTime: Long?,
+        beforePipelineId: String?,
+        beforeBuildNum: Int?,
+        excludeBuildId: String?,
+        limit: Int,
+        orderByStartTime: Boolean
+    ): List<ConcurrencyQueueBuild> {
+        if (debug) {
+            return with(T_PIPELINE_BUILD_HISTORY_DEBUG) {
+                val where = dslContext.select(
+                    PIPELINE_ID, BUILD_ID, BUILD_NUM, STATUS, TRIGGER, TRIGGER_USER, START_USER,
+                    BUILD_MSG, QUEUE_TIME, START_TIME
+                ).from(this)
+                    .where(PROJECT_ID.eq(projectId))
+                    .and(STATUS.`in`(statusSet.map { it.ordinal }))
+                    .and(DELETE_TIME.isNull)
+                applyConcurrencyQueueFilter(
+                    where = where,
+                    concurrencyGroup = concurrencyGroup,
+                    concurrencyGroupField = CONCURRENCY_GROUP,
+                    nullGroupPipelineId = nullGroupPipelineId,
+                    pipelineIdField = PIPELINE_ID,
+                    beforeQueueTime = beforeQueueTime,
+                    beforePipelineId = beforePipelineId,
+                    beforeBuildNum = beforeBuildNum,
+                    queueTimeField = QUEUE_TIME,
+                    buildNumField = BUILD_NUM,
+                    excludeBuildId = excludeBuildId,
+                    buildIdField = BUILD_ID
+                )
+                if (orderByStartTime) {
+                    where.orderBy(START_TIME.asc())
+                } else {
+                    where.orderBy(QUEUE_TIME.asc(), PIPELINE_ID.asc(), BUILD_NUM.asc())
+                }
+                where.limit(limit).fetch().map { record ->
+                    toConcurrencyQueueCard(
+                        pipelineId = record.get(PIPELINE_ID),
+                        buildId = record.get(BUILD_ID),
+                        buildNum = record.get(BUILD_NUM),
+                        status = record.get(STATUS),
+                        trigger = record.get(TRIGGER),
+                        triggerUser = record.get(TRIGGER_USER),
+                        startUser = record.get(START_USER),
+                        buildMsg = record.get(BUILD_MSG),
+                        queueTime = record.get(QUEUE_TIME),
+                        startTime = record.get(START_TIME),
+                        debug = true
+                    )
+                }
+            }
+        }
+        return with(T_PIPELINE_BUILD_HISTORY) {
+            val where = dslContext.select(
+                PIPELINE_ID, BUILD_ID, BUILD_NUM, STATUS, TRIGGER, TRIGGER_USER, START_USER,
+                BUILD_MSG, QUEUE_TIME, START_TIME
+            ).from(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(STATUS.`in`(statusSet.map { it.ordinal }))
+            applyConcurrencyQueueFilter(
+                where = where,
+                concurrencyGroup = concurrencyGroup,
+                concurrencyGroupField = CONCURRENCY_GROUP,
+                nullGroupPipelineId = nullGroupPipelineId,
+                pipelineIdField = PIPELINE_ID,
+                beforeQueueTime = beforeQueueTime,
+                beforePipelineId = beforePipelineId,
+                beforeBuildNum = beforeBuildNum,
+                queueTimeField = QUEUE_TIME,
+                buildNumField = BUILD_NUM,
+                excludeBuildId = excludeBuildId,
+                buildIdField = BUILD_ID
+            )
+            if (orderByStartTime) {
+                where.orderBy(START_TIME.asc())
+            } else {
+                where.orderBy(QUEUE_TIME.asc(), PIPELINE_ID.asc(), BUILD_NUM.asc())
+            }
+            where.limit(limit).fetch().map { record ->
+                toConcurrencyQueueCard(
+                    pipelineId = record.get(PIPELINE_ID),
+                    buildId = record.get(BUILD_ID),
+                    buildNum = record.get(BUILD_NUM),
+                    status = record.get(STATUS),
+                    trigger = record.get(TRIGGER),
+                    triggerUser = record.get(TRIGGER_USER),
+                    startUser = record.get(START_USER),
+                    buildMsg = record.get(BUILD_MSG),
+                    queueTime = record.get(QUEUE_TIME),
+                    startTime = record.get(START_TIME),
+                    debug = false
+                )
+            }
+        }
+    }
+
+    private fun countConcurrencyQueueCards(
+        dslContext: DSLContext,
+        debug: Boolean,
+        projectId: String,
+        concurrencyGroup: String,
+        statusSet: List<BuildStatus>,
+        beforeQueueTime: Long,
+        beforePipelineId: String,
+        beforeBuildNum: Int,
+        excludeBuildId: String?
+    ): Int {
+        if (debug) {
+            return with(T_PIPELINE_BUILD_HISTORY_DEBUG) {
+                val where = dslContext.selectCount().from(this)
+                    .where(PROJECT_ID.eq(projectId))
+                    .and(STATUS.`in`(statusSet.map { it.ordinal }))
+                    .and(DELETE_TIME.isNull)
+                applyConcurrencyQueueFilter(
+                    where = where,
+                    concurrencyGroup = concurrencyGroup,
+                    concurrencyGroupField = CONCURRENCY_GROUP,
+                    nullGroupPipelineId = null,
+                    pipelineIdField = PIPELINE_ID,
+                    beforeQueueTime = beforeQueueTime,
+                    beforePipelineId = beforePipelineId,
+                    beforeBuildNum = beforeBuildNum,
+                    queueTimeField = QUEUE_TIME,
+                    buildNumField = BUILD_NUM,
+                    excludeBuildId = excludeBuildId,
+                    buildIdField = BUILD_ID
+                )
+                where.fetchOne(0, Int::class.java) ?: 0
+            }
+        }
+        return with(T_PIPELINE_BUILD_HISTORY) {
+            val where = dslContext.selectCount().from(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(STATUS.`in`(statusSet.map { it.ordinal }))
+            applyConcurrencyQueueFilter(
+                where = where,
+                concurrencyGroup = concurrencyGroup,
+                concurrencyGroupField = CONCURRENCY_GROUP,
+                nullGroupPipelineId = null,
+                pipelineIdField = PIPELINE_ID,
+                beforeQueueTime = beforeQueueTime,
+                beforePipelineId = beforePipelineId,
+                beforeBuildNum = beforeBuildNum,
+                queueTimeField = QUEUE_TIME,
+                buildNumField = BUILD_NUM,
+                excludeBuildId = excludeBuildId,
+                buildIdField = BUILD_ID
+            )
+            where.fetchOne(0, Int::class.java) ?: 0
+        }
+    }
+
+    private fun applyConcurrencyQueueFilter(
+        where: org.jooq.SelectConditionStep<*>,
+        concurrencyGroup: String?,
+        concurrencyGroupField: Field<String>,
+        nullGroupPipelineId: String?,
+        pipelineIdField: Field<String>,
+        beforeQueueTime: Long?,
+        beforePipelineId: String?,
+        beforeBuildNum: Int?,
+        queueTimeField: Field<LocalDateTime>,
+        buildNumField: Field<Int>,
+        excludeBuildId: String?,
+        buildIdField: Field<String>
+    ) {
+        if (!concurrencyGroup.isNullOrBlank()) {
+            where.and(concurrencyGroupField.eq(concurrencyGroup))
+        }
+        if (!nullGroupPipelineId.isNullOrBlank()) {
+            where.and(concurrencyGroupField.isNull).and(pipelineIdField.eq(nullGroupPipelineId))
+        }
+        if (beforeQueueTime != null && beforePipelineId != null && beforeBuildNum != null) {
+            val queueDateTime = LocalDateTime.ofInstant(
+                Instant.ofEpochMilli(beforeQueueTime),
+                ZoneId.systemDefault()
+            )
+            where.and(
+                queueTimeField.lt(queueDateTime)
+                    .or(queueTimeField.eq(queueDateTime).and(pipelineIdField.lt(beforePipelineId)))
+                    .or(
+                        queueTimeField.eq(queueDateTime)
+                            .and(pipelineIdField.eq(beforePipelineId))
+                            .and(buildNumField.lt(beforeBuildNum))
+                    )
+            )
+        }
+        if (!excludeBuildId.isNullOrBlank()) {
+            where.and(buildIdField.ne(excludeBuildId))
+        }
+    }
+
+    private fun toConcurrencyQueueCard(
+        pipelineId: String,
+        buildId: String,
+        buildNum: Int?,
+        status: Int?,
+        trigger: String?,
+        triggerUser: String?,
+        startUser: String?,
+        buildMsg: String?,
+        queueTime: LocalDateTime?,
+        startTime: LocalDateTime?,
+        debug: Boolean
+    ) = ConcurrencyQueueBuild(
+        buildId = buildId,
+        pipelineId = pipelineId,
+        buildNum = buildNum ?: 0,
+        status = status?.let { BuildStatus.entries.getOrNull(it)?.name } ?: BuildStatus.UNKNOWN.name,
+        userId = triggerUser ?: startUser ?: "",
+        trigger = trigger ?: "",
+        buildMsg = buildMsg,
+        queueTime = queueTime?.timestampmilli() ?: 0L,
+        startTime = startTime?.timestampmilli(),
+        debug = debug
+    )
+
 class PipelineBuildLightInfoJooqMapper : RecordMapper<
         Record15<
             String, Int, LocalDateTime, LocalDateTime, Int, String, Long, Int,
@@ -2201,7 +2715,7 @@ class PipelineBuildLightInfoJooqMapper : RecordMapper<
                     id = t[tTPipelineBuildHistory.BUILD_ID],
                     buildNum = t[tTPipelineBuildHistory.BUILD_NUM],
                     trigger = t[tTPipelineBuildHistory.TRIGGER],
-                    status = BuildStatus.entries[t[tTPipelineBuildHistory.STATUS]].statusName,
+                    status = BuildStatus.values().getOrNull(t[tTPipelineBuildHistory.STATUS])?.statusName ?: "",
                     userId = t[tTPipelineBuildHistory.TRIGGER_USER] ?: t[tTPipelineBuildHistory.START_USER] ?: "",
                     startTime = DateTimeUtil.toDateTime(t[tTPipelineBuildHistory.START_TIME]).ifBlank { null },
                     endTime = DateTimeUtil.toDateTime(t[tTPipelineBuildHistory.END_TIME]).ifBlank { null },

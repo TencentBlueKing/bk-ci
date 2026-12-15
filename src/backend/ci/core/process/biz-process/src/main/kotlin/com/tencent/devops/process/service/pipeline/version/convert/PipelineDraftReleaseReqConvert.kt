@@ -32,14 +32,16 @@ import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.api.pojo.PipelineAsCodeSettings
 import com.tencent.devops.common.pipeline.enums.PipelineVersionAction
 import com.tencent.devops.common.pipeline.enums.VersionStatus
+import com.tencent.devops.process.constant.PacMessageCode
 import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.engine.dao.PipelineResourceVersionDao
 import com.tencent.devops.process.engine.service.PipelineInfoService
-import com.tencent.devops.process.pojo.pipeline.PipelineYamlFileInfo
 import com.tencent.devops.process.pojo.PipelineVersionReleaseRequest
+import com.tencent.devops.process.pojo.pipeline.PipelineYamlFileInfo
 import com.tencent.devops.process.pojo.pipeline.version.PipelineVersionCreateReq
 import com.tencent.devops.process.service.pipeline.PipelineSettingFacadeService
 import com.tencent.devops.process.service.pipeline.version.PipelineVersionCreateContext
+import com.tencent.devops.process.service.pipeline.version.PipelineVersionCreateContextParam
 import com.tencent.devops.process.service.pipeline.version.PipelineVersionGenerator
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
@@ -68,13 +70,19 @@ class PipelineDraftReleaseReqConvert @Autowired constructor(
         request: PipelineVersionCreateReq
     ): PipelineVersionCreateContext {
         request as PipelineVersionReleaseRequest
+        if (pipelineId == null) {
+            throw ErrorCodeException(
+                errorCode = CommonMessageCode.PARAMETER_IS_NULL,
+                params = arrayOf("pipelineId")
+            )
+        }
+        if (version == null) {
+            throw ErrorCodeException(
+                errorCode = CommonMessageCode.PARAMETER_IS_NULL,
+                params = arrayOf("version")
+            )
+        }
         with(request) {
-            if (pipelineId == null) {
-                throw IllegalArgumentException("pipelineId is null")
-            }
-            if (version == null) {
-                throw IllegalArgumentException("version is null")
-            }
             logger.info(
                 "Start to convert draft release request|$projectId|$pipelineId|" +
                     "$version|$enablePac|$targetAction|${yamlInfo?.repoHashId}|${yamlInfo?.filePath}|$targetBranch"
@@ -114,18 +122,18 @@ class PipelineDraftReleaseReqConvert @Autowired constructor(
                 val filePath = yamlInfo!!.filePath
                 if (!filePath.endsWith(".yaml") && !filePath.endsWith(".yml")) {
                     throw ErrorCodeException(
-                        errorCode = ProcessMessageCode.ERROR_PIPELINE_YAML_FILENAME,
+                        errorCode = PacMessageCode.ERROR_PIPELINE_YAML_FILENAME,
                         params = arrayOf(filePath)
                     )
                 }
                 if (draftResource.yaml == null) {
                     throw ErrorCodeException(
-                        errorCode = ProcessMessageCode.ERROR_YAML_CONTENT_IS_EMPTY
+                        errorCode = PacMessageCode.ERROR_YAML_CONTENT_IS_EMPTY
                     )
                 }
                 if (draftResource.model.instanceFromTemplate == true && draftResource.model.template == null) {
                     throw ErrorCodeException(
-                        errorCode = ProcessMessageCode.ERROR_PIPELINE_LEGACY_INSTANCE_CANNOT_ENABLE_PAC
+                        errorCode = PacMessageCode.ERROR_PIPELINE_LEGACY_INSTANCE_CANNOT_ENABLE_PAC
                     )
                 }
             }
@@ -159,8 +167,9 @@ class PipelineDraftReleaseReqConvert @Autowired constructor(
                 draftSetting.pipelineAsCodeSettings
             }
             val pipelineSettingWithoutVersion = draftSetting.copy(pipelineAsCodeSettings = pipelineAsCodeSettings)
+            pipelineSettingWithoutVersion.fixYamlLocked(enablePac = enablePac)
 
-            return pipelineVersionCreateContextFactory.create(
+            val contextParam = PipelineVersionCreateContextParam(
                 userId = userId,
                 projectId = projectId,
                 pipelineId = pipelineId,
@@ -176,6 +185,10 @@ class PipelineDraftReleaseReqConvert @Autowired constructor(
                 yamlFileInfo = yamlInfo?.let { PipelineYamlFileInfo(it) },
                 repoHashId = yamlInfo?.repoHashId,
                 description = description
+            )
+
+            return pipelineVersionCreateContextFactory.create(
+                contextParam = contextParam
             ).copy(
                 enablePac = enablePac,
                 targetAction = targetAction,

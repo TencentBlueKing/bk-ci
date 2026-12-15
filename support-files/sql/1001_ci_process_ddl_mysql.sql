@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_BUILD_HISTORY` (
   `BUILD_MSG` VARCHAR(255) DEFAULT NULL COMMENT '构建信息',
   `BUILD_NUM_ALIAS` VARCHAR(256) COMMENT '自定义构建号',
   `CONCURRENCY_GROUP` varchar(255) DEFAULT NULL COMMENT '并发时,设定的group',
+  `CONCURRENCY_SUB_GROUP` varchar(255) DEFAULT NULL COMMENT '同一批标识。设置表存表达式，构建记录存启动时解析后的值',
   `UPDATE_TIME` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   `VERSION_NAME` varchar(64) DEFAULT NULL COMMENT '正式版本名称',
   `YAML_VERSION` varchar(34) DEFAULT NULL COMMENT 'YAML的版本标记',
@@ -145,6 +146,7 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_BUILD_HISTORY_DEBUG` (
   `BUILD_MSG` varchar(255) DEFAULT NULL COMMENT '构建信息',
   `BUILD_NUM_ALIAS` varchar(256) DEFAULT NULL COMMENT '自定义构建号',
   `CONCURRENCY_GROUP` varchar(255) DEFAULT NULL COMMENT '并发时,设定的group',
+  `CONCURRENCY_SUB_GROUP` varchar(255) DEFAULT NULL COMMENT '同一批标识。设置表存表达式，构建记录存启动时解析后的值',
   `UPDATE_TIME` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   `REPO_TRIGGER_INFO` text COMMENT '触发库信息',
   `EXECUTE_COUNT` int(11) DEFAULT NULL COMMENT '最大执行次数',
@@ -155,7 +157,8 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_BUILD_HISTORY_DEBUG` (
   `VERSION_CHANGE` bit default null comment '是否发生版本变更',
   `TRIGGER_EVENT_TYPE` varchar(64) DEFAULT NULL COMMENT '触发事件标识',
   `NODE_HASH_ID` varchar(256) COMMENT '运行节点HashId',
-  PRIMARY KEY (`BUILD_ID`),
+  `DRAFT_VERSION` int(11)  NULL COMMENT '来源的草稿版本',
+    PRIMARY KEY (`BUILD_ID`),
   KEY `STATUS_KEY` (`PROJECT_ID`,`PIPELINE_ID`,`STATUS`),
   KEY `INX_TPBH_PROJECT_PIPELINE_NUM` (`PROJECT_ID`,`PIPELINE_ID`,`BUILD_NUM`),
   KEY `INX_TPBH_PROJECT_PIPELINE_START_TIME` (`PROJECT_ID`,`PIPELINE_ID`,`START_TIME`),
@@ -184,7 +187,8 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_BUILD_STAGE` (
   `CHECK_IN` mediumtext COLLATE utf8mb4_bin DEFAULT NULL COMMENT '准入检查配置',
   `CHECK_OUT` mediumtext COLLATE utf8mb4_bin DEFAULT NULL COMMENT '准出检查配置',
   `STAGE_ID_FOR_USER` varchar(64) COLLATE utf8mb4_bin DEFAULT NULL COMMENT '当前stageId 阶段ID (用户可编辑)',
-  PRIMARY KEY (`BUILD_ID`,`STAGE_ID`)
+  PRIMARY KEY (`BUILD_ID`,`STAGE_ID`),
+  KEY `idx_proj_pipeline` (`PROJECT_ID`,`PIPELINE_ID`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='流水线构建阶段表';
 
 -- ----------------------------
@@ -329,6 +333,12 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_INFO` (
   `LATEST_START_TIME` datetime(3) DEFAULT NULL COMMENT '最近启动时间',
   `LATEST_VERSION_STATUS` varchar(64) DEFAULT NULL COMMENT '最新分布版本状态',
   `LOCKED` bit(1) DEFAULT b'0' COMMENT '是否锁定，PAC v3.0新增锁定，取代原来setting表中的LOCK',
+  `LOCK_USER` varchar(64) DEFAULT NULL COMMENT 'UI禁用操作人',
+  `LOCK_REASON` varchar(255) DEFAULT NULL COMMENT 'UI禁用原因',
+  `LOCK_TIME` timestamp NULL DEFAULT NULL COMMENT 'UI禁用操作时间',
+  `YAML_LOCKED` bit(1) DEFAULT b'0' COMMENT 'YAML是否禁用',
+  `YAML_LOCK_USER` varchar(64) DEFAULT NULL COMMENT 'YAML禁用操作人',
+  `YAML_LOCK_TIME` timestamp NULL DEFAULT NULL COMMENT 'YAML禁用操作时间',
   `AUTO_SUMMARY` text DEFAULT NULL COMMENT 'AI自动生成的流水线摘要',
   PRIMARY KEY (`PIPELINE_ID`),
   UNIQUE KEY `T_PIPELINE_INFO_NAME_uindex` (`PROJECT_ID`,`PIPELINE_NAME`),
@@ -475,16 +485,23 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_SETTING` (
   `MAX_CON_RUNNING_QUEUE_SIZE` int(11) DEFAULT NULL COMMENT '并发构建数量限制,为null时表示取系统默认值',
   `BUILD_NUM_RULE` varchar(512) DEFAULT NULL COMMENT '构建号生成规则',
   `CONCURRENCY_GROUP` varchar(255) DEFAULT NULL COMMENT '并发时,设定的group',
+  `CONCURRENCY_SUB_GROUP` varchar(255) DEFAULT NULL COMMENT '同一批标识。设置表存表达式，构建记录存启动时解析后的值',
   `CONCURRENCY_CANCEL_IN_PROGRESS` bit(1) DEFAULT b'0' COMMENT '并发时,是否相同group取消正在执行的流水线',
   `CLEAN_VARIABLES_WHEN_RETRY` bit(1) DEFAULT b'0' COMMENT '重试时清理变量表',
   `PIPELINE_AS_CODE_SETTINGS` varchar(512) DEFAULT NULL COMMENT 'YAML流水线相关配置',
   `VERSION` int(11) DEFAULT '1' COMMENT '设置版本',
   `SUCCESS_SUBSCRIPTION` text COMMENT '成功订阅设置',
   `FAILURE_SUBSCRIPTION` text COMMENT '失败订阅设置',
+  `CANCEL_SUBSCRIPTION` text COMMENT '取消订阅设置',
+  `PUBLISH_SUBSCRIPTION` text COMMENT '发布新版本订阅设置',
   `FAIL_IF_VARIABLE_INVALID` bit(1) DEFAULT NULL COMMENT '是否配置流水线变量值超长时终止执行',
   `BUILD_CANCEL_POLICY` varchar(32) DEFAULT 'EXECUTE_PERMISSION' COMMENT '构建取消权限策略:EXECUTE_PERMISSION-执行权限用户可取消,RESTRICTED-仅触发人/拥有流水线管理权限可取消',
   `ENV_HASH_ID` varchar(256) COMMENT '环境HashId',
   `ENV_NAME` varchar(256) COMMENT '环境名称',
+  `RUNTIME_RESOURCE_TYPE` varchar(32) DEFAULT NULL COMMENT '运行资源类型',
+  `RUNTIME_RESOURCE_ID` varchar(256) DEFAULT NULL COMMENT '单体运行资源标识(avatar-id/desktop-id)',
+  `RUNTIME_RESOURCE_WORKSPACE` varchar(512) DEFAULT NULL COMMENT '运行资源级工作空间',
+  `YAML_LOCKED` bit(1) DEFAULT b'0' COMMENT 'YAML是否禁用',
   PRIMARY KEY (`PIPELINE_ID`),
   UNIQUE KEY `PROJECT_ID` (`PROJECT_ID`,`NAME`,`IS_TEMPLATE`)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='流水线基础配置表';
@@ -505,6 +522,7 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_TIMER` (
   `BRANCHS` text  COMMENT '分支列表',
   `NO_SCM` bit(1)  DEFAULT FALSE COMMENT '源代码未更新则不触发构建',
   `START_PARAM` text COMMENT '启动参数',
+  `YAML_BRANCH` varchar(255) DEFAULT NULL COMMENT 'PAC 非默认分支定时：到点按该分支 YAML 执行',
   PRIMARY KEY (`PROJECT_ID`,`PIPELINE_ID`,`TASK_ID`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='';
 
@@ -739,6 +757,7 @@ CREATE TABLE IF NOT EXISTS `T_PROJECT_PIPELINE_CALLBACK` (
   `ENABLE` bit(1) NOT NULL DEFAULT b'1' COMMENT '启用',
   `FAILURE_TIME` datetime COMMENT '失败时间',
   `SECRET_PARAM` text DEFAULT NULL COMMENT '鉴权参数',
+  `AES_KEY_SHA` varchar(64) DEFAULT NULL COMMENT '加密密钥SHA指纹',
   PRIMARY KEY (`ID`),
   UNIQUE KEY `IDX_PROJECT_CALLBACK_EVENTS` (`PROJECT_ID`, `CALLBACK_URL`, `EVENTS`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='';
@@ -954,6 +973,7 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_RESOURCE_VERSION` (
   `UPDATER` varchar(64) DEFAULT NULL COMMENT '最近更新人',
   `UPDATE_TIME` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   `RELEASE_TIME` TIMESTAMP NULL COMMENT '发布时间',
+  `DRAFT_VERSION` int(11)  NULL COMMENT '来源的草稿版本',
   PRIMARY KEY (`PIPELINE_ID`,`VERSION`),
   KEY `INX_PIPELINE_UPDATE_TIME` (`PROJECT_ID`,`PIPELINE_ID`,`UPDATE_TIME`)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='流水线资源版本表';
@@ -971,10 +991,13 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_SETTING_VERSION` (
   `MAX_QUEUE_SIZE` int(11) DEFAULT '10' COMMENT '最大排队数量',
   `BUILD_NUM_RULE` varchar(512) DEFAULT NULL COMMENT '构建号生成规则',
   `CONCURRENCY_GROUP` varchar(255) DEFAULT NULL COMMENT '并发时,设定的group',
+  `CONCURRENCY_SUB_GROUP` varchar(255) DEFAULT NULL COMMENT '同一批标识。设置表存表达式，构建记录存启动时解析后的值',
   `CONCURRENCY_CANCEL_IN_PROGRESS` bit(1) DEFAULT b'0' COMMENT '并发时,是否相同group取消正在执行的流水线',
   `PIPELINE_AS_CODE_SETTINGS` varchar(512) DEFAULT NULL COMMENT 'YAML流水线相关配置',
   `SUCCESS_SUBSCRIPTION` text COMMENT '成功订阅设置',
   `FAILURE_SUBSCRIPTION` text COMMENT '失败订阅设置',
+  `CANCEL_SUBSCRIPTION` text COMMENT '取消订阅设置',
+  `PUBLISH_SUBSCRIPTION` text COMMENT '发布新版本订阅设置',
   `RUN_LOCK_TYPE` int(11) DEFAULT '1' COMMENT '运行并发配置',
   `SUCCESS_RECEIVER` mediumtext,
   `FAIL_RECEIVER` mediumtext,
@@ -997,6 +1020,10 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_SETTING_VERSION` (
   `BUILD_CANCEL_POLICY` varchar(32) DEFAULT 'EXECUTE_PERMISSION' COMMENT '构建取消权限策略:EXECUTE_PERMISSION-执行权限用户可取消,RESTRICTED-仅触发人/拥有流水线管理权限可取消',
   `ENV_HASH_ID` varchar(256) COMMENT '环境HashId',
   `ENV_NAME` varchar(256) COMMENT '环境名称',
+  `RUNTIME_RESOURCE_TYPE` varchar(32) DEFAULT NULL COMMENT '运行资源类型',
+  `RUNTIME_RESOURCE_ID` varchar(256) DEFAULT NULL COMMENT '单体运行资源标识(avatar-id/desktop-id)',
+  `RUNTIME_RESOURCE_WORKSPACE` varchar(512) DEFAULT NULL COMMENT '运行资源级工作空间',
+  `YAML_LOCKED` bit(1) DEFAULT b'0' COMMENT 'YAML是否禁用',
   PRIMARY KEY (`ID`),
   UNIQUE KEY `UNI_INX_TPSV_PROJECT_PIPELINE_VERSION` (`PROJECT_ID`,`PIPELINE_ID`,`VERSION`)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='流水线基础配置版本表';
@@ -1194,9 +1221,11 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_TRIGGER_EVENT`
     `REQUEST_PARAMS`  text                  DEFAULT NULL COMMENT '请求参数',
     `CREATE_TIME`      timestamp    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '事件时间',
     `EVENT_BODY`     longtext NULL COMMENT '事件体',
+    `EVENT_SUBJECT`  varchar(255) NULL COMMENT '事件主体,如commitId/MR iid/issue iid/评论ID/tag/TAPD需求ID',
     PRIMARY KEY (`EVENT_ID`, `CREATE_TIME`),
-    unique UNIQ_REQUEST(`REQUEST_ID`, `EVENT_SOURCE`),
-    INDEX IDX_EVENT (`PROJECT_ID`, `EVENT_SOURCE`)
+    INDEX `IDX_PROJECT_REQUEST` (`PROJECT_ID`, `EVENT_SOURCE`, `REQUEST_ID`),
+    INDEX `IDX_PROJECT_SOURCE_CREATE_TIME` (`PROJECT_ID`, `EVENT_SOURCE`, `CREATE_TIME`),
+    INDEX `IDX_PROJECT_SOURCE_SUBJECT` (`PROJECT_ID`, `EVENT_SOURCE`, `EVENT_SUBJECT`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='流水线触发事件表';
 
 -- ----------------------------
@@ -1217,9 +1246,11 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_TRIGGER_DETAIL`
     `REASON`         varchar(100)         DEFAULT NULL COMMENT '失败原因',
     `REASON_DETAIL`  text                 DEFAULT NULL COMMENT '原因详情',
     `CREATE_TIME`    timestamp   NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    `EVENT_SUBJECT`  varchar(255)         DEFAULT NULL COMMENT '事件主体,冗余自T_PIPELINE_TRIGGER_EVENT.EVENT_SUBJECT',
     PRIMARY KEY (`DETAIL_ID`, `CREATE_TIME`),
-    INDEX IDX_PROJECT_ID_EVENT_ID (`PROJECT_ID`, `EVENT_ID`, `PIPELINE_NAME`),
-    INDEX `IDX_PROJECT_PIPELINE_ID` (`PROJECT_ID`, `PIPELINE_ID`)
+    INDEX `IDX_PROJECT_EVENT_REASON` (`PROJECT_ID`, `EVENT_ID`, `REASON`),
+    INDEX `IDX_PROJECT_PIPELINE_CREATE_TIME` (`PROJECT_ID`, `PIPELINE_ID`, `CREATE_TIME`),
+    INDEX `IDX_PROJECT_PIPELINE_SUBJECT` (`PROJECT_ID`, `PIPELINE_ID`, `EVENT_SUBJECT`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='流水线触发事件明细表';
 
 CREATE TABLE IF NOT EXISTS `T_PIPELINE_YAML_INFO`
@@ -1238,6 +1269,7 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_YAML_INFO`
     `RESOURCE_ID` varchar(64) not null comment '资源ID, 流水线ID/模版ID',
     `RESOURCE_TYPE`  varchar(32) default 'PIPELINE'  not null comment '资源类型,流水线/模版',
     `OLD_FILE_PATH` varchar(512) DEFAULT NULL COMMENT '重命名前的文件路径，用于保留原流水线时追溯',
+    `DEFAULT_BRANCH_YAML_EXIST` bit(1) NOT NULL DEFAULT b'1' COMMENT 'yaml文件是否在默认分支存在',
     PRIMARY KEY (`PROJECT_ID`, `REPO_HASH_ID`, `FILE_PATH`),
     INDEX IDX_PIPELINE (`PROJECT_ID`, `PIPELINE_ID`),
     INDEX IDX_REPO_OLD_FILE_PATH (`PROJECT_ID`, `REPO_HASH_ID`, `OLD_FILE_PATH`)
@@ -1306,6 +1338,22 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_YAML_VIEW`
     INDEX IDX_PROJECT_VIEW(`PROJECT_ID`, `VIEW_ID` )
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='yaml流水线组';
 
+CREATE TABLE IF NOT EXISTS `T_PIPELINE_YAML_VERSION_FAILURE`
+(
+    `PROJECT_ID`    varchar(64)  NOT NULL COMMENT '项目ID',
+    `REPO_HASH_ID`  varchar(64)  NOT NULL COMMENT '代码库HASH ID',
+    `FILE_PATH`     varchar(512) NOT NULL DEFAULT '' COMMENT '文件路径',
+    `BLOB_ID`       varchar(64)  NOT NULL COMMENT '文件blob_id',
+    `OLD_FILE_PATH` varchar(512) DEFAULT NULL COMMENT '重命名失败时的旧文件路径',
+    `REF`           varchar(512) DEFAULT NULL COMMENT '首次失败的分支/tag',
+    `COMMIT_ID`     varchar(64)  DEFAULT NULL COMMENT '首次失败的commitId',
+    `ERROR_TYPE`    varchar(32)  NOT NULL COMMENT '失败类型',
+    `REASON_DETAIL` text         DEFAULT NULL COMMENT '失败原因详情',
+    `CREATE_TIME`   timestamp    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    `UPDATE_TIME`   timestamp    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (`PROJECT_ID`, `REPO_HASH_ID`, `FILE_PATH`, `BLOB_ID`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='yaml资源版本失败记录';
+
 CREATE TABLE IF NOT EXISTS `T_PIPELINE_OPERATION_LOG` (
   `ID` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '自增ID',
   `PROJECT_ID` varchar(64) NOT NULL COMMENT '项目ID',
@@ -1347,6 +1395,8 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_CALLBACK` (
      `USER_ID` varchar(100) DEFAULT NULL COMMENT '创建人',
      `CREATE_TIME` datetime DEFAULT NULL COMMENT '创建时间',
      `UPDATE_TIME` datetime DEFAULT NULL COMMENT '更新时间',
+     `AES_KEY_SHA` varchar(64) DEFAULT NULL COMMENT '加密密钥SHA指纹',
+     `SOURCE` varchar(16) NOT NULL DEFAULT 'MODEL' COMMENT '回调来源,MODEL-编排,API-接口',
      PRIMARY KEY (`PROJECT_ID`,`PIPELINE_ID`,`NAME`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='流水线级别回调事件表';
 -- devops_process.T_PIPELINE_SUB_REF definition
@@ -1453,6 +1503,7 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_TEMPLATE_RESOURCE_VERSION` (
     `RELEASE_TIME` datetime(3) DEFAULT NULL COMMENT '发布时间',
     `CREATED_TIME` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
     `UPDATE_TIME` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '更新时间',
+    `DRAFT_VERSION` int(11) DEFAULT NULL COMMENT '来源的草稿版本',
     PRIMARY KEY (`TEMPLATE_ID`,`VERSION`),
     KEY `INX_PROJECT_ID_AND_TEMPLATE_ID` (`PROJECT_ID`,`TEMPLATE_ID`) USING BTREE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='模板资源版本表';
@@ -1468,14 +1519,18 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_TEMPLATE_SETTING_VERSION` (
     `MAX_QUEUE_SIZE` int(11) DEFAULT '10' COMMENT '最大排队数量',
     `BUILD_NUM_RULE` varchar(512) DEFAULT NULL COMMENT '构建号生成规则',
     `CONCURRENCY_GROUP` varchar(255) DEFAULT NULL COMMENT '并发时,设定的group',
+    `CONCURRENCY_SUB_GROUP` varchar(255) DEFAULT NULL COMMENT '同一批标识。设置表存表达式，构建记录存启动时解析后的值',
     `CONCURRENCY_CANCEL_IN_PROGRESS` bit(1) DEFAULT b'0' COMMENT '并发时,是否相同group取消正在执行的流水线',
     `PIPELINE_AS_CODE_SETTINGS` varchar(512) DEFAULT NULL COMMENT 'YAML流水线相关配置',
     `SUCCESS_SUBSCRIPTION` text COMMENT '成功订阅设置',
     `FAILURE_SUBSCRIPTION` text COMMENT '失败订阅设置',
+    `CANCEL_SUBSCRIPTION` text COMMENT '取消订阅设置',
+    `PUBLISH_SUBSCRIPTION` text COMMENT '发布新版本订阅设置',
     `RUN_LOCK_TYPE` int(11) DEFAULT '1' COMMENT '运行并发配置',
     `MAX_CON_RUNNING_QUEUE_SIZE` int(11) DEFAULT NULL COMMENT '并发构建数量限制,值为-1时表示取系统默认值。',
     `FAIL_IF_VARIABLE_INVALID` bit(1) DEFAULT NULL COMMENT '是否配置流水线变量值超长时终止执行',
     `BUILD_CANCEL_POLICY` varchar(32) DEFAULT 'EXECUTE_PERMISSION' COMMENT '构建取消权限策略:EXECUTE_PERMISSION-执行权限用户可取消,RESTRICTED-仅触发人/拥有流水线管理权限可取消',
+    `YAML_LOCKED` bit(1) DEFAULT b'0' COMMENT 'YAML是否禁用',
     `CREATOR` varchar(64) NOT NULL COMMENT '创建者',
     `UPDATER` varchar(64) DEFAULT NULL COMMENT '修改人',
     `CREATED_TIME` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -1499,8 +1554,7 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_TEMPLATE_MIGRATION` (
     PRIMARY KEY (`PROJECT_ID`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='模板迁移记录表';
 
-CREATE TABLE IF NOT EXISTS `T_PIPELINE_BUILD_PARAM_COMBINATION`
-(
+CREATE TABLE IF NOT EXISTS `T_PIPELINE_BUILD_PARAM_COMBINATION` (
     `ID`               bigint(11)                               NOT NULL COMMENT '主键',
     `PROJECT_ID`       varchar(64)                              not null comment '项目ID',
     `PIPELINE_ID`      varchar(64)                              not null comment '流水线ID',
@@ -1537,6 +1591,7 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_EVENT_SUBSCRIPTION` (
     `EVENT_CODE` varchar(64) NOT NULL COMMENT '事件编码',
     `TRIGGER_TARGET` varchar(32) DEFAULT NULL COMMENT '触发目标',
     `CHANNEL` varchar(32) NOT NULL COMMENT '流水线的来源渠道，如BS/AM/CODECC/GIT等',
+    `EVENT_SCOPE` varchar(255) DEFAULT NULL COMMENT '事件作用域,svn路径/制品路径',
     `CREATOR` varchar(64) NOT NULL COMMENT '创建人',
     `MODIFIER` varchar(64) NOT NULL COMMENT '修改人',
     `CREATE_TIME` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -1544,6 +1599,23 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_EVENT_SUBSCRIPTION` (
     PRIMARY KEY (`PROJECT_ID`,`PIPELINE_ID`,`TASK_ID`),
     KEY `IDX_EVENT_SOURCE_TYPE` (`EVENT_CODE`,`EVENT_SOURCE`,`EVENT_TYPE`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='流水线事件订阅表';
+
+CREATE TABLE IF NOT EXISTS `T_PIPELINE_EVENT_REGISTER` (
+    `ID` bigint(20) NOT NULL COMMENT '主键ID',
+    `PROJECT_ID` varchar(64) NOT NULL COMMENT '项目ID',
+    `EVENT_CODE` varchar(64) NOT NULL COMMENT '事件编码',
+    `EVENT_SOURCE` varchar(255) NOT NULL COMMENT '事件源',
+    `EVENT_TYPE` varchar(64) NOT NULL COMMENT '事件类型',
+    `EVENT_SCOPE` varchar(255) NOT NULL DEFAULT '' COMMENT '事件作用域,svn路径/制品路径,无则空串',
+    `CALLBACK_URL` varchar(1024) DEFAULT NULL COMMENT '回调地址',
+    `EXTERNAL_ID` varchar(255) DEFAULT NULL COMMENT '外部系统webhook ID',
+    `CREATOR` varchar(64) NOT NULL COMMENT '创建人',
+    `MODIFIER` varchar(64) NOT NULL COMMENT '修改人',
+    `CREATE_TIME` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    `UPDATE_TIME` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (`ID`),
+    UNIQUE KEY `UNI_EVENT_REGISTER` (`PROJECT_ID`,`EVENT_CODE`,`EVENT_SOURCE`,`EVENT_TYPE`,`EVENT_SCOPE`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='外部事件注册记录表';
 
 -- ----------------------------
 -- Table structure for T_PIPELINE_VISIBILITY
@@ -1654,5 +1726,336 @@ CREATE TABLE IF NOT EXISTS `T_PIPELINE_COPY_TASK_RESOURCE_REL` (
     KEY `IDX_TASK_RESOURCE` (`PROJECT_ID`, `TASK_ID`, `RESOURCE_TYPE`, `RESOURCE_ID`)
 ) ENGINE = InnoDB
     DEFAULT CHARSET = utf8mb4 COMMENT ='流水线复制任务资源关系表';
+
+CREATE TABLE IF NOT EXISTS `T_PIPELINE_RESOURCE_DRAFT_VERSION`(
+    `PROJECT_ID`         varchar(64) NOT NULL COMMENT '项目ID',
+    `PIPELINE_ID`        varchar(34) NOT NULL COMMENT '流水线ID',
+    `VERSION`            int(11)     NOT NULL DEFAULT '1' COMMENT '版本号',
+    `DRAFT_VERSION`      int(11)     NOT NULL DEFAULT '1' COMMENT '草稿版本',
+    `MODEL`              mediumtext  NOT NULL COMMENT '流水线模型',
+    `YAML`               mediumtext COMMENT 'YAML编排',
+    `YAML_VERSION`       varchar(34)          DEFAULT NULL COMMENT 'YAML的版本标记',
+    `SETTING_VERSION`    int(11)              DEFAULT NULL COMMENT '关联的流水线设置版本号',
+    `BASE_VERSION`       int(11)              DEFAULT NULL COMMENT '来源的正式版本',
+    `BASE_VERSION_NAME`  varchar(64)          DEFAULT NULL COMMENT '来源的正式版本名称',
+    `BASE_DRAFT_VERSION` int(11)              DEFAULT NULL COMMENT '来源的草稿版本',
+    `CREATOR`            varchar(64)          DEFAULT NULL COMMENT '创建者',
+    `CREATE_TIME`        timestamp   NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    `UPDATER`            varchar(64)          DEFAULT NULL COMMENT '最近更新人',
+    `UPDATE_TIME`        timestamp   NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (`PROJECT_ID`, `PIPELINE_ID`, `VERSION`, `DRAFT_VERSION`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT ='流水线草稿资源版本表';
+
+CREATE TABLE IF NOT EXISTS `T_PIPELINE_SETTING_DRAFT_VERSION`(
+    `PROJECT_ID`                         varchar(64)   NOT NULL COMMENT '项目ID',
+    `PIPELINE_ID`                        varchar(34)   NOT NULL COMMENT '流水线ID',
+    `VERSION`                            int(11)       NOT NULL DEFAULT '1' COMMENT '流水线版本号',
+    `DRAFT_VERSION`                      int(11)       NOT NULL DEFAULT '1' COMMENT '草稿版本',
+    `SETTING_VERSION`                    int(11)       NOT NULL DEFAULT '1' COMMENT '版本号',
+    `NAME`                               varchar(255)           DEFAULT NULL COMMENT '名称',
+    `DESC`                               varchar(1024)          DEFAULT NULL COMMENT '描述',
+    `LABELS`                             text                   DEFAULT NULL COMMENT '版本修改的标签',
+    `WAIT_QUEUE_TIME_SECOND`             int(11)                DEFAULT '7200' COMMENT '最大排队时长',
+    `MAX_QUEUE_SIZE`                     int(11)                DEFAULT '10' COMMENT '最大排队数量',
+    `BUILD_NUM_RULE`                     varchar(512)           DEFAULT NULL COMMENT '构建号生成规则',
+    `CONCURRENCY_GROUP`                  varchar(255)           DEFAULT NULL COMMENT '并发时,设定的group',
+    `CONCURRENCY_SUB_GROUP`              varchar(255)           DEFAULT NULL COMMENT '同一批标识。设置表存表达式，构建记录存启动时解析后的值',
+    `CONCURRENCY_CANCEL_IN_PROGRESS`     bit(1)                 DEFAULT b'0' COMMENT '并发时,是否相同group取消正在执行的流水线',
+    `PIPELINE_AS_CODE_SETTINGS`          varchar(512)           DEFAULT NULL COMMENT 'YAML流水线相关配置',
+    `SUCCESS_SUBSCRIPTION`               text COMMENT '成功订阅设置',
+    `FAILURE_SUBSCRIPTION`               text COMMENT '失败订阅设置',
+    `CANCEL_SUBSCRIPTION`                text COMMENT '取消订阅设置',
+    `PUBLISH_SUBSCRIPTION`               text COMMENT '发布新版本订阅设置',
+    `RUN_LOCK_TYPE`                      int(11)                DEFAULT '1' COMMENT '运行并发配置',
+    `SUCCESS_RECEIVER`                   mediumtext,
+    `FAIL_RECEIVER`                      mediumtext,
+    `SUCCESS_GROUP`                      mediumtext,
+    `FAIL_GROUP`                         mediumtext,
+    `SUCCESS_TYPE`                       varchar(32)            DEFAULT NULL,
+    `FAIL_TYPE`                          varchar(32)            DEFAULT NULL,
+    `SUCCESS_WECHAT_GROUP_FLAG`          bit(1)        NOT NULL DEFAULT b'0',
+    `SUCCESS_WECHAT_GROUP`               varchar(1024) NOT NULL DEFAULT '',
+    `FAIL_WECHAT_GROUP_FLAG`             bit(1)        NOT NULL DEFAULT b'0',
+    `FAIL_WECHAT_GROUP`                  varchar(1024) NOT NULL DEFAULT '',
+    `SUCCESS_DETAIL_FLAG`                bit(1)                 DEFAULT b'0',
+    `FAIL_DETAIL_FLAG`                   bit(1)                 DEFAULT b'0',
+    `SUCCESS_CONTENT`                    longtext,
+    `FAIL_CONTENT`                       longtext,
+    `SUCCESS_WECHAT_GROUP_MARKDOWN_FLAG` bit(1)        NOT NULL DEFAULT b'0',
+    `FAIL_WECHAT_GROUP_MARKDOWN_FLAG`    bit(1)                 DEFAULT b'0',
+    `MAX_CON_RUNNING_QUEUE_SIZE`         int(11)                DEFAULT NULL COMMENT '并发构建数量限制,值为-1时表示取系统默认值。',
+    `FAIL_IF_VARIABLE_INVALID`           bit(1)                 DEFAULT NULL COMMENT '是否配置流水线变量值超长时终止执行',
+    `BUILD_CANCEL_POLICY`                varchar(32)            DEFAULT 'EXECUTE_PERMISSION' COMMENT '构建取消权限策略:EXECUTE_PERMISSION-执行权限用户可取消,RESTRICTED-仅触发人/拥有流水线管理权限可取消',
+    `YAML_LOCKED`                        bit(1)                 DEFAULT b'0' COMMENT 'YAML是否禁用',
+    PRIMARY KEY (`PROJECT_ID`, `PIPELINE_ID`, `VERSION`, `DRAFT_VERSION`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT ='流水线草稿基础配置版本表';
+
+CREATE TABLE IF NOT EXISTS `T_PIPELINE_TEMPLATE_RESOURCE_DRAFT_VERSION` (
+    `PROJECT_ID`              varchar(64) NOT NULL COMMENT '项目ID',
+    `TEMPLATE_ID`             varchar(34) NOT NULL COMMENT '模板ID',
+    `VERSION`                 bigint(20)  NOT NULL COMMENT '模板版本号',
+    `DRAFT_VERSION`           int(11)     NOT NULL DEFAULT '1' COMMENT '草稿版本',
+    `SETTING_VERSION`         int(11)     NOT NULL COMMENT '模板配置版本号',
+    `TYPE`                    varchar(32) NOT NULL DEFAULT 'PIPELINE' COMMENT 'PIPELINE/STAGE/JOB/STEP类型',
+    `SRC_TEMPLATE_PROJECT_ID` varchar(64)          DEFAULT NULL COMMENT '模版的来源项目ID',
+    `SRC_TEMPLATE_ID`         varchar(32)          DEFAULT NULL COMMENT '模版的来源ID',
+    `SRC_TEMPLATE_VERSION`    bigint(20)           DEFAULT NULL COMMENT '模版的来源版本',
+    `BASE_VERSION`            bigint(20)           DEFAULT NULL COMMENT '来源的正式版本',
+    `BASE_VERSION_NAME`       varchar(64)          DEFAULT NULL COMMENT '来源的正式版本名称',
+    `BASE_DRAFT_VERSION`      int(11)              DEFAULT NULL COMMENT '来源的草稿版本',
+    `PARAMS`                  mediumtext COMMENT '模板参数',
+    `MODEL`                   mediumtext NOT NULL COMMENT '模板模型',
+    `YAML`                    mediumtext COMMENT 'YAML编排',
+    `CREATOR`                 varchar(64) NOT NULL COMMENT '创建者',
+    `UPDATER`                 varchar(64)          DEFAULT NULL COMMENT '修改人',
+    `CREATED_TIME`            datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
+    `UPDATE_TIME`             datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '更新时间',
+    PRIMARY KEY (`PROJECT_ID`, `TEMPLATE_ID`, `VERSION`, `DRAFT_VERSION`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT ='模板资源草稿版本表';
+
+CREATE TABLE IF NOT EXISTS `T_PIPELINE_TEMPLATE_SETTING_DRAFT_VERSION`(
+    `PROJECT_ID`                     varchar(64)  NOT NULL COMMENT '项目ID',
+    `TEMPLATE_ID`                    varchar(34)  NOT NULL COMMENT '模板ID',
+    `VERSION`                        bigint(20)   NOT NULL COMMENT '模板版本号',
+    `DRAFT_VERSION`                  int(11)      NOT NULL DEFAULT '1' COMMENT '草稿版本',
+    `SETTING_VERSION`                int(11)      NOT NULL COMMENT '模板配置版本号',
+    `NAME`                           varchar(255) NOT NULL COMMENT '名称',
+    `DESC`                           varchar(1024)         DEFAULT NULL COMMENT '描述',
+    `LABELS`                         text                  DEFAULT NULL COMMENT '版本修改的标签',
+    `WAIT_QUEUE_TIME_SECOND`         int(11)               DEFAULT '7200' COMMENT '最大排队时长',
+    `MAX_QUEUE_SIZE`                 int(11)               DEFAULT '10' COMMENT '最大排队数量',
+    `BUILD_NUM_RULE`                 varchar(512)          DEFAULT NULL COMMENT '构建号生成规则',
+    `CONCURRENCY_GROUP`              varchar(255)          DEFAULT NULL COMMENT '并发时,设定的group',
+    `CONCURRENCY_SUB_GROUP`          varchar(255)          DEFAULT NULL COMMENT '同一批标识。设置表存表达式，构建记录存启动时解析后的值',
+    `CONCURRENCY_CANCEL_IN_PROGRESS` bit(1)                DEFAULT b'0' COMMENT '并发时,是否相同group取消正在执行的流水线',
+    `PIPELINE_AS_CODE_SETTINGS`      varchar(512)          DEFAULT NULL COMMENT 'YAML流水线相关配置',
+    `SUCCESS_SUBSCRIPTION`           text COMMENT '成功订阅设置',
+    `FAILURE_SUBSCRIPTION`           text COMMENT '失败订阅设置',
+    `CANCEL_SUBSCRIPTION`            text COMMENT '取消订阅设置',
+    `PUBLISH_SUBSCRIPTION`           text COMMENT '发布新版本订阅设置',
+    `RUN_LOCK_TYPE`                  int(11)               DEFAULT '1' COMMENT '运行并发配置',
+    `MAX_CON_RUNNING_QUEUE_SIZE`     int(11)               DEFAULT NULL COMMENT '并发构建数量限制,值为-1时表示取系统默认值。',
+    `FAIL_IF_VARIABLE_INVALID`       bit(1)                DEFAULT NULL COMMENT '是否配置流水线变量值超长时终止执行',
+    `BUILD_CANCEL_POLICY`            varchar(32)           DEFAULT 'EXECUTE_PERMISSION' COMMENT '构建取消权限策略:EXECUTE_PERMISSION-执行权限用户可取消,RESTRICTED-仅触发人/拥有流水线管理权限可取消',
+    `YAML_LOCKED`                    bit(1)                DEFAULT b'0' COMMENT 'YAML是否禁用',
+    `CREATOR`                        varchar(64)  NOT NULL COMMENT '创建者',
+    `UPDATER`                        varchar(64)           DEFAULT NULL COMMENT '修改人',
+    `CREATED_TIME`                   datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    `UPDATE_TIME`                    datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (`PROJECT_ID`, `TEMPLATE_ID`, `VERSION`, `DRAFT_VERSION`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin COMMENT ='模板基础配置草稿版本表';
+
+-- devops_process.T_RESOURCE_PUBLIC_VAR definition
+CREATE TABLE IF NOT EXISTS `T_RESOURCE_PUBLIC_VAR` (
+    `ID` bigint(32) NOT NULL COMMENT '主键ID',
+    `PROJECT_ID` varchar(64) NOT NULL COMMENT '项目ID',
+    `VAR_NAME` varchar(64) NOT NULL DEFAULT '' COMMENT '变量名称',
+    `ALIAS` varchar(128) NOT NULL DEFAULT '' COMMENT '变量别名',
+    `TYPE` varchar(64) NOT NULL COMMENT '变量组件类型(常量/变量)',
+    `VALUE_TYPE` varchar(64) NOT NULL COMMENT '变量值类型',
+    `DEFAULT_VALUE` text COMMENT '默认值',
+    `DESC` varchar(1024) DEFAULT NULL COMMENT '描述',
+    `GROUP_NAME` varchar(64) NOT NULL DEFAULT '' COMMENT '变量组名称',
+    `VERSION` int(11) NOT NULL DEFAULT '1' COMMENT '版本号',
+    `BUILD_FORM_PROPERTY` mediumtext NOT NULL COMMENT '变量构建模型',
+    `CREATOR` varchar(50) NOT NULL DEFAULT 'system' COMMENT '创建者',
+    `MODIFIER` varchar(50) NOT NULL DEFAULT 'system' COMMENT '修改者',
+    `UPDATE_TIME` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '修改时间',
+    `CREATE_TIME` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
+    PRIMARY KEY (`ID`),
+    UNIQUE KEY `UNI_INX_TPPV_VAR_GROUP_PROJECT_NAME_VERSION` (`PROJECT_ID`,`GROUP_NAME`,`VERSION`,`VAR_NAME`),
+    KEY `IDX_PROJ_GROUP_TYPE_VER_VAR` (`PROJECT_ID`,`GROUP_NAME`,`VERSION`,`TYPE`,`VAR_NAME`),
+    KEY `IDX_PROJ_ALIAS` (`PROJECT_ID`,`ALIAS`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='流水线公共变量基本信息表';
+
+-- devops_process.T_RESOURCE_PUBLIC_VAR_GROUP definition
+CREATE TABLE IF NOT EXISTS `T_RESOURCE_PUBLIC_VAR_GROUP` (
+    `ID` bigint(32) NOT NULL COMMENT '主键ID',
+    `PROJECT_ID` varchar(64) NOT NULL COMMENT '项目ID',
+    `GROUP_NAME` varchar(64) NOT NULL DEFAULT '' COMMENT '变量组名称',
+    `VERSION` int(11) NOT NULL DEFAULT '1' COMMENT '版本号',
+    `DESC` varchar(1024) DEFAULT NULL COMMENT '描述',
+    `VAR_COUNT` int(11) DEFAULT NULL COMMENT '变量个数',
+    `LATEST_FLAG` bit(1) NOT NULL COMMENT '是否为最新版本， TRUE：最新 FALSE：非最新',
+    `CREATOR` varchar(50) NOT NULL DEFAULT 'system' COMMENT '创建者',
+    `MODIFIER` varchar(50) NOT NULL DEFAULT 'system' COMMENT '修改者',
+    `UPDATE_TIME` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '修改时间',
+    `CREATE_TIME` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
+    `VERSION_NAME` varchar(64) NOT NULL DEFAULT '' COMMENT '版本号名称',
+    PRIMARY KEY (`ID`),
+    UNIQUE KEY `UNI_INX_TPPVG_GROUP_PROJECT_NAME_VERSION` (`PROJECT_ID`,`GROUP_NAME`,`VERSION`),
+    KEY `IDX_PROJ_LATEST_UPTIME` (`PROJECT_ID`, `LATEST_FLAG`, `UPDATE_TIME`),
+    KEY IDX_PROJ_GROUP_VERNAME (`PROJECT_ID`, `GROUP_NAME`, `VERSION_NAME`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='流水线公共变量组基本信息表';
+
+-- devops_process.T_RESOURCE_PUBLIC_VAR_GROUP_REFER_INFO definition
+CREATE TABLE IF NOT EXISTS `T_RESOURCE_PUBLIC_VAR_GROUP_REFER_INFO` (
+    `ID` bigint(32) NOT NULL COMMENT '主键ID',
+    `PROJECT_ID` varchar(64) NOT NULL COMMENT '项目ID',
+    `GROUP_NAME` varchar(64) NOT NULL DEFAULT '' COMMENT '变量组名称',
+    `VERSION` int(11) NOT NULL DEFAULT '-1' COMMENT '变量组版本号，-1代表未指定关联的变量组版本',
+    `REFER_ID` varchar(64) NOT NULL DEFAULT '' COMMENT '关联ID',
+    `REFER_TYPE` varchar(64) NOT NULL COMMENT '关联类型',
+    `REFER_VERSION_NAME` varchar(64) DEFAULT '' COMMENT '引用版本名称',
+    `CREATOR` varchar(50) NOT NULL DEFAULT 'system' COMMENT '创建者',
+    `MODIFIER` varchar(50) NOT NULL DEFAULT 'system' COMMENT '修改者',
+    `UPDATE_TIME` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '修改时间',
+    `CREATE_TIME` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
+    `REFER_NAME` varchar(64) NOT NULL DEFAULT '' COMMENT '关联资源名称',
+    `REFER_VERSION` int(11) NOT NULL DEFAULT '1' COMMENT '引用版本号',
+    `POSITION_INFO` text COMMENT '变量位置信息',
+    `LATEST_FLAG` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否为 referId+groupName 当前最新有效引用（true=当前最新版本仍在引用，false=历史版本引用或已卸载）',
+    PRIMARY KEY (`ID`),
+    UNIQUE KEY `UNQ_PROJ_GROUP_TYPE_REFID_VER` (`PROJECT_ID`,`GROUP_NAME`,`REFER_TYPE`,`REFER_ID`,`REFER_VERSION`),
+    KEY `IDX_PROJ_TYPE_REFID_VER_GROUP` (`PROJECT_ID`,`REFER_TYPE`,`REFER_ID`,`REFER_VERSION`,`GROUP_NAME`),
+    KEY `IDX_PROJ_REFID_GROUP_REFVER` (`PROJECT_ID`,`REFER_ID`,`GROUP_NAME`,`REFER_VERSION`),
+    KEY `IDX_PROJ_GROUP_LATEST_TYPE` (`PROJECT_ID`,`GROUP_NAME`,`LATEST_FLAG`,`REFER_TYPE`),
+    KEY `IDX_PROJ_GROUP_LATEST_VER_REFID` (`PROJECT_ID`, `GROUP_NAME`, `LATEST_FLAG`, `VERSION`, `REFER_ID`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='流水线公共变量组关联信息表';
+
+-- devops_process.T_RESOURCE_PUBLIC_VAR_GROUP_RELEASE_RECORD definition
+
+CREATE TABLE IF NOT EXISTS `T_RESOURCE_PUBLIC_VAR_GROUP_RELEASE_RECORD` (
+    `ID` bigint(32) NOT NULL COMMENT '主键ID',
+    `PROJECT_ID` varchar(64) NOT NULL COMMENT '项目ID',
+    `GROUP_NAME` varchar(64) NOT NULL DEFAULT '' COMMENT '变量组名称',
+    `VERSION` int(11) NOT NULL DEFAULT '1' COMMENT '版本号',
+    `PUBLISHER` varchar(64) NOT NULL COMMENT '发布人',
+    `PUB_TIME` datetime(3) NOT NULL COMMENT '发布时间',
+    `DESC` text COMMENT '描述',
+    `CONTENT` text COMMENT '内容',
+    `CREATOR` varchar(50) NOT NULL DEFAULT 'system' COMMENT '创建者',
+    `MODIFIER` varchar(50) NOT NULL DEFAULT 'system' COMMENT '修改者',
+    `UPDATE_TIME` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '修改时间',
+    `CREATE_TIME` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
+    PRIMARY KEY (`ID`),
+    KEY IDX_PROJ_GROUP_PUBTIME (`PROJECT_ID`, `GROUP_NAME`, `PUB_TIME`),
+    KEY `IDX_TRPVGRR_GROUP_PROJECT_NAME_VERSION` (`PROJECT_ID`, `GROUP_NAME`, `VERSION`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='流水线公共变量组发布记录表';
+
+-- devops_process.T_RESOURCE_PUBLIC_VAR_REFER_INFO definition
+
+CREATE TABLE IF NOT EXISTS `T_RESOURCE_PUBLIC_VAR_REFER_INFO` (
+    `ID` bigint(32) NOT NULL COMMENT '主键ID',
+    `GROUP_NAME` varchar(64) NOT NULL DEFAULT '' COMMENT '变量组名称',
+    `PROJECT_ID` varchar(64) NOT NULL COMMENT '项目ID',
+    `VAR_NAME` varchar(64) NOT NULL DEFAULT '' COMMENT '变量名称',
+    `VERSION` int(11) NOT NULL DEFAULT '-1' COMMENT '变量组版本号，-1代表动态版本',
+    `REFER_ID` varchar(64) NOT NULL DEFAULT '' COMMENT '关联ID',
+    `REFER_TYPE` varchar(64) NOT NULL COMMENT '关联类型',
+    `REFER_VERSION_NAME` varchar(64) DEFAULT '' COMMENT '引用版本名称',
+    `CREATOR` varchar(50) NOT NULL DEFAULT 'system' COMMENT '创建者',
+    `MODIFIER` varchar(50) NOT NULL DEFAULT 'system' COMMENT '修改者',
+    `UPDATE_TIME` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '修改时间',
+    `CREATE_TIME` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
+    `REFER_VERSION` int(11) NOT NULL DEFAULT '1' COMMENT '引用版本号',
+    PRIMARY KEY (`ID`),
+    UNIQUE KEY `UNI_INX_TPPVRI_VAR_PROJECT_REFER_VERSION` (`PROJECT_ID`,`GROUP_NAME`,`VAR_NAME`,`REFER_TYPE`,`REFER_ID`,`REFER_VERSION`),
+    KEY IDX_PROJ_REFID_TYPE_VER (`PROJECT_ID`, `REFER_ID`, `REFER_TYPE`, `REFER_VERSION`),
+    KEY `IDX_PROJ_GROUP_VAR_VER` (`PROJECT_ID`, `GROUP_NAME`, `VAR_NAME`, `VERSION`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='流水线公共变量关联信息表';
+
+CREATE TABLE IF NOT EXISTS `T_VAR_REF_DETAIL` (
+   `ID` bigint(20) NOT NULL COMMENT '主键ID',
+   `PROJECT_ID` varchar(64) NOT NULL COMMENT '项目ID',
+   `VAR_NAME` varchar(255) NOT NULL COMMENT '变量名称',
+   `RESOURCE_ID` varchar(64) NOT NULL DEFAULT '' COMMENT '关联资源ID',
+   `RESOURCE_TYPE` varchar(64) NOT NULL COMMENT '关联资源类型',
+   `RESOURCE_VERSION_NAME` varchar(1024) DEFAULT '' COMMENT '关联资源版本名称',
+   `REFER_VERSION` int(11) NOT NULL DEFAULT '1' COMMENT '关联资源版本号',
+   `STAGE_ID` varchar(64) NOT NULL DEFAULT '' COMMENT '步骤ID',
+   `CONTAINER_ID` varchar(34) DEFAULT NULL COMMENT '构建容器ID',
+   `TASK_ID` varchar(34) DEFAULT NULL COMMENT '任务ID',
+   `POSITION_PATH` varchar(1024) NOT NULL COMMENT '引用变量的参数路径（如：stages[1].containers[0].elements[0].script）',
+   `CREATOR` varchar(50) NOT NULL DEFAULT 'system' COMMENT '创建者',
+   `MODIFIER` varchar(50) NOT NULL DEFAULT 'system' COMMENT '修改者',
+   `UPDATE_TIME` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '修改时间',
+   `CREATE_TIME` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
+   PRIMARY KEY (`ID`),
+    KEY `IDX_TVRD_VAR_RESOURCE` (`PROJECT_ID`,`RESOURCE_TYPE`,`RESOURCE_ID`,`REFER_VERSION`,`VAR_NAME`)
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='变量引用详情表';
+
+CREATE TABLE IF NOT EXISTS `T_RESOURCE_PUBLIC_VAR_GROUP_VERSION_SUMMARY` (
+   `ID` bigint(32) NOT NULL COMMENT '主键ID',
+   `PROJECT_ID` varchar(64) NOT NULL COMMENT '项目ID',
+   `GROUP_NAME` varchar(64) NOT NULL DEFAULT '' COMMENT '变量组名称',
+   `VERSION` int(11) NOT NULL DEFAULT '1' COMMENT '版本号（动态版本为-1）',
+   `REFER_COUNT` int(20) DEFAULT '0' COMMENT '关联流水线/模板总数',
+   `CREATOR` varchar(50) NOT NULL DEFAULT 'system' COMMENT '创建者',
+   `MODIFIER` varchar(50) NOT NULL DEFAULT 'system' COMMENT '修改者',
+   `UPDATE_TIME` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '修改时间',
+   `CREATE_TIME` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
+   PRIMARY KEY (`ID`),
+   UNIQUE KEY `UNI_INX_TPPVGS_GROUP_PROJECT_NAME_VERSION` (`PROJECT_ID`,`GROUP_NAME`,`VERSION`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='流水线公共变量组版本基本概要信息表';
+
+CREATE TABLE IF NOT EXISTS `T_RESOURCE_PUBLIC_VAR_VERSION_SUMMARY` (
+   `ID` bigint(32) NOT NULL COMMENT '主键ID',
+   `PROJECT_ID` varchar(64) NOT NULL COMMENT '项目ID',
+   `GROUP_NAME` varchar(64) NOT NULL DEFAULT '' COMMENT '变量组名称',
+   `VERSION` int(11) NOT NULL DEFAULT '1' COMMENT '版本号（动态版本为-1）',
+   `VAR_NAME` varchar(64) NOT NULL DEFAULT '' COMMENT '变量名称',
+   `REFER_COUNT` int(20) DEFAULT '0' COMMENT '关联流水线/模板总数',
+   `CREATOR` varchar(50) NOT NULL DEFAULT 'system' COMMENT '创建者',
+   `MODIFIER` varchar(50) NOT NULL DEFAULT 'system' COMMENT '修改者',
+   `UPDATE_TIME` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '修改时间',
+   `CREATE_TIME` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
+   PRIMARY KEY (`ID`),
+   UNIQUE KEY `UNI_INX_TPPVS_VAR_GROUP_PROJECT_NAME_VERSION` (`PROJECT_ID`,`GROUP_NAME`,`VERSION`,`VAR_NAME`),
+   KEY `INX_TPPVS_VAR_PROJECT_NAME` (`PROJECT_ID`,`VAR_NAME`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='流水线公共变量版本基本概要信息表';
+
+CREATE TABLE IF NOT EXISTS `T_PIPELINE_SHARE_GRANT` (
+    `SHARE_ID`           varchar(64)  NOT NULL COMMENT '分享命名空间ID，来自manifest的shareId',
+    `FLOW_ID`            varchar(128) NOT NULL COMMENT '分享条目ID，来自manifest的flows[].id',
+    `SCENE`              varchar(32)  NOT NULL DEFAULT 'TALENT_FOLLOW' COMMENT '分享场景',
+    `SHARE_MODE`         varchar(32)  NOT NULL DEFAULT 'COPY' COMMENT '分享形态，当前恒为COPY-复制副本；预留团队创作流的授权执行形态',
+    `SOURCE_PROJECT_ID`  varchar(64)  NOT NULL COMMENT '源项目ID',
+    `SOURCE_PIPELINE_ID` varchar(34)  NOT NULL COMMENT '源创作流ID',
+    `VERSION_SCOPE`      varchar(32)  NOT NULL COMMENT '版本范围：LATEST-最新已发布 PINNED-钉死版本',
+    `VERSION`            int(11)               DEFAULT NULL COMMENT '授权的内部版本号，PINNED时非空',
+    `VERSION_NUM`        int(11)               DEFAULT NULL COMMENT '授权的发布版本号，PINNED时非空，仅用于展示',
+    `VALIDATE_RULES`     text                  DEFAULT NULL COMMENT '克隆校验规则JSON，对应CreativeFlowShareValidateRules',
+    `EXT_INFO`           text                  DEFAULT NULL COMMENT '扩展信息JSON，对应CreativeFlowShareExtInfo',
+    `TALENT_CODE`        varchar(64)           DEFAULT NULL COMMENT '来源分身编码，仅审计与批量撤销，不参与鉴权',
+    `STATUS`             varchar(32)  NOT NULL DEFAULT 'ENABLED' COMMENT '授权状态：ENABLED|REVOKED',
+    `GRANTED_BY`         varchar(64)  NOT NULL COMMENT '授权人，即分身发布者',
+    `GRANTED_TIME`       timestamp    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '授权时间',
+    `REVOKED_BY`         varchar(64)           DEFAULT NULL COMMENT '撤销人',
+    `REVOKED_TIME`       timestamp    NULL     DEFAULT NULL COMMENT '撤销时间',
+    `UPDATE_TIME`        timestamp    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (`SHARE_ID`, `FLOW_ID`),
+    KEY `IDX_SOURCE_PIPELINE` (`SOURCE_PROJECT_ID`, `SOURCE_PIPELINE_ID`),
+    KEY `IDX_TALENT_CODE` (`TALENT_CODE`)
+) ENGINE = InnoDB
+    DEFAULT CHARSET = utf8mb4 COMMENT ='创作流分享授权表';
+
+CREATE TABLE IF NOT EXISTS `T_PIPELINE_SHARE_COPY_TRACE` (
+    `ID`                   bigint(20)   NOT NULL AUTO_INCREMENT COMMENT '自增ID',
+    `SHARE_ID`             varchar(64)  NOT NULL COMMENT '分享命名空间ID',
+    `FLOW_ID`              varchar(128) NOT NULL COMMENT '分享条目ID',
+    `SCENE`                varchar(32)  NOT NULL COMMENT '分享场景',
+    `SHARE_MODE`           varchar(32)  NOT NULL DEFAULT 'COPY' COMMENT '分享形态，当前恒为COPY',
+    `TALENT_CODE`          varchar(64)           DEFAULT NULL COMMENT '来源分身编码',
+    `SOURCE_PROJECT_ID`    varchar(64)  NOT NULL COMMENT '源项目ID',
+    `SOURCE_PIPELINE_ID`   varchar(34)  NOT NULL COMMENT '源创作流ID',
+    `SOURCE_VERSION`       int(11)      NOT NULL COMMENT '实际复制的源内部版本号',
+    `SOURCE_VERSION_NUM`   int(11)               DEFAULT NULL COMMENT '实际复制的源发布版本号',
+    `TARGET_PROJECT_ID`    varchar(64)  NOT NULL COMMENT '目标项目ID',
+    `TARGET_PIPELINE_ID`   varchar(34)  NOT NULL COMMENT '目标创作流ID',
+    `TARGET_PIPELINE_NAME` varchar(255) NOT NULL COMMENT '目标创作流名称',
+    `TARGET_VERSION`       int(11)      NOT NULL COMMENT '目标创作流版本',
+    `TARGET_VERSION_NUM`   int(11)               DEFAULT NULL COMMENT '目标发布版本号',
+    `TARGET_ENV_HASH_ID`   varchar(256)          DEFAULT NULL COMMENT '目标环境HashId',
+    `COPY_ACTION`          varchar(32)  NOT NULL COMMENT '复制动作：CREATED|OVERWRITTEN',
+    `VARIABLE_OVERRIDES`   text                  DEFAULT NULL COMMENT '变量覆盖快照JSON，敏感值不落库',
+    `OPERATOR`             varchar(64)  NOT NULL COMMENT '操作人，即发起复制的聘用者',
+    `CREATE_TIME`          timestamp    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    PRIMARY KEY (`ID`),
+    KEY `IDX_TARGET_SHARE` (`TARGET_PROJECT_ID`, `SHARE_ID`, `FLOW_ID`),
+    KEY `IDX_TARGET_PIPELINE` (`TARGET_PROJECT_ID`, `TARGET_PIPELINE_ID`),
+    KEY `IDX_SOURCE_PIPELINE` (`SOURCE_PROJECT_ID`, `SOURCE_PIPELINE_ID`)
+) ENGINE = InnoDB
+    DEFAULT CHARSET = utf8mb4 COMMENT ='创作流分享复制溯源表';
 
 SET FOREIGN_KEY_CHECKS = 1;

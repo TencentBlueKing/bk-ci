@@ -17,7 +17,7 @@
                 ref="parent"
                 class="build-param-row"
                 v-for="(param, index) in params"
-                :key="index"
+                :key="param.key || index"
             >
                 <span class="build-param-span">
                     <span
@@ -36,15 +36,16 @@
                     <template v-if="typeof param.value !== 'undefined'">
                         <span
                             ref="valueSpan"
+                            :data-param-key="param.key"
                             :class="{
                                 'build-param-value-span': true,
                                 'diff-param-value': param.isDiff
                             }"
                         >
-                            {{ param.value }}
+                            {{ isOverflowReference(param.value) ? $t('details.longParamUnavailable') : getDetailRenderValue(param.value, 4000) }}
                         </span>
                         <bk-button
-                            v-if="overflowSpan[index]"
+                            v-if="!isOverflowReference(param.value) && (overflowSpan[param.key] || (typeof param.value === 'string' && param.value.length > 4000))"
                             text
                             class="view-param-value-detail"
                             size="small"
@@ -70,7 +71,7 @@
                     class="startup-param-detail-wrapper"
                 >
                     <p>{{ activeParam.key }}</p>
-                    <pre>{{ activeParam.value }}</pre>
+                    <pre>{{ getDetailRenderValue(activeParam.value) }}</pre>
                 </div>
             </bk-sideslider>
         </div>
@@ -79,7 +80,9 @@
 
 <script>
     import ParamSet from '@/components/ParamSet.vue'
+    import { isOverflowReference, getDetailRenderValue } from '@/utils/buildParamLongValue'
     import { allVersionKeyList } from '@/utils/pipelineConst'
+    import { isParamValueEqual } from '@/utils/util'
     import { mapActions, mapGetters } from 'vuex'
     export default {
         components: {
@@ -93,7 +96,7 @@
                 defaultParamMap: {},
                 activeParam: null,
                 isDetailShow: false,
-                overflowSpan: [],
+                overflowSpan: {},
                 buildParamProperities: [],
                 isVisibleVersion: false
             }
@@ -105,7 +108,6 @@
             archiveFlag () {
                 return this.$route.query.archiveFlag
             }
-            
         },
         watch: {
             '$route.params.buildNo': function () {
@@ -116,6 +118,8 @@
             this.init()
         },
         methods: {
+            isOverflowReference,
+            getDetailRenderValue,
             ...mapActions('atom', ['requestBuildParams', 'fetchBuildParamsByBuildId']),
             showDetail (param) {
                 this.isDetailShow = true
@@ -138,6 +142,7 @@
             async init () {
                 try {
                     this.isLoading = true
+                    this.overflowSpan = {}
                     const { projectId, pipelineId, buildNo: buildId } = this.$route.params
                     const urlParams = {
                         projectId,
@@ -166,17 +171,16 @@
             },
             isDefaultDiff ({ key, value }) {
                 const defaultValue = this.defaultParamMap[key]
-                if (typeof defaultValue === 'boolean') {
-                    return defaultValue.toString() !== value.toString()
-                }
-                return defaultValue !== value
+                return !isParamValueEqual(defaultValue, value)
             },
             isOverflow () {
-                try {
-                    return this.$refs.valueSpan?.map(span => span.scrollWidth > span.clientWidth) ?? []
-                } catch (e) {
-                    return []
-                }
+                const spans = this.$refs.valueSpan
+                const list = spans ? (Array.isArray(spans) ? spans : [spans]) : []
+                return list.reduce((map, span) => {
+                    const key = span.dataset.paramKey
+                    if (key) map[key] = span.scrollWidth > span.clientWidth
+                    return map
+                }, {})
             }
         }
     }

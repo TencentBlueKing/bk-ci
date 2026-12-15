@@ -13,7 +13,7 @@
                 :error-msg="errors.first(`pipelineParam.id`)"
             >
                 <vuex-input
-                    :disabled="disabled"
+                    :disabled="disabled || param.published"
                     :handle-change="(name, value) => handleUpdateParam(name, value)"
                     :data-vv-scope="'pipelineParam'"
                     v-validate="idValidRule"
@@ -47,7 +47,7 @@
             >
                 <selector
                     :popover-min-width="246"
-                    :disabled="disabled"
+                    :disabled="disabled || param.published"
                     name="type"
                     :clearable="false"
                     :list="paramsList"
@@ -55,11 +55,11 @@
                     :value="param.type"
                 />
             </form-field>
-
             <param-value-option
                 :param="param"
                 :disabled="disabled"
                 :value-required="paramType === 'constant'"
+                :is-public-var="isPublicVar"
                 :handle-change="handleUpdateParam"
                 :init-param-item="initParamItem"
             >
@@ -79,6 +79,7 @@
             </form-field>
 
             <form-field
+                v-if="!isPublicVar"
                 :hide-colon="true"
                 :label="$t('groupLabel')"
                 :desc="$t('groupLabelTips')"
@@ -147,6 +148,7 @@
                 </div>
             </template>
             <Accordion
+                v-if="!isPublicVar"
                 show-content
                 show-checkbox
             >
@@ -185,24 +187,13 @@
     import { mapState } from 'vuex'
     import ParamValueOption from './children/param-value-option'
     import {
+        DEFAULT_DISPLAY_CONDITION_OPERATOR,
+        DISPLAY_CONDITION_OPERATORS,
         CONST_TYPE_LIST,
         DEFAULT_PARAM,
         PARAM_LIST,
         STRING
     } from '@/store/modules/atom/paramsConfig'
-
-    const DEFAULT_DISPLAY_CONDITION_OPERATOR = '=='
-    const DISPLAY_CONDITION_OPERATORS = [
-        { id: DEFAULT_DISPLAY_CONDITION_OPERATOR, name: DEFAULT_DISPLAY_CONDITION_OPERATOR },
-        { id: '>=', name: '>=' },
-        { id: '<=', name: '<=' },
-        { id: '>', name: '>' },
-        { id: '<', name: '<' },
-        { id: 'IN', name: 'in' },
-        { id: 'CONTAINS', name: 'Contains' },
-        { id: 'STARTS_WITH', name: 'StartWith' },
-        { id: 'ENDS_WITH', name: 'EndWith' }
-    ]
 
     export default {
         components: {
@@ -218,11 +209,20 @@
         },
         mixins: [validMixins],
         props: {
+            isPublicVar: {
+                type: Boolean,
+                default: false
+            },
             editIndex: {
                 type: Number,
                 default: -1
             },
             paramType: {
+                /**
+                 * var 入参
+                 * constant 常量
+                 * other 其他变量
+                 */
                 type: String,
                 default: 'var'
             },
@@ -335,7 +335,13 @@
                 this.param = deepCopy(DEFAULT_PARAM[STRING])
                 if (this.paramType === 'constant') {
                     Object.assign(this.param, { constant: true, required: false })
+                } else if (this.paramType === 'other') {
+                    Object.assign(this.param, { required: false })
                 }
+                this.resetEditItem(this.param)
+            } else if(this.editIndex === -2) {
+                console.log(this.editItem)
+                this.param = deepCopy(this.editItem)
                 this.resetEditItem(this.param)
             } else {
                 this.param = deepCopy(this.editItem)
@@ -360,14 +366,7 @@
                 this.updateParam(key, value)
             },
             getUniqueArgs (field) {
-                return this.globalParams
-                    .filter((item) => item[field] !== this.initParamItem[field])
-                    .map((p) =>
-                        typeof p[field] === 'string'
-                            ? encodeURIComponent(p[field])
-                            : p[field]
-                    )
-                    .join(',')
+                return this.globalParams.map(p => p?.buildFormProperty?.[field] || p?.[field])?.filter(item => item !== this.initParamItem[field]).join(',')
             },
             isParamChanged () {
                 return JSON.stringify(this.initParamItem) !== JSON.stringify(this.param)

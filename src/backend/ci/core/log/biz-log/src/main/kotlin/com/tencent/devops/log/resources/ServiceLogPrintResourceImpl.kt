@@ -36,29 +36,47 @@ import com.tencent.devops.log.event.LogOriginEvent
 import com.tencent.devops.log.event.LogStatusEvent
 import com.tencent.devops.log.service.BuildLogPrintService
 import com.tencent.devops.log.service.IndexService
+import com.tencent.devops.log.service.LogProjectIdResolver
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 
 @RestResource
 class ServiceLogPrintResourceImpl @Autowired constructor(
     private val indexService: IndexService,
-    private val buildLogPrintService: BuildLogPrintService
+    private val buildLogPrintService: BuildLogPrintService,
+    private val logProjectIdResolver: LogProjectIdResolver
 ) : ServiceLogPrintResource {
 
-    override fun addLogLine(buildId: String, logMessage: LogMessage): Result<Boolean> {
+    override fun addLogLine(
+        buildId: String,
+        logMessage: LogMessage,
+        projectId: String?,
+        pipelineId: String?
+    ): Result<Boolean> {
         if (buildId.isBlank()) {
             logger.warn("Invalid build ID[$buildId]")
             return Result(false)
         }
-        return buildLogPrintService.asyncDispatchEvent(LogOriginEvent(buildId, listOf(logMessage)))
+        recordBuildOwnerIfPresent(buildId, projectId, pipelineId)
+        return buildLogPrintService.asyncDispatchEvent(
+            LogOriginEvent(buildId, listOf(logMessage), projectId = projectId, pipelineId = pipelineId)
+        )
     }
 
-    override fun addLogMultiLine(buildId: String, logMessages: List<LogMessage>): Result<Boolean> {
+    override fun addLogMultiLine(
+        buildId: String,
+        logMessages: List<LogMessage>,
+        projectId: String?,
+        pipelineId: String?
+    ): Result<Boolean> {
         if (buildId.isBlank()) {
             logger.warn("Invalid build ID[$buildId]")
             return Result(false)
         }
-        buildLogPrintService.asyncDispatchEvent(LogOriginEvent(buildId, logMessages))
+        recordBuildOwnerIfPresent(buildId, projectId, pipelineId)
+        buildLogPrintService.asyncDispatchEvent(
+            LogOriginEvent(buildId, logMessages, projectId = projectId, pipelineId = pipelineId)
+        )
         return Result(true)
     }
 
@@ -69,15 +87,23 @@ class ServiceLogPrintResourceImpl @Autowired constructor(
         containerHashId: String?,
         executeCount: Int?,
         jobId: String?,
-        stepId: String?
+        stepId: String?,
+        projectId: String?,
+        pipelineId: String?,
+        ownerProjectId: String?,
+        ownerPipelineId: String?
     ): Result<Boolean> {
         if (buildId.isBlank()) {
             logger.warn("Invalid build ID[$buildId]")
             return Result(false)
         }
-        // #7168 通过一次获取创建记录以及缓存
         val index = indexService.getIndexName(buildId)
         logger.info("Start to print log to index[$index]")
+        recordBuildOwnerIfPresent(
+            buildId = buildId,
+            projectId = ownerProjectId?.takeIf { it.isNotBlank() } ?: projectId,
+            pipelineId = ownerPipelineId?.takeIf { it.isNotBlank() } ?: pipelineId
+        )
         buildLogPrintService.asyncDispatchEvent(
             LogStatusEvent(
                 buildId = buildId,
@@ -88,7 +114,9 @@ class ServiceLogPrintResourceImpl @Autowired constructor(
                 executeCount = executeCount,
                 logStorageMode = null,
                 userJobId = jobId,
-                stepId = stepId
+                stepId = stepId,
+                projectId = projectId,
+                pipelineId = pipelineId
             )
         )
         return Result(true)
@@ -103,12 +131,15 @@ class ServiceLogPrintResourceImpl @Autowired constructor(
         executeCount: Int?,
         logStorageMode: LogStorageMode?,
         jobId: String?,
-        stepId: String?
+        stepId: String?,
+        projectId: String?,
+        pipelineId: String?
     ): Result<Boolean> {
         if (buildId.isBlank()) {
             logger.warn("Invalid build ID[$buildId]")
             return Result(false)
         }
+        recordBuildOwnerIfPresent(buildId, projectId, pipelineId)
         buildLogPrintService.asyncDispatchEvent(
             LogStatusEvent(
                 buildId = buildId,
@@ -119,10 +150,18 @@ class ServiceLogPrintResourceImpl @Autowired constructor(
                 executeCount = executeCount,
                 logStorageMode = logStorageMode,
                 userJobId = jobId,
-                stepId = stepId
+                stepId = stepId,
+                projectId = projectId,
+                pipelineId = pipelineId
             )
         )
         return Result(true)
+    }
+
+    private fun recordBuildOwnerIfPresent(buildId: String, projectId: String?, pipelineId: String?) {
+        if (!projectId.isNullOrBlank() && !pipelineId.isNullOrBlank()) {
+            logProjectIdResolver.assignIfAbsent(buildId, projectId, pipelineId)
+        }
     }
 
     companion object {

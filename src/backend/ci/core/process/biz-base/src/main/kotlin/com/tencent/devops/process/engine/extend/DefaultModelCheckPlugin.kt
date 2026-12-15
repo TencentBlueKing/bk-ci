@@ -29,6 +29,7 @@ package com.tencent.devops.process.engine.extend
 
 import com.tencent.devops.common.api.check.Preconditions
 import com.tencent.devops.common.api.exception.ErrorCodeException
+import com.tencent.devops.common.api.pojo.OS
 import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.pipeline.Model
@@ -42,6 +43,7 @@ import com.tencent.devops.common.pipeline.enums.JobRunCondition
 import com.tencent.devops.common.pipeline.enums.StageRunCondition
 import com.tencent.devops.common.pipeline.extend.ModelCheckPlugin
 import com.tencent.devops.common.pipeline.pojo.BuildFormProperty
+import com.tencent.devops.common.pipeline.pojo.PipelineRunEnvOsCheckParam
 import com.tencent.devops.common.pipeline.pojo.element.Element
 import com.tencent.devops.common.pipeline.pojo.element.RunCondition
 import com.tencent.devops.common.pipeline.pojo.element.atom.BeforeDeleteParam
@@ -57,6 +59,7 @@ import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_INCORRECT_NO
 import com.tencent.devops.process.engine.atom.AtomUtils
 import com.tencent.devops.process.engine.atom.plugin.IElementBizPluginService
 import com.tencent.devops.process.engine.common.Timeout
+import com.tencent.devops.process.engine.service.PipelineRepositoryService.Companion.checkParam
 import com.tencent.devops.process.engine.utils.PipelineUtils
 import com.tencent.devops.process.plugin.load.ContainerBizRegistrar
 import com.tencent.devops.process.plugin.load.ElementBizRegistrar
@@ -68,8 +71,10 @@ import com.tencent.devops.process.utils.DependOnUtils
 import com.tencent.devops.process.utils.KEY_JOB
 import com.tencent.devops.process.utils.KEY_STAGE
 import com.tencent.devops.process.utils.KEY_TASK
+import com.tencent.devops.process.service.PipelineVarOverflowConfig
 import com.tencent.devops.process.utils.PIPELINE_CONDITION_EXPRESSION_LENGTH_MAX
 import com.tencent.devops.process.utils.PIPELINE_ID
+import com.tencent.devops.process.utils.PIPELINE_VARIABLES_STRING_LENGTH_MAX
 import com.tencent.devops.process.utils.PROJECT_NAME
 import com.tencent.devops.process.utils.PipelineVarUtil
 import com.tencent.devops.store.pojo.common.KEY_INPUT
@@ -84,7 +89,8 @@ open class DefaultModelCheckPlugin constructor(
     open val stageCommonSettingConfig: StageCommonSettingConfig,
     open val jobCommonSettingConfig: JobCommonSettingConfig,
     open val taskCommonSettingConfig: TaskCommonSettingConfig,
-    open val elementBizPluginServices: List<IElementBizPluginService>
+    open val elementBizPluginServices: List<IElementBizPluginService>,
+    open val pipelineVarOverflowConfig: PipelineVarOverflowConfig
 ) : ModelCheckPlugin {
 
     override fun checkModelIntegrity(
@@ -94,7 +100,8 @@ open class DefaultModelCheckPlugin constructor(
         isTemplate: Boolean,
         oauthUser: String?,
         pipelineDialect: IPipelineDialect?,
-        pipelineId: String
+        pipelineId: String,
+        runEnvOsCheckParam: PipelineRunEnvOsCheckParam?
     ): Int {
         var metaSize = 0
         // 检查流水线名称
@@ -107,7 +114,7 @@ open class DefaultModelCheckPlugin constructor(
             maxPipelineNameSize = pipelineCommonSettingConfig.maxPipelineDescSize
         )
         // 检查流水线model是否过大
-        val modelSize = JsonUtil.toJson(model).length
+        val modelSize = JsonUtil.toJson(model, false).length
         if (modelSize > pipelineCommonSettingConfig.maxModelSize.toLong()) {
             throw ErrorCodeException(
                 errorCode = ProcessMessageCode.ERROR_PIPELINE_MODEL_TOO_LARGE,
@@ -192,7 +199,8 @@ open class DefaultModelCheckPlugin constructor(
                     atomVersions = atomVersions,
                     atomCheckParams = atomCheckParams,
                     inputTypeConfigMap = AtomUtils.getInputTypeConfigMap(taskCommonSettingConfig),
-                    client = client
+                    client = client,
+                    runEnvOsCheckParam = runEnvOsCheckParam
                 )
             }
             DependOnUtils.checkRepeatedJobId(stage)
@@ -214,6 +222,9 @@ open class DefaultModelCheckPlugin constructor(
     override fun checkSettingIntegrity(setting: PipelineSetting, projectId: String?) {
         setting.successSubscriptionList?.checkSubscriptionList()
         setting.failSubscriptionList?.checkSubscriptionList()
+        setting.cancelSubscriptionList?.checkSubscriptionList()
+        setting.publishSubscriptionList?.checkSubscriptionList()
+        setting.checkParam()
     }
 
     private fun List<Subscription>.checkSubscriptionList() {
@@ -342,7 +353,8 @@ open class DefaultModelCheckPlugin constructor(
                 atomCheckParams = atomCheckParams,
                 containerEnvType = AtomUtils.AtomContainerEnvType.UNKNOWN,
                 stageName = stage.name ?: stage.id ?: "",
-                jobName = this.name
+                jobName = this.name,
+                jobRunEnvOs = null
             )
             return
         }
@@ -372,7 +384,9 @@ open class DefaultModelCheckPlugin constructor(
             atomCheckParams = atomCheckParams,
             containerEnvType = containerEnvType,
             stageName = stage.name ?: stage.id ?: "",
-            jobName = this.name
+            jobName = this.name,
+            // 该 Job 声明的构建环境操作系统，用于校验其中的插件是否适用；无从确定唯一系统时为空
+            jobRunEnvOs = AtomUtils.resolveJobRunEnvOs(this)
         )
 
         checkElementTimeoutVar(container = this, element = element, contextMap = contextMap)
@@ -449,7 +463,8 @@ open class DefaultModelCheckPlugin constructor(
         atomCheckParams: MutableList<AtomUtils.AtomCheckParam>,
         containerEnvType: AtomUtils.AtomContainerEnvType,
         stageName: String,
-        jobName: String
+        jobName: String,
+        jobRunEnvOs: OS?
     ) {
         var version = e.version
         if (version.isBlank()) {
@@ -505,7 +520,8 @@ open class DefaultModelCheckPlugin constructor(
                     ),
                     containerEnvType = containerEnvType,
                     stageName = stageName,
-                    jobName = jobName
+                    jobName = jobName,
+                    jobRunEnvOs = jobRunEnvOs
                 )
             )
         }
@@ -525,11 +541,32 @@ open class DefaultModelCheckPlugin constructor(
         val triggerContainer = (trigger.containers.getOrNull(0) ?: throw ErrorCodeException(
             errorCode = ProcessMessageCode.ERROR_PIPELINE_MODEL_NEED_JOB
         )) as TriggerContainer
+        checkParamDefaultValueLength(triggerContainer)
         return PipelineUtils.checkPipelineParams(
             params = triggerContainer.params,
             supportChineseVarName = supportChineseVarName,
             isTemplate = isTemplate
         )
+    }
+
+    /**
+     * 校验启动参数（params / templateParams）的默认值长度，
+     * 阈值复用运行期主表上限 [PIPELINE_VARIABLES_STRING_LENGTH_MAX]，
+     * 保证"保存时通过校验的默认值，启动后写入 VAR 主表不会溢出"。
+     */
+    private fun checkParamDefaultValueLength(triggerContainer: TriggerContainer) {
+        if (!pipelineVarOverflowConfig.startParamDefaultValueCheckEnabled) return
+        val maxLength = PIPELINE_VARIABLES_STRING_LENGTH_MAX
+        val allParams = triggerContainer.params + (triggerContainer.templateParams ?: emptyList())
+        allParams.forEach { param ->
+            val length = param.defaultValue.toString().length
+            if (length > maxLength) {
+                throw ErrorCodeException(
+                    errorCode = ProcessMessageCode.ERROR_START_PARAM_DEFAULT_VALUE_OVERSIZE,
+                    params = arrayOf(param.id, length.toString(), maxLength.toString())
+                )
+            }
+        }
     }
 
     companion object {

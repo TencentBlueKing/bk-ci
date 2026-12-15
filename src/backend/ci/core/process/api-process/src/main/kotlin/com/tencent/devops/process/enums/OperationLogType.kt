@@ -39,6 +39,8 @@ enum class OperationLogType(val description: String) {
     RELEASE_MASTER_VERSION("正式版本完成时：「发布版本 P1.T2.0」"),
     DISABLE_PIPELINE("禁用流水线时：「禁用了流水线」"),
     ENABLE_PIPELINE("启用流水线时：「启用了流水线」"),
+    DISABLE_PIPELINE_YAML("YAML禁用流水线时：「YAML禁用了流水线」"),
+    ENABLE_PIPELINE_YAML("YAML启用流水线时：「YAML启用了流水线」"),
     ADD_PIPELINE_OWNER("添加流水线成员时：「添加 xxx,yyy 为执行者」"),
     ADD_PIPELINE_TO_GROUP("将流水线添加到流水线组时：「添加到流水线组 a」"),
     MOVE_PIPELINE_OUT_OF_GROUP("将流水线移出流水线组时：「从流水线组 a 中移出」"),
@@ -47,7 +49,8 @@ enum class OperationLogType(val description: String) {
     NORMAL_SAVE_OPERATION("普通保存操作"),
     PIPELINE_ARCHIVE("流水线归档操作"),
     DELETE_PIPELINE_VERSION("删除流水线版本：「P2.T1.2」"),
-    CROSS_PROJECT_COPY_TEMPLATE_VERSION("跨项目复制模板版本：「从源项目复制版本」");
+    CROSS_PROJECT_COPY_TEMPLATE_VERSION("跨项目复制模板版本：「从源项目复制版本」"),
+    CREATIVE_FLOW_SHARE_COPY("创作流分享复制：「从源项目复制创作流」");
 
     fun getI18n(language: String): String {
         return MessageUtil.getMessageByLocale(

@@ -69,13 +69,23 @@ import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GITHUB_WEBHOOK_CREATE
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GITHUB_WEBHOOK_CREATE_REF_TYPE
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_BRANCH
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_ISSUE_DESCRIPTION
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_ISSUE_ASSIGNEES
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_ISSUE_ASSIGNEE_LOGINS
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_ISSUE_ID
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_ISSUE_IID
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_ISSUE_LABEL
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_ISSUE_LABELS
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_ISSUE_LABEL_COLOR
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_ISSUE_LABEL_DESCRIPTION
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_ISSUE_LABEL_ID
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_ISSUE_LABEL_NAMES
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_ISSUE_MILESTONE_ID
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_ISSUE_OWNER
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_ISSUE_STATE
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_ISSUE_TITLE
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_MR_LABELS
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_MR_ASSIGNEES
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_MR_ASSIGNEE_LOGINS
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_MR_MILESTONE
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_MR_MILESTONE_ID
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_MR_REVIEWERS
@@ -108,6 +118,9 @@ import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_SOURCE_URL
 import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_TARGET_BRANCH
 import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_TARGET_URL
 import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_TYPE
+import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_NODE_ID
+import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_NODE_IP
+import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_NODE_NAME
 import java.util.regex.Pattern
 
 @Suppress("TooManyFunctions")
@@ -251,6 +264,8 @@ object PipelineVarUtil {
         "ci.mr_proposer" to PIPELINE_GIT_MR_PROPOSER,
         "ci.mr_action" to PIPELINE_GIT_MR_ACTION,
         "ci.mr_labels" to BK_REPO_GIT_WEBHOOK_MR_LABELS,
+        "ci.mr_assignees" to BK_REPO_GIT_WEBHOOK_MR_ASSIGNEES,
+        "ci.mr_assignee_logins" to BK_REPO_GIT_WEBHOOK_MR_ASSIGNEE_LOGINS,
         "ci.issue_title" to BK_REPO_GIT_WEBHOOK_ISSUE_TITLE,
         "ci.issue_id" to BK_REPO_GIT_WEBHOOK_ISSUE_ID,
         "ci.issue_iid" to BK_REPO_GIT_WEBHOOK_ISSUE_IID,
@@ -258,6 +273,14 @@ object PipelineVarUtil {
         "ci.issue_state" to BK_REPO_GIT_WEBHOOK_ISSUE_STATE,
         "ci.issue_owner" to BK_REPO_GIT_WEBHOOK_ISSUE_OWNER,
         "ci.issue_milestone_id" to BK_REPO_GIT_WEBHOOK_ISSUE_MILESTONE_ID,
+        "ci.issue_assignees" to BK_REPO_GIT_WEBHOOK_ISSUE_ASSIGNEES,
+        "ci.issue_assignee_logins" to BK_REPO_GIT_WEBHOOK_ISSUE_ASSIGNEE_LOGINS,
+        "ci.issue_label" to BK_REPO_GIT_WEBHOOK_ISSUE_LABEL,
+        "ci.issue_label_id" to BK_REPO_GIT_WEBHOOK_ISSUE_LABEL_ID,
+        "ci.issue_label_color" to BK_REPO_GIT_WEBHOOK_ISSUE_LABEL_COLOR,
+        "ci.issue_label_description" to BK_REPO_GIT_WEBHOOK_ISSUE_LABEL_DESCRIPTION,
+        "ci.issue_labels" to BK_REPO_GIT_WEBHOOK_ISSUE_LABELS,
+        "ci.issue_label_names" to BK_REPO_GIT_WEBHOOK_ISSUE_LABEL_NAMES,
         "ci.review_id" to BK_REPO_GIT_WEBHOOK_REVIEW_ID,
         "ci.review_iid" to BK_REPO_GIT_WEBHOOK_REVIEW_IID,
         "ci.review_owner" to BK_REPO_GIT_WEBHOOK_REVIEW_OWNER,
@@ -297,7 +320,11 @@ object PipelineVarUtil {
         "ci.create_type" to BK_REPO_GITHUB_WEBHOOK_CREATE_REF_TYPE,
         "ci.failed_tasks" to BK_CI_BUILD_FAIL_TASKS,
         "ci.failed_tasknames" to BK_CI_BUILD_FAIL_TASKNAMES,
-        "ci.authorizer" to BK_CI_AUTHORIZER
+        "ci.authorizer" to BK_CI_AUTHORIZER,
+        // 节点变量直接以 ci.node_* 入库，映射到自身后 ${{ ci.node_ip }} 才能按上下文引用
+        CI_NODE_ID to CI_NODE_ID,
+        CI_NODE_NAME to CI_NODE_NAME,
+        CI_NODE_IP to CI_NODE_IP
     )
 
     /**
@@ -510,6 +537,40 @@ object PipelineVarUtil {
                 }
             }
         }
+    }
+
+    /**
+     * 将调用方可能传入的旧变量名 / 预置上下文名解析成"落库使用的新变量名"（落库统一新名）。
+     *
+     * 用于单 key 精准查询：避免历史实现「全量加载构建变量再做新旧混合」的开销，
+     * 同时保持与 [mixOldVarAndNewVar] / [replaceTemplate] 等价的旧命名兼容能力。
+     * 依次尝试：旧→新精确映射、预置上下文→变量名映射、旧→新前缀映射；都不命中则原样返回。
+     */
+    fun resolveStoredVarKey(varName: String): String {
+        oldVarMappingNewVar[varName]?.let { return it }
+        contextVarMappingBuildVar[varName]?.let { return it }
+        oldPrefixMappingNew.forEach { (oldPrefix, newPrefix) ->
+            if (varName.startsWith(oldPrefix)) {
+                return newPrefix + varName.substring(oldPrefix.length)
+            }
+        }
+        return varName
+    }
+
+    /**
+     * 经 [mixOldVarAndNewVar] 后可能产出 [varName] 的全部源 key：自身、新转旧来源、旧转新来源、新前缀来源。
+     * 只查这些 key 再做 mix，取 [varName] 的结果与全量加载后 mix 一致。
+     */
+    fun mixSourceKeys(varName: String): Set<String> {
+        val keys = mutableSetOf(varName)
+        oldVarMappingNewVar[varName]?.let { keys.add(it) }
+        newVarMappingOldVar[varName]?.let { keys.add(it) }
+        oldPrefixMappingNew.forEach { (oldPrefix, newPrefix) ->
+            if (varName.startsWith(oldPrefix)) {
+                keys.add(newPrefix + varName.substring(oldPrefix.length))
+            }
+        }
+        return keys
     }
 
     fun oldVarToNewVar(oldVarName: String): String? = oldVarMappingNewVar[oldVarName]

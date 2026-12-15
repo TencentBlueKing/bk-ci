@@ -98,7 +98,8 @@ import com.tencent.devops.common.webhook.service.code.handler.GitHookTriggerHand
 import com.tencent.devops.common.webhook.util.WebhookUtils
 import com.tencent.devops.common.webhook.util.WebhookUtils.convert
 import com.tencent.devops.common.webhook.util.WebhookUtils.getBranch
-import com.tencent.devops.process.engine.service.code.filter.CommitMessageFilter
+import com.tencent.devops.common.webhook.service.code.filter.CommitMessageFilter
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.process.utils.PIPELINE_BUILD_MSG
 import com.tencent.devops.repository.pojo.CodeGitlabRepository
 import com.tencent.devops.repository.pojo.Repository
@@ -145,7 +146,7 @@ class TGitMrTriggerHandler(
     }
 
     override fun getRevision(event: GitMergeRequestEvent): String {
-        return event.object_attributes.last_commit.id
+        return event.object_attributes.last_commit?.id ?: ""
     }
 
     override fun getRepoName(event: GitMergeRequestEvent): String {
@@ -183,6 +184,10 @@ class TGitMrTriggerHandler(
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GitMergeRequestEvent): String? {
+        return event.object_attributes.iid.toString()
+    }
+
     override fun getExternalId(event: GitMergeRequestEvent): String {
         return event.object_attributes.target_project_id.toString()
     }
@@ -216,11 +221,11 @@ class TGitMrTriggerHandler(
                 includedUsers = convert(includeUsers),
                 excludedUsers = convert(excludeUsers),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_NOT_MATCH_V2,
                     params = listOf(userId)
                 ).toJsonStr(),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_IGNORED_V2,
                     params = listOf(userId)
                 ).toJsonStr()
             )
@@ -231,11 +236,11 @@ class TGitMrTriggerHandler(
                 includedBranches = convert(branchName),
                 excludedBranches = convert(excludeBranchName),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.TARGET_BRANCH_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_TARGET_BRANCH_NOT_MATCH_V2,
                     params = listOf(targetBranch)
                 ).toJsonStr(),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.TARGET_BRANCH_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_TARGET_BRANCH_IGNORED_V2,
                     params = listOf(targetBranch)
                 ).toJsonStr()
             )
@@ -246,18 +251,19 @@ class TGitMrTriggerHandler(
                 includedBranches = convert(includeSourceBranchName),
                 excludedBranches = convert(excludeSourceBranchName),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.SOURCE_BRANCH_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_SOURCE_BRANCH_NOT_MATCH_V2,
                     params = listOf(sourceBranch)
                 ).toJsonStr(),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.SOURCE_BRANCH_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_SOURCE_BRANCH_IGNORED_V2,
                     params = listOf(sourceBranch)
                 ).toJsonStr()
             )
             val skipCiFilter = KeywordSkipFilter(
                 pipelineId = pipelineId,
                 keyWord = KEYWORD_SKIP_CI,
-                triggerOnMessage = event.object_attributes.last_commit.message
+                triggerOnMessage = event.object_attributes.last_commit?.message ?: "",
+                failedReason = I18Variable(code = TriggerMessageCode.BK_REPO_TRIGGER_SKIP_CI).toJsonStr()
             )
             val actionFilter = ContainsFilter(
                 pipelineId = pipelineId,
@@ -271,7 +277,7 @@ class TGitMrTriggerHandler(
                     listOf("empty-action")
                 },
                 failedReason = I18Variable(
-                    code = WebhookI18nConstants.MR_ACTION_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_MR_ACTION_NOT_MATCH_V2,
                     params = listOf(getAction(event) ?: "")
                 ).toJsonStr()
             )
@@ -287,13 +293,13 @@ class TGitMrTriggerHandler(
                 excluded = convert(excludeLabels),
                 includeFailedReason = { item ->
                     I18Variable(
-                        WebhookI18nConstants.MR_LABEL_NOT_MATCH,
+                        TriggerMessageCode.BK_REPO_TRIGGER_MR_LABEL_NOT_MATCH_V2,
                         params = listOf(item)
                     ).toJsonStr()
                 },
                 excludedFailedReason = { item ->
                     I18Variable(
-                        WebhookI18nConstants.MR_LABEL_IGNORED,
+                        TriggerMessageCode.BK_REPO_TRIGGER_MR_LABEL_IGNORED_V2,
                         params = listOf(item)
                     ).toJsonStr()
                 },
@@ -321,11 +327,11 @@ class TGitMrTriggerHandler(
                             includedPaths = convert(includePaths),
                             excludedPaths = convert(excludePaths),
                             includedFailedReason = I18Variable(
-                                code = WebhookI18nConstants.PATH_NOT_MATCH,
+                                code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_NOT_MATCH_V2,
                                 params = listOf()
                             ).toJsonStr(),
                             excludedFailedReason = I18Variable(
-                                code = WebhookI18nConstants.PATH_IGNORED,
+                                code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_IGNORED_V2,
                                 params = listOf()
                             ).toJsonStr()
                         )
@@ -335,7 +341,7 @@ class TGitMrTriggerHandler(
             val commitMessageFilter = CommitMessageFilter(
                 includeCommitMsg,
                 excludeCommitMsg,
-                event.object_attributes.last_commit.message,
+                event.object_attributes.last_commit?.message ?: "",
                 pipelineId
             )
             val thirdFilter = ThirdFilter(
@@ -374,9 +380,9 @@ class TGitMrTriggerHandler(
         )
         startParams[BK_REPO_GIT_WEBHOOK_MR_URL] = event.object_attributes.url ?: ""
         val lastCommit = event.object_attributes.last_commit
-        startParams[BK_REPO_GIT_WEBHOOK_MR_LAST_COMMIT] = lastCommit.id
-        startParams[BK_REPO_GIT_WEBHOOK_MR_LAST_COMMIT_MSG] = lastCommit.message
-        startParams[PIPELINE_GIT_COMMIT_MESSAGE] = lastCommit.message
+        startParams[BK_REPO_GIT_WEBHOOK_MR_LAST_COMMIT] = lastCommit?.id ?: ""
+        startParams[BK_REPO_GIT_WEBHOOK_MR_LAST_COMMIT_MSG] = lastCommit?.message ?: ""
+        startParams[PIPELINE_GIT_COMMIT_MESSAGE] = lastCommit?.message ?: ""
         startParams[BK_REPO_GIT_WEBHOOK_MR_MERGE_TYPE] = event.object_attributes.mergeType ?: ""
         startParams[BK_REPO_GIT_WEBHOOK_MR_MERGE_COMMIT_SHA] = event.object_attributes.mergeCommitSha ?: ""
 
@@ -405,7 +411,7 @@ class TGitMrTriggerHandler(
         startParams[PIPELINE_WEBHOOK_EVENT_TYPE] = CodeEventType.MERGE_REQUEST.name
         startParams[PIPELINE_WEBHOOK_SOURCE_URL] = event.object_attributes.source.http_url
         startParams[PIPELINE_WEBHOOK_TARGET_URL] = event.object_attributes.target.http_url
-        startParams[PIPELINE_GIT_COMMIT_AUTHOR] = event.object_attributes.last_commit.author.name
+        startParams[PIPELINE_GIT_COMMIT_AUTHOR] = event.object_attributes.last_commit?.author?.name ?: ""
         startParams[PIPELINE_GIT_MR_ACTION] = event.object_attributes.action ?: ""
         startParams[PIPELINE_GIT_ACTION] = event.object_attributes.action ?: ""
         startParams[PIPELINE_GIT_EVENT_URL] = event.object_attributes.url ?: ""

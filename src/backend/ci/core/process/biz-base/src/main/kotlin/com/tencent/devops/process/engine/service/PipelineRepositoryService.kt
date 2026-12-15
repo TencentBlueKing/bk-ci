@@ -33,7 +33,6 @@ import com.tencent.devops.common.api.constant.CommonMessageCode
 import com.tencent.devops.common.api.exception.DependNotFoundException
 import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.api.exception.InvalidParamException
-import com.tencent.devops.common.api.util.AESUtil
 import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.api.util.MessageUtil
 import com.tencent.devops.common.api.util.Watcher
@@ -53,6 +52,7 @@ import com.tencent.devops.common.pipeline.dialect.IPipelineDialect
 import com.tencent.devops.common.pipeline.enums.BranchVersionAction
 import com.tencent.devops.common.pipeline.enums.ChannelCode
 import com.tencent.devops.common.pipeline.enums.PipelineInstanceTypeEnum
+import com.tencent.devops.common.pipeline.enums.PublicVarGroupReferenceTypeEnum
 import com.tencent.devops.common.pipeline.enums.VersionStatus
 import com.tencent.devops.common.pipeline.event.CallBackEvent
 import com.tencent.devops.common.pipeline.event.CallBackNetWorkRegionType
@@ -62,16 +62,19 @@ import com.tencent.devops.common.pipeline.option.MatrixControlOption
 import com.tencent.devops.common.pipeline.pojo.BuildNo
 import com.tencent.devops.common.pipeline.pojo.MatrixPipelineInfo
 import com.tencent.devops.common.pipeline.pojo.PipelineModelAndSetting
-import com.tencent.devops.common.pipeline.pojo.element.market.MarketEventAtomElement
+import com.tencent.devops.common.pipeline.pojo.PipelineRunEnvOsChange
+import com.tencent.devops.common.pipeline.pojo.PipelineRunEnvOsCheckParam
 import com.tencent.devops.common.pipeline.pojo.element.trigger.ManualTriggerElement
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineRunLockType
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSubscriptionType
+import com.tencent.devops.common.pipeline.pojo.setting.RuntimeResource
 import com.tencent.devops.common.pipeline.pojo.setting.Subscription
 import com.tencent.devops.common.pipeline.pojo.transfer.TransferActionType
 import com.tencent.devops.common.pipeline.pojo.transfer.TransferBody
 import com.tencent.devops.common.pipeline.pojo.transfer.YamlWithVersion
 import com.tencent.devops.common.pipeline.utils.MatrixYamlCheckUtils
+import com.tencent.devops.common.pipeline.utils.PIPELINE_SETTING_MAX_CON_QUEUE_SIZE_MAX
 import com.tencent.devops.common.pipeline.utils.PipelineParamUtils
 import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.common.service.utils.CommonUtils
@@ -79,7 +82,9 @@ import com.tencent.devops.common.service.utils.LogUtils
 import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.constant.ProcessMessageCode.BK_FIRST_STAGE_ENV_NOT_EMPTY
+import com.tencent.devops.process.crypto.PipelineCallbackCryptoHelper
 import com.tencent.devops.process.dao.PipelineCallbackDao
+import com.tencent.devops.process.dao.PipelineCallbackSource
 import com.tencent.devops.process.dao.PipelineSettingDao
 import com.tencent.devops.process.dao.PipelineSettingVersionDao
 import com.tencent.devops.process.dao.label.PipelineViewGroupDao
@@ -99,6 +104,7 @@ import com.tencent.devops.process.engine.dao.PipelineBuildSummaryDao
 import com.tencent.devops.process.engine.dao.PipelineInfoDao
 import com.tencent.devops.process.engine.dao.PipelineModelTaskDao
 import com.tencent.devops.process.engine.dao.PipelineResourceDao
+import com.tencent.devops.process.engine.dao.PipelineResourceDraftVersionDao
 import com.tencent.devops.process.engine.dao.PipelineResourceVersionDao
 import com.tencent.devops.process.engine.dao.template.TemplateDao
 import com.tencent.devops.process.engine.dao.template.TemplatePipelineDao
@@ -116,18 +122,21 @@ import com.tencent.devops.process.pojo.PipelineName
 import com.tencent.devops.process.pojo.PipelineSortType
 import com.tencent.devops.process.pojo.pipeline.DeletePipelineResult
 import com.tencent.devops.process.pojo.pipeline.DeployPipelineResult
+import com.tencent.devops.process.pojo.pipeline.PipelineResourceDraftVersion
 import com.tencent.devops.process.pojo.pipeline.PipelineResourceVersion
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlFileInfo
 import com.tencent.devops.process.pojo.pipeline.TemplateInfo
 import com.tencent.devops.process.pojo.setting.PipelineModelVersion
+import com.tencent.devops.process.pojo.`var`.dto.PublicVarGroupReferDTO
 import com.tencent.devops.process.service.PipelineAsCodeService
 import com.tencent.devops.process.service.PipelineOperationLogService
 import com.tencent.devops.process.service.PipelineVisibilityService
 import com.tencent.devops.process.service.label.PipelineGroupService
 import com.tencent.devops.process.service.pipeline.PipelineSettingVersionService
 import com.tencent.devops.process.service.pipeline.PipelineTransferYamlService
+import com.tencent.devops.process.service.`var`.PublicVarGroupReferManageService
+import com.tencent.devops.process.utils.MatrixConcurrencyUtils
 import com.tencent.devops.process.utils.PIPELINE_MATRIX_CON_RUNNING_SIZE_MAX
-import com.tencent.devops.process.utils.PIPELINE_SETTING_MAX_CON_QUEUE_SIZE_MAX
 import com.tencent.devops.process.utils.PIPELINE_SETTING_MAX_QUEUE_SIZE_MAX
 import com.tencent.devops.process.utils.PIPELINE_SETTING_MAX_QUEUE_SIZE_MIN
 import com.tencent.devops.process.utils.PIPELINE_SETTING_WAIT_QUEUE_TIME_MINUTE_MAX
@@ -136,12 +145,10 @@ import com.tencent.devops.process.utils.PipelineVarUtil
 import com.tencent.devops.process.utils.PipelineVersionUtils
 import com.tencent.devops.process.yaml.utils.NotifyTemplateUtils
 import com.tencent.devops.project.api.service.ServiceAllocIdResource
-import com.tencent.devops.store.pojo.common.BK_STORE_CREATIVE_STREAM_MANUAL_TRIGGER
 import jakarta.ws.rs.core.Response
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
 import org.slf4j.LoggerFactory
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import java.time.LocalDateTime
 import java.util.concurrent.atomic.AtomicInteger
@@ -185,11 +192,14 @@ class PipelineRepositoryService constructor(
     private val pipelineYamlVersionDao: PipelineYamlVersionDao,
     private val pipelineAsCodeService: PipelineAsCodeService,
     private val pipelineCallbackDao: PipelineCallbackDao,
+    private val pipelineCallbackCryptoHelper: PipelineCallbackCryptoHelper,
     private val subPipelineTaskService: SubPipelineTaskService,
     private val pipelineInfoService: PipelineInfoService,
     private val pipelineTemplateInfoDao: PipelineTemplateInfoDao,
     private val pipelineGroupService: PipelineGroupService,
-    private val pipelineVisibilityService: PipelineVisibilityService
+    private val pipelineVisibilityService: PipelineVisibilityService,
+    private val publicVarGroupReferManageService: PublicVarGroupReferManageService,
+    private val pipelineResourceDraftVersionDao: PipelineResourceDraftVersionDao
 ) {
 
     companion object {
@@ -201,8 +211,8 @@ class PipelineRepositoryService constructor(
         fun PipelineSetting.checkParam() {
             val maxResNum = maxPipelineResNum
             if (maxResNum != null && maxResNum < 1) {
-                throw InvalidParamException(
-                    message = I18nUtil.getCodeLanMessage(ProcessMessageCode.PIPELINE_ORCHESTRATIONS_NUMBER_ILLEGAL),
+                throw ErrorCodeException(
+                    errorCode = ProcessMessageCode.PIPELINE_ORCHESTRATIONS_NUMBER_ILLEGAL,
                     params = arrayOf("maxPipelineResNum")
                 )
             }
@@ -214,35 +224,37 @@ class PipelineRepositoryService constructor(
                 if (waitQueueTimeMinute < PIPELINE_SETTING_WAIT_QUEUE_TIME_MINUTE_MIN ||
                     waitQueueTimeMinute > PIPELINE_SETTING_WAIT_QUEUE_TIME_MINUTE_MAX
                 ) {
-                    throw InvalidParamException(
-                        I18nUtil.getCodeLanMessage(ProcessMessageCode.MAXIMUM_QUEUE_LENGTH_ILLEGAL),
-                        params = arrayOf("waitQueueTimeMinute")
+                    throw ErrorCodeException(
+                        errorCode = ProcessMessageCode.MAXIMUM_QUEUE_LENGTH_ILLEGAL,
+                        params = arrayOf(
+                            "$PIPELINE_SETTING_WAIT_QUEUE_TIME_MINUTE_MIN",
+                            "$PIPELINE_SETTING_WAIT_QUEUE_TIME_MINUTE_MAX"
+                        )
                     )
                 }
                 if (maxQueueSize < PIPELINE_SETTING_MAX_QUEUE_SIZE_MIN ||
                     maxQueueSize > PIPELINE_SETTING_MAX_QUEUE_SIZE_MAX
                 ) {
-                    throw InvalidParamException(
-                        I18nUtil.getCodeLanMessage(ProcessMessageCode.MAXIMUM_NUMBER_QUEUES_ILLEGAL),
-                        params = arrayOf("maxQueueSize")
+                    throw ErrorCodeException(
+                        errorCode = ProcessMessageCode.MAXIMUM_NUMBER_QUEUES_ILLEGAL,
+                        params = arrayOf(
+                            "$PIPELINE_SETTING_MAX_QUEUE_SIZE_MIN",
+                            "$PIPELINE_SETTING_MAX_QUEUE_SIZE_MAX"
+                        )
+                    )
+                }
+
+                if (maxConRunningQueueSize != null &&
+                    this.maxConRunningQueueSize!! !in 1..PIPELINE_SETTING_MAX_CON_QUEUE_SIZE_MAX
+                ) {
+                    throw ErrorCodeException(
+                        errorCode = ProcessMessageCode.MAXIMUM_NUMBER_CONCURRENCY_ILLEGAL,
+                        params = arrayOf("$PIPELINE_SETTING_MAX_CON_QUEUE_SIZE_MAX")
                     )
                 }
             }
-            if (maxConRunningQueueSize != null && (
-                    this.maxConRunningQueueSize!! <= PIPELINE_SETTING_MAX_QUEUE_SIZE_MIN ||
-                        this.maxConRunningQueueSize!! > PIPELINE_SETTING_MAX_CON_QUEUE_SIZE_MAX
-                    )
-            ) {
-                throw InvalidParamException(
-                    I18nUtil.getCodeLanMessage(ProcessMessageCode.MAXIMUM_NUMBER_CONCURRENCY_ILLEGAL),
-                    params = arrayOf("maxConRunningQueueSize")
-                )
-            }
         }
     }
-
-    @Value("\${project.callback.aes-key}")
-    private val aesKey = ""
 
     @SuppressWarnings("NestedBlockDepth")
     fun deployPipeline(
@@ -263,7 +275,8 @@ class PipelineRepositoryService constructor(
         branchName: String? = null,
         description: String? = null,
         yamlFileInfo: PipelineYamlFileInfo? = null,
-        pipelineDisable: Boolean? = null
+        pipelineDisable: Boolean? = null,
+        runEnvOsChange: PipelineRunEnvOsChange? = null
     ): DeployPipelineResult {
 
         // 生成流水线ID,新流水线以p-开头，以区分以前旧数据
@@ -287,7 +300,8 @@ class PipelineRepositoryService constructor(
             versionStatus = versionStatus,
             channelCode = channelCode,
             yamlFileInfo = yamlFileInfo,
-            pipelineDialect = pipelineDialect
+            pipelineDialect = pipelineDialect,
+            runEnvOsChange = runEnvOsChange
         )
         val triggerContainer = model.getTriggerContainer()
         val buildNo = triggerContainer.buildNo?.apply {
@@ -298,21 +312,9 @@ class PipelineRepositoryService constructor(
         var canElementSkip = false
         run lit@{
             triggerContainer.elements.forEach {
-                val targetElement = it is ManualTriggerElement || if (channelCode == ChannelCode.CREATIVE_STREAM) {
-                    it is MarketEventAtomElement && it.atomCode == BK_STORE_CREATIVE_STREAM_MANUAL_TRIGGER
-                } else {
-                    false
-                }
-                if (targetElement && it.elementEnabled()) {
+                if (it is ManualTriggerElement && it.elementEnabled()) {
                     canManualStartup = true
-                    canElementSkip = when (it) {
-                        is ManualTriggerElement -> it.canElementSkip ?: false
-                        is MarketEventAtomElement -> {
-                            val input = it.data["input"] as Map<String, Any>? ?: emptyMap()
-                            input["canElementSkip"] as? Boolean ?: false
-                        }
-                        else -> false
-                    }
+                    canElementSkip = it.canElementSkip ?: false
                     return@lit
                 }
             }
@@ -383,7 +385,90 @@ class PipelineRepositoryService constructor(
     }
 
     /**
+     * 构造「插件是否适用于其运行所在节点操作系统」的校验入参，是该校验唯一的入参构造点，
+     * 返回空表示本次不做该项校验，判定见 [skipRunEnvOsCheck]。
+     *
+     * 该校验不由调用方开关：无论运行环境由设置指定(创作流的创作环境)还是由编排里的 Job 各自指定
+     * (普通流水线的 baseOS)，编排或运行环境一变更就可能让插件跑在它不支持的系统上，与服务范围、
+     * 构建环境匹配等校验一样属于保存的固有约束。存量编排不被阻断靠的是
+     * [PipelineRunEnvOsCheckParam.exemptedRunEnvOsAtomKeys] 的差集豁免，而非让调用方选择跳过。
+     *
+     * [channelCode] 与 [runEnvOsChange] 都须按流水线自身渠道解析后传入，不能取请求上下文的渠道，
+     * 原因见 [PipelineRunEnvOsCheckParam.osJobTypeName]。
+     */
+    fun buildRunEnvOsCheckParam(
+        projectId: String,
+        pipelineId: String,
+        channelCode: ChannelCode,
+        runEnvOsChange: PipelineRunEnvOsChange?,
+        create: Boolean = false,
+        modelCarriedOver: Boolean = false
+    ): PipelineRunEnvOsCheckParam? {
+        if (skipRunEnvOsCheck(
+                channelCode = channelCode,
+                runEnvOsChange = runEnvOsChange,
+                create = create,
+                modelCarriedOver = modelCarriedOver
+            )) return null
+        return PipelineRunEnvOsCheckParam(
+            settingRunEnvOsChange = runEnvOsChange,
+            osJobTypeName = runEnvOsChange?.osJobTypeName ?: AtomUtils.resolveOsJobType(channelCode).name,
+            exemptedRunEnvOsAtomKeys = lazy {
+                collectExemptedRunEnvOsAtomKeys(projectId, pipelineId, runEnvOsChange)
+            }
+        )
+    }
+
+    /**
+     * 判断本次保存是否需要跳过「插件是否适用于其运行所在节点的操作系统」校验。
+     *
+     * 返回 true 跳过校验，false 执行校验。上层 [buildRunEnvOsCheckParam] 返回 null 即为跳过。
+     */
+    private fun skipRunEnvOsCheck(
+        channelCode: ChannelCode,
+        runEnvOsChange: PipelineRunEnvOsChange?,
+        create: Boolean,
+        modelCarriedOver: Boolean
+    ) = when {
+        // 平台维护类渠道 — 直接跳过
+        AtomUtils.isPlatformMaintainedChannel(channelCode) -> true
+        // 编排承继承(本次编排出非用户主动编辑产生,如模板实例化) — 直接跳过
+        modelCarriedOver -> true
+        // 无运行环境变更信息需判断该渠道的运行环境是否由流水线设置指定和是否是创建场景
+        runEnvOsChange == null -> AtomUtils.isRunEnvSpecifiedBySetting(channelCode) || create
+        else -> false
+    }
+
+    /**
+     * 取差集豁免的基准组合，语义见 [PipelineRunEnvOsCheckParam.exemptedRunEnvOsAtomKeys]。
+     * 仅在本次确实发现不适配项时才会被调用，正常保存不产生这次查询。
+     */
+    private fun collectExemptedRunEnvOsAtomKeys(
+        projectId: String,
+        pipelineId: String,
+        runEnvOsChange: PipelineRunEnvOsChange?
+    ): Set<String> {
+        // 首次为该流水线指定运行环境：此前编排里的插件并没有跑在任何一个环境上，
+        // 不存在「上一次落库时它跑在哪个系统上」这一事实，无可豁免，全量校验
+        if (runEnvOsChange != null && runEnvOsChange.previousOs == null) return emptySet()
+        return AtomUtils.collectRunEnvOsAtomKeys(
+            // 草稿优先：草稿存在时它才是用户上一次保存下来、后续会被发布的编排
+            model = getPipelineResourceVersion(
+                projectId = projectId,
+                pipelineId = pipelineId,
+                includeDraft = true
+            )?.model,
+            // 基准取变更前的运行环境操作系统，本次换过环境时它与 currentOs 不同，于是同一个插件会算出
+            // 不同的 key 而被照常拦下。普通流水线为空，逐 Job 取各自的声明
+            settingRunEnvOs = runEnvOsChange?.previousOs
+        )
+    }
+
+    /**
      * 初始化并检查合法性
+     *
+     * [modelCarriedOver] 由把一份已存在的编排整份写入的入口(如回滚到历史版本)传入，语义见
+     * [buildRunEnvOsCheckParam]。约束模式模板实例无需调用方传入，其编排自带该事实。
      */
     fun initModel(
         model: Model,
@@ -394,7 +479,9 @@ class PipelineRepositoryService constructor(
         versionStatus: VersionStatus? = VersionStatus.RELEASED,
         channelCode: ChannelCode,
         yamlFileInfo: PipelineYamlFileInfo? = null,
-        pipelineDialect: IPipelineDialect? = null
+        pipelineDialect: IPipelineDialect? = null,
+        runEnvOsChange: PipelineRunEnvOsChange? = null,
+        modelCarriedOver: Boolean = false
     ): List<PipelineModelTask> {
         val metaSize = modelCheckPlugin.checkModelIntegrity(
             model = model,
@@ -402,7 +489,16 @@ class PipelineRepositoryService constructor(
             userId = userId,
             oauthUser = getPipelineOauthUser(projectId, pipelineId),
             pipelineDialect = pipelineDialect,
-            pipelineId = pipelineId
+            pipelineId = pipelineId,
+            runEnvOsCheckParam = buildRunEnvOsCheckParam(
+                projectId = projectId,
+                pipelineId = pipelineId,
+                channelCode = channelCode,
+                runEnvOsChange = runEnvOsChange,
+                create = create,
+                // 约束模式模板实例的编排由模板整份覆盖而来，与回滚等入口同属「编排非本次编写」
+                modelCarriedOver = modelCarriedOver || model.instanceFromTemplate == true
+            )
         )
         // 去重id
         val distinctIdSet = HashSet<String>(metaSize, 1F /* loadFactor */)
@@ -411,6 +507,8 @@ class PipelineRepositoryService constructor(
         val modelTasks = ArrayList<PipelineModelTask>(metaSize)
         // 初始化ID 该构建环境下的ID,旧流水引擎数据无法转换为String，仍然是序号的方式
         val containerSeqId = AtomicInteger(0)
+        model.projectId = projectId
+        model.pipelineId = pipelineId
         // 跨 stage 共享的 jobId 生成器种子和已使用的 jobId 集合，确保整个 model 范围内 jobId 唯一
         val randomSeed = AtomicInteger(1)
         val jobIdSet = mutableSetOf<String>()
@@ -660,14 +758,24 @@ class PipelineRepositoryService constructor(
 
     private fun matrixYamlCheck(option: MatrixControlOption?) {
         if (option == null) throw DependNotFoundException("matrix option not found")
-        if ((option.maxConcurrency ?: 0) > PIPELINE_MATRIX_CON_RUNNING_SIZE_MAX) {
+        // 使用变量配置最大并发数时，实际值需运行时解析，此处不做数值校验
+        if (!option.maxConcurrencyVar.isNullOrBlank()) {
+            checkMatrixYaml(option)
+            return
+        }
+        // 未配置并发数时取默认值，属于合法配置；已配置则必须与模板实例化时的要求一致，落在1-MAX之间
+        val maxConcurrency = option.maxConcurrency
+        if (maxConcurrency != null && !MatrixConcurrencyUtils.isValid(maxConcurrency)) {
             throw InvalidParamException(
-                "matrix maxConcurrency number(${option.maxConcurrency}) " +
-                    "exceed $PIPELINE_MATRIX_CON_RUNNING_SIZE_MAX /" +
-                    "matrix maxConcurrency(${option.maxConcurrency}) " +
-                    "is larger than $PIPELINE_MATRIX_CON_RUNNING_SIZE_MAX"
+                "matrix maxConcurrency($maxConcurrency) is invalid, " +
+                    "must be an integer between ${MatrixConcurrencyUtils.MIN_MATRIX_CONCURRENCY} " +
+                    "and $PIPELINE_MATRIX_CON_RUNNING_SIZE_MAX"
             )
         }
+        checkMatrixYaml(option)
+    }
+
+    private fun checkMatrixYaml(option: MatrixControlOption) {
         MatrixYamlCheckUtils.checkYaml(
             MatrixPipelineInfo(
                 include = option.includeCaseStr,
@@ -700,7 +808,7 @@ class PipelineRepositoryService constructor(
     ): PipelineSetting {
         // 空白流水线设置初始化
         val maxPipelineResNum = calculateMaxPipelineResNum(channelCode)
-            val notifyTypes = if (channelCode == ChannelCode.BS || channelCode == ChannelCode.CREATIVE_STREAM) {
+        val notifyTypes = if (channelCode == ChannelCode.BS || channelCode == ChannelCode.CREATIVE_STREAM) {
             pipelineInfoExtService.failNotifyChannel()
         } else {
             ""
@@ -759,6 +867,8 @@ class PipelineRepositoryService constructor(
         val id = client.get(ServiceAllocIdResource::class).generateSegmentId("PIPELINE_INFO").data
         val lock = PipelineModelLock(redisOperation, pipelineId)
         var versionName: String? = null
+        // 事务前校验，避免事务提交后校验失败导致引用缺失。
+        publicVarGroupReferManageService.validateVarGroupReferences(model = model, projectId = projectId)
         try {
             lock.lock()
             dslContext.transaction { configuration ->
@@ -814,7 +924,7 @@ class PipelineRepositoryService constructor(
                             }
                         }
                         // 如果不需要覆盖模板内容，则直接保存传值或默认值
-                        pipelineSettingDao.saveSetting(transactionContext, newSetting)
+                        pipelineSettingDao.insertSetting(transactionContext, newSetting)
                         pipelineSettingVersionDao.saveSetting(
                             dslContext = transactionContext,
                             setting = newSetting,
@@ -922,6 +1032,23 @@ class PipelineRepositoryService constructor(
             lock.unlock()
         }
 
+        // 引用关系写入在事务提交后执行，避免事务回滚产生孤儿引用。
+        // activeVersion 控制 LATEST_FLAG 同步（引用计数/删除保护来源）：RELEASED/BRANCH 为生效版本需同步；
+        // COMMITTING 为草稿不同步，避免草稿改动误伤已发布版本的引用计数。
+        publicVarGroupReferManageService.handleVarGroupReferBus(
+            PublicVarGroupReferDTO(
+                userId = userId,
+                projectId = projectId,
+                model = model,
+                referId = pipelineId,
+                referType = PublicVarGroupReferenceTypeEnum.PIPELINE,
+                referName = model.name,
+                referVersion = 1,
+                referVersionName = versionName ?: "",
+                activeVersion = versionStatus == VersionStatus.RELEASED || versionStatus == VersionStatus.BRANCH
+            )
+        )
+
         pipelineEventDispatcher.dispatch(
             PipelineCreateEvent(
                 source = "create_pipeline",
@@ -987,6 +1114,8 @@ class PipelineRepositoryService constructor(
         var branchAction: BranchVersionAction? = null
         var versionNum: Int? = null
         var updateBuildNo = false
+        // 事务前校验，避免事务提交后校验失败导致引用缺失（B-1）。
+        publicVarGroupReferManageService.validateVarGroupReferences(model = model, projectId = projectId)
         try {
             lock.lock()
             dslContext.transaction { configuration ->
@@ -1209,6 +1338,10 @@ class PipelineRepositoryService constructor(
                             latestVersionStatus = VersionStatus.RELEASED,
                             locked = pipelineDisable
                         )
+                        // 落库前对齐到本次写入的资源版本号：Model JSON 中的 latestVersion 是公共变量组
+                        // 引用信息（referVersion）的唯一载体，必须与所在 RESOURCE 记录的 VERSION 一致，
+                        // 否则读取时按错误版本查引用信息，动态变量组将无法展开
+                        model.latestVersion = version
                         pipelineResourceDao.updateReleaseVersion(
                             dslContext = transactionContext,
                             projectId = projectId,
@@ -1250,8 +1383,9 @@ class PipelineRepositoryService constructor(
                         )
                     }
                 }
-
                 watcher.start("updatePipelineResourceVersion")
+                // 草稿/分支版本未走上面的发布分支，同样需要把 latestVersion 对齐到本次资源版本号
+                model.latestVersion = version
                 pipelineResourceVersionDao.create(
                     dslContext = transactionContext,
                     projectId = projectId,
@@ -1288,6 +1422,24 @@ class PipelineRepositoryService constructor(
             LogUtils.printCostTimeWE(watcher)
             lock.unlock()
         }
+
+        // 引用关系写入在事务提交后执行，避免事务回滚产生孤儿引用。
+        // activeVersion: RELEASED/BRANCH 为生效版本需同步 LATEST_FLAG；草稿（COMMITTING）不同步，
+        // 走 DraftSaveHandler 且不改动已发布版本的引用计数。
+        publicVarGroupReferManageService.handleVarGroupReferBus(
+            PublicVarGroupReferDTO(
+                userId = userId,
+                projectId = projectId,
+                model = model,
+                referId = pipelineId,
+                referType = PublicVarGroupReferenceTypeEnum.PIPELINE,
+                referName = model.name,
+                referVersion = version,
+                referVersionName = versionName,
+                activeVersion = versionStatus?.fix() == VersionStatus.RELEASED ||
+                    versionStatus?.fix() == VersionStatus.BRANCH
+            )
+        )
 
         // TODO 暂时只有正式发布的版本需要推送，等草稿历史出来后调整消费者再全推送
         if (versionStatus?.fix() == VersionStatus.RELEASED) pipelineEventDispatcher.dispatch(
@@ -1524,6 +1676,25 @@ class PipelineRepositoryService constructor(
             projectId = projectId,
             pipelineId = pipelineId
         )
+        decoratePipelineResourceVersion(
+            finalDslContext = finalDslContext,
+            resource = resource,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            encryptedFlag = encryptedFlag,
+            archiveFlag = archiveFlag
+        )
+        return resource
+    }
+
+    private fun decoratePipelineResourceVersion(
+        finalDslContext: DSLContext,
+        resource: PipelineResourceVersion?,
+        projectId: String,
+        pipelineId: String,
+        encryptedFlag: Boolean?,
+        archiveFlag: Boolean?
+    ) {
         // 历史数据兼容：
         // 1 返回时将别名name补全为id
         // 2 填充所有job没有的job id
@@ -1565,13 +1736,17 @@ class PipelineRepositoryService constructor(
                 pipelineId = pipelineId,
                 event = null
             ).let { records ->
+                // 表中无记录时保留 model 中的旧数据；有记录时只回填编排来源，接口注册的回调不进入 model
                 if (records.isNotEmpty) {
-                    // 填充流水线级别回调
-                    resource?.model?.events = records.associate {
+                    resource?.model?.events = records.filter {
+                        it.source == PipelineCallbackSource.MODEL.name
+                    }.associate {
                         it.name to PipelineCallbackEvent(
                             callbackEvent = CallBackEvent.valueOf(it.eventType),
                             callbackUrl = it.url,
-                            secretToken = it.secretToken?.let { AESUtil.decrypt(aesKey, it) },
+                            secretToken = it.secretToken?.let { token ->
+                                pipelineCallbackCryptoHelper.decryptSm4OrAes(token)
+                            },
                             region = CallBackNetWorkRegionType.valueOf(it.region),
                             callbackName = it.name
                         )
@@ -1579,7 +1754,6 @@ class PipelineRepositoryService constructor(
                 }
             }
         }
-        return resource
     }
 
     fun getDraftVersionResource(
@@ -1600,6 +1774,33 @@ class PipelineRepositoryService constructor(
             }
         }
         return resource
+    }
+
+    fun getPipelineResourceByDraftVersion(
+        projectId: String,
+        pipelineId: String,
+        version: Int,
+        draftVersion: Int,
+        encryptedFlag: Boolean? = false,
+        archiveFlag: Boolean? = false
+    ): PipelineResourceVersion? {
+        val finalDslContext = CommonUtils.getJooqDslContext(archiveFlag, ARCHIVE_SHARDING_DSL_CONTEXT)
+        val draftVersionResource = pipelineResourceDraftVersionDao.get(
+            dslContext = finalDslContext,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            version = version,
+            draftVersion = draftVersion
+        )?.let { PipelineResourceDraftVersion.convertDraftToVersion(it) }
+        decoratePipelineResourceVersion(
+            finalDslContext = finalDslContext,
+            resource = draftVersionResource,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            encryptedFlag = encryptedFlag,
+            archiveFlag = archiveFlag
+        )
+        return draftVersionResource
     }
 
     fun getBranchVersionResource(
@@ -1827,7 +2028,15 @@ class PipelineRepositoryService constructor(
                         )
                     )
                 }
+                // 引用清理复用 transactionContext，与流水线删除同事务，避免孤儿引用（B-2）。
+                publicVarGroupReferManageService.deletePublicVerGroupRefByReferId(
+                    transactionContext = transactionContext,
+                    referId = pipelineId,
+                    projectId = projectId,
+                    referType = PublicVarGroupReferenceTypeEnum.PIPELINE
+                )
             }
+
             templatePipelineDao.get(
                 dslContext = dslContext,
                 projectId = projectId,
@@ -1944,6 +2153,26 @@ class PipelineRepositoryService constructor(
         } ?: pipelineSettingDao.getSetting(dslContext, projectId, pipelineId)
     }
 
+    /**
+     * 取某个流水线版本自己保存的运行资源。
+     * 与 [getSettingByPipelineVersion] 不同，版本没有设置快照时返回 null，不回落到当前设置：
+     * 重跑校验比的就是「原版本 vs 当前」，回落会把两者当成同一个，改绑就被放过去了。
+     */
+    fun getRuntimeResourceByPipelineVersion(
+        projectId: String,
+        pipelineId: String,
+        pipelineVersion: Int?
+    ): RuntimeResource? {
+        val settingVersion = pipelineVersion?.let {
+            pipelineResourceVersionDao.getPipelineVersionSimple(dslContext, projectId, pipelineId, it)
+        }?.settingVersion?.takeIf { it > 0 } ?: return null
+        return pipelineSettingVersionService.getPipelineSettingVersion(
+            projectId = projectId,
+            pipelineId = pipelineId,
+            version = settingVersion
+        )?.runtimeResource()
+    }
+
     fun saveSetting(
         context: DSLContext? = null,
         userId: String,
@@ -2032,6 +2261,7 @@ class PipelineRepositoryService constructor(
                 }
             } ?: ChannelCode.getRequestChannelCode()
             val processedSetting = processMaxPipelineResNumIfNull(setting, channelCode)
+                .withRuntimeResourceOf(old)
             if (!isTemplate && versionStatus.isReleasing()) pipelineInfoDao.update(
                 dslContext = transactionContext,
                 projectId = processedSetting.projectId,
@@ -2072,6 +2302,23 @@ class PipelineRepositoryService constructor(
         }
 
         return PipelineName(name = setting.pipelineName, oldName = oldName)
+    }
+
+    /**
+     * 本次保存没带运行资源时沿用库里已有的值。
+     * 主表在五个字段全空时本就不动；版本表每次新插一行，不补的话这一版快照里运行资源为空，
+     * 和主表对不上，之后按最新版本判断「变更前的运行资源」也会出错。
+     * 原样拷贝存储字段，不经过 [PipelineSetting.applyRuntimeResource]，避免把存量数据补出类型。
+     */
+    private fun PipelineSetting.withRuntimeResourceOf(old: PipelineSetting?): PipelineSetting {
+        if (old == null || runtimeResource() != null || old.runtimeResource() == null) return this
+        return copy(
+            envHashId = old.envHashId,
+            envName = old.envName,
+            runtimeResourceType = old.runtimeResourceType,
+            runtimeResourceId = old.runtimeResourceId,
+            runtimeResourceWorkspace = old.runtimeResourceWorkspace
+        )
     }
 
     fun batchUpdatePipelineModel(
@@ -2365,6 +2612,8 @@ class PipelineRepositoryService constructor(
                 val newModel = releaseResource.model.copy(
                     name = savedSetting.pipelineName, desc = savedSetting.desc
                 )
+                // copy() 不会带上 latestVersion（非构造器属性），需显式对齐到本次写入的资源版本号
+                newModel.latestVersion = version
                 // 用新的流水线名称、描述和旧yaml的格式生成新的yaml
                 val yamlWithVersion = try {
                     transferService.transfer(
@@ -2461,15 +2710,32 @@ class PipelineRepositoryService constructor(
         projectId: String,
         pipelineId: String,
         locked: Boolean,
-        transactionContext: DSLContext? = null
+        transactionContext: DSLContext? = null,
+        lockReason: String?
     ): Boolean {
-        return pipelineInfoDao.update(
+        return pipelineInfoDao.updateLock(
             dslContext = transactionContext ?: dslContext,
-            userId = userId,
             projectId = projectId,
             pipelineId = pipelineId,
-            locked = locked
+            locked = locked,
+            lockUser = userId,
+            lockReason = lockReason.takeIf { locked }
         )
+    }
+
+    /**
+     * 运行时是否被 YAML 禁用，disable-pipeline 只对开启 PAC 的流水线生效，
+     * 存量数据通过 RUN_LOCK_TYPE = LOCK 表示 YAML 禁用
+     */
+    fun isYamlLockedOnRun(projectId: String, pipelineId: String, setting: PipelineSetting?): Boolean {
+        if (setting == null) {
+            return false
+        }
+        if (setting.runLockType == PipelineRunLockType.LOCK) {
+            return true
+        }
+        return setting.yamlLocked == true &&
+            pipelineYamlInfoDao.get(dslContext = dslContext, projectId = projectId, pipelineId = pipelineId) != null
     }
 
     fun getPipelineOauthUser(projectId: String, pipelineId: String): String? {
@@ -2495,31 +2761,45 @@ class PipelineRepositoryService constructor(
         dslContext: DSLContext,
         userId: String
     ) {
-        if (events.isNullOrEmpty()) return
-        val existEventNames = pipelineCallbackDao.list(
+        val existRecords = pipelineCallbackDao.list(
             dslContext = dslContext,
             projectId = projectId,
             pipelineId = pipelineId
-        ).map { it.name }.toSet()
-        if (existEventNames.isNotEmpty()) {
-            val needDelNames = existEventNames.subtract(events.keys).toSet()
+        )
+        // 接口注册的回调不随编排删除或覆盖
+        val apiNames = existRecords.filter { it.source == PipelineCallbackSource.API.name }
+            .map { it.name }.toSet()
+        val modelEvents = events?.filterKeys { it !in apiNames } ?: emptyMap()
+        val needDelNames = existRecords.filter { it.source == PipelineCallbackSource.MODEL.name }
+            .map { it.name }.toSet()
+            .subtract(modelEvents.keys)
+        if (needDelNames.isNotEmpty()) {
             pipelineCallbackDao.delete(
                 dslContext = dslContext,
                 projectId = projectId,
                 pipelineId = pipelineId,
-                names = needDelNames
+                names = needDelNames,
+                source = PipelineCallbackSource.MODEL
             )
         }
         // 保存回调事件
-        pipelineCallbackDao.save(
-            dslContext = dslContext,
-            projectId = projectId,
-            pipelineId = pipelineId,
-            userId = userId,
-            list = events.map { (key, value) ->
-                value.copy(secretToken = value.secretToken?.let { AESUtil.encrypt(aesKey, it) })
-            }
-        )
+        if (modelEvents.isNotEmpty()) {
+            pipelineCallbackDao.save(
+                dslContext = dslContext,
+                projectId = projectId,
+                pipelineId = pipelineId,
+                userId = userId,
+                list = modelEvents.map { (_, value) ->
+                    value.copy(
+                        secretToken = value.secretToken?.let {
+                            pipelineCallbackCryptoHelper.encryptSm4ButAes(it)
+                        }
+                    )
+                },
+                aesKeySha = pipelineCallbackCryptoHelper.currentKeySha(),
+                source = PipelineCallbackSource.MODEL
+            )
+        }
     }
 
     fun getReleaseVersionRecord(projectId: String, pipelineId: String): PipelineResourceVersion? {
@@ -2527,6 +2807,21 @@ class PipelineRepositoryService constructor(
             dslContext = dslContext,
             projectId = projectId,
             pipelineId = pipelineId
+        )
+    }
+
+    fun getPipelineVersionRecord(
+        projectId: String,
+        pipelineId: String,
+        version: Int,
+        includeDraft: Boolean? = null
+    ): PipelineResourceVersion? {
+        return pipelineResourceVersionDao.getVersionResource(
+            dslContext = dslContext,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            version = version,
+            includeDraft = includeDraft
         )
     }
 

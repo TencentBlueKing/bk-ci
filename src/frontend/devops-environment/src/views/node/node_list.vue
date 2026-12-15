@@ -1,5 +1,6 @@
 <template>
     <div class="node-list-wrapper">
+        <router-view />
         <section
             class="sub-view-port"
             v-bkloading="{
@@ -13,6 +14,7 @@
                         <bk-button
                             v-if="!isCreateResType"
                             :key="projectId"
+                            class="mr10"
                             v-perm="{
                                 permissionData: {
                                     projectId: projectId,
@@ -58,15 +60,8 @@
                                             content: item.tooltips,
                                             disabled: !item.disabled
                                         }"
-                                        v-perm="{
-                                            permissionData: {
-                                                projectId: projectId,
-                                                resourceType: currentResourceType,
-                                                resourceCode: projectId,
-                                                action: item.action
-                                            }
-                                        }"
-                                        @click="item.handler"
+                                        v-perm="item.perm || { hasPermission: true, disablePermissionApi: true }"
+                                        @click="!item.disabled && item.handler()"
                                         :key="item.key"
                                     >
                                         {{ $t(item.textKey) }}
@@ -106,7 +101,8 @@
                             v-model="dateTimeRange"
                             :placeholder="$t('environment.selectRecentExecutionTimeRange')"
                             :type="'datetimerange'"
-                            @change="handleDateRangeChange"
+                            @clear="handleClearDateRange"
+                            @pick-success="handleDateRangeChange"
                         >
                         </bk-date-picker>
                     </div>
@@ -139,24 +135,21 @@
                         @show-detail="handleShowNodeDetail"
                     />
                     <template slot="flod">
-                        <node-detail :install-agent="installAgent" />
+                        <node-detail
+                            :install-agent="installAgent"
+                            :list-node="detailListNode"
+                            @deleted="handleDetailNodeDeleted"
+                        />
                     </template>
                 </CollapseLayout>
             </template>
         </section>
-        <third-construct
-            :construct-tool-conf="constructToolConf"
-            :construct-import-form="constructImportForm"
-            :connect-node-detail="connectNodeDetail"
-            :gateway-list="gatewayList"
-            :loading="dialogLoading"
-            :has-permission="hasPermission"
-            :empty-tips-config="emptyTipsConfig"
-            :confirm-fn="confirmFn"
-            :is-agent="isAgent"
-            :node-ip="nodeIp"
-            :request-dev-command="requestDevCommand"
-        ></third-construct>
+        <ImportThirdPartyDialog
+            :is-show.sync="importDialog.isShow"
+            :mode="importDialog.mode"
+            :node="importDialog.node"
+            :default-os="importDialog.defaultOs"
+        />
 
         <bk-dialog
             v-model="isShowEditMaxConcurrency"
@@ -301,7 +294,7 @@
 </template>
 
 <script>
-    import thirdConstruct from '@/components/devops/environment/third-construct-dialog'
+    import ImportThirdPartyDialog from '@/components/devops/environment/ImportThirdPartyDialog.vue'
     import { getQueryString } from '@/utils/util'
     import webSocketMessage from '@/utils/webSocketMessage.js'
     import {
@@ -315,7 +308,19 @@
     import ListTable from './list_table.vue'
     import { mapState, mapActions } from 'vuex'
     const ENV_NODE_TABLE_LIMIT_CACHE = 'env_node_table_limit_cache'
-    import { ENV_ACTIVE_NODE_TYPE, ALLNODE, SERVICE_RESOURCE_TYPE } from '@/store/constants'
+    // 表格行高 / 表头高度 / 分页栏高度 / 表格上边距，用于按容器高度自适应每页条数
+    const ROW_HEIGHT = 42
+    const TABLE_HEADER_HEIGHT = 42
+    const PAGINATION_HEIGHT = 64
+    const TABLE_MARGIN_TOP = 20
+    import {
+        ENV_ACTIVE_NODE_TYPE,
+        ALLNODE,
+        SERVICE_RESOURCE_TYPE,
+        NODE_SOURCE,
+        CREATE_NODE_SOURCE_FILTERS
+    } from '@/store/constants'
+    import useResourceType from '@/hooks/useResourceType'
     import CollapseLayout from '@/components/CollapseLayout'
     import useCollapseLayout from '@/hooks/useCollapseLayout'
     import useUrlQuery from '@/hooks/useUrlQuery'
@@ -323,27 +328,65 @@
     export default {
         components: {
             ListTable,
-            thirdConstruct,
-            SearchSelect
+            ImportThirdPartyDialog,
+            SearchSelect,
+            CollapseLayout,
+            NodeDetail
+        },
+        setup () {
+            const { flod, toggleFlod: originalToggleFlod, setFlod } = useCollapseLayout('node_list', false)
+            const {
+                queryParams,
+                updateSearchValue,
+                updateTagSearchValue,
+                updateDateTimeRange,
+                updatePagination,
+                updateSort,
+                updateNodeHashId,
+                getRequestParams,
+                getTagRequestParams
+            } = useUrlQuery()
+            
+            // 包装 toggleFlod，在折叠时清除 nodeHashId
+            const toggleFlod = () => {
+                originalToggleFlod()
+                // 如果是展开状态（flod.value === true），则清除 nodeHashId
+                if (!flod.value) {
+                    updateNodeHashId(null)
+                }
+            }
+            
+            return {
+                flod,
+                toggleFlod,
+                setFlod,
+                queryParams,
+                updateSearchValue,
+                updateTagSearchValue,
+                updateDateTimeRange,
+                updatePagination,
+                updateSort,
+                updateNodeHashId,
+                getRequestParams,
+                getTagRequestParams
+            }
         },
         data () {
+            const urlParams = this.queryParams
+            
             return {
                 ENV_ACTIVE_NODE_TYPE,
                 ALLNODE,
                 curEditNodeItem: '',
                 curEditNodeDisplayName: '',
-                nodeIp: '',
-                isAgent: false,
                 isMultipleBtn: false,
                 isEditNodeStatus: false,
                 isDropdownShow: false, // 导入菜单
                 showContent: false, // 内容显示
-                hasPermission: true, // 构建机权限
                 showTooltip: false,
                 curNodeDialog: '', // 当前弹窗节点
                 lastCliCKNode: {},
                 nodeList: [], // 节点列表
-                gatewayList: [], // 网关列表
                 runningStatus: ['CREATING', 'STARTING', 'STOPPING', 'RESTARTING', 'DELETING', 'BUILDING_IMAGE'],
                 successStatus: ['NORMAL', 'BUILD_IMAGE_SUCCESS'],
                 failStatus: ['ABNORMAL', 'DELETED', 'LOST', 'BUILD_IMAGE_FAILED', 'UNKNOWN', 'RUNNING'],
@@ -363,67 +406,31 @@
                     title: this.$t('environment.nodeInfo.emptyNode'),
                     desc: this.$t('environment.nodeInfo.emptyNodeTips')
                 },
-                // 构建机弹窗配置
-                constructToolConf: {
+                // 导入第三方构建机弹窗（import = 导入节点，reinstall = 重装 Agent）
+                importDialog: {
                     isShow: false,
-                    hasHeader: false,
-                    quickClose: false,
-                    importText: this.$t('environment.import')
+                    mode: 'import',
+                    node: null,
+                    defaultOs: ''
                 },
-                // 构建机内容
-                constructImportForm: {
-                    model: 'Linux',
-                    location: '',
-                    link: '',
-                    loginName: '',
-                    loginPassword: '',
-                    installType: 'SERVICE',
-                    autoSwitchAccount: false
-                },
-                // 构建机信息
-                connectNodeDetail: {
-                    isConnectNode: false,
-                    hostname: '',
-                    status: 'UN_IMPORT',
-                    os: 'macOS 10.13.4'
-                },
-                makeMirrorConf: {
-                    isShow: false
-                },
-                // 权限配置
-                emptyTipsConfig: {
-                    title: this.$t('environment.noPermission'),
-                    desc: this.$t('environment.nodeInfo.noCreateNodePermissionTips'),
-                    btns: [
-                        {
-                            type: 'primary',
-                            size: 'normal',
-                            handler: this.changeProject,
-                            text: this.$t('environment.switchProject')
-                        },
-                        {
-                            type: 'success',
-                            size: 'normal',
-                            handler: this.goToApplyPerm,
-                            text: this.$t('environment.applyPermission')
-                        }
-                    ]
-                },
-                searchValue: [],
-                pagination: {
-                    current: 1,
+                searchValue: urlParams.searchValue || [],
+                paginationData: {
+                    current: urlParams.page || 1,
                     count: 0,
-                    limit: Number(localStorage.getItem(ENV_NODE_TABLE_LIMIT_CACHE)) || 10,
-                    limitList: [10, 50, 100, 200]
+                    limit: urlParams.pageSize || Number(localStorage.getItem(ENV_NODE_TABLE_LIMIT_CACHE)) || 10,
+                    limitList: [10, 50, 100, 200],
+                    showTotalCount: true
                 },
                 requestParams: {},
-                dateTimeRange: [],
+                // 将时间戳转换为 Date 对象给日期组件使用
+                dateTimeRange: urlParams.startTime && urlParams.endTime
+                    ? [new Date(Number(urlParams.startTime)), new Date(Number(urlParams.endTime))]
+                    : [],
                 currentNodeType: '',
                 currentTags: [],
-                tagSearchValue: [],
+                tagSearchValue: urlParams.tagSearchValue || [],
                 isBatchDropdownShow: false,
                 selectedNodes: [],
-                reInstallId: '',
                 isShowEditMaxConcurrency: false,
                 isShowResetImportUser: false,
                 parallelTaskCount: 0,
@@ -434,6 +441,13 @@
             ...mapState('environment', ['nodeTagList']),
             projectId () {
                 return this.$route.params.projectId
+            },
+            pagination () {
+                return {
+                    ...this.paginationData,
+                    small: this.flod,
+                    showLimit: !this.flod
+                }
             },
             userInfo () {
                 return window.userInfo
@@ -447,7 +461,7 @@
                     },
                     {
                         name: 'IP',
-                        id: 'nodeIp',
+                        id: 'ipListSearch',
                         default: true
                     },
                     {
@@ -472,13 +486,27 @@
                                     name: this.$t('environment.build')
                                 }
                             ]
+                        },
+                        {
+                            name: this.$t('environment.nodeInfo.importer'),
+                            id: 'createdUser'
                         }
-                    ] : [])
-                    ,
-                    {
-                        name: this.$t('environment.nodeInfo.importer'),
-                        id: 'createdUser'
-                    },
+                    ] : [
+                        {
+                            name: this.$t('environment.nodeSourceType'),
+                            id: 'nodeSource',
+                            children: [
+                                {
+                                    id: NODE_SOURCE.IEG_IMATE,
+                                    name: this.$t('environment.digitalTwin')
+                                },
+                                {
+                                    id: NODE_SOURCE.CLOUD_DESKTOP_NODE,
+                                    name: this.$t('environment.cloudDesktop')
+                                }
+                            ]
+                        }
+                    ]),
                     {
                         name: this.$t('environment.status'),
                         id: 'nodeStatus',
@@ -541,41 +569,51 @@
                 })
             },
             filterPlaceHolder () {
-                return this.filterData.map(item => item.name).join(' / ')
-            },
-            installModeAsService () {
-                return this.constructImportForm.installType === 'SERVICE'
+                const str = this.filterData.filter((i, index) => index < 7).map(item => item.name).join(' / ')
+                return this.$t('environment.filterNodeBy', [str])
             },
             batchMenuItems () {
+                const cannotDeleteNodes = this.selectedNodes.filter(node => !node.canDelete)
+                const cannotDeleteNames = cannotDeleteNodes.map(node => node.displayName).filter(Boolean).join('、')
+                const cannotEditNodes = this.selectedNodes.filter(node => !node.canEdit)
+                const cannotEditNames = cannotEditNodes.map(node => node.displayName).filter(Boolean).join('、')
                 return [
                     {
                         key: 'thirdPartyBuildMachine',
                         textKey: 'environment.batchSetTag',
-                        handler: () => this.batchSetTag(),
-                        action: this.currentResourceAction.EDIT
+                        tooltips: cannotEditNodes.length
+                            ? this.$t('environment.cannotEditNodesTips', [cannotEditNames])
+                            : '',
+                        disabled: cannotEditNodes.length > 0,
+                        handler: () => this.batchSetTag()
                     },
                     {
                         key: 'bulkEditMaxConcurrency',
                         textKey: 'environment.bulkEditMaxConcurrency',
-                        tooltips: this.$t('environment.未选择构建节点，不支持修改'),
-                        disabled: this.selectedNodes.length && this.selectedNodes.every(i => i.nodeType !== 'THIRDPARTY'),
-                        handler: () => this.batchSetMaxConcurrency(),
-                        action: this.currentResourceAction.EDIT
+                        tooltips: cannotEditNodes.length
+                            ? this.$t('environment.cannotEditNodesTips', [cannotEditNames])
+                            : this.$t('environment.未选择构建节点，不支持修改'),
+                        disabled: (this.selectedNodes.length && this.selectedNodes.every(i => i.nodeType !== 'THIRDPARTY')) || cannotEditNodes.length > 0,
+                        handler: () => this.batchSetMaxConcurrency()
                     },
                     ...(!this.isCreateResType ? [
                         {
                             key: 'bulkResetImportUser',
                             textKey: 'environment.bulkResetImportUser',
-                            tooltips: this.$t('environment.未选择部署节点，不支持重置'),
-                            disabled: this.selectedNodes.length && this.selectedNodes.every(i => i.nodeType !== 'CMDB'),
-                            handler: () => this.batchResetImportUser(),
-                            action: this.currentResourceAction.EDIT
+                            tooltips: cannotEditNodes.length
+                                ? this.$t('environment.cannotEditNodesTips', [cannotEditNames])
+                                : this.$t('environment.未选择部署节点，不支持重置'),
+                            disabled: (this.selectedNodes.length && this.selectedNodes.every(i => i.nodeType !== 'CMDB')) || cannotEditNodes.length > 0,
+                            handler: () => this.batchResetImportUser()
                         },
                         {
                             key: 'idcTestMachine',
                             textKey: 'environment.batchDeleteNode',
-                            handler: () => this.batchDeleteNode(),
-                            action: this.currentResourceAction.DELETE
+                            tooltips: cannotDeleteNodes.length
+                                ? this.$t('environment.cannotDeleteNodesTips', [cannotDeleteNames])
+                                : '',
+                            disabled: cannotDeleteNodes.length > 0,
+                            handler: () => this.batchDeleteNode()
                         }
                     ] : [])
                 ]
@@ -626,6 +664,12 @@
             isCreateResType () {
                 return this.$route.params.resType === SERVICE_RESOURCE_TYPE.CREATE
             },
+            // 当前详情对应的列表行（补齐详情接口缺失的 createWorkspaceSource）
+            detailListNode () {
+                const id = this.queryParams?.nodeHashId
+                if (!id || !this.nodeList?.length) return null
+                return this.nodeList.find(n => n.nodeHashId === id) || null
+            },
             currentResourceType () {
                 return this.isCreateResType ? CREATIVE_NODE_RESOURCE_TYPE : NODE_RESOURCE_TYPE
             },
@@ -635,12 +679,27 @@
         },
         watch: {
             projectId: function () {
-                this.$router.push({ name: 'envList' })
+                this.$router.push({
+                    name: 'envDetail',
+                    params: {
+                        resType: this.$route.params.resType,
+                        envType: 'ALL',
+                        envId: undefined,
+                        tabName: undefined
+                    }
+                })
             },
             nodeTagList: {
                 immediate: true,
                 handler () {
                     this.syncCurrentTags()
+                }
+            },
+            // 将 URL 解析得到的标签 ID 还原为可读名称
+            'queryParams.tagSearchValue': {
+                immediate: true,
+                handler (val) {
+                    this.tagSearchValue = this.resolveTagNames(val || [])
                 }
             },
             '$route.params.nodeType' (newVal, oldVal) {
@@ -657,7 +716,7 @@
                     this.$nextTick(async () => {
                         await this.requestList()
                         // 同时刷新计数数据
-                        await this.requestGetCounts(this.projectId)
+                        await this.requestGetCounts({ projectId: this.projectId, createMode: this.isCreateResType })
                     })
                 }
             },
@@ -680,53 +739,39 @@
                 },
                 immediate: true
             },
-            // 构建机型变化
-            'constructImportForm.model' (val) {
-                if (val && !this.isAgent) {
-                    this.constructImportForm.link = ''
-                    this.constructImportForm.location = ''
-                    this.requestGateway()
-                }
-            },
-            'constructImportForm.installType' (val) {
-                this.constructImportForm.link = ''
-                this.requestDevCommand()
-            },
-            'constructImportForm.autoSwitchAccount' (val) {
-                this.constructImportForm.link = ''
-                this.requestDevCommand()
-            },
-            'constructImportForm.location' (val) {
-                if (val) {
-                    this.requestDevCommand()
-                }
-            },
-            'constructImportForm.loginPassword' (val) {
-                if (!val) {
-                    this.constructImportForm.link = ''
-                }
-            },
-            'constructImportForm.loginName' (val) {
-                if (!val) {
-                    this.constructImportForm.link = ''
+            // 导入弹窗关闭后刷新列表与计数（弹窗打开期间可能有新节点接入）
+            'importDialog.isShow' (v) {
+                if (!v) {
+                    this.requestList()
+                    this.requestGetCounts({ projectId: this.projectId, createMode: this.isCreateResType })
                 }
             },
             searchValue (val) {
                 // 如果是 handleNodeTypeChange 触发的清空，跳过请求
                 if (this.isNodeTypeChanging) return
-                
+
+                // IP 支持批量输入（空格、中英文逗号/分号、| 分隔），拆分、去重并过滤空串
+                const normalized = this.normalizeIpSearchValue(val)
+                if (normalized !== val) {
+                    this.searchValue = normalized
+                    return
+                }
+
                 if (val.length) {
                     val.forEach(i => {
                         if (i.values) {
-                            this.requestParams[i.id] = i.values[0].id.trim()
+                            this.requestParams[i.id] = i.values.map(v => v.id.trim()).filter(Boolean).join(',')
                         } else {
                             this.requestParams[i.id] = i.id
                         }
                     })
-                    this.pagination.current = 1
+                    this.paginationData.current = 1
+                    this.updatePagination(1, this.paginationData.limit)
                 } else {
                     this.requestParams = {}
                 }
+                // 同步到 URL
+                this.updateSearchValue(val)
                 this.requestList(this.requestParams)
             },
             isCreateResType: {
@@ -738,17 +783,44 @@
         created () {
             const urlParams = getQueryString('type')
             if (urlParams) {
-                this.constructImportForm.model = urlParams
+                // URL 携带 OS 时透传给导入弹窗作为默认操作系统
+                this.importDialog.defaultOs = urlParams
                 this.toImportNode('construct')
             }
             webSocketMessage.installWsMessage(this.requestList)
             this.$once('hook:beforeDestroy', webSocketMessage.unInstallWsMessage)
         },
         async mounted () {
+            await this.$nextTick()
+            // URL 与 localStorage 均无 pageSize 时，按容器高度自适应每页条数
+            this.applyAutoSizeLimit()
             await this.init()
         },
         methods: {
             ...mapActions('environment', ['requestGetCounts']),
+            // 将 IP 筛选（ipListSearch）中的批量输入按分隔符（空格、中英文逗号/分号、|）拆分为多个值，去重并过滤空字符串
+            normalizeIpSearchValue (val) {
+                let changed = false
+                const result = val
+                    .map(item => {
+                        if (item.id !== 'ipListSearch' || !item.values || item.values.length !== 1) return item
+                        const raw = item.values[0].id
+                        if (typeof raw !== 'string' || !/[\s,，;；|]/.test(raw)) return item
+                        const tokens = [...new Set(
+                            raw.split(/[\s,，;；|]+/).map(token => token.trim()).filter(Boolean)
+                        )]
+                        // 解析结果为空（仅分隔符）时移除该筛选条件
+                        if (!tokens.length) {
+                            changed = true
+                            return null
+                        }
+                        if (tokens.length === 1 && tokens[0] === raw) return item
+                        changed = true
+                        return { ...item, values: tokens.map(token => ({ id: token, name: token })) }
+                    })
+                    .filter(Boolean)
+                return changed ? result : val
+            },
             batchDropdown () {
                 this.isBatchDropdownShow = !this.isBatchDropdownShow
             },
@@ -764,6 +836,7 @@
             },
             batchSetTag () {
                 if (!this.hasSelectedNode()) return
+                if (this.selectedNodes.some(node => !node.canEdit)) return
                 const currentNodeType = this.$route.params.nodeType || ALLNODE
                 localStorage.setItem(ENV_ACTIVE_NODE_TYPE, currentNodeType)
                 this.$store.commit('environment/setSelectionTagList', this.selectedNodes)
@@ -777,6 +850,7 @@
             },
             batchSetMaxConcurrency (){
                 if (!this.hasSelectedNode() || this.selectedNodes.every(i => i.nodeType !== 'THIRDPARTY')) return
+                if (this.selectedNodes.some(node => !node.canEdit)) return
                 this.isShowEditMaxConcurrency = true
             },
             async handleSetMaxConcurrency () {
@@ -799,7 +873,7 @@
                             theme: 'success'
                         })
                         this.requestList()
-                        await this.requestGetCounts(this.projectId)
+                        await this.requestGetCounts({ projectId: this.projectId, createMode: this.isCreateResType })
                     }
                 } catch (err) {
                     const message = err.message ? err.message : err
@@ -817,6 +891,7 @@
             },
             batchResetImportUser (){
                 if (!this.hasSelectedNode() || this.selectedNodes.every(i => i.nodeType !== 'CMDB')) return
+                if (this.selectedNodes.some(node => !node.canEdit)) return
                 this.isShowResetImportUser = true
             },
             async handleChangeImportUser () {
@@ -835,7 +910,7 @@
                             theme: 'success'
                         })
                         this.requestList()
-                        await this.requestGetCounts(this.projectId)
+                        await this.requestGetCounts({ projectId: this.projectId, createMode: this.isCreateResType })
                     }
                 } catch (err) {
                     const message = err.message ? err.message : err
@@ -854,6 +929,7 @@
             },
             async batchDeleteNode () {
                 if (!this.hasSelectedNode()) return
+                if (this.selectedNodes.some(node => !node.canDelete)) return
                 this.$bkInfo({
                     title: `${this.$t('environment.deleteNodetips', [this.selectedNodes.length])}`,
                     extCls: 'info-content',
@@ -874,7 +950,7 @@
                             console.log(err)
                         } finally {
                             this.requestList()
-                            await this.requestGetCounts(this.projectId)
+                            await this.requestGetCounts({ projectId: this.projectId, createMode: this.isCreateResType })
                         }
                     }
                 })
@@ -906,13 +982,36 @@
                 if (!this.$route.params.nodeType) return
             
                 const nodeType = this.$route.params.nodeType
-                if (['allNode', 'THIRDPARTY', 'CMDB'].includes(nodeType)) {
-                    this.currentNodeType = nodeType !== ALLNODE ? nodeType : ''
+                const typeFilters = ['allNode', 'THIRDPARTY', 'CMDB', ...CREATE_NODE_SOURCE_FILTERS]
+                if (typeFilters.includes(nodeType)) {
+                    // 创作流分类走 nodeSource，不写入 currentNodeType
+                    this.currentNodeType = (!this.isCreateResType && nodeType !== ALLNODE) ? nodeType : ''
                     this.currentTags = []
                 } else {
                     this.currentTags = this.findTagByValueId(nodeType)
                     this.currentNodeType = ''
                 }
+            },
+            // 将标签搜索中以 ID 表示的名称还原为 nodeTagList 中的可读名称
+            resolveTagNames (tagArr) {
+                if (!tagArr?.length) return tagArr
+                if (!this.nodeTagList?.length) return tagArr
+
+                return tagArr.map(item => {
+                    const group = this.nodeTagList.find(g => String(g.tagKeyId) === String(item.id))
+                    if (!group) return item
+
+                    const values = (item.values || []).map(v => {
+                        const found = group.tagValues?.find(t => String(t.tagValueId) === String(v.id))
+                        return found ? { id: v.id, name: found.tagValueName } : v
+                    })
+
+                    return {
+                        id: item.id,
+                        name: group.tagKeyName,
+                        values
+                    }
+                })
             },
             handleTagChange (val) {
                 if (val.length) {
@@ -923,19 +1022,20 @@
                         }
                     })
                     this.currentTags = tags
-                    this.pagination.current = 1
+                    this.paginationData.current = 1
                 } else {
                     this.syncCurrentTags()
                 }
+                // 同步到 URL
+                this.updateTagSearchValue(val)
                 this.requestList(this.requestParams)
             },
             async handleNodeTypeChange () {
                 // 设置标志位，避免 searchValue watcher 触发额外请求
                 this.isNodeTypeChanging = true
                 
-                // 清除搜索和标签条件
+                // 清除搜索条件
                 this.searchValue = []
-                this.tagSearchValue = []
                 this.requestParams = {}
                 
                 // 重置分页到第一页
@@ -945,9 +1045,22 @@
                 // 同步当前标签和节点类型
                 await this.syncCurrentTags()
                 
+                // 与侧边栏选中标签联动：将选中标签回填到标签搜索框，并同步到 URL，
+                // 避免被 queryParams.tagSearchValue 的 watcher 重置为空
+                if (this.currentTags.length) {
+                    const syncedTag = this.resolveTagNames([{
+                        id: this.currentTags[0].tagKeyId,
+                        values: this.currentTags[0].tagValues.map(id => ({ id }))
+                    }])
+                    this.tagSearchValue = syncedTag
+                    this.updateTagSearchValue(syncedTag)
+                } else {
+                    this.tagSearchValue = []
+                    this.updateTagSearchValue(null)
+                }
+                
                 // 更新 URL 参数
                 this.updateSearchValue([])
-                this.updateTagSearchValue([])
                 
                 // 重新请求数据
                 await this.requestList()
@@ -959,7 +1072,11 @@
             handleClearTagSearch () {
                 this.tagSearchValue = []
                 this.currentTags = []
-                if (!this.currentNodeType && this.$route.params.nodeType !== ALLNODE) {
+                this.updateTagSearchValue(null)
+                const routeNodeType = this.$route.params.nodeType
+                const isTypeFilter = ['allNode', 'THIRDPARTY', 'CMDB', ...CREATE_NODE_SOURCE_FILTERS].includes(routeNodeType)
+                // 仅当当前路由是「标签值」而非节点类型/分类时，才回退到全部节点
+                if (!this.currentNodeType && !isTypeFilter) {
                     this.$router.push({ name: 'nodeList', params: { nodeType: ALLNODE } })
                 } else {
                     this.requestList()
@@ -976,8 +1093,12 @@
 
                 try {
                     await this.syncCurrentTags()
+                    // 确保分页参数始终同步到 URL（包括首次加载）
+                    this.updatePagination(this.paginationData.current, this.paginationData.limit)
                     setTimeout(() => {
-                        this.requestList()
+                        // 首次加载时使用 URL 参数
+                        const urlRequestParams = this.getRequestParams()
+                        this.requestList(urlRequestParams)
                     }, 500)
                 } catch (err) {
                     this.$bkMessage({
@@ -996,21 +1117,28 @@
             async requestList (params = this.requestParams) {
                 try {
                     this.tableLoading = true
+
+                    // 获取标签参数（优先使用 URL 参数）
+                    const tagParams = this.getTagRequestParams()
+
+                    // IP 搜索统一走 ipListSearch（请求体，后端按分隔符解析后精确 IN 查询）
+                    const { ipListSearch, ...restParams } = params
+                    const { toListQuery } = useResourceType()
+                    const typeQuery = toListQuery(this.$route.params.nodeType, this.isCreateResType)
                     const res = await this.$store.dispatch('environment/requestNodeList', {
                         projectId: this.projectId,
                         params: {
-                            ...params,
+                            ...restParams,
                             ...(this.currentNodeType ? { nodeType: this.currentNodeType } : {}),
                             page: this.paginationData.current,
                             pageSize: this.paginationData.limit,
-                            ...(this.isCreateResType ? {
-                                nodeType: 'CREATE'
-                            }: {})
+                            ...typeQuery
                         },
-                        ...(this.currentTags.length ? { tags: this.currentTags } : {})
+                        ...(tagParams.length ? { tags: tagParams } : this.currentTags.length ? { tags: this.currentTags } : {}),
+                        ipListSearch
                     })
 
-                    this.pagination.count = res.count
+                    this.paginationData.count = res.count
                     this.nodeList = res.records.map(i => {
                         return {
                             isEnableEdit: i.nodeHashId === this.curEditNodeItem,
@@ -1030,17 +1158,6 @@
                     this.tableLoading = false
                 }
             },
-            changeProject () {
-                this.$toggleProjectMenu(true)
-            },
-            goToApplyPerm () {
-                this.handleNoPermission({
-                    projectId: this.projectId,
-                    resourceType: this.currentResourceType,
-                    resourceCode: this.projectId,
-                    action: this.currentResourceAction.CREATE
-                })
-            },
             dropdownIsShow (isShow) {
                 if (isShow === 'show') {
                     this.isDropdownShow = true
@@ -1053,27 +1170,20 @@
             },
             
             /**
-             * 是否启动了构建机
+             * 是否启动了构建机（权限校验通过后打开导入第三方构建机弹窗）
+             * @param {Object} [node] 传入则为重装 Agent（reinstall），否则为导入节点（import）
              */
             async switchConstruct (node) {
                 let message, theme
-                this.dialogLoading.isLoading = true
-
                 try {
                     const res = await this.$store.dispatch('environment/hasConstructPermission', {
                         projectId: this.projectId
                     })
 
                     if (res) {
-                        this.constructToolConf.isShow = true
-                        if (node) {
-                            const gateway = node.gateway
-                            this.constructImportForm.model = node.osName.toUpperCase()
-                            this.requestGateway(gateway, node)
-                        } else {
-                            this.constructImportForm.model = 'LINUX'
-                            this.requestGateway()
-                        }
+                        this.importDialog.mode = node ? 'reinstall' : 'import'
+                        this.importDialog.node = node || null
+                        this.importDialog.isShow = true
                     } else {
                         message = this.$t('environment.nodeInfo.grayscalePublicBeta')
                         theme = 'warning'
@@ -1083,8 +1193,6 @@
                             theme
                         })
                     }
-
-                    this.dialogLoading.isLoading = false
                 } catch (err) {
                     message = err.message ? err.message : err
                     theme = 'error'
@@ -1095,171 +1203,61 @@
                     })
                 }
             },
-            /**
-             * 获取网关列表
-             */
-            async requestGateway (gateway, node) {
-                try {
-                    this.gatewayList = await this.$store.dispatch('environment/requestGateway', {
-                        projectId: this.projectId,
-                        model: this.constructImportForm.model
-                    })
-                    this.constructImportForm.location = this.gatewayList[0]?.zoneName
-
-                    if (this.gatewayList.length && gateway && gateway === 'shenzhen') {
-                        this.constructImportForm.location = 'shenzhen'
-                    } else if (this.gatewayList.length && gateway && gateway !== 'shenzhen') {
-                        const isTarget = this.gatewayList.find(item => item.showName === gateway)
-                        if (isTarget) {
-                            this.constructImportForm.location = isTarget.zoneName
-                        }
-                    }
-                    
-                    if (node && ['THIRDPARTY'].includes(node.nodeType)) { // 如果是第三方构建机类型则获取构建机详情以获得安装命令或下载链接
-                        this.getVmBuildDetail(node.nodeHashId)
-                    } else {
-                        this.requestDevCommand()
-                    }
-                } catch (err) {
-                    const message = err.message ? err.message : err
-                    const theme = 'error'
-
-                    if (err.httpStatus === 403) {
-                        this.hasPermission = false
-                    } else {
-                        this.$bkMessage({
-                            message,
-                            theme
-                        })
-                    }
-                }
-            },
-            /**
-             * 生成链接
-             */
-            async requestDevCommand () {
-                const { location, model, loginName, loginPassword, autoSwitchAccount, installType } = this.constructImportForm
-                if (!location && this.gatewayList.length) return
-                // 当OS为Windows时，生成安装命令的条件
-                // 1. 如果 installType 为 SERVICE, autoSwitchAccount 为 true 时，需填写 loginName, loginPassword 才可获取生成安装命令
-                // 2. 如果 installType 为 SERVICE, autoSwitchAccount 为 false 时, 直接获取生成安装命令
-                // 3. 如果 installType 为 TASK 时, 直接获取生成安装命令
-                if (model === 'WINDOWS') {
-                    if (this.installModeAsService && autoSwitchAccount && (!loginName || !loginPassword)) return
-                }
-                this.dialogLoading.isLoading = true
-
-                try {
-                    const res = await this.$store.dispatch('environment/requestDevCommand', {
-                        projectId: this.projectId,
-                        model: model,
-                        params: {
-                            zoneName: location,
-                            ...(
-                                model === 'WINDOWS' ? {
-                                    installType,
-                                } : {}
-                            ),
-                            ...(
-                                model === 'WINDOWS' && autoSwitchAccount && this.installModeAsService
-                                    ? {
-                                        loginName,
-                                        loginPassword
-                                    }
-                                    : {}
-                            ),
-                            ...(
-                                this.isAgent ? {
-                                    reInstallId: this.reInstallId
-                                }
-                                : {}
-                            )
-                        }
-                    })
-
-                    this.constructImportForm.link = res
-                } catch (err) {
-                    const message = err.message ? err.message : err
-                    const theme = 'error'
-
-                    if (err.httpStatus === 403) {
-                        this.hasPermission = false
-                    } else {
-                        this.$bkMessage({
-                            message,
-                            theme
-                        })
-                    }
-                } finally {
-                    this.dialogLoading.isLoading = false
-                }
-            },
-            async getVmBuildDetail (nodeHashId) {
-                try {
-                    const res = await this.$store.dispatch('environment/requestNodeDetail', {
-                        projectId: this.projectId,
-                        nodeHashId
-                    })
-                    if (res.os === 'WINDOWS' && res.agentUrl) {
-                        this.constructImportForm.agentId = res.agentId
-                    } else if (['MACOS', 'LINUX'].includes(res.os) && res.agentScript) {
-                        this.constructImportForm.agentId = res.agentId
-                    } else {
-                        this.requestDevCommand()
-                    }
-                } catch (err) {
-                    const message = err.message ? err.message : err
-                    const theme = 'error'
-
-                    this.$bkMessage({
-                        message,
-                        theme
-                    })
-                }
-            },
             installAgent (node) {
                 if (['THIRDPARTY'].includes(node.nodeType)) {
-                    this.reInstallId = node.agentHashId
-                    this.nodeIp = node.ip
-                    this.isAgent = true
-                    this.constructToolConf.importText = this.$t('environment.confirm')
                     this.switchConstruct(node)
                 }
             },
-            async toImportNode (type) {
+            toImportNode (type) {
                 this.switchConstruct()
-            },
-            /**
-             * 构建机导入节点
-             */
-            async confirmFn () {
-                this.isAgent = false
-                this.dialogLoading.isLoading = false
-                this.dialogLoading.isShow = false
-                this.constructToolConf.isShow = false
-                this.constructImportForm.link = ''
-                this.constructImportForm.location = ''
-                this.constructImportForm.loginName = ''
-                this.constructImportForm.loginPassword = ''
-                this.constructImportForm.autoSwitchAccount = false
-                this.constructImportForm.installType = 'SERVICE'
-                this.constructToolConf.importText = this.$t('environment.import')
-                this.requestList()
-                await this.requestGetCounts(this.projectId)
             },
             handleSelectedChange (selection) {
                 this.selectedNodes = selection
             },
             handlePageChange (page) {
-                this.pagination.current = page
+                this.paginationData.current = page
+                // 同步到 URL
+                this.updatePagination(page, this.paginationData.limit)
                 this.requestList(this.requestParams)
             },
             
             handlePageLimitChange (limit) {
                 localStorage.setItem(ENV_NODE_TABLE_LIMIT_CACHE, limit)
-                this.pagination.current = 1
-                this.pagination.limit = limit
+                this.paginationData.current = 1
+                this.paginationData.limit = limit
+                // 同步到 URL
+                this.updatePagination(1, limit)
                 this.requestList(this.requestParams)
+            },
+
+            /**
+             * 按容器高度计算每页可展示条数（行高 42px）
+             * 容器为 .sub-view-port，需扣除筛选栏高度、表格上边距、表头及分页栏高度
+             */
+            calcPageSizeByHeight () {
+                const container = document.querySelector('.sub-view-port')
+                if (!container) return 0
+                const containerHeight = container.clientHeight
+                const filterEl = container.querySelector('.filter-bar')
+                const filterHeight = filterEl?.offsetHeight || 0
+                const calculatedHeight = containerHeight - filterHeight - TABLE_MARGIN_TOP
+                if (calculatedHeight <= 200) return 0
+                const tableBodyHeight = calculatedHeight - TABLE_HEADER_HEIGHT - PAGINATION_HEIGHT
+                return Math.max(1, Math.floor(tableBodyHeight / ROW_HEIGHT))
+            },
+
+            /**
+             * URL 与 localStorage 均无 pageSize 时，按窗口/容器高度自适应每页条数
+             */
+            applyAutoSizeLimit () {
+                if (this.queryParams.pageSize || localStorage.getItem(ENV_NODE_TABLE_LIMIT_CACHE)) return
+                const rowCount = this.calcPageSizeByHeight()
+                if (rowCount && rowCount !== this.paginationData.limit) {
+                    this.paginationData.limit = rowCount
+                    // 将计算出的条数插入分页选项，保证下拉框能正确回显
+                    this.paginationData.limitList = [rowCount, ...this.paginationData.limitList.filter(item => item !== rowCount)]
+                        .sort((a, b) => a - b)
+                }
             },
 
             handleSortChange ({ column, prop, order }) {
@@ -1267,9 +1265,11 @@
                     ascending: 'ASC',
                     descending: 'DESC'
                 }
-                this.pagination.current = 1
+                this.paginationData.current = 1
                 this.requestParams.sortType = prop
                 this.requestParams.collation = orderMap[order]
+                // 同步到 URL
+                this.updateSort(prop, orderMap[order])
                 this.requestList()
             },
         
@@ -1278,17 +1278,35 @@
                 this.searchValue = []
                 this.tagSearchValue = []
                 this.currentTags = []
+                this.requestParams = {}
+                // 同步清空搜索/标签/时间筛选条件到 URL，否则标签筛选仍残留在 URL 中，
+                // 接口会继续按标签过滤，导致清空后列表仍然无数据返回
+                this.updateSearchValue([])
+                this.updateTagSearchValue([])
+                this.updateDateTimeRange('', '')
                 // 如果是 CreateResType，保持当前 nodeType 不变
                 if (this.isCreateResType) {
                     this.requestList()
-                } else {
+                } else if (this.$route.params.nodeType !== ALLNODE) {
+                    // 切换到全部节点会触发 handleNodeTypeChange 重新拉取列表
                     this.$router.push({ name: 'nodeList', params: { nodeType: ALLNODE } })
+                } else {
+                    this.requestList()
                 }
             },
 
             handleShowNodeDetail (nodeHashId) {
                 this.updateNodeHashId(nodeHashId)
                 this.toggleFlod()
+            },
+            // 详情页清理/删除成功：刷新列表、节点计数及创作流分类计数
+            async handleDetailNodeDeleted () {
+                this.requestList()
+                const tasks = [this.requestGetCounts({ projectId: this.projectId, createMode: this.isCreateResType })]
+                if (this.isCreateResType) {
+                    tasks.push(this.$store.dispatch('environment/requestNodeSourceCounts', this.projectId))
+                }
+                await Promise.all(tasks)
             },
 
             handleToPipelineDetail (param) {
@@ -1303,9 +1321,19 @@
                     return ''
                 }
             },
-            handleDateRangeChange (value) {
-                const startTime = this.formatTime(value[0])
-                const endTime = this.formatTime(value[1])
+
+            handleClearDateRange () {
+                this.dateTimeRange = []
+                this.requestParams.latestBuildTimeStart = ''
+                this.requestParams.latestBuildTimeEnd = ''
+                this.paginationData.current = 1
+                this.updatePagination(1, this.paginationData.limit)
+                this.updateDateTimeRange('', '')
+                this.requestList()
+            },
+            handleDateRangeChange () {
+                const startTime = this.formatTime(this.dateTimeRange[0])
+                const endTime = this.formatTime(this.dateTimeRange[1])
                 if (startTime && endTime) {
                     this.requestParams.latestBuildTimeStart = startTime
                     this.requestParams.latestBuildTimeEnd = endTime
@@ -1313,15 +1341,20 @@
                     delete this.requestParams.latestBuildTimeStart
                     delete this.requestParams.latestBuildTimeEnd
                 }
-                this.pagination.current = 1
+                this.paginationData.current = 1
+                // 同步到 URL
+                this.updateDateTimeRange(startTime, endTime)
                 this.requestList()
             },
 
             async handleExportCSV () {
                 try {
+                    // 导出接口使用 nodeIp 参数（支持逗号分隔多 IP），这里做字段映射
+                    const { ipListSearch, ...restParams } = this.requestParams
+                    const params = { ...restParams, ...(ipListSearch ? { nodeIp: ipListSearch } : {}) }
                     const res = await this.$store.dispatch('environment/exportNodeListCSV', {
                         projectId: this.projectId,
-                        params: this.requestParams
+                        params
                     })
                     this.downloadCsv(res)
                 } catch (e) {
@@ -1358,7 +1391,11 @@
         overflow: hidden;
 
         .sub-view-port {
+            height: calc(100% - 100px);
             margin: 24px;
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
         }
 
         .create-node-btn {
@@ -1472,7 +1509,7 @@
     }
 
     .batch-menu {
-        margin: 0 8px;
+        margin-right: 8px;
 
         .disabled {
             color: #C4C6CC !important;

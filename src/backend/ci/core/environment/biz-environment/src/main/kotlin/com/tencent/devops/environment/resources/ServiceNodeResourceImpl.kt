@@ -38,6 +38,7 @@ import com.tencent.devops.common.auth.api.AuthPermission
 import com.tencent.devops.common.service.prometheus.BkTimed
 import com.tencent.devops.common.web.RestResource
 import com.tencent.devops.environment.api.ServiceNodeResource
+import com.tencent.devops.environment.pojo.NodeAgentDetail
 import com.tencent.devops.environment.pojo.NodeBaseInfo
 import com.tencent.devops.environment.pojo.NodeFetchReq
 import com.tencent.devops.environment.pojo.NodeWithPermission
@@ -46,14 +47,44 @@ import com.tencent.devops.environment.pojo.enums.NodeStatus
 import com.tencent.devops.environment.pojo.enums.NodeType
 import com.tencent.devops.environment.service.EnvService
 import com.tencent.devops.environment.service.NodeService
+import com.tencent.devops.environment.service.thirdpartyagent.ThirdPartAgentService
 import com.tencent.devops.environment.utils.NodeUtils
 import org.springframework.beans.factory.annotation.Autowired
 
 @RestResource
 class ServiceNodeResourceImpl @Autowired constructor(
     private val nodeService: NodeService,
-    private val envService: EnvService
+    private val envService: EnvService,
+    private val agentService: ThirdPartAgentService
 ) : ServiceNodeResource {
+
+    @BkTimed(extraTags = ["operate", "getNode"])
+    override fun getNodeAgentDetailByWorkspaceName(
+        userId: String,
+        projectId: String,
+        workspaceName: String
+    ): Result<NodeAgentDetail?> {
+        return Result(nodeService.getNodeAgentDetailByWorkspaceName(projectId, workspaceName))
+    }
+
+    @BkTimed(extraTags = ["operate", "getNode"])
+    override fun listRawEnvAgentHashIds(
+        userId: String,
+        projectId: String,
+        envHashId: String
+    ): Result<List<String>> {
+        return Result(envService.listRawEnvAgentHashIds(projectId, envHashId))
+    }
+
+    @BkTimed(extraTags = ["operate", "getNode"])
+    override fun checkEnvAgentExists(
+        userId: String,
+        projectId: String,
+        envHashId: String,
+        agentHashId: String
+    ): Result<Boolean> {
+        return Result(envService.checkEnvAgentExists(projectId, envHashId, agentHashId))
+    }
 
     @BkTimed(extraTags = ["operate", "getNode"])
     override fun listNodeByNodeType(projectId: String, nodeType: NodeType): Result<List<NodeBaseInfo>> {
@@ -114,12 +145,14 @@ class ServiceNodeResourceImpl @Autowired constructor(
         nodeHashIds: List<String>,
         checkPermission: Boolean?
     ): Result<List<NodeWithPermission>> {
-        return Result(nodeService.listByHashIds(
-            userId = userId,
-            projectId = projectId,
-            hashIds = nodeHashIds,
-            checkPermission = checkPermission != false
-        ))
+        return Result(
+            nodeService.listByHashIds(
+                userId = userId,
+                projectId = projectId,
+                hashIds = nodeHashIds,
+                checkPermission = checkPermission != false
+            )
+        )
     }
 
     override fun getNodeStatus(
@@ -259,5 +292,15 @@ class ServiceNodeResourceImpl @Autowired constructor(
         permission: AuthPermission
     ): Result<Boolean> {
         return Result(nodeService.checkNodePermission(userId, projectId, nodeId, permission))
+    }
+
+    override fun checkAgentPermission(
+        userId: String,
+        projectId: String,
+        agentHashId: String,
+        permission: AuthPermission
+    ): Result<Boolean> {
+        val agentId = HashUtil.decodeIdToLong(agentHashId)
+        return Result(agentService.checkAgentPermission(userId, projectId, agentId, permission))
     }
 }

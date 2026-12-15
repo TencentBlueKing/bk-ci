@@ -6,7 +6,8 @@
 export const EVENT_DESC_SLOT_NAMES = [
     'branch', 'commit', 'user', 'issue', 'mr', 'source', 'tag', 'note',
     'review', 'pr', 'change', 'action', 'revision', 'remoteUser', 'pipeline',
-    'event', 'targetPipeline', 'name', 'version', 'oldName', 'newName'
+    'event', 'targetPipeline', 'name', 'version', 'oldName', 'newName',
+    'size', 'repo', 'buildNo'
 ]
 
 export const BUILD_NUM_LINK_REG = /^<a href="([^"]+)" target="_blank">([^<]+)<\/a>$/
@@ -24,9 +25,45 @@ const mapParams = mapping => params => Object.entries(mapping).reduce((acc, [nam
     acc[name] = mapper(params)
     return acc
 }, {})
+const repoParam = index => params => {
+    const repo = toText(params[index])
+    if (!repo) {
+        return { type: 'text', text: '' }
+    }
+    return {
+        type: 'i18n',
+        text: repo === 'custom' ? 'bkArtifactRepoCustom' : 'bkArtifactRepoPipeline'
+    }
+}
+const artifactArrivedParams = mapParams({
+    name: linkParam(0, 1),
+    size: textParam(2),
+    pipeline: linkParam(3, 4),
+    user: userParam(5),
+    repo: repoParam(6)
+})
+const artifactImageArrivedParams = mapParams({
+    name: linkParam(0, 1),
+    pipeline: linkParam(2, 3),
+    user: userParam(4)
+})
 
 const tgitIssueParams = mapParams({
     issue: linkParam(0, 1, '!'),
+    user: userParam(2)
+})
+const githubIssueChangeParams = mapParams({
+    issue: linkParam(0, 1, '!'),
+    user: userParam(2),
+    name: textParam(3)
+})
+const githubPrChangeParams = mapParams({
+    pr: linkParam(0, 1, '!'),
+    user: userParam(2),
+    name: textParam(3)
+})
+const githubPrParams = mapParams({
+    pr: linkParam(0, 1, '!'),
     user: userParam(2)
 })
 const tgitMrParams = mapParams({
@@ -100,6 +137,12 @@ export const EVENT_DESC_PARAM_MAPPERS = {
         user: userParam(2),
         action: textParam(3)
     }),
+    bkGithubPrOpenedEventDesc: githubPrParams,
+    bkGithubPrEditedEventDesc: githubPrParams,
+    bkGithubPrClosedEventDesc: githubPrParams,
+    bkGithubPrReopenedEventDesc: githubPrParams,
+    bkGithubPrPushUpdatedEventDesc: githubPrParams,
+    bkGithubPrMergedEventDesc: githubPrParams,
     bkP4EventDesc: mapParams({
         change: textParam(0),
         user: userParam(1),
@@ -135,6 +178,9 @@ export const EVENT_DESC_PARAM_MAPPERS = {
     bkRepoEnablePacEventDesc: mapParams({
         user: userParam(0)
     }),
+    bkRepoDisablePacEventDesc: mapParams({
+        user: userParam(0)
+    }),
     // bkGit* 事件（通用 Git 平台，参数格式同 bkTgit*）
     bkGitPushEventDesc: mapParams({
         branch: textParam(0),
@@ -153,12 +199,21 @@ export const EVENT_DESC_PARAM_MAPPERS = {
     bkGitIssueUpdatedEventDesc: tgitIssueParams,
     bkGitIssueClosedEventDesc: tgitIssueParams,
     bkGitIssueReopenedEventDesc: tgitIssueParams,
+    bkGitIssueAssignedEventDesc: githubIssueChangeParams,
+    bkGitIssueUnassignedEventDesc: githubIssueChangeParams,
+    bkGitIssueLabeledEventDesc: githubIssueChangeParams,
+    bkGitIssueUnlabeledEventDesc: githubIssueChangeParams,
+    bkGithubIssueStatusChangedEventDesc: githubIssueChangeParams,
     bkGitPrCreatedEventDesc: tgitMrParams,
     bkGitPrUpdatedEventDesc: tgitMrParams,
     bkGitPrClosedEventDesc: tgitMrParams,
     bkGitPrReopenedEventDesc: tgitMrParams,
     bkGitPrPushUpdatedEventDesc: tgitMrParams,
     bkGitPrMergedEventDesc: tgitMrParams,
+    bkGitPrAssignedEventDesc: githubPrChangeParams,
+    bkGitPrUnassignedEventDesc: githubPrChangeParams,
+    bkGitPrLabeledEventDesc: githubPrChangeParams,
+    bkGitPrUnlabeledEventDesc: githubPrChangeParams,
     bkGitTagPushEventDesc: mapParams({
         source: textParam(0),
         tag: linkParam(1, 2),
@@ -238,7 +293,10 @@ export const EVENT_DESC_PARAM_MAPPERS = {
     }),
     bkYamlInstancePullRequestClosed: mapParams({
         mr: linkParam(0, 1)
-    })
+    }),
+    bkArtifactFileArrivedEventDesc: artifactArrivedParams,
+    bkArtifactFolderArrivedEventDesc: artifactArrivedParams,
+    bkArtifactImageArrivedEventDesc: artifactImageArrivedParams
 }
 
 /**

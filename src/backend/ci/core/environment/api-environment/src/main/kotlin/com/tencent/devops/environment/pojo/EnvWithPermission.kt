@@ -27,6 +27,8 @@
 
 package com.tencent.devops.environment.pojo
 
+import com.tencent.devops.common.api.pojo.OS
+import com.tencent.devops.environment.pojo.enums.CreateEnvType
 import com.tencent.devops.environment.pojo.enums.EnvNodeType
 import com.tencent.devops.environment.pojo.enums.EnvType
 import io.swagger.v3.oas.annotations.media.Schema
@@ -43,6 +45,8 @@ data class EnvWithPermission(
     val envType: String,
     @get:Schema(title = "环境节点类型（节点环境{NODE}|标签环境{TAG}）", required = false)
     val envNodeType: String,
+    @get:Schema(title = "环境系统", required = false)
+    val os: OS?,
     @get:Schema(title = "节点数量", required = false)
     val nodeCount: Int?,
     @get:Schema(title = "节点所有的标签", required = false)
@@ -64,13 +68,19 @@ data class EnvWithPermission(
     @get:Schema(title = "是否可以使用", required = false)
     val canUse: Boolean?,
     @get:Schema(title = "项目名称", required = false)
-    val projectName: String?
+    val projectName: String?,
+    @get:Schema(
+        title = "创作流环境类型：IEG_IMATE 数字同事（含 REMOTEDEV 个人项目数字同事） / CLOUD_DESKTOP_NODE 云桌面，为空表示不限制（存量环境）",
+        required = false
+    )
+    val nodeSource: CreateEnvType? = null
 ) {
     constructor(
         envHashId: String,
         name: String,
         envType: EnvType,
         envNodeType: EnvNodeType,
+        os: OS?,
         nodeCount: Int?,
         userId: String,
         now: Long
@@ -80,6 +90,7 @@ data class EnvWithPermission(
         desc = "",
         envType = envType.name,
         envNodeType = envNodeType.name,
+        os = os,
         nodeCount = nodeCount,
         tags = null,
         envVars = null,
@@ -90,6 +101,7 @@ data class EnvWithPermission(
         canEdit = true,
         canDelete = false,
         canUse = true,
-        projectName = null
+        projectName = null,
+        nodeSource = null
     )
 }

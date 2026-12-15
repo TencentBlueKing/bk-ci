@@ -51,6 +51,7 @@ import com.tencent.devops.common.service.utils.LogUtils
 import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.model.process.tables.records.TPipelineInfoRecord
 import com.tencent.devops.model.process.tables.records.TPipelineViewRecord
+import com.tencent.devops.process.constant.PacMessageCode
 import com.tencent.devops.process.constant.PipelineViewType
 import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.dao.label.PipelineViewDao
@@ -73,15 +74,15 @@ import com.tencent.devops.process.pojo.classify.enums.Logic
 import com.tencent.devops.process.service.PipelineOperationLogService
 import com.tencent.devops.process.service.view.lock.PipelineViewGroupLock
 import com.tencent.devops.process.utils.PIPELINE_VIEW_UNCLASSIFIED
+import java.text.Collator
+import java.time.LocalDateTime
+import java.util.concurrent.TimeUnit
 import org.apache.commons.lang3.StringUtils
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
-import java.text.Collator
-import java.time.LocalDateTime
-import java.util.concurrent.TimeUnit
 
 @Service
 @SuppressWarnings("LoopWithTooManyJumpStatements", "LongParameterList", "TooManyFunctions", "ReturnCount")
@@ -196,7 +197,7 @@ class PipelineViewGroupService @Autowired constructor(
         )
         pipelineYamlViewDao.getByViewId(dslContext = dslContext, projectId = projectId, viewId = viewId)?.let {
             throw ErrorCodeException(
-                errorCode = ProcessMessageCode.YAML_VIEW_CANNOT_UPDATE
+                errorCode = PacMessageCode.YAML_VIEW_CANNOT_UPDATE
             )
         }
         // 校验
@@ -293,7 +294,8 @@ class PipelineViewGroupService @Autowired constructor(
         projectId: String,
         userId: String,
         viewIdEncode: String,
-        checkPac: Boolean = true
+        checkPac: Boolean = true,
+        checkPermission: Boolean = true
     ): Boolean {
         val viewId = HashUtil.decodeIdToLong(viewIdEncode)
         val oldView = pipelineViewDao.get(dslContext, projectId, viewId) ?: throw ErrorCodeException(
@@ -303,11 +305,13 @@ class PipelineViewGroupService @Autowired constructor(
         if (checkPac) {
             pipelineYamlViewDao.getByViewId(dslContext = dslContext, projectId = projectId, viewId = viewId)?.let {
                 throw ErrorCodeException(
-                    errorCode = ProcessMessageCode.YAML_VIEW_CANNOT_DELETE
+                    errorCode = PacMessageCode.YAML_VIEW_CANNOT_DELETE
                 )
             }
         }
-        checkPermission(userId, projectId, oldView.isProject, oldView.createUser)
+        if (checkPermission) {
+            checkPermission(userId, projectId, oldView.isProject, oldView.createUser)
+        }
         ActionAuditContext.current()
             .setInstanceId(viewId.toString())
             .setInstanceName(oldView.name)
@@ -818,12 +822,27 @@ class PipelineViewGroupService @Autowired constructor(
             .setInstanceName(view.name)
             .addExtendData("pipelineIds", bulkRemove.pipelineIds)
         pipelineYamlViewDao.getByViewId(dslContext = dslContext, projectId = projectId, viewId = viewId)?.let {
-            throw ErrorCodeException(
-                errorCode = ProcessMessageCode.YAML_VIEW_CANNOT_BULK_REMOVE
-            )
+            if (!canRemoveFromPacView(projectId = projectId, pipelineIds = bulkRemove.pipelineIds)) {
+                throw ErrorCodeException(
+                    errorCode = PacMessageCode.YAML_VIEW_CANNOT_BULK_REMOVE
+                )
+            }
         }
         pipelineViewGroupDao.batchRemove(dslContext, projectId, viewId, bulkRemove.pipelineIds)
         return true
+    }
+
+    private fun canRemoveFromPacView(projectId: String, pipelineIds: List<String>): Boolean {
+        if (pipelineIds.isEmpty()) {
+            return false
+        }
+        val pipelineInfos = pipelineInfoDao.listInfoByPipelineIds(
+            dslContext = dslContext,
+            projectId = projectId,
+            pipelineIds = pipelineIds.toSet(),
+            filterDelete = false
+        )
+        return pipelineInfos.none { !it.delete }
     }
 
     fun hasProjectPermission(userId: String, projectId: String) =
@@ -863,17 +882,17 @@ class PipelineViewGroupService @Autowired constructor(
                 )
             summaries.add(
                 0, PipelineNewViewSummary(
-                id = PIPELINE_VIEW_UNCLASSIFIED,
-                projectId = projectId,
-                name = I18nUtil.getCodeLanMessage(PIPELINE_VIEW_UNCLASSIFIED),
-                projected = true,
-                createTime = LocalDateTime.now().timestamp(),
-                updateTime = LocalDateTime.now().timestamp(),
-                creator = "admin",
-                top = false,
-                viewType = PipelineViewType.UNCLASSIFIED,
-                pipelineCount = unclassifiedCount
-            )
+                    id = PIPELINE_VIEW_UNCLASSIFIED,
+                    projectId = projectId,
+                    name = I18nUtil.getCodeLanMessage(PIPELINE_VIEW_UNCLASSIFIED),
+                    projected = true,
+                    createTime = LocalDateTime.now().timestamp(),
+                    updateTime = LocalDateTime.now().timestamp(),
+                    creator = "admin",
+                    top = false,
+                    viewType = PipelineViewType.UNCLASSIFIED,
+                    pipelineCount = unclassifiedCount
+                )
             )
         }
         return summaries
@@ -971,9 +990,10 @@ class PipelineViewGroupService @Autowired constructor(
             false
         )
         val deleteCount = pipelineInfos.count { it.delete }
+        val isPipelineListPermissionControl = pipelinePermissionService.isControlPipelineListPermission(projectId)
         return PipelineViewPipelineCount(
             normalCount = pipelineInfos.size - deleteCount,
-            deleteCount = deleteCount
+            deleteCount = if (isPipelineListPermissionControl) 0 else deleteCount
         )
     }
 

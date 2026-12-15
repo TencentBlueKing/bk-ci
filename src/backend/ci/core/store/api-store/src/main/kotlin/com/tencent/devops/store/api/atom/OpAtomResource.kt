@@ -146,7 +146,10 @@ interface OpAtomResource {
     fun getPipelineAtomById(
         @Parameter(description = "流水线插件ID", required = true)
         @QueryParam("id")
-        id: String
+        id: String,
+        @Parameter(description = "支持的服务范围", required = false)
+        @QueryParam("serviceScope")
+        serviceScope: ServiceScopeEnum?
     ): Result<Atom?>
 
     @Operation(summary = "根据ID获取流水线插件信息")
@@ -268,5 +271,16 @@ interface OpAtomResource {
         @Parameter(description = "atomCode", required = false)
         @QueryParam("atomCode")
         atomCode: String?
+    ): Result<Boolean>
+
+    @Operation(summary = "删除插件运行时缓存")
+    @POST
+    @Path("/deleteAtomRunInfoCache")
+    fun deleteAtomRunInfoCache(
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_USER_ID)
+        userId: String,
+        @Parameter(description = "插件标识集合，为空则按库中插件标识全量删除", required = false)
+        atomCodes: Set<String>?
     ): Result<Boolean>
 }

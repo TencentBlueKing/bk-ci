@@ -17,7 +17,9 @@ interface RootState {
     showNotice: boolean,
     currentNotice: object,
     moduleLoading: boolean,
-    isPermissionDialogShow: boolean
+    isPermissionDialogShow: boolean,
+    conventionStatus: 'checking' | 'required' | 'passed',
+    conventionContent: string
 }
 
 interface Link {
@@ -49,4 +51,6 @@ interface Project {
     enabled?: boolean
     logoAddr?: string
     gray?: boolean
+    favor?: boolean
+    projectScope?: number
 }

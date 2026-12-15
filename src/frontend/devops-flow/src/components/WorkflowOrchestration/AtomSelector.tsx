@@ -3,10 +3,9 @@ import type { Container, Element } from '@/api/flowModel'
 import { SvgIcon } from '@/components/SvgIcon'
 import { useAtomManager, RD_STORE_CODE } from '@/hooks/useAtomManager'
 import { useAtomVersion } from '@/hooks/useAtomVersion'
-import { useUIStore } from '@/stores/ui'
+import { useAuthoringBaseOS } from '@/hooks/useAuthoringBaseOS'
 import { Exception, Input, Loading, Message, Tab } from 'bkui-vue'
-import { storeToRefs } from 'pinia'
-import { Transition, computed, defineComponent, ref, watch, type PropType } from 'vue'
+import { Transition, computed, defineComponent, nextTick, ref, watch, type PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import AtomCard from './AtomCard'
@@ -49,26 +48,39 @@ export default defineComponent({
     const atomVersion = useAtomVersion({
       projectCode: projectCode.value,
     })
-    const uiStore = useUIStore()
-    const { authoringBaseOS } = storeToRefs(uiStore)
+    const { authoringBaseOS } = useAuthoringBaseOS()
 
     // ========== Refs ==========
     const searchKey = ref('')
     const classifyCode = ref('all')
     const activeAtomCode = ref('')
-    const currentPage = ref(1)
+    const searchInputRef = ref<any>(null)
     const tabSectionRef = ref<HTMLElement | null>(null)
     const searchResultRef = ref<HTMLElement | null>(null)
     const isThrottled = ref(false)
     const isSelectingAtom = ref(false)
     const atomList = ref<AtomItem[]>([])
     const hasMore = ref(true)
+    // 仅在首屏/重置加载时展示整页 Loading，滚动加载下一页不展示
+    const isResetLoading = ref(false)
+    
+    // 搜索模式状态
+    const searchInstalledList = ref<AtomItem[]>([])
+    const searchUninstalledList = ref<AtomItem[]>([])
+    const searchInstalledHasMore = ref(true)
+    const searchUninstalledHasMore = ref(true)
+    const searchInstalledPage = ref(1)
+    const searchUninstalledPage = ref(1)
+    const isSearchMode = ref(false)
 
     // ========== Computed ==========
 
     const isCloudJob = computed(() => props.container?.['@type'] === 'normal')
 
     const jobType = computed(() => (isCloudJob.value ? JobType.CLOUD_TASK : JobType.CREATIVE_STREAM))
+
+    // 搜索模式下仅云任务 Job 需要传 jobType=CLOUD_TASK，其余保持不传
+    const searchJobType = computed(() => (isCloudJob.value ? JobType.CLOUD_TASK : undefined))
 
     const atomListOs = computed(() => (isCloudJob.value ? undefined : authoringBaseOS.value))
 
@@ -82,6 +94,11 @@ export default defineComponent({
     })
 
     const curTabList = computed(() => {
+      // 搜索模式下使用搜索列表
+      if (isSearchMode.value) {
+        return [...searchInstalledList.value, ...searchUninstalledList.value]
+      }
+
       let list = atomList.value
 
       // 按搜索关键词过滤
@@ -97,13 +114,19 @@ export default defineComponent({
       return list
     })
 
-    const installArr = computed(() =>
-      curTabList.value.filter((atom) => atom.installed || atom.defaultFlag),
-    )
+    const installArr = computed(() => {
+      if (isSearchMode.value) {
+        return searchInstalledList.value
+      }
+      return curTabList.value.filter((atom) => atom.installed || atom.defaultFlag)
+    })
 
-    const uninstallArr = computed(() =>
-      curTabList.value.filter((atom) => !atom.installed && !atom.defaultFlag),
-    )
+    const uninstallArr = computed(() => {
+      if (isSearchMode.value) {
+        return searchUninstalledList.value
+      }
+      return curTabList.value.filter((atom) => !atom.installed && !atom.defaultFlag)
+    })
 
     const classifyList = computed(() => {
       return atomManager.classifyOptions.value.map((item) => item.classifyCode)
@@ -154,6 +177,10 @@ export default defineComponent({
 
           activeAtomCode.value = currentAtomCode.value
           searchKey.value = ''
+
+          // 面板打开后聚焦搜索框
+          await nextTick()
+          searchInputRef.value?.focus?.()
         }
       },
     )
@@ -168,9 +195,28 @@ export default defineComponent({
       }
     })
 
+    // 搜索防抖
+    const loadSearchAtomListWithDebounce = (() => {
+      let timer: ReturnType<typeof setTimeout> | null = null
+      return (reset: boolean) => {
+        if (timer) clearTimeout(timer)
+        timer = setTimeout(() => {
+          loadSearchAtomList(reset)
+        }, 300)
+      }
+    })()
+
     watch(searchKey, () => {
       if (searchKey.value) {
-        loadAtomList(true)
+        isSearchMode.value = true
+        // 重置搜索状态（包括页码）
+        searchInstalledList.value = []
+        searchUninstalledList.value = []
+        searchInstalledPage.value = 1
+        searchUninstalledPage.value = 1
+        searchInstalledHasMore.value = true
+        searchUninstalledHasMore.value = true
+        loadSearchAtomListWithDebounce(true)
       }
     })
 
@@ -179,16 +225,51 @@ export default defineComponent({
       emit('update:visible', false)
       searchKey.value = ''
       activeAtomCode.value = ''
+      isSearchMode.value = false
+      // 重置搜索状态
+      searchInstalledList.value = []
+      searchUninstalledList.value = []
+      searchInstalledPage.value = 1
+      searchUninstalledPage.value = 1
+      searchInstalledHasMore.value = true
+      searchUninstalledHasMore.value = true
     }
 
     function handleSearch(value: string) {
-      searchKey.value = value.trim()
-      loadAtomList(true)
+      const trimmedValue = value.trim()
+      searchKey.value = trimmedValue
+      
+      // 如果没有搜索关键词，退出搜索模式
+      if (!trimmedValue) {
+        isSearchMode.value = false
+        loadAtomList(true)
+        return
+      }
+      
+      // 按回车时立即执行搜索（不需要防抖，因为是用户主动触发）
+      isSearchMode.value = true
+      // 重置搜索状态
+      searchInstalledList.value = []
+      searchUninstalledList.value = []
+      searchInstalledPage.value = 1
+      searchUninstalledPage.value = 1
+      searchInstalledHasMore.value = true
+      searchUninstalledHasMore.value = true
+      // 开始加载搜索结果
+      loadSearchAtomList(true)
     }
 
     function handleClear(str: string) {
       if (str === '') {
         searchKey.value = ''
+        isSearchMode.value = false
+        // 重置搜索状态
+        searchInstalledList.value = []
+        searchUninstalledList.value = []
+        searchInstalledPage.value = 1
+        searchUninstalledPage.value = 1
+        searchInstalledHasMore.value = true
+        searchUninstalledHasMore.value = true
         loadAtomList(true)
       }
     }
@@ -239,28 +320,54 @@ export default defineComponent({
       }
     }
 
+    /**
+     * 滚动加载更多。
+     * 注意：scroll 事件不冒泡，且 Tab 模式下真正滚动的元素是 .bk-tab-content
+     * （.tabSection 的高度百分比被 bkui Loading 包裹层打断，自身不滚动），
+     * 因此通过 setPopupRef 在弹层根节点上以捕获阶段监听 scroll 统一接管，
+     * event.target 即实际滚动的元素。
+     */
     function handleScrollLoadMore(event: Event) {
       const target = event.target as HTMLElement
-      if (!target || isThrottled.value || !hasMore.value) return
+      if (!target || isThrottled.value) return
+      if (target === event.currentTarget) return
 
       const bottomDis = target.scrollHeight - target.clientHeight - target.scrollTop
       if (bottomDis <= 600) {
         isThrottled.value = true
         setTimeout(() => {
           isThrottled.value = false
-          loadAtomList(false)
+          // 根据当前模式调用不同的加载函数
+          if (isSearchMode.value) {
+            loadSearchAtomList(false)
+          } else {
+            loadAtomList(false)
+          }
         }, 100)
+      }
+    }
+
+    // 弹层根节点：以捕获阶段监听内部任意滚动容器的 scroll 事件
+    let popupEl: HTMLElement | null = null
+    function setPopupRef(el: unknown) {
+      if (popupEl) {
+        popupEl.removeEventListener('scroll', handleScrollLoadMore, true)
+      }
+      popupEl = (el as HTMLElement) || null
+      if (popupEl) {
+        popupEl.addEventListener('scroll', handleScrollLoadMore, true)
       }
     }
 
     async function loadAtomList(reset = false, forceRefresh = false) {
       if (reset) {
-        currentPage.value = 1
         atomList.value = []
         hasMore.value = true
       }
 
       if (!hasMore.value) return
+
+      isResetLoading.value = reset
 
       try {
         const result = await atomManager.fetchAtomList({
@@ -269,8 +376,7 @@ export default defineComponent({
           jobType: jobType.value,
           os: atomListOs.value,
           queryProjectAtomFlag: queryProjectAtomFlag.value,
-          page: currentPage.value,
-          pageSize: 20,
+          reset,
           forceRefresh,
         })
         if (reset) {
@@ -280,15 +386,73 @@ export default defineComponent({
         }
 
         hasMore.value = result.hasMore
-        currentPage.value = result.page + 1
       } catch (error) {
         console.error('Failed to load atom list:', error)
+      } finally {
+        isResetLoading.value = false
+      }
+    }
+
+    // 搜索模式：加载搜索结果（已安装/未安装）
+    async function loadSearchAtomList(reset = false) {
+      // 先加载已安装的插件
+      if (reset || searchInstalledHasMore.value) {
+        try {
+          const result = await atomManager.fetchSearchAtomList({
+            searchKey: searchKey.value,
+            installed: true,
+            jobType: searchJobType.value,
+            os: atomListOs.value,
+            page: searchInstalledPage.value,
+            pageSize: 100,
+          })
+          if (result.records && result.records.length > 0) {
+            if (reset) {
+              searchInstalledList.value = result.records
+            } else {
+              searchInstalledList.value = [...searchInstalledList.value, ...result.records]
+            }
+            searchInstalledHasMore.value = result.hasMore
+            searchInstalledPage.value = result.page + 1
+          }
+        } catch (error) {
+          console.error('Failed to load installed search atoms:', error)
+        }
+      }
+
+      // 然后加载未安装的插件
+      if (reset || searchUninstalledHasMore.value) {
+        try {
+          const result = await atomManager.fetchSearchAtomList({
+            searchKey: searchKey.value,
+            installed: false,
+            jobType: searchJobType.value,
+            os: atomListOs.value,
+            page: searchUninstalledPage.value,
+            pageSize: 100,
+          })
+          if (result.records && result.records.length > 0) {
+            if (reset) {
+              searchUninstalledList.value = result.records
+            } else {
+              searchUninstalledList.value = [...searchUninstalledList.value, ...result.records]
+            }
+            searchUninstalledHasMore.value = result.hasMore
+            searchUninstalledPage.value = result.page + 1
+          }
+        } catch (error) {
+          console.error('Failed to load uninstalled search atoms:', error)
+        }
       }
     }
 
     async function refreshAtomList() {
       if (isLoadingAtoms.value) return
-      await loadAtomList(true, true)
+      if (isSearchMode.value) {
+        await loadSearchAtomList(true)
+      } else {
+        await loadAtomList(true, true)
+      }
     }
 
     function handleClearWrapper() {
@@ -298,7 +462,11 @@ export default defineComponent({
     return () => (
       <Transition name="selector-slide">
         {props.visible && (
-          <div v-clickoutside={handleClose} class={styles.atomSelectorPopup}>
+          <div
+            v-clickoutside={handleClose}
+            class={styles.atomSelectorPopup}
+            ref={setPopupRef}
+          >
             <header class={styles.atomSelectorHeader}>
               <h3>
                 {t('flow.orchestration.choosePlugin')}
@@ -310,6 +478,9 @@ export default defineComponent({
                 </span>
               </h3>
               <Input
+                ref={(el) => {
+                  searchInputRef.value = el
+                }}
                 v-model={searchKey.value}
                 placeholder={t('flow.orchestration.searchPluginPlaceholder')}
                 clearable
@@ -328,13 +499,9 @@ export default defineComponent({
                     name={classify}
                     label={classifyMap.value[classify]?.classifyName}
                   >
-                    <Loading loading={isLoadingAtoms.value}>
+                    <Loading loading={isResetLoading.value}>
                       {curTabList.value.length > 0 ? (
-                        <div
-                          ref={tabSectionRef}
-                          class={styles.tabSection}
-                          onScroll={handleScrollLoadMore}
-                        >
+                        <div ref={tabSectionRef} class={styles.tabSection}>
                           {curTabList.value.map((atom) => (
                             <AtomCard
                               key={atom.atomCode}
@@ -342,6 +509,7 @@ export default defineComponent({
                               activeAtomCode={activeAtomCode.value}
                               currentAtomCode={currentAtomCode.value}
                               projectCode={projectCode.value}
+                              os={atomListOs.value}
                               onSelect={handleSelectAtom}
                               onInstall-success={handleInstallSuccess}
                               onClick={handleSetActiveAtom}
@@ -358,12 +526,8 @@ export default defineComponent({
                 ))}
               </Tab>
             ) : (
-              <Loading loading={isLoadingAtoms.value}>
-                <section
-                  ref={searchResultRef}
-                  class={styles.searchResult}
-                  onScroll={handleScrollLoadMore}
-                >
+              <div class={styles.searchResultWrapper}>
+                  <section ref={searchResultRef} class={styles.searchResult}>
                   {installArr.value.length > 0 && (
                     <>
                       <h3 class={styles.searchTitle}>
@@ -376,6 +540,7 @@ export default defineComponent({
                           activeAtomCode={activeAtomCode.value}
                           currentAtomCode={currentAtomCode.value}
                           projectCode={projectCode.value}
+                          os={atomListOs.value}
                           onSelect={handleSelectAtom}
                           onInstall-success={handleInstallSuccess}
                           onClick={handleSetActiveAtom}
@@ -401,6 +566,7 @@ export default defineComponent({
                           activeAtomCode={activeAtomCode.value}
                           currentAtomCode={currentAtomCode.value}
                           projectCode={projectCode.value}
+                          os={atomListOs.value}
                           onSelect={handleSelectAtom}
                           onInstall-success={handleInstallSuccess}
                           onClick={handleSetActiveAtom}
@@ -414,8 +580,8 @@ export default defineComponent({
                       <Exception type="search-empty" />
                     </div>
                   )}
-                </section>
-              </Loading>
+                  </section>
+              </div>
             )}
           </div>
         )}

@@ -1,5 +1,8 @@
 <template>
-    <div class="list-table-container">
+    <div
+        ref="tableContainer"
+        class="list-table-container"
+    >
         <div
             v-if="isFlod"
             class="expand-btn"
@@ -19,7 +22,7 @@
             :data="nodeList"
             :pagination="pagination"
             :default-sort="defaultSort"
-            height="100%"
+            :max-height="tableMaxHeight"
             :key="`${isFlod}-${queryNodeHashId}-${isCreateResType}`"
             @row-click="handleRowClick"
             @page-change="handlePageChange"
@@ -36,7 +39,15 @@
                     <template slot-scope="props">
                         <div
                             class="table-node-item node-item-id"
+                            :class="{ 'is-neutral': isNeutralName(props.row) }"
                         >
+                            <span
+                                v-if="showDigitalTwinAvatar(props.row)"
+                                class="digital-twin-avatar"
+                                :style="getAvatarStyle(props.row.displayName)"
+                            >
+                                {{ getDisplayNameLastChar(props.row.displayName) }}
+                            </span>
                             <a
                                 v-perm="canShowDetail(props.row) ? {
                                     hasPermission: props.row.canView,
@@ -52,13 +63,20 @@
                                 :class="{
                                     'pointer': canShowDetail(props.row),
                                     'useless': (!canShowDetail(props.row) || !props.row.canUse) && !isCreateResType,
-                                    'unavailable': removedStatus.includes(props.row.nodeStatus)
+                                    'unavailable': removedStatus.includes(props.row.nodeStatus),
+                                    'is-neutral-name': isNeutralName(props.row)
                                 }"
                                 :title="props.row.displayName"
                                 @click="toNodeDetail(props.row)"
                             >
                                 {{ props.row.displayName || '-' }}
                             </a>
+                            <bk-tag
+                                v-if="isCreateResType && getNeutralLabel(props.row)"
+                                class="neutral-status-tag"
+                            >
+                                {{ getNeutralLabel(props.row) }}
+                            </bk-tag>
                         </div>
                     </template>
                 </bk-table-column>
@@ -105,8 +123,16 @@
                         </div>
                         <div
                             class="table-node-item node-item-id"
+                            :class="{ 'is-neutral': isNeutralName(props.row) }"
                             v-else
                         >
+                            <span
+                                v-if="showDigitalTwinAvatar(props.row)"
+                                class="digital-twin-avatar"
+                                :style="getAvatarStyle(props.row.displayName)"
+                            >
+                                {{ getDisplayNameLastChar(props.row.displayName) }}
+                            </span>
                             <span
                                 v-perm="canShowDetail(props.row) ? {
                                     hasPermission: props.row.canView,
@@ -119,12 +145,22 @@
                                     }
                                 } : {}"
                                 class="node-name"
-                                :class="{ 'pointer': canShowDetail(props.row), 'useless': (!canShowDetail(props.row) || !props.row.canUse) && !isCreateResType }"
+                                :class="{
+                                    'pointer': canShowDetail(props.row),
+                                    'useless': (!canShowDetail(props.row) || !props.row.canUse) && !isCreateResType,
+                                    'is-neutral-name': isNeutralName(props.row)
+                                }"
                                 :title="props.row.displayName"
                                 @click="toNodeDetail(props.row)"
                             >
                                 {{ props.row.displayName || '-' }}
                             </span>
+                            <bk-tag
+                                v-if="isCreateResType && getNeutralLabel(props.row)"
+                                class="neutral-status-tag"
+                            >
+                                {{ getNeutralLabel(props.row) }}
+                            </bk-tag>
                             <span
                                 v-perm="{
                                     hasPermission: props.row.canEdit,
@@ -222,59 +258,91 @@
                 </bk-table-column>
                 <bk-table-column
                     v-if="allRenderColumnMap.nodeStatus"
-                    :label="`${$t('environment.status')}(${$t('environment.version')})`"
+                    :label="agentColumnLabel"
                     sortable="custom"
                     min-width="180"
                     prop="nodeStatus"
                 >
                     <template slot-scope="props">
-                        <div
-                            class="table-node-item node-item-status"
-                            v-if="props.row.nodeStatus === 'BUILDING_IMAGE'"
-                        >
-                            <span class="node-status-icon normal-stutus-icon"></span>
-                            <span class="node-status">{{ $t('environment.nodeInfo.normal') }}</span>
-                        </div>
-                        <div class="table-node-item node-item-status">
-                            <!-- 状态icon -->
-                            <span
-                                class="node-status-icon normal-stutus-icon"
-                                v-if="successStatus.includes(props.row.nodeStatus)"
-                            ></span>
-                            <span
-                                class="node-status-icon abnormal-stutus-icon"
-                                v-if="failStatus.includes(props.row.nodeStatus)"
+                        <!-- 创作流：已释放/已销毁不写 Agent 列；只写正常/异常 + 版本 -->
+                        <template v-if="isCreateResType">
+                            <div
+                                v-if="getCreateAgentStatus(props.row)"
+                                class="table-node-item node-item-status"
                             >
-                            </span>
-                            <span
-                                v-if="runningStatus.includes(props.row.nodeStatus)"
-                                class="loading-icon"
+                                <span
+                                    class="node-status-icon"
+                                    :class="getCreateAgentStatus(props.row) === 'normal' ? 'normal-stutus-icon' : 'abnormal-stutus-icon'"
+                                ></span>
+                                <span class="node-status">
+                                    {{ getCreateAgentStatus(props.row) === 'normal'
+                                        ? $t('environment.nodeInfo.normal')
+                                        : $t('environment.nodeInfo.abnormal') }}
+                                </span>
+                                <span v-if="props.row.agentVersion">
+                                    ({{ props.row.agentVersion }})
+                                </span>
+                            </div>
+                            <span v-else>-</span>
+                        </template>
+                        <template v-else>
+                            <div
+                                class="table-node-item node-item-status"
+                                v-if="props.row.nodeStatus === 'BUILDING_IMAGE'"
                             >
-                                <bk-loading
-                                    theme="primary"
-                                    mode="spin"
-                                    size="mini"
-                                    is-loading
-                                />
-                            </span>
-                            <!-- 状态值 -->
-                            <span
-                                class="install-agent"
-                                v-if="props.row.nodeStatus === 'RUNNING'"
-                                @click="installAgent(props.row)"
-                            >
-                                {{ $t(`environment.nodeStatusMap.${props.row.nodeStatus}`) }}
-                            </span>
-                            <span
-                                class="node-status"
-                                v-else
-                            >
-                                {{ $t(`environment.nodeStatusMap.${props.row.nodeStatus}`) || props.row.nodeStatus }}
-                            </span>
-                            <span v-if="props.row.agentVersion">
-                                ({{ props.row.agentVersion }})
-                            </span>
-                        </div>
+                                <span class="node-status-icon normal-stutus-icon"></span>
+                                <span class="node-status">{{ $t('environment.nodeInfo.normal') }}</span>
+                            </div>
+                            <div class="table-node-item node-item-status">
+                                <span
+                                    class="node-status-icon normal-stutus-icon"
+                                    v-if="successStatus.includes(props.row.nodeStatus)"
+                                ></span>
+                                <span
+                                    class="node-status-icon abnormal-stutus-icon"
+                                    v-if="failStatus.includes(props.row.nodeStatus)"
+                                >
+                                </span>
+                                <span
+                                    v-if="runningStatus.includes(props.row.nodeStatus)"
+                                    class="loading-icon"
+                                >
+                                    <bk-loading
+                                        theme="primary"
+                                        mode="spin"
+                                        size="mini"
+                                        is-loading
+                                    />
+                                </span>
+                                <span
+                                    class="install-agent"
+                                    v-if="props.row.nodeStatus === 'RUNNING'"
+                                    @click="installAgent(props.row)"
+                                >
+                                    {{ $t(`environment.nodeStatusMap.${props.row.nodeStatus}`) }}
+                                </span>
+                                <span
+                                    class="node-status"
+                                    v-else
+                                >
+                                    {{ $t(`environment.nodeStatusMap.${props.row.nodeStatus}`) || props.row.nodeStatus }}
+                                </span>
+                                <span v-if="props.row.agentVersion">
+                                    ({{ props.row.agentVersion }})
+                                </span>
+                            </div>
+                        </template>
+                    </template>
+                </bk-table-column>
+                <bk-table-column
+                    v-if="allRenderColumnMap.nodeSource"
+                    :label="$t('environment.nodeSourceType')"
+                    prop="createWorkspaceSource"
+                    min-width="100"
+                    show-overflow-tooltip
+                >
+                    <template slot-scope="props">
+                        {{ getNodeSourceDisplay(props.row) || '-' }}
                     </template>
                 </bk-table-column>
                 <bk-table-column
@@ -354,9 +422,10 @@
                     <template slot-scope="props">
                         <template v-if="props.row.canEdit">
                             <div class="table-node-item node-item-handler">
+                                <!-- 流水线：异常重装；创作流：Agent 异常重装（中性状态不展示） -->
                                 <span
                                     class="install-agent mr10"
-                                    v-if="['THIRDPARTY'].includes(props.row.nodeType) && props.row.nodeStatus === 'ABNORMAL'"
+                                    v-if="showReinstallAgent(props.row)"
                                     v-perm="{
                                         hasPermission: props.row.canEdit,
                                         disablePermissionApi: true,
@@ -372,7 +441,7 @@
                                     {{ `${$t('environment.reinstallAgent')}` }}
                                 </span>
                                 <span
-                                    v-if="['THIRDPARTY'].includes(props.row.nodeType) || isCreateResType"
+                                    v-if="['THIRDPARTY'].includes(props.row.nodeType) || (isCreateResType && !canCleanNode(props.row))"
                                     v-perm="{
                                         hasPermission: props.row.canEdit,
                                         disablePermissionApi: true,
@@ -388,8 +457,27 @@
                                 >
                                     {{ $t('environment.setTag') }}
                                 </span>
+                                <!-- 创作流：仅已释放/已销毁提供清理 -->
                                 <span
-                                    v-if="!['TSTACK'].includes(props.row.nodeType) && !isPersonalProject"
+                                    v-if="isCreateResType && canCleanNode(props.row)"
+                                    v-perm="{
+                                        hasPermission: props.row.canEdit,
+                                        disablePermissionApi: true,
+                                        permissionData: {
+                                            projectId: projectId,
+                                            resourceType: currentResourceType,
+                                            resourceCode: props.row.nodeHashId,
+                                            action: currentResourceAction.EDIT
+                                        }
+                                    }"
+                                    class="node-handle delete-node-text"
+                                    @click.stop="openActionConfirm(props.row, 'clean')"
+                                >
+                                    {{ $t('environment.clean') }}
+                                </span>
+                                <!-- 流水线：删除 -->
+                                <span
+                                    v-if="!isCreateResType && !['TSTACK'].includes(props.row.nodeType)"
                                     v-perm="{
                                         hasPermission: props.row.canDelete,
                                         disablePermissionApi: true,
@@ -401,21 +489,26 @@
                                         }
                                     }"
                                     class="node-handle delete-node-text"
-                                    @click.stop="confirmDelete(props.row, index)"
+                                    @click.stop="openActionConfirm(props.row, 'delete')"
                                 >
                                     {{ $t('environment.delete') }}
                                 </span>
                             </div>
                         </template>
                         <template v-else>
-                            <bk-button
+                            <span
                                 v-if="!['TSTACK'].includes(props.row.nodeType)"
-                                theme="primary"
-                                outline
-                                @click="handleApplyPermission(props.row)"
+                                v-bk-tooltips="getCreateNodePermissionTooltips(props.row)"
                             >
-                                {{ $t('environment.applyPermission') }}
-                            </bk-button>
+                                <bk-button
+                                    theme="primary"
+                                    outline
+                                    :disabled="isApplyPermissionDisabled(props.row)"
+                                    @click="handleApplyPermission(props.row)"
+                                >
+                                    {{ $t('environment.applyPermission') }}
+                                </bk-button>
+                            </span>
                         </template>
                     </template>
                 </bk-table-column>
@@ -435,6 +528,16 @@
                 />
             </template>
         </bk-table>
+        <NodeActionConfirmDialog
+            :visible="actionConfirm.visible"
+            :mode="actionConfirm.mode"
+            :node="actionConfirm.node"
+            :relations="actionConfirm.relations"
+            :relations-loading="actionConfirm.relationsLoading"
+            :confirm-loading="actionConfirm.confirmLoading"
+            @confirm="handleActionConfirm"
+            @cancel="closeActionConfirm"
+        />
         <bk-sideslider
             :is-show.sync="isShowSetTagSlider"
             :show-mask="false"
@@ -522,26 +625,25 @@
 
 <script>
     import EmptyTableStatus from '@/components/empty-table-status'
+    import NodeActionConfirmDialog from './components/NodeActionConfirmDialog.vue'
     import {
         NODE_RESOURCE_ACTION,
         NODE_RESOURCE_TYPE,
         CREATIVE_STREAM_NODE_RESOURCE_ACTION,
         CREATIVE_NODE_RESOURCE_TYPE
     } from '@/utils/permission'
-    import { ENV_ACTIVE_NODE_TYPE, ALLNODE, SERVICE_RESOURCE_TYPE } from '@/store/constants'
+    import { ENV_ACTIVE_NODE_TYPE, ALLNODE, SERVICE_RESOURCE_TYPE, CREATE_WORKSPACE_TYPE } from '@/store/constants'
     import { mapActions } from 'vuex'
     import useEnvDetail from '@/hooks/useEnvDetail'
+    import useResourceType from '@/hooks/useResourceType'
+    import { fetchNodeRelations, invalidateNodeRelationsCache } from '@/hooks/useNodeRelations'
     const NODE_TABLE_COLUMN_CACHE = 'node_list_columns'
+    const resourceTypeHelpers = useResourceType()
 
     export default {
         components: {
-            EmptyTableStatus
-        },
-        setup () {
-            const { isPersonalProject } = useEnvDetail()
-            return {
-                isPersonalProject
-            }
+            EmptyTableStatus,
+            NodeActionConfirmDialog
         },
         props: {
             nodeList: {
@@ -585,6 +687,7 @@
             return {
                 ENV_ACTIVE_NODE_TYPE,
                 ALLNODE,
+                tableMaxHeight: 'auto',
                 curEditNodeDisplayName: '',
                 isEditNodeStatus: false,
                 tableSize: localStorage.getItem('node_table_size') || 'small',
@@ -594,6 +697,7 @@
                     { id: 'label' },
                     { id: 'os' },
                     { id: 'nodeStatus' },
+                    { id: 'nodeSource' },
                     { id: 'usage' },
                     { id: 'createdUser' },
                     { id: 'lastModifyBy' },
@@ -610,7 +714,15 @@
                 ],
                 currentNodeId: null,
                 visibleLabelCountList: {},
-                removedStatus: ['NOT_IN_CC', 'NOT_IN_CMDB']
+                removedStatus: ['NOT_IN_CC', 'NOT_IN_CMDB'],
+                actionConfirm: {
+                    visible: false,
+                    mode: 'delete',
+                    node: null,
+                    relations: { environments: [], references: [] },
+                    relationsLoading: false,
+                    confirmLoading: false
+                }
             }
         },
         computed: {
@@ -623,12 +735,28 @@
                     return result
                 }, {})
             },
+            createHiddenColumns () {
+                return ['usage', 'createdUser', 'latestBuildPipeline']
+            },
+            pipelineHiddenColumns () {
+                return ['nodeSource']
+            },
             selectedTableColumn () {
-                // 如果是 CreateResType，过滤掉 usage 和 latestBuildPipeline 字段
                 if (this.isCreateResType) {
-                    return this.rawSelectedTableColumn.filter(col => !['usage', 'latestBuildPipeline'].includes(col.id))
+                    const cols = this.rawSelectedTableColumn.filter(col => !this.createHiddenColumns.includes(col.id))
+                    // 创作流默认带上节点类型列
+                    if (!cols.find(c => c.id === 'nodeSource')) {
+                        const statusIdx = cols.findIndex(c => c.id === 'nodeStatus')
+                        cols.splice(statusIdx >= 0 ? statusIdx + 1 : cols.length, 0, { id: 'nodeSource' })
+                    }
+                    return cols
                 }
-                return this.rawSelectedTableColumn
+                return this.rawSelectedTableColumn.filter(col => !this.pipelineHiddenColumns.includes(col.id))
+            },
+            agentColumnLabel () {
+                return this.isCreateResType
+                    ? this.$t('environment.agentStatusVersion')
+                    : `${this.$t('environment.status')}(${this.$t('environment.version')})`
             },
             usageMap () {
                 return {
@@ -695,7 +823,11 @@
                     },
                     {
                         id: 'nodeStatus',
-                        label: this.$t('environment.status')
+                        label: this.agentColumnLabel
+                    },
+                    {
+                        id: 'nodeSource',
+                        label: this.$t('environment.nodeSourceType')
                     },
                     {
                         id: 'usage',
@@ -722,11 +854,10 @@
                         label: this.$t('environment.nodeInfo.lastRunAs')
                     }
                 ]
-                // 如果是 CreateResType，过滤掉 usage 和 latestBuildPipeline 字段
                 if (this.isCreateResType) {
-                    return columns.filter(col => !['usage', 'latestBuildPipeline'].includes(col.id))
+                    return columns.filter(col => !this.createHiddenColumns.includes(col.id))
                 }
-                return columns
+                return columns.filter(col => !this.pipelineHiddenColumns.includes(col.id))
             },
             showEditIcon () {
                 return !this.isEditNodeStatus && !this.isCreateResType
@@ -742,11 +873,148 @@
             nodeList: function (val) {
                 if (val) {
                     setTimeout(this.calcOverPosTable, 100)
+                    this.$nextTick(this.updateTableHeight)
                 }
             }
         },
+        mounted () {
+            this.updateTableHeight()
+            window.addEventListener('resize', this.updateTableHeight)
+        },
+        beforeDestroy () {
+            window.removeEventListener('resize', this.updateTableHeight)
+        },
         methods: {
-            ...mapActions('environment', ['requestNodeTagList', 'requestGetCounts']),
+            ...mapActions('environment', ['requestNodeTagList', 'requestGetCounts', 'requestNodeSourceCounts']),
+            getCreateAgentStatus (row) {
+                return resourceTypeHelpers.getAgentStatus(row)
+            },
+            canCleanNode (row) {
+                return resourceTypeHelpers.canCleanNode(row)
+            },
+            getNeutralLabel (row) {
+                const key = resourceTypeHelpers.getNeutralStatusLabelKey(row)
+                return key ? this.$t(key) : ''
+            },
+            isNeutralName (row) {
+                return this.isCreateResType && resourceTypeHelpers.isNeutralStatusNode(row)
+            },
+            showDigitalTwinAvatar (row) {
+                return this.isCreateResType && resourceTypeHelpers.isDigitalTwin(row)
+            },
+            getDisplayNameLastChar (name) {
+                const text = (name || '').trim()
+                if (!text) return '?'
+                return Array.from(text).pop()
+            },
+            getAvatarStyle (name) {
+                const palette = ['#3A84FF', '#2DCB56', '#9B80FF', '#18C0BB', '#FF9C01', '#FF5656']
+                const text = (name || '').trim()
+                let hash = 0
+                for (let i = 0; i < text.length; i++) {
+                    hash = (hash + text.charCodeAt(i) * (i + 1)) % palette.length
+                }
+                return { backgroundColor: palette[hash] || palette[0] }
+            },
+            getNodeSourceDisplay (row) {
+                return resourceTypeHelpers.getNodeSourceLabel(row, this.$t.bind(this))
+            },
+            showReinstallAgent (row) {
+                if (this.isCreateResType) {
+                    return resourceTypeHelpers.isAgentPresent(row)
+                        && resourceTypeHelpers.getAgentStatus(row) === 'abnormal'
+                }
+                return ['THIRDPARTY'].includes(row.nodeType) && row.nodeStatus === 'ABNORMAL'
+            },
+            async openActionConfirm (row, mode) {
+                this.actionConfirm = {
+                    visible: true,
+                    mode,
+                    node: row,
+                    relations: { environments: [], references: [] },
+                    relationsLoading: true,
+                    confirmLoading: false
+                }
+                try {
+                    // 所属环境取详情 thirdPartyAgentDetail.envIds
+                    let envIds = Array.isArray(row.envIds) ? row.envIds : undefined
+                    if (envIds === undefined && row.nodeHashId) {
+                        try {
+                            const detail = await this.$store.dispatch('environment/requestNodeDetail', {
+                                projectId: this.projectId,
+                                nodeHashId: row.nodeHashId
+                            })
+                            if (Array.isArray(detail?.envIds)) {
+                                envIds = detail.envIds
+                            }
+                        } catch (e) {
+                            console.error(e)
+                        }
+                    }
+                    const relations = await fetchNodeRelations({
+                        projectId: this.projectId,
+                        nodeHashId: row.nodeHashId,
+                        isCreateResType: this.isCreateResType,
+                        agentId: row.agentHashId || row.agentId,
+                        envIds,
+                        store: this.$store,
+                        resType: this.currentResType
+                    })
+                    this.actionConfirm.relations = relations
+                } catch (e) {
+                    console.error(e)
+                } finally {
+                    this.actionConfirm.relationsLoading = false
+                }
+            },
+            closeActionConfirm () {
+                this.actionConfirm.visible = false
+                this.actionConfirm.confirmLoading = false
+            },
+            async handleActionConfirm () {
+                const row = this.actionConfirm.node
+                if (!row) return
+                this.actionConfirm.confirmLoading = true
+                let message, theme
+                try {
+                    await this.$store.dispatch('environment/toDeleteNode', {
+                        projectId: this.projectId,
+                        params: [row.nodeHashId]
+                    })
+                    message = this.$t('environment.successfullyDeleted')
+                    theme = 'success'
+                    message && this.$bkMessage({ message, theme })
+                    invalidateNodeRelationsCache(row.nodeHashId)
+                    this.closeActionConfirm()
+                } catch (e) {
+                    this.handleError(
+                        e,
+                        {
+                            projectId: this.projectId,
+                            resourceType: this.currentResourceType,
+                            resourceCode: row.nodeHashId,
+                            action: this.isCreateResType
+                                ? this.currentResourceAction.EDIT
+                                : this.currentResourceAction.DELETE
+                        }
+                    )
+                } finally {
+                    this.actionConfirm.confirmLoading = false
+                    this.$emit('refresh')
+                    await this.requestGetCounts({ projectId: this.projectId, createMode: this.isCreateResType })
+                    if (this.isCreateResType) {
+                        await this.requestNodeSourceCounts(this.projectId)
+                    }
+                }
+            },
+            handleExpandList () {
+                this.$emit('toggle-fold')
+            },
+            updateTableHeight () {
+                // 用容器可用高度作为表格最大高度：行数少时表格收缩到内容高度（分页紧贴表格），
+                // 行数多时表格在可用区域内滚动，避免出现行与分页之间的大段空白
+                this.tableMaxHeight = this.$refs.tableContainer?.offsetHeight || 'auto'
+            },
             calcOverPosTable () {
                 const tagMargin = 6
                 this.visibleLabelCountList = this.nodeList.reduce((acc, item, index) => {
@@ -861,16 +1129,9 @@
                 }
             },
             toNodeDetail (node) {
+                if (this.isFlod) return
                 if (this.canShowDetail(node)) {
-                    const currentNodeType = this.$route.params.nodeType || ALLNODE
-                    localStorage.setItem(ENV_ACTIVE_NODE_TYPE, currentNodeType)
-                    this.$router.push({
-                        name: 'nodeDetail',
-                        params: {
-                            projectId: this.projectId,
-                            nodeHashId: node.nodeHashId
-                        }
-                    })
+                    this.$emit('show-detail', node.nodeHashId)
                 }
             },
             editNodeName (node) {
@@ -889,53 +1150,6 @@
             handleToPipelineDetail (param) {
                 if (!param.projectId) return
                 window.open(`${window.location.origin}/console/pipeline/${param.projectId}/${param.pipelineId}/detail/${param.buildId}/executeDetail`, '_blank')
-            },
-            /**
-             * 删除节点
-             */
-            async confirmDelete (row, index) {
-                const params = []
-                const id = row.nodeHashId
-
-                params.push(id)
-
-                this.$bkInfo({
-                    theme: 'warning',
-                    type: 'warning',
-                    extCls: 'info-content',
-                    title: `${this.$t('environment.nodeInfo.deleteNodetips', [row.displayName])}`,
-                    subTitle: this.$t('environment.nodeInfo.stopAgentProcessOnly'),
-                    confirmFn: async () => {
-                        let message, theme
-                        try {
-                            await this.$store.dispatch('environment/toDeleteNode', {
-                                projectId: this.projectId,
-                                params
-                            })
-
-                            message = this.$t('environment.successfullyDeleted')
-                            theme = 'success'
-
-                            message && this.$bkMessage({
-                                message,
-                                theme
-                            })
-                        } catch (e) {
-                            this.handleError(
-                                e,
-                                {
-                                    projectId: this.projectId,
-                                    resourceType: this.currentResourceType,
-                                    resourceCode: row.nodeHashId,
-                                    action: this.currentResourceAction.DELETE
-                                }
-                            )
-                        } finally {
-                            this.$emit('refresh')
-                            await this.requestGetCounts(this.projectId)
-                        }
-                    }
-                })
             },
             handleSetTag (row) {
                 this.isShowSetTagSlider = true
@@ -1034,12 +1248,49 @@
                 this.setTagForm[index].tagValueId = ''
             },
             handleApplyPermission (node) {
+                if (this.isApplyPermissionDisabled(node)) return
                 this.handleNoPermission({
                     projectId: this.projectId,
                     resourceType: this.currentResourceType,
                     resourceCode: node.nodeHashId,
-                    action: this.currentResourceAction.USE
+                    action: this.currentResourceAction.EDIT
                 })
+            },
+            /**
+             * 创作流申请权限禁用判断：
+             * - 云桌面（CLOUD_DESKTOP_NODE）：权限与普通云桌面一致，可申请
+             * - 数字同事（REMOTEDEV / IEG_IMATE）及 DEVCLOUD 等：禁点 + tip 说明
+             */
+            isApplyPermissionDisabled (row) {
+                if (!this.isCreateResType) return false
+                return !resourceTypeHelpers.isCloudDesktop(row)
+            },
+            getCreateNodePermissionTooltips (row) {
+                if (!this.isCreateResType) {
+                    return { content: '', disabled: true }
+                }
+                // 数字同事：REMOTEDEV / IEG_IMATE 同一套鉴权说明
+                if (resourceTypeHelpers.isDigitalTwin(row)) {
+                    return {
+                        content: this.$t('environment.createNodeIMatePermissionTip'),
+                        disabled: false
+                    }
+                }
+                // 创作流云桌面：可申请权限，不强制 tip；无权限时也可用云桌面说明
+                if (resourceTypeHelpers.isCloudDesktop(row)) {
+                    return {
+                        content: this.$t('environment.createNodePersonalPermissionTip'),
+                        disabled: true
+                    }
+                }
+                // TEG iMate Linux
+                if (row?.createWorkspaceSource === CREATE_WORKSPACE_TYPE.DEVCLOUD) {
+                    return {
+                        content: this.$t('environment.createNodeIMatePermissionTip'),
+                        disabled: false
+                    }
+                }
+                return { content: '', disabled: true }
             },
             clearFilter () {
                 this.$emit('clear-filter')
@@ -1098,12 +1349,46 @@
         .node-item-id {
           position: relative;
           color: $primaryColor;
+          display: flex;
+          align-items: center;
+          flex-wrap: nowrap;
+          min-width: 0;
+          .digital-twin-avatar {
+              flex-shrink: 0;
+              width: 20px;
+              height: 20px;
+              margin-right: 8px;
+              border-radius: 50%;
+              color: #fff;
+              font-size: 12px;
+              line-height: 20px;
+              text-align: center;
+          }
           .node-name {
               line-height: 14px;
               display: inline-block;
               white-space: nowrap;
               overflow: hidden;
               text-overflow: ellipsis;
+              max-width: 100%;
+              &.is-neutral-name {
+                  color: #C4C6CC;
+              }
+          }
+          .neutral-status-tag {
+              margin-left: 6px;
+              flex-shrink: 0;
+              background: #F0F1F5;
+              color: #979BA5;
+              border: none;
+          }
+          &.is-neutral {
+              .digital-twin-avatar {
+                  opacity: 0.45;
+              }
+              .neutral-status-tag {
+                  color: #C4C6CC;
+              }
           }
           .pointer {
               cursor: pointer;

@@ -5,7 +5,9 @@ import { Message } from 'bkui-vue'
 import type { ComputedRef, Ref } from 'vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { getVariableValueIssue, VAR_MAX_LENGTH } from '@/utils/startupParamValidation'
 import { useRoute, useRouter } from 'vue-router'
+import { ParamType as VariableParamType } from '@/types/variable'
 
 // ============================================
 // 1. Type Definitions
@@ -386,6 +388,23 @@ export const usePreview = (options: UsePreviewOptions = {}): UsePreviewReturn =>
   }
 
   /**
+   * Check if param value is empty based on param type
+   */
+  const isParamValueEmpty = (param: StartupProperty, value: unknown): boolean => {
+    // Common empty checks
+    if (value === undefined || value === null || value === '') {
+      return true
+    }
+    
+    // For MULTIPLE type, check if comma-separated string is empty
+    if (param.type === VariableParamType.MULTIPLE) {
+      return typeof value === 'string' && value.split(',').filter(Boolean).length === 0
+    }
+    
+    return false
+  }
+
+  /**
    * Validate required params before execution
    * Returns empty array if valid, otherwise returns list of empty required param ids
    */
@@ -396,8 +415,7 @@ export const usePreview = (options: UsePreviewOptions = {}): UsePreviewReturn =>
     store.paramList.forEach((param) => {
       if (param.valueNotEmpty) {
         const value = store.paramsValues[param.id]
-        // Check if value is empty (undefined, null, empty string)
-        if (value === undefined || value === null || value === '') {
+        if (isParamValueEmpty(param, value)) {
           emptyRequiredParams.push(param.id)
         }
       }
@@ -408,7 +426,7 @@ export const usePreview = (options: UsePreviewOptions = {}): UsePreviewReturn =>
       store.versionParamList.forEach((param) => {
         if (param.valueNotEmpty) {
           const value = store.versionParamValues[param.id]
-          if (value === undefined || value === null || value === '') {
+          if (isParamValueEmpty(param, value)) {
             emptyRequiredParams.push(param.id)
           }
         }
@@ -453,6 +471,21 @@ export const usePreview = (options: UsePreviewOptions = {}): UsePreviewReturn =>
         theme: 'error',
         message: t('flow.preview.requiredParamsEmpty', { params: emptyRequiredParams.join(', ') }),
       })
+      return
+    }
+
+    const values = {
+      ...store.paramsValues,
+      ...store.versionParamValues,
+      ...store.buildValues,
+      ...store.constantValues,
+      ...store.otherValues,
+    }
+    const invalid = Object.keys(values).filter(key => getVariableValueIssue(values[key]))
+    if (invalid.length) {
+      invalidParams.value = new Set(invalid)
+      activeSections.value = new Set([...activeSections.value, 2, 3, 4, 5])
+      Message({ theme: 'error', message: t('flow.variable.invalidValue', { max: VAR_MAX_LENGTH }) })
       return
     }
 

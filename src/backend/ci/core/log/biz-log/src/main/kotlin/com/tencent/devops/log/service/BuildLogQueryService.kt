@@ -27,6 +27,9 @@
 
 package com.tencent.devops.log.service
 
+import com.tencent.devops.common.api.exception.ErrorCodeException
+import com.tencent.devops.common.log.constant.LogMessageCode
+import com.tencent.devops.common.api.exception.InvalidParamException
 import com.tencent.devops.common.api.exception.ParamBlankException
 import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.common.auth.api.AuthPermission
@@ -35,11 +38,16 @@ import com.tencent.devops.common.log.pojo.PageQueryLogs
 import com.tencent.devops.common.log.pojo.QueryLogLineNum
 import com.tencent.devops.common.log.pojo.QueryLogStatus
 import com.tencent.devops.common.log.pojo.QueryLogs
+import com.tencent.devops.common.log.pojo.QueryLogsText
+import com.tencent.devops.common.log.constant.Constants
 import com.tencent.devops.common.log.pojo.enums.LogStatus
 import com.tencent.devops.common.log.pojo.enums.LogType
 import com.tencent.devops.log.jmx.LogStorageBean
+import com.tencent.devops.log.metrics.LogMetrics
 import com.tencent.devops.log.strategy.context.UserLogPermissionCheckContext
 import com.tencent.devops.log.strategy.factory.UserLogPermissionCheckStrategyFactory
+import com.tencent.devops.log.util.LogOwnerIds
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import jakarta.ws.rs.core.Response
@@ -50,7 +58,9 @@ class BuildLogQueryService @Autowired constructor(
     private val logService: LogService,
     private val logStatusService: LogStatusService,
     private val indexService: IndexService,
-    private val logStorageBean: LogStorageBean
+    private val logStorageBean: LogStorageBean,
+    private val logProjectIdResolver: LogProjectIdResolver,
+    private val logMetrics: LogMetrics
 ) {
 
     fun getInitLogs(
@@ -211,6 +221,115 @@ class BuildLogQueryService @Autowired constructor(
         return Result(queryLogs)
     }
 
+    fun getLatestLogs(
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        buildId: String,
+        debug: Boolean?,
+        logType: LogType?,
+        size: Int?,
+        tag: String?,
+        containerHashId: String?,
+        executeCount: Int?,
+        subTag: String? = null,
+        jobId: String?,
+        stepId: String?,
+        archiveFlag: Boolean? = null,
+        checkPermissionFlag: Boolean = true
+    ): Result<QueryLogsText> {
+        if (checkPermissionFlag) {
+            validateAuth(
+                userId = userId,
+                projectId = projectId,
+                pipelineId = pipelineId,
+                buildId = buildId,
+                permission = AuthPermission.VIEW,
+                archiveFlag = archiveFlag
+            )
+        }
+        val startEpoch = System.currentTimeMillis()
+        var success = false
+        val queryLogs = try {
+            val result = logService.getBottomLogs(
+                pipelineId = pipelineId,
+                buildId = buildId,
+                debug = debug ?: false,
+                logType = logType,
+                tag = tag,
+                subTag = subTag,
+                containerHashId = containerHashId,
+                executeCount = executeCount,
+                size = size,
+                jobId = jobId,
+                stepId = stepId
+            )
+            result.timeUsed = System.currentTimeMillis() - startEpoch
+            success = logStatusSuccess(result.status)
+            result
+        } finally {
+            logStorageBean.query(System.currentTimeMillis() - startEpoch, success)
+        }
+        return Result(QueryLogsText.from(queryLogs))
+    }
+
+    fun getMiddleLogs(
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        buildId: String,
+        start: Long,
+        end: Long,
+        debug: Boolean?,
+        logType: LogType?,
+        tag: String?,
+        containerHashId: String?,
+        executeCount: Int?,
+        subTag: String? = null,
+        jobId: String?,
+        stepId: String?,
+        archiveFlag: Boolean? = null,
+        checkPermissionFlag: Boolean = true
+    ): Result<QueryLogsText> {
+        validateMiddleLogRange(start = start, end = end)
+        if (checkPermissionFlag) {
+            validateAuth(
+                userId = userId,
+                projectId = projectId,
+                pipelineId = pipelineId,
+                buildId = buildId,
+                permission = AuthPermission.VIEW,
+                archiveFlag = archiveFlag
+            )
+        }
+        val startEpoch = System.currentTimeMillis()
+        var success = false
+        val queryLogs = try {
+            val num = (end - start + 1).toInt()
+            val result = logService.queryLogsBetweenLines(
+                buildId = buildId,
+                num = num,
+                fromStart = true,
+                start = start,
+                end = end,
+                debug = debug ?: false,
+                logType = logType,
+                tag = tag,
+                subTag = subTag,
+                containerHashId = containerHashId,
+                executeCount = executeCount,
+                jobId = jobId,
+                stepId = stepId
+            )
+            result.timeUsed = System.currentTimeMillis() - startEpoch
+            success = logStatusSuccess(result.status)
+            result
+        } finally {
+            logStorageBean.query(System.currentTimeMillis() - startEpoch, success)
+        }
+        return Result(QueryLogsText.from(queryLogs))
+    }
+
     fun getAfterLogs(
         userId: String,
         projectId: String,
@@ -320,16 +439,19 @@ class BuildLogQueryService @Autowired constructor(
         tag: String?,
         executeCount: Int?,
         stepId: String?,
-        archiveFlag: Boolean? = null
+        archiveFlag: Boolean? = null,
+        checkPermissionFlag: Boolean = true
     ): Result<QueryLogStatus> {
-        validateAuth(
-            userId = userId,
-            projectId = projectId,
-            pipelineId = pipelineId,
-            buildId = buildId,
-            permission = AuthPermission.VIEW,
-            archiveFlag = archiveFlag
-        )
+        if (checkPermissionFlag) {
+            validateAuth(
+                userId = userId,
+                projectId = projectId,
+                pipelineId = pipelineId,
+                buildId = buildId,
+                permission = AuthPermission.VIEW,
+                archiveFlag = archiveFlag
+            )
+        }
         return Result(
             logStatusService.getStorageMode(
                 buildId = buildId,
@@ -386,16 +508,20 @@ class BuildLogQueryService @Autowired constructor(
         subTag: String? = null,
         jobId: String?,
         stepId: String?,
-        archiveFlag: Boolean? = null
+        archiveFlag: Boolean? = null,
+        checkPermissionFlag: Boolean = true
     ): Response {
-        validateAuth(
-            userId = userId,
-            projectId = projectId,
-            pipelineId = pipelineId,
-            buildId = buildId,
-            permission = AuthPermission.DOWNLOAD,
-            archiveFlag = archiveFlag
-        )
+        if (checkPermissionFlag) {
+            validateAuth(
+                userId = userId,
+                projectId = projectId,
+                pipelineId = pipelineId,
+                buildId = buildId,
+                // 日志下载与页面查看同一 VIEW 动作，不走制品 DOWNLOAD
+                permission = AuthPermission.VIEW,
+                archiveFlag = archiveFlag
+            )
+        }
         val startEpoch = System.currentTimeMillis()
         var success = false
         try {
@@ -516,6 +642,42 @@ class BuildLogQueryService @Autowired constructor(
     }
 
     @Suppress("ThrowsCount")
+    private fun validateMiddleLogRange(start: Long, end: Long) {
+        if (start < 1 || end < 1) {
+            throw InvalidParamException("Invalid line number: start and end must be greater than 0")
+        }
+        if (start > end) {
+            throw InvalidParamException(
+                "Invalid line number range: start($start) must be less than or equal to end($end)"
+            )
+        }
+        val rangeSize = end - start + 1
+        if (rangeSize > Constants.NORMAL_MAX_LINES) {
+            throw InvalidParamException(
+                "The line number range size($rangeSize) exceeds the maximum limit " +
+                    "(${Constants.NORMAL_MAX_LINES}), please reduce the range between start and end"
+            )
+        }
+    }
+
+    fun checkViewPermission(
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        buildId: String,
+        archiveFlag: Boolean? = null
+    ) {
+        validateAuth(
+            userId = userId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            buildId = buildId,
+            permission = AuthPermission.VIEW,
+            archiveFlag = archiveFlag
+        )
+    }
+
+    @Suppress("ThrowsCount")
     private fun validateAuth(
         userId: String,
         projectId: String,
@@ -536,6 +698,14 @@ class BuildLogQueryService @Autowired constructor(
         if (buildId.isBlank()) {
             throw ParamBlankException("Invalid buildId")
         }
+        // 有项目归属时，URL 上的项目必须与 buildId 一致。
+        // 没有项目 ID 时不做跨项目拦截，继续走原有权限校验。
+        validateBuildOwnership(
+            userId = userId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            buildId = buildId
+        )
         val userLogPermissionCheckStrategy =
             UserLogPermissionCheckStrategyFactory.createUserLogPermissionCheckStrategy(archiveFlag)
         UserLogPermissionCheckContext(userLogPermissionCheckStrategy).checkUserLogPermission(
@@ -546,8 +716,42 @@ class BuildLogQueryService @Autowired constructor(
         )
     }
 
+    private fun validateBuildOwnership(
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        buildId: String
+    ) {
+        val owner = logProjectIdResolver.find(buildId)
+        if (owner?.projectId.isNullOrBlank()) {
+            logMetrics.recordQueryOwnership(LogMetrics.RESULT_OWNER_SKIP)
+            return
+        }
+        val projectMismatch = LogOwnerIds.differs(owner.projectId, projectId)
+        val pipelineMismatch = LogOwnerIds.differs(owner.pipelineId, pipelineId)
+        if (!projectMismatch && !pipelineMismatch) {
+            logMetrics.recordQueryOwnership(LogMetrics.RESULT_OWNER_MATCH)
+            return
+        }
+        logMetrics.recordQueryOwnership(LogMetrics.RESULT_OWNER_MISMATCH)
+        logger.warn(
+            "Log query ownership mismatch: userId={} buildId={} url={}/{} owner={}/{}",
+            userId,
+            buildId,
+            projectId,
+            pipelineId,
+            owner.projectId,
+            owner.pipelineId
+        )
+        throw ErrorCodeException(errorCode = LogMessageCode.LOG_DATA_ABNORMAL_NO_VIEW_PERMISSION)
+    }
+
     private fun logStatusSuccess(logStatus: Int): Boolean {
         return LogStatus.parse(logStatus) == LogStatus.EMPTY ||
             LogStatus.parse(logStatus) == LogStatus.SUCCEED
+    }
+
+    companion object {
+        private val logger = LoggerFactory.getLogger(BuildLogQueryService::class.java)
     }
 }

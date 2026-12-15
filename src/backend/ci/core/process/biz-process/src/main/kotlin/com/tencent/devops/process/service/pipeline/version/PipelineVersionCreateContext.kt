@@ -29,6 +29,7 @@ package com.tencent.devops.process.service.pipeline.version
 
 import com.tencent.devops.common.pipeline.enums.CodeTargetAction
 import com.tencent.devops.common.pipeline.enums.PipelineVersionAction
+import com.tencent.devops.common.pipeline.enums.VersionStatus
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
 import com.tencent.devops.process.engine.pojo.PipelineInfo
 import com.tencent.devops.process.enums.OperationLogType
@@ -67,6 +68,10 @@ data class PipelineVersionCreateContext(
     val pipelineSettingWithoutVersion: PipelineSetting,
     @get:Schema(title = "模版实例化信息", required = false)
     val templateInstanceBasicInfo: PipelineTemplateInstanceBasicInfo? = null,
+    @get:Schema(title = "来源的草稿版本", required = false)
+    val baseDraftVersion: Int? = null,
+    @get:Schema(title = "是否删除当前草稿并重建", required = false)
+    val overrideDraft: Boolean = false,
 
     @get:Schema(title = "重置实例推荐版本为基准值", required = false)
     val resetBuildNo: Boolean? = false,
@@ -89,4 +94,15 @@ data class PipelineVersionCreateContext(
     var operationLogType: OperationLogType = OperationLogType.NORMAL_SAVE_OPERATION,
     @get:Schema(title = "操作日志参数", required = false)
     var operationLogParams: String = ""
-)
+) {
+    /**
+     * 发布默认分支版本时，YAML 禁用状态发生变化则返回变化后的值，否则返回 null
+     */
+    fun changedYamlLocked(): Boolean? {
+        if (pipelineResourceWithoutVersion.status != VersionStatus.RELEASED) {
+            return null
+        }
+        val yamlLocked = pipelineSettingWithoutVersion.yamlLocked ?: return null
+        return yamlLocked.takeIf { it != (pipelineInfo?.yamlLocked == true) }
+    }
+}

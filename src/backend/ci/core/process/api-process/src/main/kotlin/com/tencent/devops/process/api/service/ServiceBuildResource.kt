@@ -49,12 +49,17 @@ import com.tencent.devops.common.web.annotation.BkField
 import com.tencent.devops.common.web.constant.BkApiHandleType
 import com.tencent.devops.common.web.constant.BkStyleEnum
 import com.tencent.devops.process.engine.pojo.BuildInfo
+import com.tencent.devops.process.pojo.BatchFetchBuildRecordData
+import com.tencent.devops.process.pojo.BatchFetchContainerRecordData
+import com.tencent.devops.process.pojo.BatchFetchContainerRecordResp
+import com.tencent.devops.process.pojo.BatchFetchRecordResp
 import com.tencent.devops.process.pojo.BuildBasicInfo
 import com.tencent.devops.process.pojo.BuildHistory
 import com.tencent.devops.process.pojo.BuildHistoryRemark
 import com.tencent.devops.process.pojo.BuildHistoryVariables
 import com.tencent.devops.process.pojo.BuildHistoryWithVars
 import com.tencent.devops.process.pojo.BuildId
+import com.tencent.devops.process.pojo.MutexGroupTaskInfo
 import com.tencent.devops.process.pojo.BuildManualStartupInfo
 import com.tencent.devops.process.pojo.BuildTaskPauseInfo
 import com.tencent.devops.process.pojo.LightBuildHistory
@@ -65,6 +70,7 @@ import com.tencent.devops.process.pojo.pipeline.BuildDetailSimple
 import com.tencent.devops.process.pojo.pipeline.ModelDetail
 import com.tencent.devops.process.pojo.pipeline.ModelRecord
 import com.tencent.devops.process.pojo.pipeline.PipelineLatestBuild
+import com.tencent.devops.process.pojo.pipeline.SubPipelineBuildLocateResult
 import com.tencent.devops.process.pojo.task.PipelineFailTaskDetail
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
@@ -287,6 +293,27 @@ interface ServiceBuildResource {
         checkManualStartup: Boolean? = false
     ): Result<BuildId>
 
+    @Operation(summary = "重新构建-按原触发方式和启动参数重新触发")
+    @POST
+    @Path("/{projectId}/{pipelineId}/{buildId}/replayByBuild")
+    fun replayByBuild(
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_USER_ID)
+        userId: String,
+        @Parameter(description = "项目ID", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @Parameter(description = "流水线ID", required = true)
+        @PathParam("pipelineId")
+        pipelineId: String,
+        @Parameter(description = "构建ID", required = true)
+        @PathParam("buildId")
+        buildId: String,
+        @Parameter(description = "强制触发", required = false)
+        @QueryParam("forceTrigger")
+        forceTrigger: Boolean? = false
+    ): Result<BuildId>
+
     @Operation(summary = "手动停止流水线")
     @DELETE
     // @Path("/projects/{projectId}/pipelines/{pipelineId}/builds/{buildId}/stop")
@@ -427,6 +454,33 @@ interface ServiceBuildResource {
         @QueryParam("channelCode")
         channelCode: ChannelCode
     ): Result<BuildDetailSimple>
+
+    @Operation(summary = "定位父构建触发的子流水线构建")
+    @GET
+    @Path("/{projectId}/{pipelineId}/{buildId}/sub_build/locate")
+    fun locateSubPipelineBuild(
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_USER_ID)
+        userId: String,
+        @Parameter(description = "父构建项目ID", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @Parameter(description = "父流水线ID", required = true)
+        @PathParam("pipelineId")
+        pipelineId: String,
+        @Parameter(description = "父构建ID", required = true)
+        @PathParam("buildId")
+        buildId: String,
+        @Parameter(description = "父构建失败插件 elementId（即 parentTaskId）", required = true)
+        @QueryParam("parentTaskId")
+        parentTaskId: String,
+        @Parameter(description = "父构建插件执行次数，对应 element.executeCount", required = true)
+        @QueryParam("parentExecuteCount")
+        parentExecuteCount: Int,
+        @Parameter(description = "渠道号，默认为BS", required = false)
+        @QueryParam("channelCode")
+        channelCode: ChannelCode
+    ): Result<SubPipelineBuildLocateResult>
 
     @Operation(summary = "根据执行次数获取构建详情")
     @GET
@@ -831,6 +885,9 @@ interface ServiceBuildResource {
         @Parameter(description = "流水线执行次数", required = false)
         @QueryParam("executeCount")
         executeCount: Int?,
+        @Parameter(description = "是否是创作流环境", required = false)
+        @QueryParam("createMode")
+        createMode: Boolean?,
         @Parameter(description = "结果状态", required = true)
         simpleResult: SimpleResult
     ): Result<Pair<String?, Boolean>>
@@ -1107,4 +1164,42 @@ interface ServiceBuildResource {
         @BkField(required = false)
         executeCount: Int?
     ): Result<List<PipelineFailTaskDetail>>
+
+    @Operation(
+        summary = "查询互斥组当前任务列表",
+        description = "互斥组名称需传变量已替换后的运行时名称；返回空列表表示当前互斥组空闲",
+    )
+    @GET
+    @Path("/{projectId}/mutex_group_tasks")
+    fun getMutexGroupTasks(
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_USER_ID)
+        userId: String,
+        @Parameter(description = "项目ID", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @Parameter(description = "互斥组名称", required = true)
+        @QueryParam("mutexGroupName")
+        mutexGroupName: String
+    ): Result<List<MutexGroupTaskInfo>>
+
+    @Operation(summary = "批量查询构建状态，区分executeCount，内部使用无鉴权，支持跨项目引用环境和节点的查询，不用projectId")
+    @POST
+    @Path("batchFetchBuildRecordStatus")
+    fun batchFetchBuildRecordStatus(
+        @Parameter(description = "渠道号，默认为BS", required = true)
+        @QueryParam("channelCode")
+        channelCode: ChannelCode = ChannelCode.getRequestChannelCode(),
+        data: BatchFetchBuildRecordData
+    ): Result<List<BatchFetchRecordResp>>
+
+    @Operation(summary = "批量查询Job状态，区分executeCount，内部使用无鉴权，支持跨项目引用环境和节点的查询，不用projectId")
+    @POST
+    @Path("batchFetchContainerRecordStatus")
+    fun fetchContainerRecordStatus(
+        @Parameter(description = "渠道号，默认为BS", required = true)
+        @QueryParam("channelCode")
+        channelCode: ChannelCode = ChannelCode.getRequestChannelCode(),
+        data: BatchFetchContainerRecordData
+    ): Result<List<BatchFetchContainerRecordResp>>
 }

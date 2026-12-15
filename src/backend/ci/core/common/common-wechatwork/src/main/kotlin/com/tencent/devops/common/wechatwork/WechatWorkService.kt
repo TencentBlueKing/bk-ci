@@ -423,6 +423,15 @@ class WechatWorkService @Autowired constructor(
         }
     }
 
+    /**
+     * 应用号向群聊发消息。
+     *
+     * markerDownFlag 为 true 时走 markdown 通道，为 false 时走 richtext 通道并通过 mentioned 节点 @成员。
+     * markdown 通道不支持 @，richtext 通道不支持 markdown 语法。
+     * 后续可扩展（暂未实现）：
+     * - @all：mentioned 列表增加 "@all" 或等价能力
+     * - markdown 场景也可改为在 content 中拼接 <@userid>
+     */
     fun sendByApp(
         chatId: String,
         content: String,
@@ -430,22 +439,29 @@ class WechatWorkService @Autowired constructor(
         mentionUsers: List<String>
     ) {
         logger.info("send group msg by app: $chatId")
+        val normalizedContent = content.replace("\\n", "\n")
         if (markerDownFlag) {
-            sendMarkdownGroup(content!!.replace("\\n", "\n"), chatId)
-        } else {
-            val receiver = Receiver(ReceiverType.group, chatId)
-            val richTextContentList = mutableListOf<RichtextContent>()
-            richTextContentList.add(
-                RichtextText(RichtextTextText(content))
-            )
-            if (mentionUsers.isNotEmpty()) {
-                richTextContentList.add(
-                    RichtextMentioned(RichtextMentionedMentioned(mentionUsers))
-                )
-            }
-            val richTextMessage = RichtextMessage(receiver, richTextContentList)
-            sendRichText(richTextMessage)
+            sendMarkdownGroup(normalizedContent, chatId)
+            return
         }
+        val receiver = Receiver(ReceiverType.group, chatId)
+        val richTextContentList = mutableListOf<RichtextContent>()
+        // mentioned 节点接在正文后；正文不以换行结尾时 @ 会粘在同一行，补换行以单独成行
+        val textContent = if (mentionUsers.isNotEmpty() && !normalizedContent.endsWith("\n")) {
+            "$normalizedContent\n"
+        } else {
+            normalizedContent
+        }
+        richTextContentList.add(
+            RichtextText(RichtextTextText(textContent))
+        )
+        if (mentionUsers.isNotEmpty()) {
+            richTextContentList.add(
+                RichtextMentioned(RichtextMentionedMentioned(mentionUsers))
+            )
+        }
+        val richTextMessage = RichtextMessage(receiver, richTextContentList)
+        sendRichText(richTextMessage)
     }
 
     // 发送Post请求
@@ -478,6 +494,31 @@ class WechatWorkService @Autowired constructor(
     fun sendMessage(message: Any): Boolean {
         val url = sendMessageApiURL
         return sendPostToWechatWorkApi(url, message)
+    }
+
+    /**
+     * 只替换按钮交互卡片的整排按钮。客户端会展示「你已选择：{replaceName}」，按钮不可再点。
+     * 请求里只带 button，不带 template_card。
+     */
+    fun updateTemplateCardButton(responseCode: String, replaceName: String, userId: String = ""): Boolean {
+        if (responseCode.isBlank() || replaceName.isBlank()) return false
+        val payload = mutableMapOf<String, Any>(
+            "response_code" to responseCode,
+            "button" to mapOf("replace_name" to replaceName)
+        )
+        if (userId.isNotBlank()) {
+            payload["userids"] = listOf(userId)
+        }
+        wechatWorkConfiguration.serviceId?.toIntOrNull()?.let { payload["agentid"] = it }
+        return try {
+            sendPostToWechatWorkApi(
+                "$wechatWorkApiURL/cgi-bin/message/update_template_card",
+                JsonUtil.toJson(payload, false)
+            )
+        } catch (ignored: Exception) {
+            logger.warn("update wework template card button failed", ignored)
+            false
+        }
     }
 
     // 上传临时素材

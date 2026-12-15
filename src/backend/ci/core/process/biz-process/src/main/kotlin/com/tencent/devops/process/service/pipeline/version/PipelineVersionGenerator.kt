@@ -30,6 +30,7 @@ package com.tencent.devops.process.service.pipeline.version
 import com.tencent.devops.common.api.check.Preconditions
 import com.tencent.devops.common.api.constant.CommonMessageCode
 import com.tencent.devops.common.api.exception.ErrorCodeException
+import com.tencent.devops.common.api.util.DateTimeUtil
 import com.tencent.devops.common.pipeline.Model
 import com.tencent.devops.common.pipeline.enums.ChannelCode
 import com.tencent.devops.common.pipeline.enums.CodeTargetAction
@@ -41,6 +42,7 @@ import com.tencent.devops.common.pipeline.pojo.transfer.YamlWithVersion
 import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.engine.dao.PipelineResourceDao
 import com.tencent.devops.process.engine.dao.PipelineResourceVersionDao
+import com.tencent.devops.process.engine.dao.PipelineResourceDraftVersionDao
 import com.tencent.devops.process.engine.service.PipelineRepositoryService
 import com.tencent.devops.process.engine.utils.TemplateInstanceUtil
 import com.tencent.devops.process.pojo.pipeline.PipelineResourceOnlyVersion
@@ -52,12 +54,13 @@ import com.tencent.devops.process.service.pipeline.PipelineSettingVersionService
 import com.tencent.devops.process.service.pipeline.PipelineTransferYamlService
 import com.tencent.devops.process.service.template.v2.PipelineTemplateResourceService
 import com.tencent.devops.process.utils.PipelineVersionUtils
-import com.tencent.devops.process.yaml.PipelineYamlCommonService
+import com.tencent.devops.process.pac.PipelineYamlCommonService
 import com.tencent.devops.process.yaml.transfer.aspect.IPipelineTransferAspect
 import jakarta.ws.rs.core.Response
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import java.time.LocalDateTime
 import java.util.LinkedList
 
 /**
@@ -73,7 +76,8 @@ class PipelineVersionGenerator constructor(
     private val stageTagService: StageTagService,
     private val transferService: PipelineTransferYamlService,
     private val pipelineRepositoryService: PipelineRepositoryService,
-    private val pipelineYamlCommonService: PipelineYamlCommonService
+    private val pipelineYamlCommonService: PipelineYamlCommonService,
+    private val pipelineResourceDraftVersionDao: PipelineResourceDraftVersionDao
 ) {
 
     /**
@@ -87,7 +91,8 @@ class PipelineVersionGenerator constructor(
             VersionStatus.COMMITTING -> {
                 PipelineResourceOnlyVersion(
                     version = INIT_VERSION,
-                    settingVersion = INIT_VERSION
+                    settingVersion = INIT_VERSION,
+                    draftVersion = INIT_VERSION
                 )
             }
 
@@ -158,8 +163,24 @@ class PipelineVersionGenerator constructor(
             version = (latestResource?.version ?: releaseResource.version) + 1,
             settingVersion = latestSetting?.let { it.version + 1 } ?: 1,
             baseVersion = baseResource?.version ?: releaseResource.version,
-            baseVersionName = baseResource?.versionName ?: releaseResource.versionName
+            baseVersionName = baseResource?.versionName ?: releaseResource.versionName,
+            draftVersion = INIT_VERSION
         )
+    }
+
+    fun incrementDraftVersion(
+        projectId: String,
+        pipelineId: String,
+        version: Int
+    ): Int {
+        // 获取当前的draftVersion，如果存在则+1，否则为1
+        val latestDraftVersion = pipelineResourceDraftVersionDao.getLatest(
+            dslContext = dslContext,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            version = version
+        )
+        return (latestDraftVersion?.draftVersion ?: 0) + 1
     }
 
     /**
@@ -219,7 +240,8 @@ class PipelineVersionGenerator constructor(
             settingVersion = settingVersion,
             baseVersion = baseResource?.version ?: branchResource?.version ?: releaseResource.version,
             baseVersionName = baseResource?.versionName ?: branchResource?.versionName ?: releaseResource.versionName,
-            versionName = branchName
+            versionName = branchName,
+            draftVersion = draftResource?.draftVersion
         )
     }
 
@@ -324,7 +346,8 @@ class PipelineVersionGenerator constructor(
                 triggerVersion = triggerVersion,
                 settingVersion = settingVersion,
                 baseVersion = baseResource?.version ?: latestReleaseResource.version,
-                baseVersionName = baseResource?.versionName ?: latestReleaseResource.versionName
+                baseVersionName = baseResource?.versionName ?: latestReleaseResource.versionName,
+                draftVersion = draftResource?.draftVersion
             )
         }
     }
@@ -332,6 +355,7 @@ class PipelineVersionGenerator constructor(
     /**
      * 生成模版实例化版本
      *
+     * @param checkoutBranch 实例化新建的分支名,当targetAction==CHECKOUT_BRANCH_AND_REQUEST_MERGE时必传
      */
     fun generateInstanceVersion(
         projectId: String,
@@ -342,8 +366,7 @@ class PipelineVersionGenerator constructor(
         targetAction: CodeTargetAction?,
         targetBranch: String? = null,
         defaultBranch: String? = null,
-        templateId: String,
-        templateVersion: Long
+        checkoutBranch: String? = null
     ): PipelineResourceOnlyVersion {
         return if (enablePac) {
             if (repoHashId.isNullOrEmpty()) {
@@ -352,7 +375,6 @@ class PipelineVersionGenerator constructor(
                     params = arrayOf("repoHashId")
                 )
             }
-            val checkoutBranch = "$PAC_TEMPLATE_INSTANCE_BRANCH_PREFIX$templateId-$templateVersion"
             generateVersionWithPac(
                 projectId = projectId,
                 pipelineId = pipelineId,
@@ -518,20 +540,20 @@ class PipelineVersionGenerator constructor(
 
     /**
      * 获取模版实例化版本状态和分支名
+     *
+     * @param checkoutBranch 实例化新建的分支名,当targetAction==CHECKOUT_BRANCH_AND_REQUEST_MERGE时必传
      */
     fun getInstanceStatusAndBranchName(
         projectId: String,
         pipelineId: String?,
-        templateId: String,
-        templateVersion: Long,
         enablePac: Boolean,
         repoHashId: String?,
         targetAction: CodeTargetAction?,
         targetBranch: String? = null,
-        defaultBranch: String? = null
+        defaultBranch: String? = null,
+        checkoutBranch: String? = null
     ): Pair<VersionStatus, String?> {
         return if (enablePac) {
-            val checkoutBranch = "$PAC_TEMPLATE_INSTANCE_BRANCH_PREFIX$templateId-$templateVersion"
             getStatusAndBranchNameWithPac(
                 projectId = projectId,
                 pipelineId = pipelineId,
@@ -655,6 +677,7 @@ class PipelineVersionGenerator constructor(
     }
 
     fun batchPreFetchInstanceVersion(
+        userId: String,
         projectId: String,
         templateId: String,
         version: Long,
@@ -674,6 +697,9 @@ class PipelineVersionGenerator constructor(
                 projectId = projectId,
                 pipelineIds = instanceReleaseInfos.map { it.pipelineId }.toSet()
             )
+            // 预览时还未发布,无法确定发布时间,分支名中的时间用占位符展示
+            val previewCheckoutBranch =
+                "$PAC_TEMPLATE_INSTANCE_BRANCH_PREFIX$userId-$PAC_TEMPLATE_INSTANCE_BRANCH_PREVIEW_TIME"
             return instanceReleaseInfos.map { releaseInfo ->
                 // 新增实例化
                 val pipelineId = releaseInfo.pipelineId
@@ -681,13 +707,12 @@ class PipelineVersionGenerator constructor(
                     val (versionStatus, branchName) = getInstanceStatusAndBranchName(
                         projectId = projectId,
                         pipelineId = null,
-                        templateId = templateId,
-                        templateVersion = version,
                         enablePac = enablePac,
                         repoHashId = repoHashId,
                         targetAction = targetAction,
                         targetBranch = targetBranch,
-                        defaultBranch = defaultBranch
+                        defaultBranch = defaultBranch,
+                        checkoutBranch = previewCheckoutBranch
                     )
                     getDefaultVersion(
                         versionStatus = versionStatus,
@@ -712,8 +737,7 @@ class PipelineVersionGenerator constructor(
                         targetAction = targetAction,
                         targetBranch = targetBranch,
                         defaultBranch = defaultBranch,
-                        templateId = templateId,
-                        templateVersion = version
+                        checkoutBranch = previewCheckoutBranch
                     )
                 }
                 PrefetchReleaseResult(
@@ -748,17 +772,22 @@ class PipelineVersionGenerator constructor(
                 channelCode = channelCode
             )
             if (result.modelAndSetting == null) {
-                logger.warn("TRANSFER_YAML|$projectId|$userId|yml=\n$yaml")
+                logger.warn("TRANSFER_YAML|$projectId|$userId|modelAndSetting is null")
+                logger.warn("TRANSFER_YAML|$projectId|$userId|yml=\n${truncateForLog(yaml)}")
                 throw ErrorCodeException(
-                    errorCode = ProcessMessageCode.ERROR_OCCURRED_IN_TRANSFER
+                    errorCode = ProcessMessageCode.ERROR_OCCURRED_IN_TRANSFER,
+                    params = arrayOf("modelAndSetting is null")
                 )
             }
             Pair(result.modelAndSetting!!, result.yamlWithVersion)
         } catch (ignore: Throwable) {
             if (ignore is ErrorCodeException) throw ignore
-            logger.warn("TRANSFER_YAML|$projectId|$userId|yml=\n$yaml", ignore)
+            // yaml不在这里输出,主要是因为yaml太长,会导致日志平台截断,导致关键定位信息（如异常栈）搜不到
+            logger.warn("TRANSFER_YAML|$projectId|$userId|transfer failed", ignore)
+            logger.warn("TRANSFER_YAML|$projectId|$userId|yml=\n${truncateForLog(yaml)}")
             throw ErrorCodeException(
-                errorCode = ProcessMessageCode.ERROR_OCCURRED_IN_TRANSFER
+                errorCode = ProcessMessageCode.ERROR_OCCURRED_IN_TRANSFER,
+                params = arrayOf(ignore.message ?: "")
             )
         }
     }
@@ -800,10 +829,40 @@ class PipelineVersionGenerator constructor(
         }
     }
 
+    /**
+     * 对超长文本做截断，避免长 yaml 把日志撑爆被日志平台按长度截掉，
+     * 导致关键定位信息（如异常栈）搜不到。保留头尾各一半，中间省略部分标注省略字符数。
+     */
+    private fun truncateForLog(text: String, maxLen: Int = MAX_YAML_LOG_LENGTH): String {
+        if (text.length <= maxLen) return text
+        val headLen = maxLen / 2
+        val tailLen = maxLen - headLen
+        val omitted = text.length - maxLen
+        return text.substring(0, headLen) +
+            "\n...[truncated $omitted chars of ${text.length} total]...\n" +
+            text.substring(text.length - tailLen)
+    }
+
+    /**
+     * 生成模版实例化分支名
+     *
+     * @param instanceTime 实例化时间(毫秒),同一批实例化必须传入相同的值,否则会产生多个分支和MR
+     */
+    fun generateTemplateInstanceBranch(userId: String, instanceTime: Long?): String {
+        val dateTime = instanceTime?.let {
+            DateTimeUtil.convertTimestampToLocalDateTime(it / 1000)
+        } ?: LocalDateTime.now()
+        val time = DateTimeUtil.toDateTime(dateTime, PAC_TEMPLATE_INSTANCE_BRANCH_TIME_FORMAT)
+        return "$PAC_TEMPLATE_INSTANCE_BRANCH_PREFIX$userId-$time"
+    }
+
     companion object {
         const val INIT_VERSION = 1
         private const val PAC_TEMPLATE_INSTANCE_BRANCH_PREFIX = "bk-ci-template-instance-"
+        private const val PAC_TEMPLATE_INSTANCE_BRANCH_TIME_FORMAT = "yyyyMMddHHmm"
+        private const val PAC_TEMPLATE_INSTANCE_BRANCH_PREVIEW_TIME = "\${{publish_time}}"
         private const val PAC_BRANCH_PREFIX = "bk-ci-pipeline-"
+        private const val MAX_YAML_LOG_LENGTH = 8000
         private val logger = LoggerFactory.getLogger(PipelineVersionGenerator::class.java)
     }
 }

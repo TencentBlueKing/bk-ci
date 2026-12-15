@@ -35,6 +35,7 @@ import com.tencent.devops.environment.pojo.enums.NodeType
 import com.tencent.devops.model.environment.tables.TNode
 import com.tencent.devops.model.environment.tables.TNodeTags
 import com.tencent.devops.model.environment.tables.records.TNodeRecord
+import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
 import org.jooq.OrderField
@@ -103,7 +104,9 @@ class NodeDao {
         sortType: String?,
         collation: String?,
         tagValueIds: Set<Long>?,
-        operatorStatus: NodeOperatorStatus? = null
+        operatorStatus: NodeOperatorStatus? = null,
+        nodeIpList: Set<String>? = null,
+        nodeIds: List<Long>? = null
     ): List<TNodeRecord> {
         return with(TNode.T_NODE) {
             val dsl = dslContext.select(*TNode.T_NODE.fields()).from(this)
@@ -128,7 +131,10 @@ class NodeDao {
                 sortType = sortType,
                 collation = collation,
                 tagValueIds = tagValueIds,
-                operatorStatus = operatorStatus
+                // 指定节点范围（如按创作流节点类型过滤），为空时不限制
+                nodeIds = nodeIds,
+                operatorStatus = operatorStatus,
+                nodeIpList = nodeIpList
             )
             query.limit(limit).offset(offset)
                 .fetchInto(this)
@@ -153,7 +159,8 @@ class NodeDao {
         collation: String?,
         tagValueIds: Set<Long>?,
         nodeIds: List<Long>? = null,
-        operatorStatus: NodeOperatorStatus? = null
+        operatorStatus: NodeOperatorStatus? = null,
+        nodeIpList: Set<String>? = null
     ) {
         if (!keywords.isNullOrEmpty()) {
             query.and(NODE_IP.like("%$keywords%").or(DISPLAY_NAME.like("%$keywords%")))
@@ -168,6 +175,8 @@ class NodeDao {
                 nodeIps.size == 1 -> query.and(NODE_IP.like("%${nodeIps[0]}%"))
                 nodeIps.size > 1 -> query.and(NODE_IP.`in`(nodeIps))
             }
+        } else if (!nodeIpList.isNullOrEmpty()) {
+            query.and(NODE_IP.`in`(nodeIpList))
         }
         if (!displayName.isNullOrEmpty()) {
             query.and(DISPLAY_NAME.like("%$displayName%"))
@@ -259,7 +268,8 @@ class NodeDao {
         collation: String?,
         tagValueIds: Set<Long>?,
         nodeIds: List<Long>? = null,
-        operatorStatus: NodeOperatorStatus? = null
+        operatorStatus: NodeOperatorStatus? = null,
+        nodeIpList: Set<String>? = null
     ): Int {
         with(TNode.T_NODE) {
             val dsl = dslContext.selectCount().from(TNode.T_NODE)
@@ -285,7 +295,8 @@ class NodeDao {
                 collation = collation,
                 tagValueIds = tagValueIds,
                 nodeIds = nodeIds,
-                operatorStatus = operatorStatus
+                operatorStatus = operatorStatus,
+                nodeIpList = nodeIpList
             )
             return query.fetchOne(0, Int::class.java)!!
         }
@@ -366,6 +377,45 @@ class NodeDao {
         }
     }
 
+    /**
+     * 从候选节点中过滤出指定节点类型的节点，只返回 nodeId
+     */
+    fun listNodeIdsByType(
+        dslContext: DSLContext,
+        projectId: String,
+        nodeIds: Set<Long>,
+        nodeTypes: Set<String>
+    ): Set<Long> {
+        if (nodeIds.isEmpty() || nodeTypes.isEmpty()) {
+            return emptySet()
+        }
+        return with(TNode.T_NODE) {
+            dslContext.select(NODE_ID).from(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(NODE_ID.`in`(nodeIds))
+                .and(NODE_TYPE.`in`(nodeTypes))
+                .fetch()
+                .mapTo(mutableSetOf()) { it[NODE_ID] }
+        }
+    }
+
+    /**
+     * 查询节点的类型，返回 nodeId -> nodeType
+     */
+    fun fetchNodeWithType(dslContext: DSLContext, projectId: String, nodeIds: Set<Long>): Map<Long, String> {
+        if (nodeIds.isEmpty()) {
+            return emptyMap()
+        }
+        with(TNode.T_NODE) {
+            return dslContext.select(NODE_ID, NODE_TYPE)
+                .from(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(NODE_ID.`in`(nodeIds))
+                .fetch()
+                .associate { it[NODE_ID] to it[NODE_TYPE] }
+        }
+    }
+
     fun listNodesByIdListWithPageLimit(
         dslContext: DSLContext,
         projectId: String,
@@ -378,24 +428,55 @@ class NodeDao {
         nodeIds: Collection<Long>
     ): List<TNodeRecord> {
         with(TNode.T_NODE) {
-            val dsl = dslContext.selectFrom(this)
-                .where(PROJECT_ID.eq(projectId))
-                .and(NODE_ID.`in`(nodeIds))
-            if (!nodeIp.isNullOrEmpty()) {
-                dsl.and(NODE_IP.like("%$nodeIp%"))
-            }
-            if (!displayName.isNullOrEmpty()) {
-                dsl.and(DISPLAY_NAME.like("%$displayName%"))
-            }
-            if (!createdUser.isNullOrEmpty()) {
-                dsl.and(CREATED_USER.like("%$createdUser%"))
-            }
-            if (nodeStatus != null) {
-                dsl.and(NODE_STATUS.eq(nodeStatus.name))
-            }
-            return dsl.orderBy(NODE_ID.desc())
+            return dslContext.selectFrom(this)
+                .where(nodeIdListConditions(projectId, nodeIds, nodeIp, displayName, createdUser, nodeStatus))
+                .orderBy(NODE_ID.desc())
                 .limit(limit).offset(offset)
                 .fetch()
+        }
+    }
+
+    /** 与 [listNodesByIdListWithPageLimit] 使用相同过滤条件的总数，节点集合为空时不查询数据库 */
+    fun countNodesByIdList(
+        dslContext: DSLContext,
+        projectId: String,
+        nodeIds: Collection<Long>,
+        nodeIp: String?,
+        displayName: String?,
+        createdUser: String?,
+        nodeStatus: NodeStatus?
+    ): Long {
+        if (nodeIds.isEmpty()) {
+            return 0
+        }
+        return dslContext.selectCount().from(TNode.T_NODE)
+            .where(nodeIdListConditions(projectId, nodeIds, nodeIp, displayName, createdUser, nodeStatus))
+            .fetchOne(0, Long::class.java)!!
+    }
+
+    private fun nodeIdListConditions(
+        projectId: String,
+        nodeIds: Collection<Long>,
+        nodeIp: String?,
+        displayName: String?,
+        createdUser: String?,
+        nodeStatus: NodeStatus?
+    ): List<Condition> {
+        with(TNode.T_NODE) {
+            val conditions = mutableListOf(PROJECT_ID.eq(projectId), NODE_ID.`in`(nodeIds))
+            if (!nodeIp.isNullOrEmpty()) {
+                conditions.add(NODE_IP.like("%$nodeIp%"))
+            }
+            if (!displayName.isNullOrEmpty()) {
+                conditions.add(DISPLAY_NAME.like("%$displayName%"))
+            }
+            if (!createdUser.isNullOrEmpty()) {
+                conditions.add(CREATED_USER.like("%$createdUser%"))
+            }
+            if (nodeStatus != null) {
+                conditions.add(NODE_STATUS.eq(nodeStatus.name))
+            }
+            return conditions
         }
     }
 
@@ -482,7 +563,7 @@ class NodeDao {
         userId: String,
         agentVersion: String?
     ): Long
-        /** Node ID **/
+            /** Node ID **/
     {
         var nodeId = 0L
         with(TNode.T_NODE) {
@@ -776,11 +857,16 @@ class NodeDao {
         }
     }
 
-    fun fetchProjectNodeCount(dslContext: DSLContext, projectId: String): Map<NodeType, Int> {
+    fun fetchProjectNodeCount(
+        dslContext: DSLContext,
+        projectId: String,
+        nodeIds: Collection<Long>? = null
+    ): Map<NodeType, Int> {
         with(TNode.T_NODE) {
             return dslContext.select(NODE_TYPE, DSL.count().`as`("COUNT"))
                 .from(this)
                 .where(PROJECT_ID.eq(projectId))
+                .let { if (nodeIds != null) it.and(NODE_ID.`in`(nodeIds)) else it }
                 .groupBy(NODE_TYPE)
                 .fetch().map { NodeType.get(it[NODE_TYPE] as String) to it["COUNT"] as Int }.toMap()
         }

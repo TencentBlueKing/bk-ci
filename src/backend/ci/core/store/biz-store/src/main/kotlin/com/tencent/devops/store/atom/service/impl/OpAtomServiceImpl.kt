@@ -47,13 +47,15 @@ import com.tencent.devops.repository.api.ServiceRepositoryResource
 import com.tencent.devops.repository.pojo.enums.VisibilityLevelEnum
 import com.tencent.devops.store.atom.dao.AtomDao
 import com.tencent.devops.store.atom.util.AtomServiceScopeUtil
+import com.tencent.devops.store.common.utils.StoreRunInfoCacheManager
+import com.tencent.devops.store.common.utils.StoreUtils
 import com.tencent.devops.store.util.ServiceScopeUtil
 import com.tencent.devops.store.atom.dao.MarketAtomDao
 import com.tencent.devops.store.atom.dao.MarketAtomFeatureDao
-import com.tencent.devops.store.atom.dao.MarketAtomVersionLogDao
 import com.tencent.devops.store.atom.service.AtomNotifyService
 import com.tencent.devops.store.atom.service.AtomQualityService
 import com.tencent.devops.store.atom.service.AtomReleaseService
+import com.tencent.devops.store.atom.service.MarketAtomCommonService
 import com.tencent.devops.store.atom.service.MarketAtomService
 import com.tencent.devops.store.atom.service.OpAtomService
 import com.tencent.devops.store.common.dao.LabelDao
@@ -65,7 +67,6 @@ import com.tencent.devops.store.common.service.StoreWebsocketService
 import com.tencent.devops.store.common.service.action.StoreDecorateFactory
 import com.tencent.devops.store.common.utils.PublicComponentCacheManager
 import com.tencent.devops.store.common.utils.StoreFileAnalysisUtil
-import com.tencent.devops.store.common.utils.StoreUtils
 import com.tencent.devops.store.utils.VersionUtils
 import com.tencent.devops.store.constant.StoreMessageCode
 import com.tencent.devops.store.constant.StoreMessageCode.USER_UPLOAD_FILE_PATH_ERROR
@@ -112,7 +113,7 @@ class OpAtomServiceImpl @Autowired constructor(
     private val atomDao: AtomDao,
     private val marketAtomDao: MarketAtomDao,
     private val atomFeatureDao: MarketAtomFeatureDao,
-    private val marketAtomVersionLogDao: MarketAtomVersionLogDao,
+    private val marketAtomCommonService: MarketAtomCommonService,
     private val atomQualityService: AtomQualityService,
     private val atomNotifyService: AtomNotifyService,
     private val labelDao: LabelDao,
@@ -125,7 +126,8 @@ class OpAtomServiceImpl @Autowired constructor(
     private val redisOperation: RedisOperation,
     private val client: Client,
     private val marketAtomService: MarketAtomService,
-    private val atomServiceScopeUtil: AtomServiceScopeUtil
+    private val atomServiceScopeUtil: AtomServiceScopeUtil,
+    private val storeRunInfoCacheManager: StoreRunInfoCacheManager
 ) : OpAtomService {
 
     private val logger = LoggerFactory.getLogger(OpAtomServiceImpl::class.java)
@@ -170,7 +172,7 @@ class OpAtomServiceImpl @Autowired constructor(
             page = page,
             pageSize = pageSize
         ).map {
-            generatePipelineAtom(it)
+            generatePipelineAtom(it, serviceScope)
         }
         // 处理分页逻辑
         val totalSize = atomDao.getOpPipelineAtomCount(
@@ -199,13 +201,13 @@ class OpAtomServiceImpl @Autowired constructor(
     /**
      * 根据id获取插件信息
      */
-    override fun getPipelineAtom(id: String): Result<Atom?> {
+    override fun getPipelineAtom(id: String, serviceScope: ServiceScopeEnum?): Result<Atom?> {
         val pipelineAtomRecord = atomDao.getPipelineAtom(dslContext, id)
         return Result(
             if (pipelineAtomRecord == null) {
                 null
             } else {
-                generatePipelineAtom(pipelineAtomRecord)
+                generatePipelineAtom(pipelineAtomRecord, serviceScope)
             }
         )
     }
@@ -228,13 +230,13 @@ class OpAtomServiceImpl @Autowired constructor(
     /**
      * 生成插件对象
      */
-    private fun generatePipelineAtom(it: TAtomRecord): Atom {
+    private fun generatePipelineAtom(it: TAtomRecord, requestServiceScope: ServiceScopeEnum? = null): Atom {
         val classify = classifyService.getClassify(it.classifyId).data
-        return convert(it, classify)
+        return convert(it, classify, requestServiceScope)
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun convert(atomRecord: TAtomRecord, classify: Classify?): Atom {
+    private fun convert(atomRecord: TAtomRecord, classify: Classify?, requestServiceScope: ServiceScopeEnum?): Atom {
         val atomFeature = atomFeatureDao.getAtomFeature(dslContext, atomRecord.atomCode)
         // 构建服务范围详情
         val serviceScopeDetails = atomServiceScopeUtil.buildServiceScopeDetails(
@@ -263,7 +265,7 @@ class OpAtomServiceImpl @Autowired constructor(
             classifyId = classify?.id,
             classifyCode = classify?.classifyCode,
             classifyName = classify?.classifyName,
-            docsLink = atomRecord.docsLink,
+            docsLink = StoreUtils.transformDocsLink(atomRecord.docsLink, StoreTypeEnum.ATOM, requestServiceScope),
             category = AtomCategoryEnum.getAtomCategory(atomRecord.categroy.toInt()),
             atomType = AtomTypeEnum.getAtomType(atomRecord.atomType.toInt()),
             atomStatus = AtomStatusEnum.getAtomStatus(atomRecord.atomStatus.toInt()),
@@ -342,17 +344,26 @@ class OpAtomServiceImpl @Autowired constructor(
             } else {
                 AtomStatusEnum.AUDIT_REJECT.status.toByte()
             }
-        val atomReleaseRecord = marketAtomVersionLogDao.getAtomVersion(dslContext, atomId)
-        val releaseType = ReleaseTypeEnum.getReleaseTypeObj(atomReleaseRecord.releaseType.toInt())!!
-        // 入库信息
-        marketAtomDao.approveAtomFromOp(
-            dslContext = dslContext,
-            userId = userId,
-            atomId = atomId,
-            atomStatus = atomStatus,
-            approveReq = approveReq
-        )
         if (passFlag) {
+            val atomReleaseRecord = marketAtomCommonService.getOrCreateAtomVersionLog(
+                dslContext = dslContext,
+                userId = userId,
+                atomId = atomId,
+                atomCode = atomCode
+            ) ?: throw ErrorCodeException(errorCode = StoreMessageCode.STORE_ATOM_VERSION_LOG_MISSING)
+            val releaseType = ReleaseTypeEnum.getReleaseTypeObj(atomReleaseRecord.releaseType.toInt())
+                ?: throw ErrorCodeException(
+                    errorCode = CommonMessageCode.PARAMETER_IS_INVALID,
+                    params = arrayOf(atomReleaseRecord.releaseType.toString())
+                )
+            // 入库信息
+            marketAtomDao.approveAtomFromOp(
+                dslContext = dslContext,
+                userId = userId,
+                atomId = atomId,
+                atomStatus = atomStatus,
+                approveReq = approveReq
+            )
             atomReleaseService.handleAtomRelease(
                 userId = userId,
                 releaseFlag = true,
@@ -368,6 +379,14 @@ class OpAtomServiceImpl @Autowired constructor(
                 )
             )
         } else {
+            // 入库信息
+            marketAtomDao.approveAtomFromOp(
+                dslContext = dslContext,
+                userId = userId,
+                atomId = atomId,
+                atomStatus = atomStatus,
+                approveReq = approveReq
+            )
             // 更新质量红线信息
             atomQualityService.updateQualityInApprove(approveReq.atomCode, atomStatus)
             // 发送通知消息
@@ -670,6 +689,48 @@ class OpAtomServiceImpl @Autowired constructor(
             logger.info("end updateAtomSensitiveCacheConfig!!")
         }
         return Result(true)
+    }
+
+    override fun deleteAtomRunInfoCache(
+        userId: String,
+        atomCodes: Set<String>?
+    ): Result<Boolean> {
+        executorService.submit {
+            try {
+                logger.info("begin deleteAtomRunInfoCache, userId=$userId, atomCodes=$atomCodes")
+                val count = if (!atomCodes.isNullOrEmpty()) {
+                    storeRunInfoCacheManager.deleteAtomRunInfoCache(atomCodes)
+                } else {
+                    deleteAllAtomRunInfoCacheFromDb()
+                }
+                logger.info("end deleteAtomRunInfoCache, userId=$userId, deleted=$count")
+            } catch (ignored: Exception) {
+                logger.warn("deleteAtomRunInfoCache failed, userId=$userId, atomCodes=$atomCodes", ignored)
+            }
+        }
+        return Result(true)
+    }
+
+    /**
+     * 从 T_ATOM_FEATURE 分页取插件编码后精确删除 Redis key。
+     * 该表与插件一一对应，避免 T_ATOM 多版本 DISTINCT。
+     * 已下线残留 key 依赖写入时设置的 TTL 自动过期。
+     */
+    private fun deleteAllAtomRunInfoCacheFromDb(): Int {
+        val limit = 200
+        var offset = 0
+        var deleted = 0
+        do {
+            val codes = atomFeatureDao.listAtomCodes(dslContext, offset, limit)
+            if (codes.isNotEmpty()) {
+                deleted += storeRunInfoCacheManager.deleteAtomRunInfoCache(codes)
+            }
+            offset += limit
+            if (codes.size < limit) {
+                break
+            }
+        } while (true)
+        return deleted
     }
 
     private fun batchUpdateAtomConfigCache(

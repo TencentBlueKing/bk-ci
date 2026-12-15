@@ -1,9 +1,16 @@
 package com.tencent.devops.process.yaml.transfer
 
 import com.fasterxml.jackson.annotation.JsonInclude
+import com.fasterxml.jackson.core.JsonParser
 import com.fasterxml.jackson.core.io.IOContext
 import com.fasterxml.jackson.core.type.TypeReference
+import com.fasterxml.jackson.databind.BeanProperty
+import com.fasterxml.jackson.databind.DeserializationContext
+import com.fasterxml.jackson.databind.JsonDeserializer
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.deser.std.UntypedObjectDeserializer
+import com.fasterxml.jackson.databind.jsontype.TypeDeserializer
+import com.fasterxml.jackson.databind.module.SimpleModule
 import com.fasterxml.jackson.databind.ser.impl.SimpleBeanPropertyFilter
 import com.fasterxml.jackson.databind.ser.impl.SimpleFilterProvider
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
@@ -34,8 +41,10 @@ import org.yaml.snakeyaml.Yaml
 import org.yaml.snakeyaml.composer.Composer
 import org.yaml.snakeyaml.constructor.SafeConstructor
 import org.yaml.snakeyaml.error.Mark
+import org.yaml.snakeyaml.events.CollectionStartEvent
 import org.yaml.snakeyaml.events.Event
 import org.yaml.snakeyaml.events.NodeEvent
+import org.yaml.snakeyaml.events.ScalarEvent
 import org.yaml.snakeyaml.nodes.AnchorNode
 import org.yaml.snakeyaml.nodes.MappingNode
 import org.yaml.snakeyaml.nodes.Node
@@ -88,6 +97,51 @@ object TransferMapper {
         private fun looksLikeHexNumber(value: String): Boolean {
             if (value.length < 3) return false
             return value.startsWith("0x", ignoreCase = true) || value.startsWith("0X")
+        }
+    }
+
+    /**
+     * YAML 1.1 允许整数用 `_` 做分隔符，jackson 的 YAMLParser 会把 2026_8_6 这类标量清成 202686。
+     * 日期、编码类的值常写成这种形态，丢掉 `_` 属于静默改数据，所以在反序列化时保留原始文本。
+     *
+     * 挂在 Any 上而不是具体字段上：YAML 模型里 `Map<String, Any>` / `Any?` 遍布 variables、
+     * steps.with、job.env 等处，逐个字段加注解覆盖不全。
+     *
+     * 必须继承而不能委托：父类 mapObject/mapArray 对 deserialize 是虚调用，继承后嵌套
+     * 层级会回到这里；改成持有 delegate 则只有最外层生效。
+     * Vanilla 已在 2.19 删除，这里继承 UntypedObjectDeserializer，并锁住
+     * createContextual，避免被替换成内部实现后嵌套不再走本类。
+     */
+    class UnderscoreNumberUntypedDeserializer : UntypedObjectDeserializer(null, null) {
+
+        override fun deserialize(p: JsonParser, ctxt: DeserializationContext): Any? {
+            return rawUnderscoreNumber(p) ?: super.deserialize(p, ctxt)
+        }
+
+        override fun deserializeWithType(
+            p: JsonParser,
+            ctxt: DeserializationContext,
+            typeDeserializer: TypeDeserializer
+        ): Any? {
+            return rawUnderscoreNumber(p) ?: super.deserializeWithType(p, ctxt, typeDeserializer)
+        }
+
+        override fun createContextual(
+            ctxt: DeserializationContext,
+            property: BeanProperty?
+        ): JsonDeserializer<*> = this
+
+        /**
+         * YAMLParser 把原始标量存在 _textValue、去掉 `_` 的结果存在 _cleanedTextValue，
+         * getNumberValue 用后者而 getText 用前者，所以此时 p.text 仍是 YAML 里的原文。
+         */
+        private fun rawUnderscoreNumber(p: JsonParser): String? {
+            if (p.currentToken()?.isNumeric != true) return null
+            return p.text?.takeIf { UNDERSCORE_NUMBER.matches(it) }
+        }
+
+        companion object {
+            private val UNDERSCORE_NUMBER = Regex("[+-]?[0-9]+(?:_[0-9]+)+")
         }
     }
 
@@ -512,7 +566,13 @@ object TransferMapper {
             .disable(YAMLGenerator.Feature.USE_NATIVE_TYPE_ID)
             .stringQuotingChecker(CustomStringQuotingChecker()).build()
     ).setSerializationInclusion(JsonInclude.Include.NON_NULL).apply {
-        registerKotlinModule().setFilterProvider(
+        registerKotlinModule()
+        registerModule(
+            SimpleModule("yamlUnderscoreNumber").addDeserializer(
+                Any::class.java, UnderscoreNumberUntypedDeserializer()
+            )
+        )
+        setFilterProvider(
             SimpleFilterProvider().addFilter(
                 YAME_META_DATA_JSON_FILTER,
                 SimpleBeanPropertyFilter.serializeAllExcept(YAME_META_DATA_JSON_FILTER)
@@ -561,7 +621,7 @@ object TransferMapper {
         if (ReflectUtil.isNativeType(bean) || bean is String) {
             return bean.toString()
         }
-        return getObjectMapper().writeValueAsString(bean)!!
+        return rewriteQuotedMultilineScalars(getObjectMapper().writeValueAsString(bean)!!)
     }
 
     fun <T> to(str: String): T = getObjectMapper().readValue(str, object : TypeReference<T>() {})
@@ -587,7 +647,7 @@ object TransferMapper {
    * 2.保留锚点信息
    * */
     fun mergeYaml(old: String, new: String): String {
-        if (old.isBlank()) return new
+        if (old.isBlank()) return rewriteQuotedMultilineScalars(new)
 
         val oldE = getYamlFactory().parse(old.reader()).toList()
         val newL = getYamlFactory().parse(new.reader()).toList()
@@ -644,9 +704,9 @@ object TransferMapper {
 //        }
         if (!exactlyTheSameNode(getYamlFactory().compose(new.reader()), getYamlFactory().compose(out.reader()))) {
             logger.warn("merge yaml fail|new=\n$new\n|||out=\n$out\n")
-            return new
+            return rewriteQuotedMultilineScalars(new)
         }
-        return out
+        return rewriteQuotedMultilineScalars(out)
     }
 
     fun formatYaml(yaml: String): String {
@@ -948,4 +1008,179 @@ object TransferMapper {
     ): NodeIndex? {
         return action(steps)
     }
+
+    /**
+     * SnakeYAML 遇到制表符会拒绝字面量块，多行脚本因此被写成一行里的 `\n`。
+     * 这里只把双引号多行标量改成 `|` 块；改写前后解析出的字符串必须一致。
+     * 含 `\r` 或其他控制字符的值无法在字面量块里原样保留，继续用双引号。
+     */
+    private fun rewriteQuotedMultilineScalars(yaml: String): String {
+        if (yaml.isEmpty()) return yaml
+        return try {
+            doRewriteQuotedMultilineScalars(yaml)
+        } catch (ex: RuntimeException) {
+            logger.warn("keep original yaml because multiline rewrite failed: ${ex.message}")
+            yaml
+        }
+    }
+
+    private fun doRewriteQuotedMultilineScalars(yaml: String): String {
+        val events = getYamlFactory().parse(yaml.reader()).toList()
+        val flowStack = ArrayDeque<Boolean>()
+        val replacements = mutableListOf<MultilineReplacement>()
+        events.forEach { event ->
+            when {
+                event is CollectionStartEvent -> flowStack.addFirst(event.isFlow)
+                event.eventId == Event.ID.MappingEnd || event.eventId == Event.ID.SequenceEnd -> {
+                    if (flowStack.isNotEmpty()) flowStack.removeFirst()
+                }
+            }
+            if (event !is ScalarEvent || flowStack.contains(true)) return@forEach
+            if (event.scalarStyle != DumperOptions.ScalarStyle.DOUBLE_QUOTED) return@forEach
+            val value = event.value
+            if (!canUseLiteralBlock(value)) return@forEach
+            val start = codePointIndexToCharIndex(yaml, event.startMark.index)
+            val end = codePointIndexToCharIndex(yaml, event.endMark.index)
+            if (start > end || end > yaml.length) return@forEach
+            val span = yaml.substring(start, end)
+            val quote = span.indexOf('"')
+            if (quote < 0) return@forEach
+            val parentIndent = parentIndentOfScalar(yaml, start + quote)
+            if (parentIndent < 0) return@forEach
+            val lineBreak = indexOfLineBreak(yaml, end)
+            val trailing = yaml.substring(end, lineBreak)
+            val trimmed = trailing.trimStart()
+            val trailOk = trimmed.isEmpty() || trimmed[0] == '#'
+            val replaceEnd = if (trailOk) lineBreak else end
+            val headerSuffix = if (trailOk) trailing else ""
+            val followedByBreak = replaceEnd >= yaml.length ||
+                yaml[replaceEnd] == '\n' || yaml[replaceEnd] == '\r'
+            val block = withHeaderSuffix(
+                text = keepAnchorPrefix(span, quote) + renderLiteralBlock(value, parentIndent, followedByBreak),
+                headerSuffix = headerSuffix
+            )
+            if (!literalKeepsValue(block, parentIndent, value)) return@forEach
+            replacements.add(MultilineReplacement(start, replaceEnd, block))
+        }
+        if (replacements.isEmpty()) return yaml
+        val out = StringBuilder(yaml)
+        for (index in replacements.lastIndex downTo 0) {
+            val replacement = replacements[index]
+            out.replace(replacement.start, replacement.end, replacement.text)
+        }
+        return out.toString()
+    }
+
+    private fun canUseLiteralBlock(text: String): Boolean {
+        if (!text.contains('\n')) return false
+        var index = 0
+        while (index < text.length) {
+            val codePoint = text.codePointAt(index)
+            if (codePoint != '\n'.code && codePoint != '\t'.code && codePoint < 0x20) return false
+            index += Character.charCount(codePoint)
+        }
+        return true
+    }
+
+    private fun renderLiteralBlock(value: String, parentIndent: Int, followedByBreak: Boolean): String {
+        val step = 2
+        val pad = " ".repeat(parentIndent + step)
+        val parts = splitLinesKeepTrailingEmpty(value)
+        val limit = if (value.endsWith("\n")) parts.size - 1 else parts.size
+        val body = StringBuilder().append('|').append(literalBlockHints(value, step))
+        for (index in 0 until limit) {
+            body.append('\n')
+            if (parts[index].isNotEmpty()) body.append(pad).append(parts[index])
+        }
+        if (!followedByBreak) body.append('\n')
+        return body.toString()
+    }
+
+    private fun splitLinesKeepTrailingEmpty(value: String): List<String> {
+        val parts = mutableListOf<String>()
+        var start = 0
+        var index = 0
+        while (index < value.length) {
+            if (value[index] == '\n') {
+                parts.add(value.substring(start, index))
+                start = index + 1
+            }
+            index++
+        }
+        parts.add(value.substring(start))
+        return parts
+    }
+
+    private fun literalBlockHints(text: String, step: Int): String {
+        val hints = StringBuilder()
+        val first = text.codePointAt(0)
+        if (first == '\n'.code || first == ' '.code) hints.append(step)
+        val last = text.codePointBefore(text.length)
+        if (last != '\n'.code) {
+            hints.append('-')
+        } else if (text.length == 1 || text.codePointBefore(text.length - 1) == '\n'.code) {
+            hints.append('+')
+        }
+        return hints.toString()
+    }
+
+    private fun parentIndentOfScalar(yaml: String, scalarStart: Int): Int {
+        val lineStart = yaml.lastIndexOf('\n', (scalarStart - 1).coerceAtLeast(0)).let { found ->
+            if (found < 0) 0 else found + 1
+        }
+        val prefix = yaml.substring(lineStart, scalarStart)
+        if (prefix.contains('\t')) return -1
+        var index = 0
+        while (index < prefix.length && prefix[index] == ' ') index++
+        if (index < prefix.length && prefix[index] == '-' &&
+            (index + 1 >= prefix.length || prefix[index + 1] == ' ')
+        ) {
+            index++
+            while (index < prefix.length && prefix[index] == ' ') index++
+        }
+        return if (index >= prefix.length) scalarStart - lineStart else index
+    }
+
+    private fun literalKeepsValue(block: String, parentIndent: Int, value: String): Boolean {
+        val probe = " ".repeat(parentIndent) + "k: " + block + if (block.endsWith("\n")) "" else "\n"
+        return try {
+            val loaded = getYamlFactory().load(probe) as? Map<*, *> ?: return false
+            loaded["k"] == value
+        } catch (ex: RuntimeException) {
+            false
+        }
+    }
+
+    private fun keepAnchorPrefix(span: String, quote: Int): String {
+        return if (quote > 0) span.substring(0, quote) else ""
+    }
+
+    private fun withHeaderSuffix(text: String, headerSuffix: String): String {
+        if (headerSuffix.isEmpty()) return text
+        val lineBreak = text.indexOf('\n')
+        if (lineBreak < 0) return text + headerSuffix
+        return text.substring(0, lineBreak) + headerSuffix + text.substring(lineBreak)
+    }
+
+    private fun indexOfLineBreak(yaml: String, from: Int): Int {
+        var index = from
+        while (index < yaml.length && yaml[index] != '\n' && yaml[index] != '\r') index++
+        return index
+    }
+
+    private fun codePointIndexToCharIndex(text: String, codePointIndex: Int): Int {
+        var charIndex = 0
+        var codePoints = 0
+        while (charIndex < text.length && codePoints < codePointIndex) {
+            charIndex += Character.charCount(text.codePointAt(charIndex))
+            codePoints++
+        }
+        return charIndex
+    }
+
+    private data class MultilineReplacement(
+        val start: Int,
+        val end: Int,
+        val text: String
+    )
 }

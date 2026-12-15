@@ -43,6 +43,7 @@ import com.tencent.devops.process.pojo.Pipeline
 import com.tencent.devops.process.pojo.PipelineCopy
 import com.tencent.devops.process.pojo.PipelineId
 import com.tencent.devops.process.pojo.PipelineIdAndName
+import com.tencent.devops.process.pojo.PipelineLockRequest
 import com.tencent.devops.process.pojo.PipelineName
 import com.tencent.devops.process.pojo.classify.PipelineViewPipelinePage
 import com.tencent.devops.process.pojo.pipeline.PipelineCount
@@ -94,7 +95,7 @@ interface ApigwPipelineResourceV4 {
     ): Result<PipelineId>
 
     @Deprecated("Replace with editPipeline")
-    @Operation(summary = "编辑流水线编排", tags = ["v4_app_pipeline_edit", "v4_user_pipeline_edit"])
+    @Operation(summary = "编辑流水线编排", tags = ["v4_app_pipeline_edit", "v4_user_pipeline_edit", "ai_user_pipeline_edit"])
     @PUT
     @Path("/pipeline")
     fun edit(
@@ -313,7 +314,7 @@ interface ApigwPipelineResourceV4 {
         pipeline: Model
     ): Result<Boolean>
 
-    @Operation(summary = "获取流水线编排", tags = ["v4_app_pipeline_get", "v4_user_pipeline_get"])
+    @Operation(summary = "获取流水线编排", tags = ["v4_app_pipeline_get", "v4_user_pipeline_get", "ai_user_pipeline_get"])
     @GET
     @Path("/pipeline")
     fun get(
@@ -675,6 +676,8 @@ interface ApigwPipelineResourceV4 {
         pipelineId: String,
         @Parameter(description = "开启true/锁定false", required = true)
         @QueryParam("enable")
-        enable: Boolean
+        enable: Boolean,
+        @Parameter(description = "启用/禁用请求体", required = false)
+        request: PipelineLockRequest? = null
     ): Result<Boolean>
 }

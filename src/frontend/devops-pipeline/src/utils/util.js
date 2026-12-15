@@ -35,6 +35,19 @@ export function urlJoin (...args) {
     return args.filter(arg => arg).join('/').replace(/([^:]\/)\/+/g, '$1')
 }
 
+export function encodeArtifactDownloadUrl (url, path) {
+    const encodeSegment = segment => encodeURIComponent(segment).replace(
+        /[!'()*]/g,
+        char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
+    )
+    const encodedPath = path
+        .split('/')
+        .map(encodeSegment)
+        .join('/')
+
+    return url.replace(path, () => encodedPath)
+}
+
 export function isShallowEqual (obj1, obj2) {
     if (obj1 === obj2) return true
     if (!isObject(obj1) || !isObject(obj2)) {
@@ -47,6 +60,64 @@ export function isShallowEqual (obj1, obj2) {
     }
 
     return obj1Keys.every(key => obj1[key] === obj2[key])
+}
+
+/**
+ * 判断两个流水线参数值是否“语义相等”。
+ * - 布尔语义：仅当两端均具有布尔语义（均为布尔类型，或均为 'true'/'false' 字符串）时按布尔比较；
+ *   解决布尔参数 'true'/'false'(字符串) 与 true/false(布尔) 的类型不一致比较。
+ *   注意：仅一端为布尔、另一端非布尔语义（如 'hello'、0、null、{} 等）时不进入该分支，
+ *   避免 false 与任意非 'true' 值被 toBool 统一转为 false 而误判相等。
+ * - 空值互等：'' / undefined / null 视为同一“未设置”语义。
+ * - 普通对象（如 REPO_REF.defaultValue）：浅比较
+ * - 数组（如 FORM_LIST.defaultValue）：稳定序列化后比较，避免对象 key 顺序导致的误判
+ * - 其余情况：按字符串比较
+ */
+const isBoolType = v => typeof v === 'boolean'
+const isBoolStr = v => v === 'true' || v === 'false'
+const toBool = v => v === true || v === 'true'
+const isEmptyValue = v => v === '' || v === undefined || v === null
+export function isParamValueEqual (a, b) {
+    if (a === b) return true
+    // 布尔语义比较：仅当两端均具有布尔语义时进入，避免单边布尔误等
+    if ((isBoolType(a) || isBoolStr(a)) && (isBoolType(b) || isBoolStr(b))) {
+        return toBool(a) === toBool(b)
+    }
+    // 空值互等
+    if (isEmptyValue(a) && isEmptyValue(b)) return true
+    if (isEmptyValue(a) || isEmptyValue(b)) return false
+    const normalizedA = normalizeJsonArrayValue(a)
+    const normalizedB = normalizeJsonArrayValue(b)
+    if (Array.isArray(normalizedA) && Array.isArray(normalizedB)) {
+        return stableSerialize(normalizedA) === stableSerialize(normalizedB)
+    }
+    if (isObject(a) && isObject(b)) {
+        return isShallowEqual(a, b)
+    }
+    return String(a) === String(b)
+}
+
+function normalizeJsonArrayValue (value) {
+    if (Array.isArray(value)) return value
+    if (typeof value === 'string' && value.trim().startsWith('[')) {
+        try {
+            const parsed = JSON.parse(value)
+            return Array.isArray(parsed) ? parsed : value
+        } catch (e) {
+            return value
+        }
+    }
+    return value
+}
+
+export function stableSerialize (value) {
+    if (Array.isArray(value)) {
+        return `[${value.map(item => stableSerialize(item)).join(',')}]`
+    }
+    if (isObject(value)) {
+        return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stableSerialize(value[key])}`).join(',')}}`
+    }
+    return JSON.stringify(value)
 }
 
 export function isInArray (ele, array) {
@@ -470,7 +541,15 @@ export const deepCopy = obj => {
 
 export const deepClone = obj => {
     if (typeof structuredClone === 'function') {
-        return structuredClone(obj)
+        try {
+            return structuredClone(obj)
+        } catch (e) {
+            // 非结构化克隆错误继续抛出，避免隐藏其他问题
+            if (e && e.name !== 'DataCloneError') {
+                throw e
+            }
+            // DataCloneError 时降级为 JSON 方式深拷贝（函数等不可序列化字段会被丢弃）
+        }
     }
     return JSON.parse(JSON.stringify(obj))
 }
@@ -665,6 +744,7 @@ export function getParamsValuesMap (params = [], valueKey = 'defaultValue', init
     }, {})
 }
 
+
 /**
  * 判断两个数组是否有交集
  * @param {Array} arr1
@@ -787,7 +867,7 @@ export function getMaterialIconByType (type) {
         CODE_GIT: 'CODE_GIT',
         CODE_GITLAB: 'CODE_GITLAB',
         GITHUB: 'codeGithubWebHookTrigger',
-        CODE_TGIT: 'CODE_GIT',
+        CODE_TGIT: 'CODE_TGIT',
         CODE_P4: 'CODE_P4',
         CODE_REMOTE: 'remoteTrigger',
         CODE_SERVICE: 'openApi'
@@ -913,7 +993,7 @@ export function parseErrorMsg (msg) {
     }
 }
 
-export function showPipelineCheckMsg (showTooltips, code, message, h) {
+export function showPipelineCheckMsg (showTooltips, message, h) {
     const errorInfo = parseErrorMsg(message)
     if (errorInfo['@type'] === 'errors') {
         showTooltips({

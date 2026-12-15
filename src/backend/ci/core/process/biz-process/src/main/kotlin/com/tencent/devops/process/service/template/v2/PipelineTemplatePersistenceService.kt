@@ -34,6 +34,8 @@ import com.tencent.devops.common.pipeline.enums.BranchVersionAction
 import com.tencent.devops.common.pipeline.enums.VersionStatus
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
 import com.tencent.devops.process.constant.PipelineTemplateConstant
+import com.tencent.devops.process.dao.PipelineTemplateResourceDraftVersionDao
+import com.tencent.devops.process.dao.PipelineTemplateSettingDraftVersionDao
 import com.tencent.devops.process.dao.yaml.PipelineYamlInfoDao
 import com.tencent.devops.process.dao.yaml.PipelineYamlVersionDao
 import com.tencent.devops.process.engine.dao.template.TemplatePipelineDao
@@ -75,7 +77,9 @@ class PipelineTemplatePersistenceService @Autowired constructor(
     private val templatePipelineDao: TemplatePipelineDao,
     private val versionCreatePostProcessors: List<PTemplateVersionCreatePostProcessor>,
     private val pipelineYamlInfoDao: PipelineYamlInfoDao,
-    private val pipelineYamlVersionDao: PipelineYamlVersionDao
+    private val pipelineYamlVersionDao: PipelineYamlVersionDao,
+    private val pipelineTemplateResourceDraftVersionDao: PipelineTemplateResourceDraftVersionDao,
+    private val pipelineTemplateSettingDraftVersionDao: PipelineTemplateSettingDraftVersionDao
 ) {
 
     /**
@@ -277,7 +281,8 @@ class PipelineTemplatePersistenceService @Autowired constructor(
 
     fun createDraftVersion(
         context: PipelineTemplateVersionCreateContext,
-        resourceOnlyVersion: PTemplateResourceOnlyVersion
+        resourceOnlyVersion: PTemplateResourceOnlyVersion,
+        oldDraftVersion: Long? = null
     ) {
         with(context) {
             if (pTemplateResourceWithoutVersion.model is Model) {
@@ -295,6 +300,18 @@ class PipelineTemplatePersistenceService @Autowired constructor(
 
             dslContext.transaction { configuration ->
                 val transactionContext = DSL.using(configuration)
+                // 删除当前草稿(逻辑删,STATUS->DELETE),再重建新草稿
+                oldDraftVersion?.let {
+                    pipelineTemplateResourceService.update(
+                        transactionContext = transactionContext,
+                        record = PipelineTemplateResourceUpdateInfo(status = VersionStatus.DELETE),
+                        commonCondition = PipelineTemplateResourceCommonCondition(
+                            projectId = projectId,
+                            templateId = templateId,
+                            version = it
+                        )
+                    )
+                }
                 pipelineTemplateResourceService.create(
                     transactionContext = transactionContext,
                     pipelineTemplateResource = pipelineTemplateResource
@@ -302,6 +319,22 @@ class PipelineTemplatePersistenceService @Autowired constructor(
                 pipelineTemplateSettingService.createOrUpdate(
                     transactionContext = transactionContext,
                     pipelineTemplateSetting = pipelineTemplateSetting
+                )
+                pipelineTemplateResourceDraftVersionDao.create(
+                    dslContext = transactionContext,
+                    userId = userId,
+                    pipelineTemplateResource = pipelineTemplateResource,
+                    draftVersion = pipelineTemplateResource.draftVersion!!,
+                    baseDraftVersion = baseDraftVersion
+                )
+
+                pipelineTemplateSettingDraftVersionDao.create(
+                    dslContext = transactionContext,
+                    userId = userId,
+                    templateId = pipelineTemplateResource.templateId,
+                    setting = pipelineTemplateSetting,
+                    version = pipelineTemplateResource.version,
+                    draftVersion = pipelineTemplateResource.draftVersion!!
                 )
                 postProcessInTransactionAfterVersionCreate(
                     transactionContext = transactionContext,
@@ -407,7 +440,8 @@ class PipelineTemplatePersistenceService @Autowired constructor(
                 baseVersion = pipelineTemplateResource.baseVersion,
                 baseVersionName = pipelineTemplateResource.baseVersionName,
                 updater = userId,
-                sortWeight = PipelineTemplateConstant.COMMITTING_STATUS_VERSION_SORT_WIGHT
+                sortWeight = PipelineTemplateConstant.COMMITTING_STATUS_VERSION_SORT_WIGHT,
+                draftVersion = pipelineTemplateResource.draftVersion
             )
             val templateResourceCondition = PipelineTemplateResourceCommonCondition(
                 projectId = projectId,
@@ -434,6 +468,22 @@ class PipelineTemplatePersistenceService @Autowired constructor(
                     transactionContext = transactionContext,
                     record = templateSettingUpdateInfo,
                     commonCondition = templateSettingCondition
+                )
+                pipelineTemplateResourceDraftVersionDao.create(
+                    dslContext = transactionContext,
+                    userId = userId,
+                    pipelineTemplateResource = pipelineTemplateResource,
+                    draftVersion = pipelineTemplateResource.draftVersion!!,
+                    baseDraftVersion = baseDraftVersion
+                )
+
+                pipelineTemplateSettingDraftVersionDao.create(
+                    dslContext = transactionContext,
+                    userId = userId,
+                    templateId = pipelineTemplateResource.templateId,
+                    setting = pipelineTemplateSetting,
+                    version = pipelineTemplateResource.version,
+                    draftVersion = pipelineTemplateResource.draftVersion!!
                 )
                 postProcessInTransactionAfterVersionCreate(
                     transactionContext = transactionContext,
@@ -550,8 +600,13 @@ class PipelineTemplatePersistenceService @Autowired constructor(
             val pipelineTemplateSetting = pTemplateSettingWithoutVersion.copy(
                 version = resourceOnlyVersion.settingVersion
             )
+            // 将草稿版本发布成分支版本,需要把最新状态转换成分支版本,只有当模板创建时是草稿版本才会出现这种情况
+            val draft2Branch = pipelineTemplateInfo.releasedVersion == resourceOnlyVersion.version &&
+                pipelineTemplateInfo.latestVersionStatus == VersionStatus.COMMITTING
             val pipelineTemplateInfoUpdateInfo = PipelineTemplateInfoUpdateInfo(
                 enablePac = true,
+                latestVersionStatus = VersionStatus.BRANCH.takeIf { draft2Branch },
+                releasedVersionName = resourceOnlyVersion.versionName.takeIf { draft2Branch },
                 updater = userId
             )
             val pipelineTemplateCommonCondition = PipelineTemplateCommonCondition(
@@ -583,7 +638,7 @@ class PipelineTemplatePersistenceService @Autowired constructor(
             )
             dslContext.transaction { configuration ->
                 val transactionContext = DSL.using(configuration)
-                if (pipelineTemplateInfo.enablePac != enablePac) {
+                if (pipelineTemplateInfo.enablePac != enablePac || draft2Branch) {
                     pipelineTemplateInfoService.update(
                         transactionContext = transactionContext,
                         record = pipelineTemplateInfoUpdateInfo,
@@ -698,6 +753,16 @@ class PipelineTemplatePersistenceService @Autowired constructor(
             )
             pipelineYamlInfoDao.deleteByPipelineId(context, projectId, templateId)
             pipelineYamlVersionDao.deleteByPipelineId(context, projectId, templateId)
+            pipelineTemplateResourceDraftVersionDao.delete(
+                dslContext = context,
+                projectId = projectId,
+                templateId = templateId
+            )
+            pipelineTemplateSettingDraftVersionDao.delete(
+                dslContext = context,
+                projectId = projectId,
+                templateId = templateId
+            )
             if (templateInfo.mode == TemplateType.CONSTRAINT) {
                 client.get(ServiceStoreResource::class).uninstall(
                     storeCode = templateInfo.srcTemplateId!!,

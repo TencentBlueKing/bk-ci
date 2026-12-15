@@ -27,6 +27,7 @@
 
 package com.tencent.devops.process.yaml.v3.models.on
 
+import com.fasterxml.jackson.annotation.JsonIgnore
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
@@ -81,8 +82,22 @@ data class TriggerOn(
     @JsonProperty("scm-code")
     @get:Schema(title = "scm-code")
     var scmCode: String? = null,
-    @get:Schema(title = "tapd")
-    var tapd: List<TapdRule>? = null
+    // 以下三个字段为 TAPD 触发（type == "tapd"）的顶层配置，与代码库触发的 push/tag/mr 平级。
+    @JsonProperty("workspace-id")
+    @get:Schema(title = "workspace-id")
+    var workspaceId: String? = null,
+    @get:Schema(title = "story")
+    var story: TapdRule? = null,
+    @get:Schema(title = "bug")
+    var bug: TapdRule? = null,
+    // ---- 统一触发器框架通用扩展位（新增触发器/事件无需再增字段）----
+    // 通用框架触发器（如 artifact）的通用事件载荷：key 为事件类型（如 arrived），value 为事件配置。
+    // 由对应 TriggerConverter 负责与自身事件 POJO 的相互转换，新增事件类型无需改动本类。
+    @get:Schema(title = "events")
+    var events: Map<String, Any?>? = null,
+    // YAML 中声明的触发器类型名（PreTriggerOnV3.type），非内置类型时按类型名路由到 TriggerConverter
+    @JsonIgnore
+    var type: String? = null
 ) {
     fun toPre(version: YamlVersion) = when (version) {
         YamlVersion.V2_0 -> toPreV2()
@@ -108,7 +123,8 @@ data class TriggerOn(
         changeSubmit = changeSubmit,
         shelveCommit = shelveCommit,
         shelveSubmit = shelveSubmit,
-        tapd = tapd
+        story = story,
+        bug = bug
     )
 
     private fun toPreV3() = PreTriggerOnV3(
@@ -134,7 +150,10 @@ data class TriggerOn(
         shelveCommit = shelveCommit,
         shelveSubmit = shelveSubmit,
         scmCode = scmCode,
-        tapd = tapd
+        workspaceId = workspaceId,
+        story = story,
+        bug = bug,
+        events = events?.toMutableMap() ?: mutableMapOf()
     )
 
     private fun simpleManual() = when {
@@ -164,7 +183,11 @@ interface IPreTriggerOn : YamlVersionParser {
     val changeContent: Any?
     val shelveCommit: Any?
     val shelveSubmit: Any?
-    val tapd: Any?
+    // 以下两个字段为 TAPD 触发（type == "tapd"）的顶层配置，与代码库触发的 push/tag/mr 平级。
+    @get:Schema(title = "story")
+    val story: Any?
+    @get:Schema(title = "bug")
+    val bug: Any?
 }
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -202,8 +225,10 @@ data class PreTriggerOn(
     @JsonProperty("shelve-submit")
     @get:Schema(title = "shelve-submit")
     override var shelveSubmit: Any? = null,
-    @get:Schema(title = "tapd")
-    override val tapd: Any? = null
+    @get:Schema(title = "story")
+    override val story: Any?,
+    @get:Schema(title = "bug")
+    override val bug: Any?
 ) : IPreTriggerOn {
     override fun yamlVersion() = YamlVersion.V2_0
 }

@@ -38,6 +38,10 @@ import com.tencent.devops.model.process.tables.TPipelineBuildHistoryDebug
 import com.tencent.devops.model.process.tables.TPipelineDataClear
 import com.tencent.devops.model.process.tables.TPipelineInfo
 import com.tencent.devops.model.process.tables.TPipelineOperationLog
+import com.tencent.devops.model.process.tables.TPipelineResourceDraftVersion
+import com.tencent.devops.model.process.tables.TPipelineTemplateInfo
+import com.tencent.devops.model.process.tables.TPipelineTemplateResourceDraftVersion
+import com.tencent.devops.model.process.tables.TPipelineTemplateResourceVersion
 import com.tencent.devops.model.process.tables.records.TPipelineInfoRecord
 import com.tencent.devops.process.pojo.PipelineOperationLog
 import org.jooq.Condition
@@ -173,10 +177,9 @@ class ProcessDao {
             if (!clearAllStatus) {
                 conditions.add(STATUS.`in`(DELETABLE_BUILD_STATUS))
             }
-            return dslContext.select(DSL.max(BUILD_NUM))
-                .from(this)
-                .where(conditions)
-                .fetchOne(0, Long::class.java) ?: 0L
+            // MAX + STATUS IN 会把该流水线全部构建扫完再聚合。
+            // 改成按 BUILD_NUM 倒序取 1 条，可沿 (PROJECT_ID, PIPELINE_ID, BUILD_NUM) 从最大构建号反向遇到即停。
+            return fetchBoundaryBuildNum(dslContext, conditions, descending = true)
         }
     }
 
@@ -193,10 +196,7 @@ class ProcessDao {
             if (!clearAllStatus) {
                 conditions.add(STATUS.`in`(DELETABLE_BUILD_STATUS))
             }
-            return dslContext.select(DSL.min(BUILD_NUM))
-                .from(this)
-                .where(conditions)
-                .fetchOne(0, Long::class.java) ?: 0L
+            return fetchBoundaryBuildNum(dslContext, conditions, descending = false)
         }
     }
 
@@ -218,11 +218,28 @@ class ProcessDao {
                 geTimeFlag = geTimeFlag,
                 clearAllStatus = clearAllStatus
             )
-            return dslContext.select(DSL.max(BUILD_NUM))
-                .from(this)
-                .where(conditions)
-                .fetchOne(0, Long::class.java) ?: 0L
+            return fetchBoundaryBuildNum(dslContext, conditions, descending = true)
         }
+    }
+
+    /**
+     * 取满足条件的最大/最小 BUILD_NUM。
+     * 过滤掉 NULL，与 MAX/MIN 忽略空值的语义一致；没有命中行时返回 0。
+     * MySQL 的 ASC 会把 NULL 排在最前，若不排除，最小值会从真实构建号变成 0。
+     */
+    private fun TPipelineBuildHistory.fetchBoundaryBuildNum(
+        dslContext: DSLContext,
+        conditions: List<Condition>,
+        descending: Boolean
+    ): Long {
+        val orderField = if (descending) BUILD_NUM.desc() else BUILD_NUM.asc()
+        return dslContext.select(BUILD_NUM)
+            .from(this)
+            .where(conditions)
+            .and(BUILD_NUM.isNotNull)
+            .orderBy(orderField)
+            .limit(1)
+            .fetchOne(0, Long::class.java) ?: 0L
     }
 
     private fun TPipelineBuildHistory.getQueryBuildHistoryCondition(
@@ -467,6 +484,96 @@ class ProcessDao {
                 pipelineOperationLog.params,
                 pipelineOperationLog.description
             ).execute()
+        }
+    }
+
+    fun listPipelineDraftVersions(
+        dslContext: DSLContext,
+        projectId: String,
+        pipelineId: String,
+        limit: Int,
+        offset: Int
+    ): List<Int> {
+        with(TPipelineResourceDraftVersion.T_PIPELINE_RESOURCE_DRAFT_VERSION) {
+            return dslContext.selectDistinct(VERSION)
+                .from(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(PIPELINE_ID.eq(pipelineId))
+                .orderBy(VERSION)
+                .limit(limit).offset(offset)
+                .fetch(VERSION)
+        }
+    }
+
+    fun getExpiredPipelineVersions(
+        dslContext: DSLContext,
+        projectId: String,
+        pipelineId: String,
+        versions: List<Int>,
+        expireTime: LocalDateTime
+    ): List<Int> {
+        with(T_PIPELINE_RESOURCE_VERSION) {
+            return dslContext.selectDistinct(VERSION)
+                .from(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(PIPELINE_ID.eq(pipelineId))
+                .and(VERSION.`in`(versions))
+                .and(RELEASE_TIME.isNotNull)
+                .and(RELEASE_TIME.lt(expireTime))
+                .fetch(VERSION)
+        }
+    }
+
+    fun listTemplateIdsByProjectId(
+        dslContext: DSLContext,
+        projectId: String,
+        limit: Int,
+        offset: Int
+    ): List<String> {
+        with(TPipelineTemplateInfo.T_PIPELINE_TEMPLATE_INFO) {
+            return dslContext.select(ID)
+                .from(this)
+                .where(PROJECT_ID.eq(projectId))
+                .orderBy(UPDATE_TIME.asc())
+                .limit(limit).offset(offset)
+                .fetch(ID)
+        }
+    }
+
+    fun listTemplateDraftVersions(
+        dslContext: DSLContext,
+        projectId: String,
+        templateId: String,
+        limit: Int,
+        offset: Int
+    ): List<Long> {
+        with(TPipelineTemplateResourceDraftVersion.T_PIPELINE_TEMPLATE_RESOURCE_DRAFT_VERSION) {
+            return dslContext.selectDistinct(VERSION)
+                .from(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(TEMPLATE_ID.eq(templateId))
+                .orderBy(VERSION)
+                .limit(limit).offset(offset)
+                .fetch(VERSION)
+        }
+    }
+
+    fun getExpiredTemplateVersions(
+        dslContext: DSLContext,
+        projectId: String,
+        templateId: String,
+        versions: List<Long>,
+        expireTime: LocalDateTime
+    ): List<Long> {
+        with(TPipelineTemplateResourceVersion.T_PIPELINE_TEMPLATE_RESOURCE_VERSION) {
+            return dslContext.selectDistinct(VERSION)
+                .from(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(TEMPLATE_ID.eq(templateId))
+                .and(VERSION.`in`(versions))
+                .and(RELEASE_TIME.isNotNull)
+                .and(RELEASE_TIME.lt(expireTime))
+                .fetch(VERSION)
         }
     }
 }

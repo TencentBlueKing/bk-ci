@@ -44,7 +44,7 @@
             <template v-else-if="!isDebugExec">
                 <bk-dropdown-menu
                     trigger="click"
-                    :disabled="loading || isCurPipelineLocked"
+                    :disabled="loading || isCurPipelineLocked || isCurPipelineYamlLocked"
                 >
                     <div
                         class="rebuild-dropdown-trigger"
@@ -63,7 +63,7 @@
                     >
                         <li
                             :class="['dropdown-item', {
-                                'disabled': loading || isCurPipelineLocked
+                                'disabled': loading || isCurPipelineLocked || isCurPipelineYamlLocked
                             }]"
                             v-perm="{
                                 hasPermission: canExecute,
@@ -91,12 +91,8 @@
                         </li>
                         <li
                             :class="['dropdown-item', {
-                                'disabled': loading || isCurPipelineLocked || !canReplay
+                                'disabled': loading || isCurPipelineLocked || replayChecking || isCurPipelineYamlLocked
                             }]"
-                            v-bk-tooltips="{
-                                content: this.$t('history.canNotReplayTips'),
-                                disabled: canReplay
-                            }"
                             v-perm="{
                                 hasPermission: canExecute,
                                 disablePermissionApi: true,
@@ -112,9 +108,11 @@
                             {{ $t("history.rePlay") }}
                             <bk-popover
                                 :z-index="3000"
-                                :disabled="!canReplay"
                             >
-                                <i class="bk-icon icon-info-circle" />
+                                <i
+                                    class="bk-icon icon-info-circle"
+                                    @click.stop
+                                />
                                 <template slot="content">
                                     <p>{{ $t('history.rePlayTips1') }}</p>
                                     <p>{{ $t('history.rePlayTips2') }}</p>
@@ -139,7 +137,7 @@
                 }"
                 :disabled="loading"
                 key="edit"
-                @click="goEdit"
+                @click="handleEdit"
             >
                 {{ $t("edit") }}
             </bk-button>
@@ -191,7 +189,7 @@
                 >
                     <li
                         :class="['dropdown-item', {
-                            'disabled': reuseParamsLoading || isCurPipelineLocked
+                            'disabled': reuseParamsLoading || isCurPipelineLocked || isCurPipelineYamlLocked
                         }]"
                         v-perm="{
                             hasPermission: canExecute,
@@ -222,6 +220,20 @@
                 :id="pipelineId"
             />
         </aside>
+        <DraftConfirmDialog
+            v-model="isShowConfirmDialog"
+            :has-draft="hasDraft"
+            :draft-status="draftStatus"
+            :draft-save-info="draftSaveInfo"
+            :draft-hint-title="draftHintTitle"
+            :version="execDetai?.curVersion"
+            :version-name="pipelineInfo?.versionName"
+            :draft-version="pipelineInfo?.version"
+            :click-action-type="'edit'"
+            @confirm="confirmEdit"
+            @edit-draft="goEditDraft"
+            @cancel="closeDialog"
+        />
     </div>
     <i
         v-else
@@ -236,33 +248,40 @@
         RESOURCE_ACTION,
         RESOURCE_TYPE
     } from '@/utils/permission'
-    import { TEMP_PARAM_SET_ID } from '@/utils/pipelineConst'
-    import { mapActions, mapGetters, mapState } from 'vuex'
+    import { TEMP_PARAM_SET_ID, DRAFT_STATUS, VERSION_STATUS_ENUM } from '@/utils/pipelineConst'
+    import { mapActions, mapGetters, mapMutations, mapState } from 'vuex'
     import PipelineBreadCrumb from './PipelineBreadCrumb'
     import ReleaseButton from './ReleaseButton'
-    const PIPELINE_REPLAY_STATUS = {
-        REPLAYING: 'REPLAYING',
-        REPLAY_SUCCESS: 'REPLAY_SUCCESS',
-        CANNOT_REPLAY: 'CANNOT_REPLAY',
-        CAN_REPLAY: 'CAN_REPLAY'
-    }
+    import DraftConfirmDialog from './DraftConfirmDialog.vue'
+    import useDraftStatus from '@/hook/useDraftStatus'
     export default {
         components: {
             PipelineBreadCrumb,
+            DraftConfirmDialog,
             ReleaseButton
+        },
+        setup () {
+            const { fetchLatestDraftStatus } = useDraftStatus()
+            return {
+                fetchLatestDraftStatus
+            }
         },
         data () {
             return {
                 loading: false,
                 reuseParamsLoading: false,
-                timesNum: 1,
-                canReplay: true
+                isShowConfirmDialog: false,
+                draftStatus: DRAFT_STATUS.NORMAL,
+                draftSaveInfo: null,
+                replayChecking: false
             }
         },
         computed: {
-            ...mapState('atom', ['execDetail', 'pipelineInfo', 'saveStatus']),
+            ...mapState('atom', ['execDetail', 'pipelineInfo', 'saveStatus', 'execInfo']),
+            ...mapState('common', ['hasDraft']),
             ...mapGetters({
-                isCurPipelineLocked: 'atom/isCurPipelineLocked'
+                isCurPipelineLocked: 'atom/isCurPipelineLocked',
+                isCurPipelineYamlLocked: 'atom/isCurPipelineYamlLocked'
             }),
             ...mapState('pipelines', ['executeStatus']),
             RESOURCE_ACTION () {
@@ -298,6 +317,24 @@
             isDebugExec () {
                 return this.execDetail?.debug ?? false
             },
+            isActiveBranchVersion (){
+                return this.execInfo?.status === VERSION_STATUS_ENUM.BRANCH
+            },
+            draftHintTitle () {
+                switch (true) {
+                    case this.hasDraft && this.isActiveBranchVersion:
+                        return this.$t('template.templateCoverWarning')
+                    case this.hasDraft:
+                        return this.$t('hasDraft')
+                    default:
+                        // 分支版本
+                        if (this.isActiveBranchVersion) {
+                            return this.$t('createBranchDraftTips', [this.pipelineInfo?.versionName])
+                        }
+                        // 基线版本落后状态
+                        return this.$t('pipelineUpdated')
+                }
+            },
             archiveFlag () {
                 return this.$route.query.archiveFlag
             }
@@ -314,18 +351,17 @@
                 }
             }
         },
-        mounted () {
-            this.fetchPipelineRePlayStatus()
-        },
         methods: {
+            ...mapMutations('common', ['SET_HAS_DRAFT']),
             ...mapActions(
                 'pipelines',
                 [
                     'requestRetryPipeline',
                     'requestTerminatePipeline',
                     'requestRePlayPipeline',
-                    'requestPipelineRePlayStatus',
-                    'requestRePlayEventDetail'
+                    'requestPipelineCanReplay',
+                    'rollbackPipelineVersion',
+                    'requestPipelineSummary'
                 ]
             ),
             ...mapActions('atom', ['fetchBuildParamsByBuildId', 'setTempParamSet']),
@@ -343,9 +379,19 @@
                 }
             },
             async handleClick (type = 'reBuild') {
-                // 如果是rePlay且canReplay为false，不进行后续逻辑
-                if (type === 'rePlay' && !this.canReplay) {
-                    return
+                let replayBuildId
+                if (type === 'rePlay') {
+                    if (this.loading || this.replayChecking || this.isCurPipelineLocked) return
+                    replayBuildId = this.$route.params.buildNo
+                    const replayCheck = await this.checkCanReplay(replayBuildId)
+                    if (!replayCheck || replayCheck.stale) return
+                    if (!replayCheck.canReplay) {
+                        this.$showTips({
+                            message: this.$t('history.canNotReplayTips'),
+                            theme: 'warning'
+                        })
+                        return
+                    }
                 }
                 const h = this.$createElement
                 const title = type === 'reBuild' ? this.$t('history.reBuildConfirmTips') : this.$t('history.rePlayConfirmTips')
@@ -370,9 +416,11 @@
                             h('p', this.$t('history.rePlayInfo2'))
                         ]),
                     confirmFn: async () => {
+                        if (type === 'rePlay' && this.$route.params.buildNo !== replayBuildId) return
                         try {
                             this.loading = true
-                            await this.retry(type, this.execDetail?.id)
+                            const targetBuildId = type === 'rePlay' ? replayBuildId : this.execDetail?.id
+                            await this.retry(type, targetBuildId)
                         } catch (err) {
                             this.handleError(err, {
                                 projectId: this.$route.params.projectId,
@@ -410,11 +458,7 @@
                         message: this.$t('subpage.rebuildSuc'),
                         theme: 'success'
                     })
-                } else if (res?.eventId && res.status === PIPELINE_REPLAY_STATUS.REPLAYING) {
-                    // 等待轮询完成
-                    const pollingResult = await this.fetchRePlayEventDetail(res.eventId)
-                    return pollingResult
-                } else if (res?.code === 2101272) {
+                } else if (Number(res?.code) === 2101272) {
                     this.loading = false
                     this.$bkInfo({
                         title: this.$t('history.rePlay'),
@@ -437,7 +481,7 @@
                         }
                     })
                 } else {
-                    throw Error(this.$t('subpage.rebuildFail'))
+                    throw res?.message ? res : Error(this.$t('subpage.rebuildFail'))
                 }
             },
             /**
@@ -471,27 +515,112 @@
                     }
                 })
             },
-            goEdit () {
+            async handleEdit () {
+                try {
+                    const result = await this.fetchLatestDraftStatus({
+                        projectId: this.projectId,
+                        id: this.pipelineId,
+                        actionType: 'EDIT',
+                        isTemplate: false,
+                        pipelineInfo: this.pipelineInfo
+                    })
+
+                    this.draftStatus = result.status
+                    this.draftSaveInfo = result.draftSaveInfo
+
+                    // 状态为NORMAL时，直接编辑
+                    if (this.draftStatus === DRAFT_STATUS.NORMAL) {
+                        this.goEdit()
+                        return
+                    }
+                    // 有草稿冲突/分支版本/基线落后，弹窗确认
+                    this.isShowConfirmDialog = true
+                } catch (error) {
+                    this.$bkMessage({
+                        theme: 'error',
+                        message: error.message || error
+                    })
+                }
+            },
+            async confirmEdit () {
+                try {
+                    this.loading = true
+                    const res = await this.rollbackPipelineVersion({
+                        ...this.$route.params,
+                        version: this.pipelineInfo?.releaseVersion
+                    })
+                    await this.requestPipelineSummary(this.$route.params)
+
+                    if (res.version) {
+                        this.goEdit(res.version)
+                    }
+                } catch (error) {
+                    this.$bkMessage({
+                        theme: 'error',
+                        message: error.message || error
+                    })
+                } finally {
+                    this.loading = false
+                }
+            },
+            goEditDraft (version) {
                 this.$router.push({
-                    name: 'pipelinesEdit'
+                    name: 'pipelinesEdit',
+                    params: {
+                        ...this.$route.params,
+                        version
+                    }
+                })
+            },
+            closeDialog () {
+                this.draftSaveInfo = null
+                this.draftStatus = DRAFT_STATUS.NORMAL
+                this.isShowConfirmDialog = false
+                this.SET_HAS_DRAFT(false)
+            },
+            goEdit (version) {
+                this.$router.push({
+                    name: 'pipelinesEdit',
+                    version
                 })
             },
 
-            async fetchPipelineRePlayStatus () {
+            async checkCanReplay (buildId) {
+                this.replayChecking = true
                 try {
-                    const res = await this.requestPipelineRePlayStatus({
+                    const res = await this.requestPipelineCanReplay({
                         projectId: this.projectId,
                         pipelineId: this.pipelineId,
-                        buildId: this.$route.params.buildNo
+                        buildId
                     })
-                    this.canReplay = res.status === PIPELINE_REPLAY_STATUS.CAN_REPLAY
+                    if (this.$route.params.buildNo !== buildId) {
+                        return { stale: true }
+                    }
+                    // store 失败时 resolve 错误对象，不会进入 catch
+                    if (typeof res !== 'boolean') {
+                        this.$showTips({
+                            message: this.$t('history.replayCheckFailed'),
+                            theme: 'warning'
+                        })
+                        return { canReplay: false }
+                    }
+                    return { canReplay: res }
                 } catch (err) {
                     console.error(err)
+                    if (this.$route.params.buildNo !== buildId) {
+                        return { stale: true }
+                    }
+                    this.$showTips({
+                        message: this.$t('history.replayCheckFailed'),
+                        theme: 'warning'
+                    })
+                    return { canReplay: false }
+                } finally {
+                    this.replayChecking = false
                 }
             },
-            
             async handleReuseParamsExecute () {
-                if (this.reuseParamsLoading || this.isCurPipelineLocked) return
+                if (this.reuseParamsLoading || this.isCurPipelineLocked || this.isCurPipelineYamlLocked) return
                 try {
                     this.reuseParamsLoading = true
                     const { projectId, pipelineId, buildNo: buildId } = this.$route.params
@@ -506,7 +635,8 @@
                         name: `${this.$t('reuseParamsExecute')} - #${buildNum}`,
                         params: buildParamProperties,
                         isTemp: true,
-                        sourceBuildNum: buildNum
+                        sourceBuildNum: buildNum,
+                        buildId
                     }
                     this.setTempParamSet(tempParamSet)
                     const version = this.pipelineInfo?.releaseVersion
@@ -525,51 +655,6 @@
                     })
                 } finally {
                     this.reuseParamsLoading = false
-                }
-            },
-            async fetchRePlayEventDetail (eventId) {
-                try {
-                    this.loading = true
-                    const res = await this.requestRePlayEventDetail({
-                        projectId: this.projectId,
-                        eventId
-                    })
-                    if (!res.records.length) {
-                        // 用于webhook触发的构建任务轮询获取构建状态（超3次返回为空时，则直接报错重放失败提示）
-                        if (this.timesNum > 3) {
-                            this.timesNum = 1
-                            this.loading = false
-                            this.$showTips({
-                                message: this.$t('history.rePlayFailed'),
-                                theme: 'error'
-                            })
-                            return true
-                        }
-                        await new Promise(resolve => setTimeout(resolve, 5000))
-                        this.timesNum++
-                        return await this.fetchRePlayEventDetail(eventId)
-                    } else {
-                        const successStatus = res.records[0].status === 'SUCCEED'
-                        if (successStatus) {
-                            this.$router.replace({
-                                name: 'pipelinesDetail',
-                                params: {
-                                    ...this.$route.params,
-                                    projectId: this.projectId,
-                                    pipelineId: this.pipelineId,
-                                    buildNo: res?.records[0]?.buildId,
-                                    type: 'executeDetail'
-                                }
-                            })
-                        }
-                        this.loading = false
-                        this.$showTips({
-                            message: res.records[0].reason,
-                            theme: successStatus ? 'success': 'error'
-                        })
-                    }
-                } catch (err) {
-                    console.error(err)
                 }
             }
         }

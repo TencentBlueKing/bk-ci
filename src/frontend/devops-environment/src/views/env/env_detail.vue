@@ -11,7 +11,32 @@
                 >
                     {{ currentEnv?.name || '--' }}
                 </span>
-                <bk-tag>{{ envNodeTypeDisplayName }}</bk-tag>
+                <bk-popover
+                    v-if="relatedNodesTipList.length"
+                    theme="dark"
+                >
+                    <bk-tag>{{ envNodeTypeDisplayName }}</bk-tag>
+                    <div
+                        slot="content"
+                        class="env-node-tip"
+                    >
+                        <div
+                            v-for="(item, index) in relatedNodesTipList"
+                            :key="index"
+                            class="env-node-tip-item"
+                        >
+                            {{ item }}
+                        </div>
+                    </div>
+                </bk-popover>
+                <bk-tag v-else>{{ envNodeTypeDisplayName }}</bk-tag>
+                <span
+                    v-if="isCreateResType && envSourceDisplayName"
+                    class="env-type-tag"
+                >
+                    {{ envSourceDisplayName }}
+                </span>
+                <bk-tag v-if="currentEnv?.os">{{ osDisplayName }}</bk-tag>
                 <span
                     v-if="!isCreateResType"
                     class="env-type-tag"
@@ -61,12 +86,14 @@
 <script>
     import { ref, watch, computed, onMounted, onBeforeUnmount } from 'vue'
     import {
-        ENV_TYPE_MAP
+        ENV_TYPE_MAP,
+        OS_LABEL_MAP
     } from '@/store/constants'
     import useInstance from '@/hooks/useInstance'
     import useEnvDetail from '@/hooks/useEnvDetail'
     import useCreateEnv from '@/hooks/useCreateEnv'
     import useEnvAside from '@/hooks/useEnvAside'
+    import useResourceType from '@/hooks/useResourceType'
     import Node from './components/Node/index.vue'
     import EnvParam from './components/EnvParam/index.vue'
     import BasicInfo from './components/BasicInfo/index.vue'
@@ -76,6 +103,7 @@
     import AuthManage from './components/Auth/index.vue'
     import Settings from './components/Settings/index.vue'
     import emptyNode from '../empty_node'
+    import OperateLog from './components/OperateLog/index.vue'
 
     export default {
         name: 'EnvDetail',
@@ -87,7 +115,8 @@
             BuildTask,
             DeployTask,
             Settings,
-            emptyNode
+            emptyNode,
+            OperateLog
         },
         setup () {
             const { proxy } = useInstance()
@@ -96,19 +125,13 @@
                 fetchEnvDetail,
                 envDetailLoaded,
                 setEnvDetailLoaded,
-                projectId
+                projectId,
+                isPersonalProject
             } = useEnvDetail()
             const {
                 envList,
                 isCreateResType
             } = useEnvAside()
-
-            // 获取当前项目的 projectScope
-            const projectScope = computed(() => {
-                const projectList = proxy.$store.state.projectList || []
-                const curProject = projectList.find(p => p.projectCode === projectId.value)
-                return curProject?.projectScope
-            })
 
             const emptyInfo = ref({
                 title: proxy.$t('environment.envInfo.emptyEnv'),
@@ -128,7 +151,8 @@
                     buildTask: BuildTask,
                     deployTask: DeployTask,
                     settings: Settings,
-                    auth: AuthManage
+                    auth: AuthManage,
+                    operateLog: OperateLog
                 }
                 return comMap[tabActive.value]
             })
@@ -139,6 +163,27 @@
                     'NODE': proxy.$t('environment.static')
                 }
                 return envNodeTypeMap[currentEnv.value?.envNodeType]
+            })
+            // 已关联节点（动态关联以标签规则表示）的 tips 内容，格式为 keyName:valueName
+            const relatedNodesTipList = computed(() => {
+                const tags = currentEnv.value?.tags || []
+                return tags.map(tag => {
+                    const values = (tag.tagValues || [])
+                        .map(v => v.tagValueName)
+                        .filter(Boolean)
+                        .join(', ')
+                    const keyName = tag.tagKeyName || tag.tagKeyId || ''
+                    return values ? `${keyName}: ${values}` : keyName
+                }).filter(Boolean)
+            })
+            const osDisplayName = computed(() => {
+                const os = currentEnv.value?.os
+                return os ? (OS_LABEL_MAP[os] || os) : ''
+            })
+            const { getEnvSourceLabelKey } = useResourceType()
+            const envSourceDisplayName = computed(() => {
+                const key = getEnvSourceLabelKey(currentEnv.value)
+                return key ? proxy.$t(key) : ''
             })
             const envTypeDisplayName = computed(() => {
                 const envTypeMap = {
@@ -154,6 +199,14 @@
                     name: 'node',
                     label: proxy.$t('environment.node')
                 },
+                ...(currentEnv.value?.envType === ENV_TYPE_MAP.BUILD || isCreateResType.value ? [
+                    {
+                        name: 'buildTask',
+                        label: currentEnv.value?.envType === ENV_TYPE_MAP.CREATE
+                            ? proxy.$t('environment.relatedCreativeFlow')
+                            : proxy.$t('environment.nodeInfo.buildTask')
+                    }
+                ] : []),
                 ...(currentEnv.value?.envType === ENV_TYPE_MAP.BUILD ? [
                     {
                         name: 'variable',
@@ -174,18 +227,14 @@
                 //         label: proxy.$t('environment.settings')
                 //     }
                 // ] : []),
-                ...(currentEnv.value?.envType === ENV_TYPE_MAP.BUILD || isCreateResType.value ? [
-                    {
-                        name: 'buildTask',
-                        label: currentEnv.value?.envType === ENV_TYPE_MAP.CREATE
-                            ? proxy.$t('environment.relatedCreativeFlow')
-                            : proxy.$t('environment.nodeInfo.buildTask')
-                    }
-                ] : []),
-                ...(projectScope.value !== 1 ? [{
+                ...(!isPersonalProject.value ? [{
                     name: 'auth',
                     label: proxy.$t('environment.authManage')
-                }] : [])
+                }] : []),
+                {
+                    name: 'operateLog',
+                    label: proxy.$t('environment.operateLog')
+                }
             ])
             
             // 获取可用的 tab 名称列表
@@ -203,7 +252,7 @@
                             tabName: newTab
                         }
                     }).catch(err => {
-                        throw err
+                        console.warn('路由导航被取消:', err?.message || err)
                     })
                 }
             }, {
@@ -230,7 +279,7 @@
                             tabName: 'node'
                         }
                     }).catch(err => {
-                        throw err
+                        console.warn('路由导航被取消:', err?.message || err)
                     })
                 }
             }, {
@@ -250,7 +299,7 @@
                             tabName: tabActive.value
                         }
                     }).catch(err => {
-                        throw err
+                        console.warn('路由导航被取消:', err?.message || err)
                     })
                 }
             })
@@ -285,6 +334,9 @@
                 envDetailLoaded,
                 envTypeDisplayName,
                 envNodeTypeDisplayName,
+                relatedNodesTipList,
+                osDisplayName,
+                envSourceDisplayName,
                 isCreateResType,
                 handleCreateEnv
             }
@@ -359,6 +411,14 @@
     }
     .bk-tab-section {
         display: none !important;
+    }
+}
+.env-node-tip {
+    max-width: 320px;
+    text-align: left;
+    line-height: 20px;
+    .env-node-tip-item {
+        white-space: nowrap;
     }
 }
 </style>

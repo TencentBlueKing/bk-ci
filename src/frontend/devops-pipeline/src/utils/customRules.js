@@ -17,6 +17,16 @@
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
+import { hasAnyMatrixRuleValue } from './matrixRule'
+
+function getPipelineI18nText (key, fallback, params) {
+    const i18n = window?.pipelineVue?.$i18n
+    if (i18n?.t) {
+        return i18n.t(key, params)
+    }
+    return fallback
+}
+
 const customeRules = {
     string: {
         validate: function (value, args) {
@@ -38,22 +48,23 @@ const customeRules = {
     notInList: {
         validate: function (value, args) {
             if (Array.isArray(args)) {
-                return !args.some(item => decodeURIComponent(item) === value)
+                return !args.some(item => {
+                    try {
+                        return decodeURIComponent(item) === value
+                    } catch (error) {
+                        return item === value
+                    }
+                })
             }
             return true
         },
     },
     // 不同时为空
-    atlestNotEmpty: {
+    atLeastNotEmpty: {
+        getMessage: () => getPipelineI18nText('editPage.matrixAnyRequiredTips', 'At least one field is required'),
         validate: function (value, args) {
-            console.log(args, 'not')
-            let notEmptyNum = 0
-            for (const i in args) {
-                if (args[i]) {
-                    notEmptyNum++
-                }
-            }
-            return notEmptyNum > 0
+            const values = Array.isArray(args) ? args : (args || {})
+            return hasAnyMatrixRuleValue(values)
         }
     },
     pullmode: {
@@ -120,6 +131,29 @@ const customeRules = {
             return isValidNumber || isValidVar
         }
     },
+    // Matrix Job 最大并发（数字）：留空（默认 5）或 1-50 整数；变量走 maxConcurrencyVar
+    matrixMaxConcurrencyNumericRule: {
+        validate: function (value) {
+            if (value === null || value === undefined || value === '') {
+                return true
+            }
+            return /^([1-9]|[1-4]\d|50)$/.test(String(value))
+        }
+    },
+    // Matrix Job 最大并发（变量）：未使用时可空；非空时必须为方言锚定的整串纯变量
+    matrixMaxConcurrencyVarRule: {
+        validate: function (value, args) {
+            if (value === null || value === undefined || value === '') {
+                return true
+            }
+            const str = String(value)
+            // 不使用 isBkVar / isBKConstraintVar：其 .test() 未锚定整串，会误放过 x${var} / ${var}x
+            if (args[0] === 'CLASSIC') {
+                return /^\$\{\{[\w_.-]+\}\}$/.test(str) || /^\$\{[\w_.-]+\}$/.test(str)
+            }
+            return /^\$\{\{[\w_.-]+\}\}$/.test(str)
+        }
+    },
     reminderTimeRule: {
         validate: function (value, args) {
             return /^(?:[1-9]|[1-9]\d|1[0-5][0-9]|168)$/.test(value)
@@ -155,6 +189,8 @@ const customeRules = {
         }
     }
 }
+
+customeRules.atlestNotEmpty = customeRules.atLeastNotEmpty
 
 function ExtendsCustomRules (_extends) {
     if (typeof _extends !== 'function') {

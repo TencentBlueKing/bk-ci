@@ -180,6 +180,28 @@ class OPProjectResourceImpl @Autowired constructor(
         )
     }
 
+    override fun setEnvReplace(userId: String, projectCode: String, enabled: Boolean): Result<Boolean> {
+        return Result(projectService.setEnvReplace(userId, projectCode, enabled))
+    }
+
+    override fun updatePipelineLimit(
+        userId: String,
+        projectCode: String,
+        pipelineLimit: Int
+    ): Result<Boolean> {
+        return Result(
+            projectService.updatePipelineLimit(
+                userId = userId,
+                englishName = projectCode,
+                pipelineLimit = pipelineLimit
+            )
+        )
+    }
+
+    override fun migratePersonalProjectFavor(userId: String): Result<Int> {
+        return Result(projectService.migratePersonalProjectFavor())
+    }
+
     override fun setHidden(
         hidden: Boolean,
         englishNames: List<String>

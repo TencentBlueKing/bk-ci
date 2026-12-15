@@ -57,9 +57,9 @@ data class CodeGithubWebHookTriggerElement(
     val includePaths: String? = null,
     @get:Schema(title = "用于排除的路径", required = false)
     val excludePaths: String? = null,
-    @get:Schema(title = "用户白名单", required = false)
-    val includeUsers: List<String>? = null,
-    @get:Schema(title = "用于排除的user id", required = false)
+    @get:Schema(title = "包含的 GitHub 登录名", required = false)
+    val includeUsers: String? = null,
+    @get:Schema(title = "排除的 GitHub 登录名", required = false)
     val excludeUsers: String? = null,
     @get:Schema(title = "tag名称", required = false)
     val tagName: String? = null,
@@ -95,6 +95,10 @@ data class CodeGithubWebHookTriggerElement(
     val includeNoteTypes: List<String>? = null,
     @get:Schema(title = "issue事件action")
     val includeIssueAction: List<String>? = null,
+    @get:Schema(title = "用于包含的负责人", required = false)
+    val includeAssignees: String? = null,
+    @get:Schema(title = "用于排除的负责人", required = false)
+    val excludeAssignees: String? = null,
     @get:Schema(title = "pull request事件action")
     val includeMrAction: List<String>? = listOf(MERGE_ACTION_OPEN, MERGE_ACTION_REOPEN, MERGE_ACTION_PUSH_UPDATE),
     @get:Schema(title = "用于包含的label", required = false)
@@ -126,6 +130,7 @@ data class CodeGithubWebHookTriggerElement(
         val props = when (eventType) {
             CodeEventType.PUSH, CodeEventType.CREATE -> {
                 listOf(
+                    TriggerElementPropUtils.vuexInput(name = "includeUsers", value = includeUsers),
                     TriggerElementPropUtils.vuexInput(name = "branchName", value = branchName),
                     TriggerElementPropUtils.vuexInput(name = "excludeBranchName", value = excludeBranchName),
                     TriggerElementPropUtils.vuexInput(name = "excludeUsers", value = excludeUsers)
@@ -135,9 +140,14 @@ data class CodeGithubWebHookTriggerElement(
             CodeEventType.PULL_REQUEST -> {
                 listOf(
                     TriggerElementPropUtils.selector(name = "action", value = includeMrAction),
+                    TriggerElementPropUtils.vuexInput(name = "includeUsers", value = includeUsers),
                     TriggerElementPropUtils.vuexInput(name = "branchName", value = branchName),
                     TriggerElementPropUtils.vuexInput(name = "excludeBranchName", value = excludeBranchName),
-                    TriggerElementPropUtils.vuexInput(name = "excludeUsers", value = excludeUsers)
+                    TriggerElementPropUtils.vuexInput(name = "excludeUsers", value = excludeUsers),
+                    TriggerElementPropUtils.vuexInput(name = "includeAssignees", value = includeAssignees),
+                    TriggerElementPropUtils.vuexInput(name = "excludeAssignees", value = excludeAssignees),
+                    TriggerElementPropUtils.vuexInput(name = "includeLabels", value = includeLabels),
+                    TriggerElementPropUtils.vuexInput(name = "excludeLabels", value = excludeLabels)
                 )
             }
 
@@ -149,7 +159,18 @@ data class CodeGithubWebHookTriggerElement(
 
             CodeEventType.ISSUES -> {
                 listOf(
-                    TriggerElementPropUtils.selector(name = "includeIssueAction", value = includeIssueAction)
+                    TriggerElementPropUtils.selector(name = "includeIssueAction", value = includeIssueAction),
+                    TriggerElementPropUtils.vuexInput(name = "excludeUsers", value = excludeUsers),
+                    TriggerElementPropUtils.vuexInput(
+                        name = "includeAssignees",
+                        value = includeAssignees
+                    ),
+                    TriggerElementPropUtils.vuexInput(
+                        name = "excludeAssignees",
+                        value = excludeAssignees
+                    ),
+                    TriggerElementPropUtils.vuexInput(name = "includeLabels", value = includeLabels),
+                    TriggerElementPropUtils.vuexInput(name = "excludeLabels", value = excludeLabels)
                 )
             }
 

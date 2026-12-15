@@ -211,6 +211,39 @@ class ServicePipelineVersionResourceImpl @Autowired constructor(
         )
     }
 
+    override fun getVersionModel(
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        version: Int?
+    ): Result<PipelineVersionWithModel> {
+        val permission = AuthPermission.VIEW
+        pipelinePermissionService.validPipelinePermission(
+            userId = userId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            permission = permission,
+            message = MessageUtil.getMessageByLocale(
+                CommonMessageCode.USER_NOT_PERMISSIONS_OPERATE_PIPELINE,
+                I18nUtil.getLanguage(userId),
+                arrayOf(
+                    userId,
+                    projectId,
+                    permission.getI18n(I18nUtil.getLanguage(userId)),
+                    pipelineId
+                )
+            )
+        )
+        return Result(
+            pipelineVersionFacadeService.getVersion(
+                userId = userId,
+                projectId = projectId,
+                pipelineId = pipelineId,
+                version = version
+            )
+        )
+    }
+
     override fun previewCode(
         userId: String,
         projectId: String,
@@ -252,7 +285,7 @@ class ServicePipelineVersionResourceImpl @Autowired constructor(
         )
         auditService.createAudit(
             Audit(
-                resourceType = AuthResourceType.PIPELINE_DEFAULT.value,
+                resourceType = AuthResourceType.getAuthResourceTypeByChannel(AuthResourceType.PIPELINE_DEFAULT).value,
                 resourceId = result.pipelineId,
                 resourceName = result.pipelineName,
                 userId = userId,
@@ -307,7 +340,8 @@ class ServicePipelineVersionResourceImpl @Autowired constructor(
         creator: String?,
         description: String?,
         page: Int?,
-        pageSize: Int?
+        pageSize: Int?,
+        version: Int?
     ): Result<Page<PipelineVersionWithInfo>> {
         checkParam(userId, projectId)
         val permission = AuthPermission.VIEW
@@ -336,7 +370,8 @@ class ServicePipelineVersionResourceImpl @Autowired constructor(
                 creator = creator?.takeIf { it.isNotBlank() },
                 description = description?.takeIf { it.isNotBlank() },
                 page = page ?: 1,
-                pageSize = pageSize ?: 5
+                pageSize = pageSize ?: 5,
+                version = version
             )
         )
     }

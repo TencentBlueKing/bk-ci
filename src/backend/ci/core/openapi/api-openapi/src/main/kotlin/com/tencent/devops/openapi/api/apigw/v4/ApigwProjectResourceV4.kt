@@ -29,6 +29,7 @@ package com.tencent.devops.openapi.api.apigw.v4
 import com.tencent.devops.common.api.auth.AUTH_HEADER_DEVOPS_APP_CODE
 import com.tencent.devops.common.api.auth.AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE
 import com.tencent.devops.common.api.auth.AUTH_HEADER_DEVOPS_USER_ID
+import com.tencent.devops.common.api.pojo.Page
 import com.tencent.devops.common.auth.api.pojo.ProjectConditionDTO
 import com.tencent.devops.openapi.BkApigwApi
 import com.tencent.devops.project.pojo.ProjectBaseInfo
@@ -39,6 +40,7 @@ import com.tencent.devops.project.pojo.ProjectUpdateInfo
 import com.tencent.devops.project.pojo.ProjectVO
 import com.tencent.devops.project.pojo.Result
 import com.tencent.devops.project.pojo.enums.PluginDetailsDisplayOrder
+import com.tencent.devops.project.pojo.enums.ProjectLabel
 import com.tencent.devops.project.pojo.enums.ProjectValidateType
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
@@ -64,7 +66,10 @@ interface ApigwProjectResourceV4 {
 
     @POST
     @Path("/project_create")
-    @Operation(summary = "创建项目", tags = ["v4_app_project_create", "v4_user_project_create"])
+    @Operation(
+        summary = "创建项目",
+        tags = ["v4_app_project_create", "v4_user_project_create", "ai_user_project_create"]
+    )
     @BkApigwApi(version = "v4", apigwPathTail = "/projects/project_create")
     fun create(
         @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -82,7 +87,10 @@ interface ApigwProjectResourceV4 {
 
     @PUT
     @Path("/{projectId}")
-    @Operation(summary = "修改项目", tags = ["v4_user_project_edit", "v4_app_project_edit"])
+    @Operation(
+        summary = "修改项目",
+        tags = ["v4_user_project_edit", "v4_app_project_edit", "ai_user_project_edit"]
+    )
     @BkApigwApi(version = "v4", apigwPathTail = "/projects/{projectId}")
     fun update(
         @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -101,9 +109,34 @@ interface ApigwProjectResourceV4 {
         projectUpdateInfo: ProjectUpdateInfo
     ): Result<Boolean>
 
+    @PUT
+    @Path("/{projectId}/enable")
+    @Operation(summary = "启用或停用项目", tags = ["v4_user_project_enable", "v4_app_project_enable"])
+    @BkApigwApi(version = "v4", apigwPathTail = "/projects/{projectId}/enable")
+    fun enable(
+        @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_DEVOPS_APP_CODE)
+        appCode: String?,
+        @Parameter(description = "apigw Type", required = true)
+        @PathParam("apigwType")
+        apigwType: String?,
+        @Parameter(description = "userId", required = true)
+        @HeaderParam(AUTH_HEADER_DEVOPS_USER_ID)
+        userId: String,
+        @Parameter(description = "项目ID(项目英文名)", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @Parameter(description = "待变更的新状态，true 为启用，false 为停用", required = true)
+        @QueryParam("enabled")
+        enabled: Boolean
+    ): Result<Boolean>
+
     @GET
     @Path("/{projectId}")
-    @Operation(summary = "获取项目信息", tags = ["v4_user_project_get", "v4_app_project_get"])
+    @Operation(
+        summary = "获取项目信息",
+        tags = ["v4_user_project_get", "v4_app_project_get", "ai_user_project_get"]
+    )
     @BkApigwApi(version = "v4", apigwPathTail = "/projects/{projectId}")
     fun get(
         @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -122,7 +155,10 @@ interface ApigwProjectResourceV4 {
 
     @GET
     @Path("/project_list")
-    @Operation(summary = "查询当前用户有权限的项目列表", tags = ["v4_user_project_list", "v4_app_project_list"])
+    @Operation(
+        summary = "查询当前用户有权限的项目列表",
+        tags = ["v4_user_project_list", "v4_app_project_list", "ai_user_project_list"]
+    )
     @BkApigwApi(version = "v4", apigwPathTail = "/projects/project_list")
     fun list(
         @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -134,13 +170,13 @@ interface ApigwProjectResourceV4 {
         @Parameter(description = "userId", required = true)
         @HeaderParam(AUTH_HEADER_DEVOPS_USER_ID)
         userId: String,
-        @Parameter(description = "产品Id,多个Id之间以,分隔", required = true)
+        @Parameter(description = "产品Id,多个Id之间以,分隔", required = false)
         @QueryParam("productIds")
         productIds: String? = null,
-        @Parameter(description = "渠道号,多个Id之间以,分隔", required = true)
+        @Parameter(description = "渠道号,多个Id之间以,分隔", required = false)
         @QueryParam("channelCodes")
         channelCodes: String? = null,
-        @Parameter(description = "排序字段(支持PROJECT_NAME、ENGLISH_NAME)", required = true)
+        @Parameter(description = "排序字段(支持PROJECT_NAME、ENGLISH_NAME)", required = false)
         @QueryParam("sort")
         sort: ProjectSortType? = null,
         @Parameter(description = "第几页", required = false, example = "1")
@@ -149,6 +185,28 @@ interface ApigwProjectResourceV4 {
         @Parameter(description = "每页条数(默认10)", required = false, example = "10")
         @QueryParam("pageSize")
         pageSize: Int? = 10
+    ): Result<List<ProjectVO>>
+
+    @GET
+    @Path("/creative_stream_project_list")
+    @Operation(
+        summary = "查询当前用户有创作流权限的项目列表",
+        tags = ["v4_user_creative_stream_project_list", "v4_app_creative_stream_project_list"]
+    )
+    @BkApigwApi(version = "v4", apigwPathTail = "/projects/creative_stream_project_list")
+    fun listCreativeStreamProjects(
+        @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_DEVOPS_APP_CODE)
+        appCode: String?,
+        @Parameter(description = "apigw Type", required = true)
+        @PathParam("apigwType")
+        apigwType: String?,
+        @Parameter(description = "userId", required = true)
+        @HeaderParam(AUTH_HEADER_DEVOPS_USER_ID)
+        userId: String,
+        @Parameter(description = "是否启用", required = false)
+        @QueryParam("enabled")
+        enabled: Boolean?
     ): Result<List<ProjectVO>>
 
     @POST
@@ -250,6 +308,34 @@ interface ApigwProjectResourceV4 {
         @QueryParam("productId")
         productId: Int? = null
     ): Result<Boolean>
+
+    @GET
+    @Path("/get_projects_by_label")
+    @Operation(
+        summary = "根据项目标签查询项目ID列表",
+        tags = ["v4_app_get_projects_by_label", "v4_user_get_projects_by_label"]
+    )
+    @BkApigwApi(version = "v4", apigwPathTail = "/projects/get_projects_by_label")
+    fun listProjectIdsByLabel(
+        @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_DEVOPS_APP_CODE)
+        appCode: String?,
+        @Parameter(description = "apigw Type", required = true)
+        @PathParam("apigwType")
+        apigwType: String?,
+        @Parameter(description = "userId")
+        @HeaderParam(AUTH_HEADER_DEVOPS_USER_ID)
+        userId: String?,
+        @Parameter(description = "项目标签", required = true)
+        @QueryParam("label")
+        label: ProjectLabel,
+        @Parameter(description = "页码，从1开始", required = false, example = "1")
+        @QueryParam("page")
+        page: Int? = 1,
+        @Parameter(description = "每页条数，默认100，最大10000", required = false, example = "100")
+        @QueryParam("pageSize")
+        pageSize: Int? = 100
+    ): Result<Page<String>>
 
     @GET
     @Path("/get_projects_by_product_id")

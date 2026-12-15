@@ -29,15 +29,18 @@ package com.tencent.devops.process.service.pipeline.version
 
 import com.tencent.devops.common.api.util.Watcher
 import com.tencent.devops.common.client.Client
+import com.tencent.devops.common.db.utils.JooqUtils
 import com.tencent.devops.common.pipeline.enums.BranchVersionAction
 import com.tencent.devops.common.pipeline.enums.VersionStatus
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
 import com.tencent.devops.common.service.utils.LogUtils
 import com.tencent.devops.process.dao.PipelineSettingDao
+import com.tencent.devops.process.dao.PipelineSettingDraftVersionDao
 import com.tencent.devops.process.dao.PipelineSettingVersionDao
 import com.tencent.devops.process.engine.dao.PipelineBuildSummaryDao
 import com.tencent.devops.process.engine.dao.PipelineInfoDao
 import com.tencent.devops.process.engine.dao.PipelineResourceDao
+import com.tencent.devops.process.engine.dao.PipelineResourceDraftVersionDao
 import com.tencent.devops.process.engine.dao.PipelineResourceVersionDao
 import com.tencent.devops.process.enums.OperationLogType
 import com.tencent.devops.process.pojo.pipeline.PipelineBasicInfo
@@ -65,7 +68,9 @@ class PipelineVersionPersistenceService @Autowired constructor(
     private val pipelineResourceVersionDao: PipelineResourceVersionDao,
     private val pipelineSettingVersionDao: PipelineSettingVersionDao,
     private val pipelineBuildSummaryDao: PipelineBuildSummaryDao,
-    private val versionCreatePostProcessors: List<PipelineVersionCreatePostProcessor>
+    private val versionCreatePostProcessors: List<PipelineVersionCreatePostProcessor>,
+    private val pipelineResourceDraftVersionDao: PipelineResourceDraftVersionDao,
+    private val pipelineSettingDraftVersionDao: PipelineSettingDraftVersionDao
 ) {
 
     fun initializePipeline(
@@ -84,43 +89,13 @@ class PipelineVersionPersistenceService @Autowired constructor(
             val pipelineSetting = pipelineSettingWithoutVersion.copy(
                 version = resourceOnlyVersion.settingVersion!!
             )
-            dslContext.transaction { configuration ->
-                val transactionContext = DSL.using(configuration)
-                createPipelineInfo(
-                    transactionContext = transactionContext,
-                    userId = userId,
-                    pipelineBasicInfo = pipelineBasicInfo,
-                    pipelineModelBasicInfo = pipelineModelBasicInfo,
-                    version = pipelineResourceVersion.version,
-                    latestVersionStatus = pipelineResourceVersion.status
-                )
-                createPipelineResource(
-                    transactionContext = transactionContext,
-                    userId = userId,
-                    pipelineResourceVersion = pipelineResourceVersion
-                )
-                createPipelineResourceVersion(
-                    transactionContext = transactionContext,
-                    userId = userId,
-                    pipelineResourceVersion = pipelineResourceVersion
-                )
-                pipelineSettingDao.saveSetting(
-                    dslContext = transactionContext,
-                    setting = pipelineSetting
-                )
-                createPipelineSettingVersion(
-                    transactionContext = transactionContext,
-                    pipelineSetting = pipelineSetting
-                )
-
-                pipelineBuildSummaryDao.create(
-                    dslContext = transactionContext,
-                    projectId = projectId,
-                    pipelineId = pipelineId,
-                    buildNo = pipelineModelBasicInfo.buildNo
-                )
-                postProcessInTransactionVersionCreate(
-                    transactionContext = transactionContext,
+            postProcessBeforeVersionCreate(
+                context = context,
+                pipelineResourceVersion = pipelineResourceVersion,
+                pipelineSetting = pipelineSetting
+            )
+            JooqUtils.retryWhenDeadLock(3) {
+                transactionInitializePipeline(
                     context = context,
                     pipelineResourceVersion = pipelineResourceVersion,
                     pipelineSetting = pipelineSetting
@@ -159,57 +134,8 @@ class PipelineVersionPersistenceService @Autowired constructor(
                     pipelineSetting = pipelineSetting
                 )
                 watcher.start("transaction")
-                dslContext.transaction { configuration ->
-                    val transactionContext = DSL.using(configuration)
-                    updatePipelineInfo(
-                        transactionContext = transactionContext,
-                        userId = userId,
-                        pipelineBasicInfo = pipelineBasicInfo,
-                        pipelineModelBasicInfo = pipelineModelBasicInfo,
-                        version = pipelineResourceVersion.version,
-                        latestVersionStatus = pipelineResourceVersion.status,
-                    )
-                    updatePipelineResource(
-                        transactionContext = transactionContext,
-                        pipelineResourceVersion = pipelineResourceVersion
-                    )
-                    createPipelineResourceVersion(
-                        transactionContext = transactionContext,
-                        userId = userId,
-                        pipelineResourceVersion = pipelineResourceVersion
-                    )
-                    pipelineSettingDao.saveSetting(
-                        dslContext = transactionContext,
-                        setting = pipelineSetting
-                    )
-                    createPipelineSettingVersion(
-                        transactionContext = transactionContext,
-                        pipelineSetting = pipelineSetting
-                    )
-                    context.pipelineModelBasicInfo.buildNo?.let {
-                        if (resetBuildNo == true) {
-                            logger.info("reset build no|$projectId|$pipelineId|${it.buildNo}")
-                            pipelineBuildSummaryDao.updateBuildNo(
-                                dslContext = dslContext,
-                                projectId = projectId,
-                                pipelineId = pipelineId,
-                                buildNo = it.buildNo,
-                                debug = false
-                            )
-                        }
-                    }
-                    pipelineSetting.maxPipelineResNum?.let {
-                        val deleteVersionCnt = pipelineResourceVersionDao.deleteEarlyVersion(
-                            dslContext = transactionContext,
-                            projectId = projectId,
-                            pipelineId = pipelineId,
-                            currentVersion = pipelineResourceVersion.version,
-                            maxPipelineResNum = it
-                        )
-                        logger.info("delete early version|$projectId|$pipelineId|$deleteVersionCnt")
-                    }
-                    postProcessInTransactionVersionCreate(
-                        transactionContext = transactionContext,
+                JooqUtils.retryWhenDeadLock(3) {
+                    transactionCreateReleaseVersion(
                         context = context,
                         pipelineResourceVersion = pipelineResourceVersion,
                         pipelineSetting = pipelineSetting
@@ -230,7 +156,8 @@ class PipelineVersionPersistenceService @Autowired constructor(
 
     fun createDraftVersion(
         context: PipelineVersionCreateContext,
-        resourceOnlyVersion: PipelineResourceOnlyVersion
+        resourceOnlyVersion: PipelineResourceOnlyVersion,
+        oldDraftVersion: Int? = null
     ) {
         with(context) {
             operationLogType = OperationLogType.CREATE_DRAFT_VERSION
@@ -244,8 +171,22 @@ class PipelineVersionPersistenceService @Autowired constructor(
             val pipelineSetting = pipelineSettingWithoutVersion.copy(
                 version = resourceOnlyVersion.settingVersion!!
             )
+            postProcessBeforeVersionCreate(
+                context = context,
+                pipelineResourceVersion = pipelineResourceVersion,
+                pipelineSetting = pipelineSetting
+            )
             dslContext.transaction { configuration ->
                 val transactionContext = DSL.using(configuration)
+                // 删除当前草稿(逻辑删,STATUS->DELETE),再重建新草稿
+                oldDraftVersion?.let {
+                    pipelineResourceVersionDao.deleteByVersion(
+                        dslContext = transactionContext,
+                        projectId = projectId,
+                        pipelineId = pipelineId,
+                        version = it
+                    )
+                }
                 createPipelineResourceVersion(
                     transactionContext = transactionContext,
                     userId = userId,
@@ -255,7 +196,35 @@ class PipelineVersionPersistenceService @Autowired constructor(
                     transactionContext = transactionContext,
                     pipelineSetting = pipelineSetting
                 )
+                // 保存到T_PIPELINE_RESOURCE_DRAFT_VERSION表
+                pipelineResourceDraftVersionDao.create(
+                    dslContext = transactionContext,
+                    userId = userId,
+                    pipelineResourceVersion = pipelineResourceVersion,
+                    draftVersion = pipelineResourceVersion.draftVersion!!,
+                    baseDraftVersion = baseDraftVersion,
+                    baseVersionName = resourceOnlyVersion.baseVersionName
+                )
+
+                // 保存到T_PIPELINE_SETTING_DRAFT_VERSION表
+                pipelineSettingDraftVersionDao.create(
+                    dslContext = transactionContext,
+                    setting = pipelineSetting,
+                    version = pipelineResourceVersion.version,
+                    draftVersion = pipelineResourceVersion.draftVersion!!
+                )
+                postProcessInTransactionVersionCreate(
+                    transactionContext = transactionContext,
+                    context = context,
+                    pipelineResourceVersion = pipelineResourceVersion,
+                    pipelineSetting = pipelineSetting
+                )
             }
+            postProcessAfterVersionCreate(
+                context = context,
+                pipelineResourceVersion = pipelineResourceVersion,
+                pipelineSetting = pipelineSetting
+            )
         }
     }
 
@@ -274,6 +243,11 @@ class PipelineVersionPersistenceService @Autowired constructor(
             val pipelineSetting = pipelineSettingWithoutVersion.copy(
                 version = resourceOnlyVersion.settingVersion!!
             )
+            postProcessBeforeVersionCreate(
+                context = context,
+                pipelineResourceVersion = pipelineResourceVersion,
+                pipelineSetting = pipelineSetting
+            )
             dslContext.transaction { configuration ->
                 val transactionContext = DSL.using(configuration)
                 createPipelineResourceVersion(
@@ -285,7 +259,35 @@ class PipelineVersionPersistenceService @Autowired constructor(
                     dslContext = transactionContext,
                     setting = pipelineSetting
                 )
+                // 保存到T_PIPELINE_RESOURCE_DRAFT_VERSION表
+                pipelineResourceDraftVersionDao.create(
+                    dslContext = transactionContext,
+                    userId = userId,
+                    pipelineResourceVersion = pipelineResourceVersion,
+                    draftVersion = pipelineResourceVersion.draftVersion!!,
+                    baseDraftVersion = baseDraftVersion,
+                    baseVersionName = resourceOnlyVersion.baseVersionName
+                )
+
+                // 保存到T_PIPELINE_SETTING_DRAFT_VERSION表
+                pipelineSettingDraftVersionDao.create(
+                    dslContext = transactionContext,
+                    setting = pipelineSetting,
+                    version = pipelineResourceVersion.version,
+                    draftVersion = pipelineResourceVersion.draftVersion!!
+                )
+                postProcessInTransactionVersionCreate(
+                    transactionContext = transactionContext,
+                    context = context,
+                    pipelineResourceVersion = pipelineResourceVersion,
+                    pipelineSetting = pipelineSetting
+                )
             }
+            postProcessAfterVersionCreate(
+                context = context,
+                pipelineResourceVersion = pipelineResourceVersion,
+                pipelineSetting = pipelineSetting
+            )
         }
     }
 
@@ -312,6 +314,11 @@ class PipelineVersionPersistenceService @Autowired constructor(
                 dslContext = dslContext,
                 projectId = projectId,
                 pipelineId = pipelineId
+            )
+            postProcessBeforeVersionCreate(
+                context = context,
+                pipelineResourceVersion = pipelineResourceVersion,
+                pipelineSetting = pipelineSetting
             )
             dslContext.transaction { configuration ->
                 val transactionContext = DSL.using(configuration)
@@ -393,6 +400,7 @@ class PipelineVersionPersistenceService @Autowired constructor(
                     pipelineModelBasicInfo = pipelineModelBasicInfo,
                     version = pipelineResourceVersion.version,
                     latestVersionStatus = pipelineResourceVersion.status,
+                    yamlLocked = changedYamlLocked()
                 )
                 updatePipelineResource(
                     transactionContext = transactionContext,
@@ -454,6 +462,11 @@ class PipelineVersionPersistenceService @Autowired constructor(
                 projectId = projectId,
                 pipelineId = pipelineId
             )
+            postProcessBeforeVersionCreate(
+                context = context,
+                pipelineResourceVersion = pipelineResourceVersion,
+                pipelineSetting = pipelineSetting
+            )
             dslContext.transaction { configuration ->
                 val transactionContext = DSL.using(configuration)
                 // 分支版本需要将同分支版本置为无效
@@ -507,6 +520,124 @@ class PipelineVersionPersistenceService @Autowired constructor(
         }
     }
 
+    private fun transactionInitializePipeline(
+        context: PipelineVersionCreateContext,
+        pipelineResourceVersion: PipelineResourceVersion,
+        pipelineSetting: PipelineSetting
+    ) {
+        with(context) {
+            dslContext.transaction { configuration ->
+                val transactionContext = DSL.using(configuration)
+                createPipelineInfo(
+                    transactionContext = transactionContext,
+                    userId = userId,
+                    pipelineBasicInfo = pipelineBasicInfo,
+                    pipelineModelBasicInfo = pipelineModelBasicInfo,
+                    version = pipelineResourceVersion.version,
+                    latestVersionStatus = pipelineResourceVersion.status,
+                    yamlLocked = changedYamlLocked()
+                )
+                createPipelineResource(
+                    transactionContext = transactionContext,
+                    userId = userId,
+                    pipelineResourceVersion = pipelineResourceVersion
+                )
+                createPipelineResourceVersion(
+                    transactionContext = transactionContext,
+                    userId = userId,
+                    pipelineResourceVersion = pipelineResourceVersion
+                )
+                pipelineSettingDao.insertSetting(
+                    dslContext = transactionContext,
+                    setting = pipelineSetting
+                )
+                createPipelineSettingVersion(
+                    transactionContext = transactionContext,
+                    pipelineSetting = pipelineSetting
+                )
+
+                pipelineBuildSummaryDao.create(
+                    dslContext = transactionContext,
+                    projectId = projectId,
+                    pipelineId = pipelineId,
+                    buildNo = pipelineModelBasicInfo.buildNo
+                )
+                postProcessInTransactionVersionCreate(
+                    transactionContext = transactionContext,
+                    context = context,
+                    pipelineResourceVersion = pipelineResourceVersion,
+                    pipelineSetting = pipelineSetting
+                )
+            }
+        }
+    }
+
+    private fun transactionCreateReleaseVersion(
+        context: PipelineVersionCreateContext,
+        pipelineResourceVersion: PipelineResourceVersion,
+        pipelineSetting: PipelineSetting
+    ) {
+        with(context) {
+            dslContext.transaction { configuration ->
+                val transactionContext = DSL.using(configuration)
+                updatePipelineInfo(
+                    transactionContext = transactionContext,
+                    userId = userId,
+                    pipelineBasicInfo = pipelineBasicInfo,
+                    pipelineModelBasicInfo = pipelineModelBasicInfo,
+                    version = pipelineResourceVersion.version,
+                    latestVersionStatus = pipelineResourceVersion.status,
+                    yamlLocked = changedYamlLocked()
+                )
+                updatePipelineResource(
+                    transactionContext = transactionContext,
+                    pipelineResourceVersion = pipelineResourceVersion
+                )
+                createPipelineResourceVersion(
+                    transactionContext = transactionContext,
+                    userId = userId,
+                    pipelineResourceVersion = pipelineResourceVersion
+                )
+                pipelineSettingDao.saveSetting(
+                    dslContext = transactionContext,
+                    setting = pipelineSetting
+                )
+                createPipelineSettingVersion(
+                    transactionContext = transactionContext,
+                    pipelineSetting = pipelineSetting
+                )
+                context.pipelineModelBasicInfo.buildNo?.let {
+                    if (resetBuildNo == true) {
+                        logger.info("reset build no|$projectId|$pipelineId|${it.buildNo}")
+                        pipelineBuildSummaryDao.updateBuildNo(
+                            dslContext = transactionContext,
+                            projectId = projectId,
+                            pipelineId = pipelineId,
+                            buildNo = it.buildNo,
+                            debug = false
+                        )
+                    }
+                }
+                pipelineSetting.maxPipelineResNum?.let {
+                    val deleteVersionCnt = pipelineResourceVersionDao.deleteEarlyVersion(
+                        dslContext = transactionContext,
+                        projectId = projectId,
+                        pipelineId = pipelineId,
+                        currentVersion = pipelineResourceVersion.version,
+                        maxPipelineResNum = it
+                    )
+                    logger.info("delete early version|$projectId|$pipelineId|$deleteVersionCnt")
+                }
+                postProcessInTransactionVersionCreate(
+                    transactionContext = transactionContext,
+                    context = context,
+                    pipelineResourceVersion = pipelineResourceVersion,
+                    pipelineSetting = pipelineSetting
+                )
+            }
+        }
+    }
+
     private fun createPipelineInfo(
         transactionContext: DSLContext,
         userId: String,
@@ -514,6 +645,7 @@ class PipelineVersionPersistenceService @Autowired constructor(
         pipelineModelBasicInfo: PipelineModelBasicInfo,
         version: Int,
         latestVersionStatus: VersionStatus?,
+        yamlLocked: Boolean?
     ) {
         with(pipelineBasicInfo) {
             pipelineInfoDao.create(
@@ -530,7 +662,7 @@ class PipelineVersionPersistenceService @Autowired constructor(
                 taskCount = pipelineModelBasicInfo.taskCount,
                 id = id,
                 latestVersionStatus = latestVersionStatus,
-                pipelineDisable = pipelineDisable
+                yamlLocked = yamlLocked
             )
         }
     }
@@ -541,7 +673,8 @@ class PipelineVersionPersistenceService @Autowired constructor(
         pipelineBasicInfo: PipelineBasicInfo,
         pipelineModelBasicInfo: PipelineModelBasicInfo,
         version: Int,
-        latestVersionStatus: VersionStatus?
+        latestVersionStatus: VersionStatus?,
+        yamlLocked: Boolean?
     ) {
         with(pipelineBasicInfo) {
             pipelineInfoDao.update(
@@ -557,7 +690,7 @@ class PipelineVersionPersistenceService @Autowired constructor(
                 taskCount = pipelineModelBasicInfo.taskCount,
                 latestVersion = version,
                 latestVersionStatus = latestVersionStatus,
-                locked = pipelineDisable
+                yamlLocked = yamlLocked
             )
         }
     }
@@ -623,6 +756,7 @@ class PipelineVersionPersistenceService @Autowired constructor(
                 versionName = versionName ?: "",
                 model = model,
                 baseVersion = baseVersion,
+                draftVersion = draftVersion,
                 yamlStr = yaml,
                 yamlVersion = yamlVersion,
                 versionNum = versionNum,
@@ -694,7 +828,6 @@ class PipelineVersionPersistenceService @Autowired constructor(
             )
         }
     }
-
 
     companion object {
         private const val PIPELINE_SETTING_VERSION_BIZ_TAG_NAME = "PIPELINE_SETTING_VERSION"

@@ -245,6 +245,19 @@ class MarketAtomDao : AtomBaseDao() {
         }
     }
 
+    /**
+     * 统计插件发布流程中的正式版本数量（非分支测试版本且在发布流程中）
+     * 构建失败与代码检查失败同样计入，需先取消或重建失败版本才允许新增正式版本
+     */
+    fun countPublishingAtomByCode(dslContext: DSLContext, atomCode: String): Int {
+        with(TAtom.T_ATOM) {
+            return dslContext.selectCount().from(this)
+                .where(formalVersionConditions(atomCode))
+                .and(ATOM_STATUS.`in`(AtomStatusEnum.getProcessingStatusList()))
+                .fetchOne(0, Int::class.java)!!
+        }
+    }
+
     private fun generateGetMyAtomConditions(
         tAtom: TAtom,
         userId: String,
@@ -590,7 +603,7 @@ class MarketAtomDao : AtomBaseDao() {
                     atomRecord.weight,
                     userId,
                     userId,
-                    atomRequest.isBranchTestVersion
+                    atomRequest.branchTestFlag
                 )
                 .execute()
         }
@@ -622,13 +635,18 @@ class MarketAtomDao : AtomBaseDao() {
         dslContext: DSLContext,
         atomCode: String,
         page: Int? = null,
-        pageSize: Int? = null
+        pageSize: Int? = null,
+        branchTestFlag: Boolean? = false
     ): Result<TAtomRecord>? {
         return with(TAtom.T_ATOM) {
             val baseStep = dslContext.selectFrom(this)
                 .where(ATOM_CODE.eq(atomCode))
-                .and(BRANCH_TEST_FLAG.eq(false))
-                .orderBy(CREATE_TIME.desc())
+            when (branchTestFlag) {
+                null -> {}
+                false -> baseStep.and(formalVersionFlagCondition())
+                true -> baseStep.and(BRANCH_TEST_FLAG.eq(true))
+            }
+            baseStep.orderBy(CREATE_TIME.desc())
             if (null != page && null != pageSize) {
                 baseStep.limit((page - 1) * pageSize, pageSize).fetch()
             } else {
@@ -660,17 +678,28 @@ class MarketAtomDao : AtomBaseDao() {
         }
     }
 
-    fun getAtomBranchTestVersion(
+    /**
+     * 根据插件标识与分支获取最新的分支测试版本
+     * @param atomStatus 指定状态过滤，null 表示不限制状态
+     */
+    fun getLatestBranchTestVersion(
         dslContext: DSLContext,
         atomCode: String,
-        versionPrefix: String
+        branch: String,
+        atomStatus: Byte? = null
     ): TAtomRecord? {
         with(TAtom.T_ATOM) {
+            val conditions = mutableListOf<Condition>()
+            conditions.add(ATOM_CODE.eq(atomCode))
+            conditions.add(BRANCH.eq(branch))
+            conditions.add(BRANCH_TEST_FLAG.eq(true))
+            if (atomStatus != null) {
+                conditions.add(ATOM_STATUS.eq(atomStatus))
+            }
             return dslContext.selectFrom(this)
-                .where(ATOM_CODE.eq(atomCode))
-                .and(VERSION.startsWith(versionPrefix))
-                .and(ATOM_STATUS.eq(AtomStatusEnum.TESTING.status.toByte()))
+                .where(conditions)
                 .orderBy(UPDATE_TIME.desc())
+                .limit(1)
                 .fetchOne()
         }
     }
@@ -716,7 +745,8 @@ class MarketAtomDao : AtomBaseDao() {
             tAtom.PRIVATE_REASON,
             tAtom.SERVICE_SCOPE,
             tAtom.CLASSIFY_ID_MAP,
-            tAtom.JOB_TYPE_MAP
+            tAtom.JOB_TYPE_MAP,
+            tAtom.BRANCH_TEST_FLAG
         )
             .from(tAtom)
             .leftJoin(tAtomVersionLog)
@@ -729,19 +759,28 @@ class MarketAtomDao : AtomBaseDao() {
     }
 
     /**
-     * 设置原子状态（单个版本）
+     * 设置原子状态（单个版本）。
+     * @param msg 状态说明；空串清空 ATOM_STATUS_MSG，null 保持原状
+     * @param expectedAtomStatus 非空时仅更新处于该状态的记录
+     * @return 实际更新行数，0 表示状态条件未命中
      */
-    fun setAtomStatusById(dslContext: DSLContext, atomId: String, atomStatus: Byte, userId: String, msg: String?) {
+    fun setAtomStatusById(
+        dslContext: DSLContext,
+        atomId: String,
+        atomStatus: Byte,
+        userId: String,
+        msg: String?,
+        expectedAtomStatus: Byte? = null
+    ): Int {
         with(TAtom.T_ATOM) {
             val baseStep = dslContext.update(this)
                 .set(ATOM_STATUS, atomStatus)
-            if (!msg.isNullOrEmpty()) {
-                baseStep.set(ATOM_STATUS_MSG, msg)
-            }
-            baseStep.set(MODIFIER, userId)
+            msg?.let { baseStep.set(ATOM_STATUS_MSG, it) }
+            val conditionStep = baseStep.set(MODIFIER, userId)
                 .set(UPDATE_TIME, LocalDateTime.now())
                 .where(ID.eq(atomId))
-                .execute()
+            val step = expectedAtomStatus?.let { conditionStep.and(ATOM_STATUS.eq(it)) } ?: conditionStep
+            return step.execute()
         }
     }
 
@@ -827,10 +866,14 @@ class MarketAtomDao : AtomBaseDao() {
         }
     }
 
-    fun isAtomLatestTestVersion(dslContext: DSLContext, atomId: String): Int {
+    /**
+     * 判断指定插件版本是否为所属插件的最新测试版本（LATEST_TEST_FLAG 为 true）
+     * @param atomId 插件版本ID
+     * @return 该版本带最新测试版本标记时为 true
+     */
+    fun isLatestTestVersion(dslContext: DSLContext, atomId: String): Boolean {
         with(TAtom.T_ATOM) {
-            return dslContext.select(ID).from(this)
-                .where(ID.eq(atomId).and(LATEST_TEST_FLAG.eq(true))).execute()
+            return dslContext.fetchExists(this, ID.eq(atomId).and(LATEST_TEST_FLAG.eq(true)))
         }
     }
 

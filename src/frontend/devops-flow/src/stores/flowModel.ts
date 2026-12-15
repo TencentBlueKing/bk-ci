@@ -8,6 +8,8 @@ import {
 } from '@/api/flowModel'
 import { getPluginProperties, type PluginProperty } from '@/api/flowContentList'
 import { defineStore } from 'pinia'
+import { useI18n } from 'vue-i18n'
+import { validateStartupValues } from '@/utils/startupParamValidation'
 import { computed, ref } from 'vue'
 import { useModeStore } from '@/stores/flowMode'
 import { UI_MODE } from '@/utils/flowConst'
@@ -17,6 +19,7 @@ import { validateFlowSettings } from '@/utils/validation'
  * 创作流模型状态管理
  */
 export const useFlowModelStore = defineStore('flowModel', () => {
+  const { t } = useI18n()
   const modeStore = useModeStore()
   // Flow 模型数据
   const flowModel = ref<FlowModel | null>(null)
@@ -40,6 +43,9 @@ export const useFlowModelStore = defineStore('flowModel', () => {
 
   // 当前版本号
   const currentVersion = ref<string>('')
+
+  // 加载请求序号：用于丢弃过期的 getFlowModel 响应，避免旧请求后返回覆盖新数据
+  let loadSeq = 0
 
   // 是否有未保存的更改
   const hasUnsavedChanges = ref(false)
@@ -116,7 +122,7 @@ export const useFlowModelStore = defineStore('flowModel', () => {
   }
 
   /** atomProp 运行时字段，不属于 model 持久化数据 */
-  const ATOM_PROP_RUNTIME_KEYS = ['logoUrl', 'os', 'buildLessRunFlag']
+  const ATOM_PROP_RUNTIME_KEYS = ['logoUrl', 'os', 'buildLessRunFlag', 'versionOsMap']
 
   /**
    * 加载 Flow 模型数据
@@ -133,8 +139,6 @@ export const useFlowModelStore = defineStore('flowModel', () => {
   ) {
     if (isImportMode.value) return
 
-    if (loading.value) return
-
     const versionStr = version || ''
 
     // Skip if data already exists for this flowId + version and not forcing reload
@@ -144,6 +148,13 @@ export const useFlowModelStore = defineStore('flowModel', () => {
       return
     }
 
+    // 非强制加载时，若已有请求在进行则直接跳过，避免并发互相覆盖
+    // 强制加载（如保存草稿后）必须发起新请求，并通过 loadSeq 丢弃旧响应
+    if (loading.value && !forceReload) {
+      return
+    }
+
+    const seq = ++loadSeq
     loading.value = true
     hasError.value = false
     currentFlowId.value = flowId
@@ -152,7 +163,13 @@ export const useFlowModelStore = defineStore('flowModel', () => {
       const [modelRes, atomProp] = await Promise.all([
         getFlowModel(projectId, flowId, version),
         getPluginProperties({ projectId, pipelineId: flowId, version: version ? Number(version) : undefined }).catch(() => null),
-      ])      
+      ])
+
+      // 旧请求返回时直接丢弃，防止保存后仍被旧编排覆盖
+      if (seq !== loadSeq) {
+        return
+      }
+
       const model = modelRes.modelAndSetting?.model
       if (model && atomProp) {
         mergeAtomProps(model, atomProp)
@@ -170,11 +187,16 @@ export const useFlowModelStore = defineStore('flowModel', () => {
       modelDirty.value = false
       yamlDirty.value = false
     } catch (error) {
+      if (seq !== loadSeq) {
+        return
+      }
       console.error('Failed to load flow model:', error)
       hasError.value = true
       throw error
     } finally {
-      loading.value = false
+      if (seq === loadSeq) {
+        loading.value = false
+      }
     }
   }
 
@@ -248,6 +270,12 @@ export const useFlowModelStore = defineStore('flowModel', () => {
     loading.value = true
 
     try {
+      // In YAML mode the model can be stale; the server validates the submitted YAML.
+      const storageType = params.storageType || UI_MODE
+      if (storageType === UI_MODE) {
+        const startupParams = flowModel.value.stages?.[0]?.containers?.[0]?.params || []
+        validateStartupValues(Object.fromEntries(startupParams.map(param => [param.id, param.defaultValue])), t)
+      }
       const modelCopy = JSON.parse(JSON.stringify(flowModel.value))
 
       modelCopy.stages?.forEach((stage: any) => {
@@ -267,7 +295,7 @@ export const useFlowModelStore = defineStore('flowModel', () => {
           model: modelCopy,
           setting: flowSetting.value!,
         },
-        storageType: params.storageType || 'MODEL',
+        storageType,
         yaml: params.yaml ?? yamlContent.value,
       }
 
@@ -275,6 +303,12 @@ export const useFlowModelStore = defineStore('flowModel', () => {
       hasUnsavedChanges.value = false
       modelDirty.value = false
       yamlDirty.value = false
+      if (response?.version != null) {
+        currentVersion.value = String(response.version)
+      }
+      if (response?.pipelineId) {
+        currentFlowId.value = response.pipelineId
+      }
       return response
     } catch (error) {
       console.error('Failed to save flow model:', error)
@@ -356,6 +390,7 @@ export const useFlowModelStore = defineStore('flowModel', () => {
    * 重置状态
    */
   function reset() {
+    loadSeq += 1
     flowModel.value = null
     yamlContent.value = ''
     yamlHighlightBlockMap.value = {}

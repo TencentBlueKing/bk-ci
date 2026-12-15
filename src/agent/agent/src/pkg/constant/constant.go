@@ -38,6 +38,10 @@ const (
 	DevopsAgentEnableExitGroup = "DEVOPS_AGENT_ENABLE_EXIT_GROUP"
 	// DevopsAgentDockerCapAdd 启动docker时的capadd参数，为空则不添加
 	DevopsAgentDockerCapAdd = "DEVOPS_AGENT_DOCKER_CAP_ADD"
+	// DevopsAgentDockerRunArgs 启动docker容器时追加的额外参数，
+	// 用法与 docker 命令一致，可指定任意 flags，支持用单/双引号包裹带空格的值，
+	// 例如：--shm-size 256m --dns 8.8.8.8 --label "team=ci build"，为空则不追加
+	DevopsAgentDockerRunArgs = "DEVOPS_AGENT_DOCKER_RUN_ARGS"
 	// DevopsAgentContainerRuntime 容器运行时命令，默认 docker，可切换为 podman
 	DevopsAgentContainerRuntime = "DEVOPS_AGENT_CONTAINER_RUNTIME"
 
@@ -60,4 +64,7 @@ const (
 	// 端口号持久化到 .agent.properties 的 devops.mcp.server.port，
 	// 支持通过后台心跳环境变量动态启停
 	DevopsAgentEnableMCP = "DEVOPS_AGENT_ENABLE_MCP"
+
+	// docker不挂载工作空间的默认关键字
+	DockerNoMount = "__NO_MOUNT__"
 )

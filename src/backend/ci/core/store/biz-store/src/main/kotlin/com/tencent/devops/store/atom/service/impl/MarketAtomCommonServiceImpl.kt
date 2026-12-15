@@ -55,6 +55,7 @@ import com.tencent.devops.common.pipeline.pojo.element.market.MarketBuildLessAto
 import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.model.store.tables.records.TAtomRecord
+import com.tencent.devops.model.store.tables.records.TAtomVersionLogRecord
 import com.tencent.devops.store.atom.dao.AtomDao
 import com.tencent.devops.store.atom.dao.MarketAtomDao
 import com.tencent.devops.store.atom.dao.MarketAtomEnvInfoDao
@@ -67,6 +68,7 @@ import com.tencent.devops.store.common.dao.StoreProjectRelDao
 import com.tencent.devops.store.common.service.StoreCommonService
 import com.tencent.devops.store.common.utils.BkInitProjectCacheUtil
 import com.tencent.devops.store.common.utils.PublicComponentCacheManager
+import com.tencent.devops.store.common.utils.StoreRunInfoCacheManager
 import com.tencent.devops.store.common.utils.StoreUtils
 import com.tencent.devops.store.constant.StoreConstants.BK_DEFAULT_FAIL_POLICY
 import com.tencent.devops.store.constant.StoreConstants.BK_DEFAULT_RETRY_POLICY
@@ -148,6 +150,9 @@ class MarketAtomCommonServiceImpl : MarketAtomCommonService {
 
     @Autowired
     private lateinit var storeCommonService: StoreCommonService
+
+    @Autowired
+    private lateinit var storeRunInfoCacheManager: StoreRunInfoCacheManager
 
     @Value("\${pipeline.setting.common.stage.job.task.maxInputNum:100}")
     private val maxInputNum: Int = 100
@@ -363,9 +368,10 @@ class MarketAtomCommonServiceImpl : MarketAtomCommonService {
         if (releaseType != ReleaseTypeEnum.CANCEL_RE_RELEASE) {
             return cancelValidateFlag
         }
-        val atomVersionRecord = marketAtomVersionLogDao.getAtomVersion(dslContext, atomId)
-        val dbReleaseType = ReleaseTypeEnum.getReleaseTypeObj(atomVersionRecord.releaseType.toInt())!!
-        if (dbReleaseType in validateReleaseTypeList) {
+        val atomVersionRecord = marketAtomVersionLogDao.getAtomVersionOrNull(dslContext, atomId)
+            ?: return true // 日志缺失时无法反推原发布类型，按需要校验处理
+        val dbReleaseType = ReleaseTypeEnum.getReleaseTypeObj(atomVersionRecord.releaseType.toInt())
+        if (dbReleaseType != null && dbReleaseType in validateReleaseTypeList) {
             cancelValidateFlag = true
         }
         return cancelValidateFlag
@@ -782,6 +788,28 @@ class MarketAtomCommonServiceImpl : MarketAtomCommonService {
         return releaseTotalNum > currentNum
     }
 
+    override fun getOrCreateAtomVersionLog(
+        dslContext: DSLContext,
+        userId: String,
+        atomId: String,
+        atomCode: String
+    ): TAtomVersionLogRecord? {
+        marketAtomVersionLogDao.getAtomVersionOrNull(dslContext, atomId)?.let {
+            return it
+        }
+        if (marketAtomDao.countReleaseAtomByCode(dslContext, atomCode) > 0) {
+            return null
+        }
+        marketAtomVersionLogDao.addMarketAtomVersionIfAbsent(
+            dslContext = dslContext,
+            userId = userId,
+            atomId = atomId,
+            releaseType = ReleaseTypeEnum.NEW.releaseType.toByte(),
+            versionContent = ""
+        )
+        return marketAtomVersionLogDao.getAtomVersionOrNullForUpdate(dslContext, atomId)
+    }
+
     override fun handleAtomCache(atomId: String, atomCode: String, version: String, releaseFlag: Boolean): AtomRunInfo {
         val atomEnv = marketAtomEnvInfoDao.getNewestAtomEnvInfo(dslContext, atomId)
             ?: throw ErrorCodeException(
@@ -800,7 +828,6 @@ class MarketAtomCommonServiceImpl : MarketAtomCommonService {
             ATOM_POST_ENTRY_PARAM to postEntryParam,
             ATOM_POST_CONDITION to postCondition
         )
-        val atomRunInfoKey = StoreUtils.getStoreRunInfoKey(StoreTypeEnum.ATOM.name, atomCode)
         val initProjectCode = storeProjectRelDao.getInitProjectCodeByStoreCode(
             dslContext = dslContext,
             storeCode = atomCode,
@@ -820,7 +847,8 @@ class MarketAtomCommonServiceImpl : MarketAtomCommonService {
             atomStatus = atom.atomStatus,
             sensitiveParams = params?.joinToString(","),
             canPauseBeforeRun = getAtomCanPauseBeforeRun(atom.props),
-            serviceScope = ServiceScopeUtil.parseServiceScopes(atom.serviceScope).ifEmpty { null }
+            serviceScope = ServiceScopeUtil.parseServiceScopes(atom.serviceScope).ifEmpty { null },
+            osMap = resolveAtomRunInfoOsMap(atom)
         )
         // 更新插件当前版本号的缓存信息
         redisOperation.hset(
@@ -828,20 +856,16 @@ class MarketAtomCommonServiceImpl : MarketAtomCommonService {
             hashKey = version,
             values = JsonUtil.toJson(atomPostMap)
         )
-        redisOperation.hset(
-            key = atomRunInfoKey,
-            hashKey = version,
-            values = JsonUtil.toJson(atomRunInfo)
-        )
+        storeRunInfoCacheManager.setAtomRunInfo(atomCode, version, JsonUtil.toJson(atomRunInfo))
         // 更新插件xxx.latest这种版本号的缓存信息
         redisOperation.hset(
             key = "$ATOM_POST_NORMAL_PROJECT_FLAG_KEY_PREFIX:$atomCode",
             hashKey = VersionUtils.convertLatestVersion(version),
             values = JsonUtil.toJson(atomPostMap)
         )
-        redisOperation.hset(
-            key = atomRunInfoKey,
-            hashKey = VersionUtils.convertLatestVersion(version),
+        storeRunInfoCacheManager.setAtomRunInfo(
+            atomCode = atomCode,
+            version = VersionUtils.convertLatestVersion(version),
             values = JsonUtil.toJson(atomRunInfo)
         )
         if (releaseFlag) {
@@ -870,21 +894,21 @@ class MarketAtomCommonServiceImpl : MarketAtomCommonService {
         val atomRunInfoJson = redisOperation.hget(atomRunInfoKey, version)
         if (!atomRunInfoJson.isNullOrEmpty()) {
             val atomRunInfo = JsonUtil.to(atomRunInfoJson, AtomRunInfo::class.java)
-            if (atomName != null) atomRunInfo.atomName = atomName
-            atomRunInfo.jobType = atomRecord.jobType
-            atomRunInfo.jobTypeMap = atomRecord.jobTypeMap
-            if (buildLessRunFlag != null) atomRunInfo.buildLessRunFlag = buildLessRunFlag
-            if (props != null) atomRunInfo.inputTypeInfos = generateInputTypeInfos(props)
-            val params = getAtomSensitiveParams(props ?: atomRecord.props)
-            atomRunInfo.sensitiveParams = params?.joinToString(",")
-            atomRunInfo.canPauseBeforeRun = getAtomCanPauseBeforeRun(atomRecord.props)
-            atomRunInfo.serviceScope = serviceScope?.let { ServiceScopeUtil.normalizeList(it) }?.ifEmpty { null }
-            // 更新插件当前版本号的缓存信息
-            redisOperation.hset(
-                key = atomRunInfoKey,
-                hashKey = version,
-                values = JsonUtil.toJson(atomRunInfo)
+            val effectiveProps = props ?: atomRecord.props
+            val updatedAtomRunInfo = atomRunInfo.copy(
+                atomName = atomName ?: atomRecord.name,
+                atomStatus = atomRecord.atomStatus,
+                jobType = atomRecord.jobType,
+                jobTypeMap = atomRecord.jobTypeMap,
+                buildLessRunFlag = buildLessRunFlag ?: atomRecord.buildLessRunFlag,
+                inputTypeInfos = generateInputTypeInfos(effectiveProps),
+                sensitiveParams = effectiveProps?.let { getAtomSensitiveParams(it)?.joinToString(",") },
+                canPauseBeforeRun = effectiveProps?.let { getAtomCanPauseBeforeRun(it) } ?: false,
+                serviceScope = resolveAtomRunInfoServiceScope(serviceScope, atomRecord.serviceScope),
+                osMap = resolveAtomRunInfoOsMap(atomRecord)
             )
+            // 更新插件当前版本号的缓存信息
+            storeRunInfoCacheManager.setAtomRunInfo(atomCode, version, JsonUtil.toJson(updatedAtomRunInfo))
             val updateLatestAtomCacheFlag = if (latestFlag == true) {
                 true
             } else {
@@ -893,13 +917,36 @@ class MarketAtomCommonServiceImpl : MarketAtomCommonService {
             }
             if (updateLatestAtomCacheFlag) {
                 // 更新插件xxx.latest这种版本号的缓存信息
-                redisOperation.hset(
-                    key = atomRunInfoKey,
-                    hashKey = VersionUtils.convertLatestVersion(version),
-                    values = JsonUtil.toJson(atomRunInfo)
+                storeRunInfoCacheManager.setAtomRunInfo(
+                    atomCode = atomCode,
+                    version = VersionUtils.convertLatestVersion(version),
+                    values = JsonUtil.toJson(updatedAtomRunInfo)
                 )
             }
         }
+    }
+
+    /**
+     * 缓存中 osMap 必须写非 null（无 OS 声明时写空 map），才能和「字段缺失=旧缓存」的判据区分开。
+     */
+    private fun resolveAtomRunInfoOsMap(atomRecord: TAtomRecord): Map<String, List<String>> {
+        return AtomOsMapUtil.getAllOs(
+            osValue = atomRecord.os,
+            osMapValue = atomRecord.osMap,
+            jobTypeValue = atomRecord.jobType
+        )
+    }
+
+    private fun resolveAtomRunInfoServiceScope(
+        serviceScope: List<String>?,
+        serviceScopeJson: String?
+    ): List<String>? {
+        val scopes = if (serviceScope != null) {
+            ServiceScopeUtil.normalizeList(serviceScope)
+        } else {
+            ServiceScopeUtil.parseServiceScopes(serviceScopeJson)
+        }
+        return scopes.ifEmpty { null }
     }
 
     @Suppress("UNCHECKED_CAST")

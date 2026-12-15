@@ -1,7 +1,9 @@
-import { useDataSource, type SelectDataConf } from '@/hooks/useDataSource'
+import { useDataSource, type ListItem, type SelectDataConf } from '@/hooks/useDataSource'
+import { SvgIcon } from '@/components/SvgIcon'
 import { Select } from 'bkui-vue'
 import { computed, defineComponent, type PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
+import styles from './Selector.module.css'
 
 export default defineComponent({
   name: 'flow-selector',
@@ -16,6 +18,11 @@ export default defineComponent({
     },
     // Static list (backward compatible)
     list: {
+      type: Array as PropType<Array<{ id: string | number; name: string; disabled?: boolean }>>,
+      default: () => [],
+    },
+    // Static list (backward compatible)
+    options: {
       type: Array as PropType<Array<{ id: string | number; name: string; disabled?: boolean }>>,
       default: () => [],
     },
@@ -49,10 +56,20 @@ export default defineComponent({
   emits: ['change', 'update:value'],
   setup(props, { emit, attrs }) {
     const { t } = useI18n()
+    const staticOptions = computed(() => {
+      // whether list or options is provided, use the static list, due to the list and options has default value [], which is not empty array
+      if (Array.isArray(props.list) && props.list.length > 0) {
+        return props.list
+      }
+      if (Array.isArray(props.options) && props.options.length > 0) {
+        return props.options
+      }
+      return undefined
+    })
     const mergedConf: SelectDataConf = {
       ...(attrs as SelectDataConf),
       ...props.optionsConf,
-      options: props.list ?? props.optionsConf.options,
+      options: staticOptions.value ?? props.optionsConf.options,
       atomValue: props.atomValue,
       multiSelect: props.multiSelect,
     }
@@ -76,6 +93,16 @@ export default defineComponent({
       }
     }
 
+    const showAddItem = computed(
+      () => Boolean(props.optionsConf?.hasAddItem) && Boolean(props.optionsConf?.itemTargetUrl),
+    )
+
+    const handleAddItemClick = () => {
+      if (props.optionsConf?.itemTargetUrl) {
+        window.open(props.optionsConf.itemTargetUrl, '_blank')
+      }
+    }
+
     return () => (
       <Select
         loading={isLoading.value}
@@ -86,7 +113,26 @@ export default defineComponent({
         onToggle={handleToggleVisible}
         list={list.value}
         {...selectConf.value}
-      ></Select>
+      >
+        {{
+          optionRender: ({ item }: { item: ListItem }) => (
+            <div class={styles.optionItem}>
+              {item.avatarUrl && <img src={item.avatarUrl} class={styles.optionAvatar} alt="" />}
+              <span class={styles.optionLabel} title={String(item.label)}>
+                {item.label}
+              </span>
+            </div>
+          ),
+          extension:
+            showAddItem.value &&
+            (() => (
+              <div class={styles.extensionEntry} onClick={handleAddItemClick}>
+                <SvgIcon name="jump" size={12} />
+                {props.optionsConf?.itemText}
+              </div>
+            )),
+        }}
+      </Select>
     )
   },
 })

@@ -26,6 +26,7 @@
                     </bk-button>
                 </span>
                 <span
+                    v-if="!isDynamicEnv"
                     v-bk-tooltips="{
                         content: $t('environment.builtInEnvRemoveNodeTips'),
                         disabled: !isBuiltInEnv || !!selectedNodesList.length
@@ -169,22 +170,28 @@
                 width="200"
             />
             <bk-table-column
-                v-if="!isCreateResType"
+                v-if="!isCreateResType && isBuildEnv"
                 :label="$t('environment.enableTitle')"
                 prop="operate"
                 fixed="right"
                 min-width="80"
             >
                 <template slot-scope="{ row }">
-                    <bk-switcher
-                        v-model="row.envEnableNode"
-                        size="small"
-                        theme="primary"
-                        @change="(value) => handleToggleEnableNode(row, value)"
-                    />
+                    <div class="switcher-wrapper">
+                        <bk-switcher
+                            v-model="row.envEnableNode"
+                            size="small"
+                            theme="primary"
+                        />
+                        <div
+                            class="switcher-container"
+                            @click="handleSwitcherClick(row)"
+                        />
+                    </div>
                 </template>
             </bk-table-column>
             <bk-table-column
+                v-if="!isDynamicEnv"
                 :label="$t('environment.operation')"
                 prop="operate"
                 fixed="right"
@@ -209,15 +216,52 @@
                 </template>
             </bk-table-column>
         </bk-table>
+        <bk-dialog
+            v-model="toggleDialogVisible"
+            :title="toggleDialogTitle"
+            width="500"
+            :mask-close="false"
+            header-position="center"
+            :show-footer="false"
+        >
+            <div class="toggle-enable-dialog-content">
+                <div class="toggle-enable-label">
+                    {{ $t('environment.reasonLabel') }}
+                    <span class="required">*</span>
+                </div>
+                <bk-input
+                    ref="toggleReasonInput"
+                    type="textarea"
+                    :maxlength="200"
+                    :placeholder="toggleReasonPlaceholder"
+                    v-model="toggleReason"
+                    @focus="handleReasonFocus"
+                />
+            </div>
+            
+            <div class="toggle-enable-dialog-footer">
+                <bk-button
+                    :theme="toggleCurrentValue ? 'primary' : 'danger'"
+                    :loading="toggleDialogLoading"
+                    @click="handleToggleDialogConfirm"
+                >
+                    {{ toggleConfirmText }}
+                </bk-button>
+                <bk-button
+                    @click="handleToggleDialogCancel"
+                >
+                    {{ $t('environment.cancel') }}
+                </bk-button>
+            </div>
+        </bk-dialog>
         <related-nodes-dialog
-            :current-node-list="envNodeList"
             @save-success="handleRelateSuccess"
         />
     </div>
 </template>
 
 <script>
-    import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
+    import { ref, computed, watch, onMounted, nextTick } from 'vue'
     import {
         ENV_RESOURCE_ACTION,
         ENV_RESOURCE_TYPE
@@ -258,15 +302,21 @@
                 projectId,
                 envHashId,
                 envNodeList,
+                currentEnv,
                 fetchEnvDetail,
                 fetchEnvNodeList,
                 requestRemoveNode,
                 toggleEnableNode,
-                isBuiltInEnv
+                isBuiltInEnv,
+                isBuildEnv
             } = useEnvDetail()
             const isLoading = ref(false)
             const tableSize = ref('small')
             const tableMaxHeight = ref(565)
+            const ROW_HEIGHT = 42
+            const TABLE_HEADER_HEIGHT = 42
+            const PAGINATION_HEIGHT = 64
+            const TABLE_MARGIN_TOP = 20
             const selectedNodesList = ref([])
             const searchValue = ref([])
             const runningStatus = ref(['CREATING', 'STARTING', 'STOPPING', 'RESTARTING', 'DELETING', 'BUILDING_IMAGE'])
@@ -274,6 +324,8 @@
             const failStatus = ref(['ABNORMAL', 'DELETED', 'LOST', 'BUILD_IMAGE_FAILED', 'UNKNOWN', 'RUNNING'])
 
             const resType = computed(() => proxy.$route.params.resType)
+            // 是否为动态关联环境（按标签规则关联，envNodeType 为 TAG）
+            const isDynamicEnv = computed(() => currentEnv.value?.envNodeType === 'TAG')
             const searchList = computed(() => ([
                 {
                     name: proxy.$t('environment.nodeInfo.displayName'),
@@ -342,26 +394,28 @@
                 })
             })
 
-            // 动态计算表格最大高度
-            const calculateTableHeight = () => {
-                // 获取容器高度
+            // 动态计算表格高度及每页可展示条数（按 42px 行高）
+            const calculateTableLayout = () => {
                 const container = document.querySelector('.node-container')
-                if (container) {
-                    const containerHeight = container.clientHeight
-                    // 减去头部高度（按钮和搜索框区域）和表格上边距
-                    // 头部高度约 32px（按钮高度）+ 20px（margin-top）= 52px
-                    const headerHeight = 52
-                    const calculatedHeight = containerHeight - headerHeight
-                    // 确保计算出的高度大于最小值
-                    if (calculatedHeight > 200) {
-                        tableMaxHeight.value = calculatedHeight
-                    }
-                }
-            }
+                if (!container) return false
+                const containerHeight = container.clientHeight
+                const headerEl = container.querySelector('.node-list-main-header')
+                const headerHeight = headerEl?.offsetHeight || 32
+                const calculatedHeight = containerHeight - headerHeight - TABLE_MARGIN_TOP
+                if (calculatedHeight <= 200) return false
 
-            // 监听窗口大小变化
-            const handleResize = () => {
-                calculateTableHeight()
+                tableMaxHeight.value = calculatedHeight
+
+                const tableBodyHeight = calculatedHeight - TABLE_HEADER_HEIGHT - PAGINATION_HEIGHT
+                const rowCount = Math.max(1, Math.floor(tableBodyHeight / ROW_HEIGHT))
+                const prevLimit = pagination.value.limit
+                if (prevLimit !== rowCount) {
+                    pageLimitChange(rowCount)
+                    pagination.value.limitList = [rowCount, ...pagination.value.limitList.filter(item => item !== rowCount)]
+                        .sort((a, b) => a - b)
+                }
+
+                return prevLimit !== rowCount
             }
 
             const handleShowAddNodesDialog = () => {
@@ -437,10 +491,71 @@
                 })
             }
 
-            // 启用/停用节点
-            const handleToggleEnableNode = async (row, value) => {
+            // 启用/停用节点 - 弹框确认
+            const toggleDialogVisible = ref(false)
+            const toggleReason = ref('')
+            const toggleDialogLoading = ref(false)
+            const toggleCurrentRow = ref(null)
+            const toggleCurrentValue = ref(null)
+            const toggleDialogTitle = computed(() => {
+                return toggleCurrentValue.value
+                    ? proxy.$t('environment.confirmEnableNode')
+                    : proxy.$t('environment.confirmDisableNode')
+            })
+            const toggleConfirmText = computed(() => {
+                return toggleCurrentValue.value
+                    ? proxy.$t('environment.enableBtn')
+                    : proxy.$t('environment.disableBtn')
+            })
+            const toggleReasonPlaceholder = computed(() => {
+                return toggleCurrentValue.value
+                    ? proxy.$t('environment.enableNodeDefaultReason')
+                    : proxy.$t('environment.disableNodeDefaultReason')
+            })
+
+            // switcher 点击事件 - 弹出确认框
+            const handleSwitcherClick = (row) => {
+                // 记录原始状态（操作前的值）
+                const originalValue = row.envEnableNode
+                toggleCurrentRow.value = row
+                // 判断操作类型：原值为启用(true) → 要停用，原值为停用(false) → 要启用
+                toggleCurrentValue.value = !originalValue
+                // 清空输入框，通过 placeholder 提示默认原因
+                toggleReason.value = ''
+                toggleDialogVisible.value = true
+                // focus 输入框
+                nextTick(() => {
+                    const inputRef = proxy.$refs.toggleReasonInput
+                    if (inputRef) {
+                        inputRef.focus()
+                    }
+                })
+            }
+
+            // 输入框 focus 时自动填入默认值
+            const handleReasonFocus = () => {
+                if (!toggleReason.value) {
+                    toggleReason.value = toggleCurrentValue.value
+                        ? proxy.$t('environment.enableNodeDefaultReason')
+                        : proxy.$t('environment.disableNodeDefaultReason')
+                }
+            }
+
+            // 确认启用/停用
+            const handleToggleDialogConfirm = async () => {
+                if (!toggleReason.value.trim()) {
+                    proxy.$bkMessage({
+                        message: proxy.$t('environment.reasonRequired'),
+                        theme: 'warning'
+                    })
+                    return
+                }
+                const row = toggleCurrentRow.value
+                const value = toggleCurrentValue.value
                 try {
-                    await toggleEnableNode(row.nodeHashId, value)
+                    toggleDialogLoading.value = true
+                    await toggleEnableNode(row.nodeHashId, value, toggleReason.value.trim())
+                    row.envEnableNode = value
                     proxy.$bkMessage({
                         message: value ? proxy.$t('environment.enableSuccess') : proxy.$t('environment.disableSuccess'),
                         theme: 'success'
@@ -448,7 +563,18 @@
                     fetchData()
                 } catch (err) {
                     console.error('启用/停用节点失败:', err)
+                } finally {
+                    toggleDialogLoading.value = false
+                    toggleDialogVisible.value = false
                 }
+            }
+
+            // 取消启用/停用
+            const handleToggleDialogCancel = () => {
+                toggleDialogVisible.value = false
+                toggleReason.value = ''
+                toggleCurrentRow.value = null
+                toggleCurrentValue.value = null
             }
 
             const handlePageChange = (page) => {
@@ -468,16 +594,10 @@
 
             onMounted(() => {
                 nextTick(() => {
-                    calculateTableHeight()
+                    calculateTableLayout()
+                    // 获取节点列表
+                    fetchData()
                 })
-                window.addEventListener('resize', handleResize)
-
-                // 获取节点列表
-                fetchData()
-            })
-
-            onUnmounted(() => {
-                window.removeEventListener('resize', handleResize)
             })
             return {
                 // data
@@ -496,7 +616,9 @@
                 projectId,
                 envHashId,
                 isCreateResType,
+                isBuildEnv,
                 isBuiltInEnv,
+                isDynamicEnv,
                 ENV_RESOURCE_ACTION,
                 ENV_RESOURCE_TYPE,
 
@@ -511,8 +633,17 @@
                 handleSelectionChange,
                 handleBatchRemove,
                 handleRemoveNode,
-                handleToggleEnableNode,
-                handleToNodeDetail
+                handleSwitcherClick,
+                handleReasonFocus,
+                handleToggleDialogConfirm,
+                handleToggleDialogCancel,
+                handleToNodeDetail,
+                toggleDialogVisible,
+                toggleReason,
+                toggleDialogLoading,
+                toggleDialogTitle,
+                toggleConfirmText,
+                toggleReasonPlaceholder
             }
         }
     }
@@ -570,6 +701,21 @@
     .abnormal-status-node {
         color: $failColor;
     }
+
+    .switcher-wrapper {
+        position: relative;
+        display: inline-block;
+
+        .switcher-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            cursor: pointer;
+            z-index: 1;
+        }
+    }
 }
 </style>
 <style lang="scss">
@@ -579,5 +725,23 @@
             white-space: pre-wrap !important;
         }
     }
+}
+.toggle-enable-dialog-content {
+    padding: 20px;
+    background-color: #f5f7fa;
+    .toggle-enable-label {
+        font-size: 14px;
+        color: #63656e;
+        margin-bottom: 8px;
+        .required {
+            color: #ea3636;
+        }
+    }
+}
+.toggle-enable-dialog-footer {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 20px;
 }
 </style>

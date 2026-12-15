@@ -31,10 +31,10 @@ import com.tencent.devops.common.api.util.EnvUtils
 import com.tencent.devops.common.pipeline.pojo.element.Element
 import com.tencent.devops.common.pipeline.pojo.element.trigger.TapdWebHookTriggerElement
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
-import com.tencent.devops.process.dao.PipelineEventSubscriptionDao
 import com.tencent.devops.process.pojo.pipeline.PipelineResourceVersion
 import com.tencent.devops.process.pojo.trigger.PipelineEventSubscription
 import com.tencent.devops.process.service.pipeline.version.PipelineVersionCreateContext
+import com.tencent.devops.process.trigger.dao.PipelineEventSubscriptionDao
 import com.tencent.devops.store.pojo.trigger.enums.TriggerTargetEnum
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
@@ -83,21 +83,21 @@ class TapdTriggerElementVersionProcessor @Autowired constructor(
         }
         val input = triggerElement.data.input
         // 解析变量后的实际值（支持流水线变量替换）
-        val tapdProjectId = EnvUtils.parseEnv(input.tapdProjectId, variables)
+        val workspaceId = EnvUtils.parseEnv(input.workspaceId, variables)
         val eventType = input.eventType?.value ?: run {
             logger.warn("skip register tapd subscription|eventType is null|$projectId|$pipelineId|$taskId")
             return
         }
-        if (tapdProjectId.isBlank()) {
-            logger.warn("skip register tapd subscription|tapdProjectId is blank|$projectId|$pipelineId|$taskId")
+        if (workspaceId.isBlank()) {
+            logger.warn("skip register tapd subscription|workspaceId is blank|$projectId|$pipelineId|$taskId")
             return
         }
         val subscription = PipelineEventSubscription(
             projectId = projectId,
             pipelineId = pipelineId,
             taskId = taskId,
-            eventCode = eventType,
-            eventSource = tapdProjectId,
+            eventCode = TapdWebHookTriggerElement.classType,
+            eventSource = workspaceId,
             eventType = eventType,
             channelCode = context.pipelineBasicInfo.channelCode,
             triggerTarget = TriggerTargetEnum.PIPELINE
@@ -109,7 +109,7 @@ class TapdTriggerElementVersionProcessor @Autowired constructor(
         )
         logger.info(
             "register tapd subscription success|$projectId|$pipelineId|$taskId|" +
-                    "tapdProjectId=$tapdProjectId|eventType=$eventType"
+                    "workspaceId=$workspaceId|eventType=$eventType"
         )
     }
 }

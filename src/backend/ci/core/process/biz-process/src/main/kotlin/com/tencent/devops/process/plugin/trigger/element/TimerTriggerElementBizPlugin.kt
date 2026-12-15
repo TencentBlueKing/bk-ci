@@ -40,9 +40,9 @@ import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_TIMER_TRIGGE
 import com.tencent.devops.process.engine.service.PipelineRepositoryService
 import com.tencent.devops.process.plugin.ElementBizPlugin
 import com.tencent.devops.process.plugin.annotation.ElementBiz
-import com.tencent.devops.process.plugin.trigger.service.PipelineTimerService
-import com.tencent.devops.process.plugin.trigger.service.PipelineTimerTriggerTaskService
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlFileInfo
+import com.tencent.devops.process.trigger.timer.PipelineTimerService
+import com.tencent.devops.process.trigger.timer.PipelineTimerTriggerTaskService
 import org.slf4j.LoggerFactory
 
 @ElementBiz
@@ -71,6 +71,18 @@ class TimerTriggerElementBizPlugin constructor(
     ) {
         val params = pipelineRepositoryService.getTriggerParams((container as TriggerContainer))
         logger.info("[$pipelineId]|$userId| Timer trigger [${element.name}] enable=${element.elementEnabled()}")
+        if (!element.yamlBranch.isNullOrBlank()) {
+            logger.info("[$pipelineId]|$userId| skip release timer, yaml-branch=${element.yamlBranch}")
+            val existing = pipelineTimerService.get(
+                projectId = projectId,
+                pipelineId = pipelineId,
+                taskId = element.id ?: ""
+            )
+            if (existing != null && existing.yamlBranch.isNullOrBlank()) {
+                pipelineTimerService.deleteTimer(projectId, pipelineId, userId, element.id ?: "")
+            }
+            return
+        }
         val crontabExpressions = timerTriggerTaskService.getCrontabExpressions(
             params = params,
             element = element

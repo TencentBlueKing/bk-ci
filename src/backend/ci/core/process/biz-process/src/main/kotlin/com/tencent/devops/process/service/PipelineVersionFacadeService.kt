@@ -27,44 +27,70 @@
 
 package com.tencent.devops.process.service
 
+import com.tencent.devops.auth.api.service.ServiceResourceMemberResource
 import com.tencent.devops.common.api.constant.NUM_ZERO
+import com.tencent.devops.common.api.context.ChannelContext
 import com.tencent.devops.common.api.enums.RepositoryConfig
 import com.tencent.devops.common.api.enums.RepositoryType
 import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.api.model.SQLLimit
 import com.tencent.devops.common.api.pojo.Page
+import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.common.api.pojo.PipelineAsCodeSettings
+import com.tencent.devops.common.api.util.EnvUtils
 import com.tencent.devops.common.api.util.PageUtil
 import com.tencent.devops.common.api.util.timestampmilli
 import com.tencent.devops.common.auth.api.AuthPermission
+import com.tencent.devops.common.auth.api.AuthProjectApi
 import com.tencent.devops.common.auth.api.AuthResourceType
+import com.tencent.devops.common.auth.api.pojo.BkAuthGroup
+import com.tencent.devops.common.auth.code.PipelineAuthServiceCode
+import com.tencent.devops.common.client.Client
+import com.tencent.devops.common.client.ClientTokenService
 import com.tencent.devops.common.db.pojo.ARCHIVE_SHARDING_DSL_CONTEXT
+import com.tencent.devops.common.notify.utils.NotifyUtils
 import com.tencent.devops.common.pipeline.Model
 import com.tencent.devops.common.pipeline.PipelineVersionWithModel
 import com.tencent.devops.common.pipeline.PipelineVersionWithModelRequest
 import com.tencent.devops.common.pipeline.dialect.PipelineDialectType
 import com.tencent.devops.common.pipeline.enums.ChannelCode
 import com.tencent.devops.common.pipeline.enums.CodeTargetAction
+import com.tencent.devops.common.pipeline.enums.PublicVarGroupReferenceTypeEnum
 import com.tencent.devops.common.pipeline.enums.VersionStatus
 import com.tencent.devops.common.pipeline.pojo.PipelineModelAndSetting
 import com.tencent.devops.common.pipeline.pojo.TemplateInstanceCreateRequest
+import com.tencent.devops.common.pipeline.pojo.setting.RuntimeResource
+import com.tencent.devops.common.pipeline.pojo.setting.PipelineSubscriptionType
+import com.tencent.devops.common.pipeline.pojo.setting.Subscription
 import com.tencent.devops.common.pipeline.pojo.transfer.PreviewResponse
+import com.tencent.devops.common.redis.RedisOperation
+import com.tencent.devops.common.service.trace.TraceTag
 import com.tencent.devops.common.service.utils.CommonUtils
+import com.tencent.devops.common.service.utils.HomeHostUtil
 import com.tencent.devops.common.web.utils.I18nUtil
+import com.tencent.devops.process.constant.PacMessageCode
+import com.tencent.devops.process.constant.PacMessageCode.ERROR_PIPELINE_IS_NOT_PAC
+import com.tencent.devops.notify.api.service.ServiceNotifyMessageTemplateResource
+import com.tencent.devops.notify.pojo.SendNotifyMessageTemplateRequest
 import com.tencent.devops.process.constant.ProcessMessageCode
-import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_PIPELINE_IS_NOT_PAC
 import com.tencent.devops.process.engine.pojo.PipelineVersionWithInfo
 import com.tencent.devops.process.engine.service.PipelineRepositoryService
 import com.tencent.devops.process.engine.service.PipelineRepositoryVersionService
 import com.tencent.devops.process.enums.PipelineGetVersionSource
 import com.tencent.devops.process.permission.PipelinePermissionService
 import com.tencent.devops.process.pojo.PipelineDetail
+import com.tencent.devops.process.pojo.PipelineNotifyTemplateEnum
 import com.tencent.devops.process.pojo.PipelineVersionReleaseRequest
 import com.tencent.devops.process.pojo.PipelineYamlBuildVersion
 import com.tencent.devops.process.pojo.pipeline.DeployPipelineResult
+import com.tencent.devops.process.pojo.pipeline.PipelineDraftStatusResult
+import com.tencent.devops.process.pojo.pipeline.PipelineDraftVersionSimple
 import com.tencent.devops.process.pojo.pipeline.PipelineResourceVersion
 import com.tencent.devops.process.pojo.pipeline.PrefetchReleaseResult
+import com.tencent.devops.process.pojo.pipeline.enums.PipelineDraftActionType
+import com.tencent.devops.process.pojo.pipeline.enums.PipelineDraftStatus
 import com.tencent.devops.process.pojo.pipeline.version.PipelineDraftSaveReq
+import com.tencent.devops.process.pojo.pipeline.version.PipelineRollbackReq
 import com.tencent.devops.process.pojo.setting.PipelineVersionSimple
 import com.tencent.devops.process.service.pipeline.PipelineSettingFacadeService
 import com.tencent.devops.process.service.pipeline.PipelineTransferYamlService
@@ -72,13 +98,22 @@ import com.tencent.devops.process.service.pipeline.version.PipelineVersionManage
 import com.tencent.devops.process.service.scm.ScmProxyService
 import com.tencent.devops.process.service.template.v2.PipelineTemplateRelatedService
 import com.tencent.devops.process.service.template.v2.PipelineTemplateResourceService
+import com.tencent.devops.process.service.`var`.PublicVarGroupReferManageService
+import com.tencent.devops.process.trigger.pac.PipelineYamlFacadeService
 import com.tencent.devops.process.utils.PipelineVersionUtils
-import com.tencent.devops.process.yaml.PipelineYamlFacadeService
+import com.tencent.devops.process.pac.PipelineYamlCommonService
 import com.tencent.devops.process.yaml.transfer.PipelineTransferException
+import com.tencent.devops.repository.api.ServiceRepositoryResource
+import com.tencent.devops.project.api.service.ServiceProjectResource
 import com.tencent.devops.scm.api.pojo.repository.git.GitScmServerRepository
 import jakarta.ws.rs.core.Response
+import java.util.concurrent.TimeUnit
+import org.slf4j.MDC
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
 import org.springframework.stereotype.Service
 
 @Suppress("ALL")
@@ -91,20 +126,58 @@ class PipelineVersionFacadeService @Autowired constructor(
     private val pipelineRepositoryService: PipelineRepositoryService,
     private val repositoryVersionService: PipelineRepositoryVersionService,
     private val pipelineYamlFacadeService: PipelineYamlFacadeService,
+    private val pipelineYamlCommonService: PipelineYamlCommonService,
     private val pipelineRecentUseService: PipelineRecentUseService,
     private val pipelineTemplateResourceService: PipelineTemplateResourceService,
     private val scmProxyService: ScmProxyService,
     private val pipelinePermissionService: PipelinePermissionService,
     private val pipelineVersionManager: PipelineVersionManager,
     private val pipelineTemplateRelatedService: PipelineTemplateRelatedService,
+    private val publicVarGroupReferManageService: PublicVarGroupReferManageService,
+    private val client: Client,
+    private val authProjectApi: AuthProjectApi,
+    private val pipelineAuthServiceCode: PipelineAuthServiceCode,
+    private val clientTokenService: ClientTokenService,
+    @Qualifier("publishNotifyExecutor")
+    private val publishNotifyExecutor: ThreadPoolTaskExecutor,
+    private val redisOperation: RedisOperation
 ) {
 
     companion object {
-        private val logger = LoggerFactory.getLogger(PipelineVersionFacadeService::class.java)
+        /** 版本发布通知去重键前缀 */
+        private const val PUBLISH_NOTIFY_KEY_PREFIX = "pipeline:publish:notify:"
+
+        /** 通知去重键保留 24 小时，覆盖消息重投窗口 */
+        @Suppress("MagicNumber")
+        private const val PUBLISH_NOTIFY_TTL_SECONDS = 86400L
+
         private const val PAC_BRANCH_PREFIX = "bk-ci-pipeline-"
+        private const val CREATIVE_STREAM_PREFIX = "creative-stream"
+        private const val PIPELINE_OWNER_VAR = "ci.pipeline_owner"
+        private val USER_SEPARATOR_REGEX = "[,;]".toRegex()
         fun getReleaseBranchName(pipelineId: String, version: Int): String =
             "$PAC_BRANCH_PREFIX$pipelineId-$version"
+        private val logger = LoggerFactory.getLogger(PipelineVersionFacadeService::class.java)
     }
+
+    /**
+     * 流水线草稿编辑提醒阈值（单位：天）
+     * 当草稿编辑天数超过该阈值时，会触发提醒
+     */
+    @Value("\${pipeline.draft.max_reminder_days:7}")
+    private val maxReminderDays: Long = 7L
+
+    /**
+     * 通知邮件模板顶部 logo 图标地址，未配置时为空
+     */
+    @Value("\${bkci.logo.iconUrl:}")
+    private val logoIconUrl: String = ""
+
+    /**
+     * 通知邮件模板顶部 logo 文字图片地址，未配置时为空
+     */
+    @Value("\${bkci.logo.textUrl:}")
+    private val logoTextUrl: String = ""
 
     fun getPipelineDetailIncludeDraft(
         userId: String,
@@ -134,7 +207,7 @@ class PipelineVersionFacadeService @Autowired constructor(
             params = arrayOf(pipelineId)
         )
         val yamlInfo = if (archiveFlag != true) {
-            pipelineYamlFacadeService.getPipelineYamlInfo(projectId, pipelineId, releaseResource.version)
+            pipelineYamlFacadeService.getPipelineYamlVo(projectId, pipelineId, releaseResource.version)
         } else {
             null
         }
@@ -186,10 +259,10 @@ class PipelineVersionFacadeService @Autowired constructor(
             }
         }
         // 草稿版本和版本名,如果有草稿版本,则使用草稿版本,否则使用最新版本
-        val (version, versionName) = if (draftResource == null) {
-            Pair(releaseVersion, releaseVersionName)
+        val (version, versionName, versionStatus) = if (draftResource == null) {
+            Triple(releaseVersion, releaseVersionName, releaseResource.status)
         } else {
-            Pair(draftResource.version, null)
+            Triple(draftResource.version, null, draftResource.status)
         }
         val permissions = pipelineListFacadeService.getPipelinePermissions(userId, projectId, pipelineId)
         val yamlExist = archiveFlag.takeUnless { it == true }?.run {
@@ -222,6 +295,7 @@ class PipelineVersionFacadeService @Autowired constructor(
             permissions = permissions,
             version = version,
             versionName = versionName,
+            versionStatus = versionStatus,
             releaseVersion = releaseVersion,
             releaseVersionName = releaseVersionName,
             baseVersion = baseVersion,
@@ -231,7 +305,14 @@ class PipelineVersionFacadeService @Autowired constructor(
             yamlInfo = yamlInfo,
             yamlExist = yamlExist,
             locked = detailInfo.locked,
-            buildCancelPolicy = pipelineSetting?.buildCancelPolicy
+            lockUser = detailInfo.lockUser,
+            lockReason = detailInfo.lockReason,
+            lockTime = detailInfo.lockTime,
+            yamlLocked = detailInfo.yamlLocked,
+            yamlLockUser = detailInfo.yamlLockUser,
+            yamlLockTime = detailInfo.yamlLockTime,
+            buildCancelPolicy = pipelineSetting?.buildCancelPolicy,
+            draftVersion = draftResource?.draftVersion
         )
     }
 
@@ -269,7 +350,12 @@ class PipelineVersionFacadeService @Autowired constructor(
                 errorCode = ProcessMessageCode.ERROR_NO_PIPELINE_EXISTS_BY_ID,
                 params = arrayOf(pipelineId)
             )
-        val newVersionNum = (releaseVersion.versionNum ?: releaseVersion.version) + 1
+        // 第一次发布,versionNum不需要+1
+        val newVersionNum = if (draftVersion.version == releaseVersion.version) {
+            releaseVersion.versionNum ?: releaseVersion.version
+        } else {
+            (releaseVersion.versionNum ?: releaseVersion.version) + 1
+        }
         val prefetchVersionName = targetAction?.let {
             getVersionStatusAndName(
                 projectId = projectId,
@@ -304,13 +390,323 @@ class PipelineVersionFacadeService @Autowired constructor(
         version: Int,
         request: PipelineVersionReleaseRequest
     ): DeployPipelineResult {
-        return pipelineVersionManager.deployPipeline(
+        val result = pipelineVersionManager.deployPipeline(
             userId = userId,
             projectId = projectId,
             pipelineId = pipelineId,
             version = version,
             request = request
         )
+        // 仅当本次发布版本配置了发布通知订阅时才提交通知
+        if (result.publishSubscriptionConfigured == true) {
+            sendPublishVersionNotify(
+                userId = userId,
+                projectId = projectId,
+                pipelineId = pipelineId,
+                result = result,
+                description = request.description
+            )
+        }
+        return result
+    }
+
+    /**
+     * 发送版本发布通知。
+     *
+     * 供草稿发布（[releaseDraftVersion]）与 PAC 默认分支保存（`PipelineYamlResourceService`）共用。
+     * 提交后立即返回，发送动作在独立线程池中异步执行；发送异常与线程池拒绝提交只记日志，不影响发布结果。
+     *
+     * @param result 发布结果，取其 pipelineName 与 version 定位发布版本的设置快照
+     * @param description 版本描述，作为通知中的 `ci.pipeline_desc`
+     */
+    fun sendPublishVersionNotify(
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        result: DeployPipelineResult,
+        description: String?
+    ) {
+        // 同一版本只通知一次，避免消息重投重复发送；去重判断异常时放行，不影响发布主流程
+        val notifyKey = "$PUBLISH_NOTIFY_KEY_PREFIX$projectId:$pipelineId:${result.version}"
+        val firstNotify = try {
+            redisOperation.setIfAbsent(notifyKey, "1", PUBLISH_NOTIFY_TTL_SECONDS)
+        } catch (ignored: Throwable) {
+            logger.warn("check publish notify duplicated failed|$projectId|$pipelineId|${result.version}", ignored)
+            true
+        }
+        if (!firstNotify) {
+            logger.info("skip duplicated publish notify|$projectId|$pipelineId|${result.version}")
+            return
+        }
+        // 通知为旁路动作，提交到独立线程池执行，避免阻塞发布接口与 PAC 的构建触发
+        val channelCode = ChannelContext.getChannel()
+        val traceId = MDC.get(TraceTag.BIZID)
+        try {
+            publishNotifyExecutor.execute {
+                try {
+                    ChannelContext.withChannel(channelCode) {
+                        if (traceId != null) MDC.put(TraceTag.BIZID, traceId)
+                        doSendPublishVersionNotify(userId, projectId, pipelineId, result, description)
+                    }
+                } catch (ignored: Throwable) {
+                    logger.warn(
+                        "send publish version notify failed|$projectId|$pipelineId|${result.version}",
+                        ignored
+                    )
+                } finally {
+                    MDC.remove(TraceTag.BIZID)
+                }
+            }
+        } catch (ignored: Throwable) {
+            logger.warn("submit publish version notify failed|$projectId|$pipelineId|${result.version}", ignored)
+            // 提交失败时释放去重键；任务体内失败不释放
+            runCatching {
+                redisOperation.delete(notifyKey)
+            }.onFailure {
+                logger.warn("delete publish notify key failed|$projectId|$pipelineId|${result.version}", it)
+            }
+        }
+    }
+
+    private fun doSendPublishVersionNotify(
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        result: DeployPipelineResult,
+        description: String?
+    ) {
+        try {
+            // 按本次发布版本的设置版本读取订阅；版本无设置版本时（历史数据）回退当前正式设置
+            val settingVersion = pipelineRepositoryService.getPipelineResourceVersion(
+                projectId = projectId,
+                pipelineId = pipelineId,
+                version = result.version
+            )?.settingVersion ?: 0
+            val setting = pipelineSettingFacadeService.userGetSetting(
+                userId = userId,
+                projectId = projectId,
+                pipelineId = pipelineId,
+                version = settingVersion
+            )
+            val publishList = setting.publishSubscriptionList.orEmpty()
+            if (publishList.isEmpty()) return
+            // 创作流的通知链接与模板与流水线控制台不同，按渠道区分
+            val channelCode = pipelineRepositoryService.getPipelineInfo(projectId, pipelineId)?.channelCode
+                ?: ChannelCode.getRequestChannelCode()
+            // 项目名查询失败只影响模板中的项目名展示，降级为项目 ID，不放弃本轮其它通知
+            val projectName = try {
+                client.get(ServiceProjectResource::class).get(projectId).data?.projectName ?: projectId
+            } catch (e: Throwable) {
+                logger.warn("query project name failed|$projectId", e)
+                projectId
+            }
+            // ci.pipeline_owner：流水线资源级拥有者组（多个拥有者以逗号连接，parseReceiver 会展开为多个接收人）
+            // 仅在订阅引用该变量时查询，未引用时为空列表
+            val pipelineOwners = if (publishList.any { it.requiresPipelineOwners() }) {
+                queryPipelineOwners(projectId, pipelineId)
+            } else {
+                emptyList()
+            }
+            val detailUrl = if (channelCode == ChannelCode.CREATIVE_STREAM) {
+                "${HomeHostUtil.outerServerHost()}/console/$CREATIVE_STREAM_PREFIX/$projectId/flow/$pipelineId" +
+                    "/detail/${result.version}"
+            } else {
+                "${HomeHostUtil.outerServerHost()}/console/pipeline/$projectId/$pipelineId" +
+                    "/history/pipeline/${result.version}"
+            }
+            val params = mapOf(
+                "projectName" to projectName,
+                "pipelineName" to result.pipelineName,
+                "versionName" to (result.versionName ?: result.version.toString()),
+                "version" to result.version.toString(),
+                "username" to userId,
+                "description" to (description ?: ""),
+                "logoIconUrl" to logoIconUrl,
+                "logoTextUrl" to logoTextUrl,
+                "detailUrl" to detailUrl,
+                "ci.project_name" to projectName,
+                "ci.pipeline_name" to result.pipelineName,
+                "ci.pipeline_version" to (result.versionName ?: result.version.toString()),
+                "ci.pipeline_modifier" to userId,
+                // 发布通知沿用既有默认接收人 ${{ci.actor}} 时也能取到值
+                "ci.actor" to userId,
+                "ci.pipeline_desc" to (description ?: ""),
+                PIPELINE_OWNER_VAR to pipelineOwners.joinToString(",")
+            ).toMutableMap()
+            // 角色组与订阅内容无关，只查一次，避免按订阅数重复请求
+            val roleUsersMap = if (publishList.any { it.groups.isNotEmpty() }) {
+                authProjectApi.getProjectGroupAndUserList(
+                    serviceCode = pipelineAuthServiceCode,
+                    projectCode = projectId
+                ).associate { it.roleName to it.userIdList }
+            } else {
+                emptyMap()
+            }
+            publishList.forEach { subscription ->
+                try {
+                    // 每个订阅使用独立的参数副本，避免企微群 key 与自定义通知内容跨订阅串值
+                    val subscriptionParams = params.toMutableMap()
+                    // 接收人
+                    val receivers = parseReceiver(subscription.users, subscriptionParams)
+                    subscription.groups.forEach { groupName ->
+                        receivers.addAll(roleUsersMap[groupName].orEmpty())
+                    }
+                    // 企微群 key 解析后放入 bodyParams（对齐 WEWORK_GROUP_KEY）
+                    val group = EnvUtils.parseEnv(subscription.wechatGroup, subscriptionParams, true)
+                    subscriptionParams[NotifyUtils.WEWORK_GROUP_KEY] = group
+                    // 订阅自定义通知内容解析后放入 bodyParams，供模板 ${publishContent}/${emailPublishContent} 使用
+                    val publishContent = EnvUtils.parseEnv(subscription.content, subscriptionParams, true)
+                    subscriptionParams["publishContent"] = publishContent
+                    subscriptionParams["emailPublishContent"] = publishContent
+                    // 创作流默认使用 markdown，与构建通知的渠道约定一致
+                    val notifyMarkdown = channelCode == ChannelCode.CREATIVE_STREAM
+                    val notifyType = subscription.types.filter {
+                        it != PipelineSubscriptionType.WEWORK_GROUP
+                    }.map { it.name }.toMutableSet()
+                    val useDetailTemplate = subscription.detailFlag || channelCode == ChannelCode.CREATIVE_STREAM
+                    val templateCode = if (useDetailTemplate) {
+                        PipelineNotifyTemplateEnum.PIPELINE_PUBLISH_VERSION_NOTIFY_TEMPLATE_DETAIL.templateCode
+                    } else {
+                        PipelineNotifyTemplateEnum.PIPELINE_PUBLISH_VERSION_NOTIFY_TEMPLATE.templateCode
+                    }
+                    if (notifyType.isNotEmpty() && receivers.isEmpty()) {
+                        logger.warn(
+                            "publish notify skipped, empty receivers|$projectId|$pipelineId|${result.version}" +
+                                "|notifyType=${notifyType.joinToString(",")}"
+                        )
+                    }
+                    // 仅勾选企微群时 notifyType 为空集合，且无接收人时主渠道发送无意义，均跳过（企微群走下方单独发送）
+                    if (notifyType.isNotEmpty() && receivers.isNotEmpty()) {
+                        val sendResult = client.get(ServiceNotifyMessageTemplateResource::class)
+                            .sendNotifyMessageByTemplate(
+                                SendNotifyMessageTemplateRequest(
+                                    templateCode = templateCode,
+                                    receivers = receivers,
+                                    notifyType = notifyType,
+                                    titleParams = subscriptionParams,
+                                    bodyParams = subscriptionParams,
+                                    markdownContent = notifyMarkdown
+                                )
+                            )
+                        logSendResult(
+                            sendResult = sendResult,
+                            projectId = projectId,
+                            pipelineId = pipelineId,
+                            version = result.version,
+                            templateCode = templateCode,
+                            receiverCount = receivers.size
+                        )
+                    }
+                    // 企业微信群单独发送
+                    if (subscription.types.contains(PipelineSubscriptionType.WEWORK_GROUP) && group.isNotBlank()) {
+                        val sendResult = client.get(ServiceNotifyMessageTemplateResource::class)
+                            .sendNotifyMessageByTemplate(
+                                SendNotifyMessageTemplateRequest(
+                                    templateCode = templateCode,
+                                    receivers = receivers,
+                                    notifyType = mutableSetOf(PipelineSubscriptionType.WEWORK_GROUP.name),
+                                    titleParams = subscriptionParams,
+                                    bodyParams = subscriptionParams,
+                                    markdownContent = notifyMarkdown || subscription.wechatGroupMarkdownFlag
+                                )
+                            )
+                        logSendResult(
+                            sendResult = sendResult,
+                            projectId = projectId,
+                            pipelineId = pipelineId,
+                            version = result.version,
+                            templateCode = templateCode,
+                            receiverCount = receivers.size
+                        )
+                    }
+                } catch (e: Throwable) {
+                    logger.warn(
+                        "send publish version subscription failed|$projectId|$pipelineId|${result.version}",
+                        e
+                    )
+                }
+            }
+        } catch (ignored: Throwable) {
+            logger.warn(
+                "send publish version notify failed|$projectId|$pipelineId|${result.version}",
+                ignored
+            )
+        }
+    }
+
+    /**
+     * 查询流水线的资源级拥有者组。
+     *
+     * 资源类型按请求渠道确定，与发布权限校验同源；查询失败返回空列表，只影响依赖 owner 的订阅。
+     */
+    private fun queryPipelineOwners(projectId: String, pipelineId: String): List<String> {
+        return try {
+            client.get(ServiceResourceMemberResource::class).getResourceGroupMembers(
+                token = clientTokenService.getSystemToken(),
+                projectCode = projectId,
+                resourceType = AuthResourceType.getAuthResourceTypeByChannel(
+                    AuthResourceType.PIPELINE_DEFAULT
+                ).value,
+                resourceCode = pipelineId,
+                group = BkAuthGroup.RESOURCE_MANAGER
+            ).data.orEmpty()
+        } catch (e: Throwable) {
+            logger.warn("query pipeline owners failed|$projectId|$pipelineId", e)
+            emptyList()
+        }
+    }
+
+    /**
+     * 订阅是否引用了 ci.pipeline_owner。
+     *
+     * 接收人、企业微信群、通知内容这三个字段会经 EnvUtils.parseEnv 展开，是 owner 变量的消费入口。
+     */
+    private fun Subscription.requiresPipelineOwners(): Boolean {
+        return users.contains(PIPELINE_OWNER_VAR) ||
+            wechatGroup.contains(PIPELINE_OWNER_VAR) ||
+            content.contains(PIPELINE_OWNER_VAR)
+    }
+
+    /**
+     * 记录发布通知的发送结果。发送失败只影响本条通知，不影响发布结果。
+     *
+     * @param sendResult 通知服务返回结果，失败时记录 message
+     * @param receiverCount 接收人数量，避免日志输出全量用户 ID
+     */
+    private fun logSendResult(
+        sendResult: Result<Boolean>,
+        projectId: String,
+        pipelineId: String,
+        version: Int,
+        templateCode: String,
+        receiverCount: Int
+    ) {
+        if (sendResult.isNotOk()) {
+            logger.warn(
+                "send publish version notify failed|$projectId|$pipelineId|$version|" +
+                    "templateCode=$templateCode|receiverCount=$receiverCount|${sendResult.message}"
+            )
+        } else {
+            logger.info(
+                "send publish version notify|$projectId|$pipelineId|$version|" +
+                    "templateCode=$templateCode|receiverCount=$receiverCount"
+            )
+        }
+    }
+
+    private fun parseReceiver(receiversStr: String?, variables: Map<String, String>): MutableSet<String> {
+        val receivers = mutableSetOf<String>()
+        if (!receiversStr.isNullOrBlank()) {
+            receiversStr.split(USER_SEPARATOR_REGEX).forEach {
+                val userId = EnvUtils.parseEnv(command = it, data = variables, replaceWithEmpty = true)
+                if (userId.contains(USER_SEPARATOR_REGEX)) {
+                    receivers.addAll(userId.split(USER_SEPARATOR_REGEX))
+                } else {
+                    receivers.add(userId)
+                }
+            }
+        }
+        return receivers.filter { it.isNotBlank() }.toMutableSet()
     }
 
     private fun getVersionStatusAndName(
@@ -349,7 +745,7 @@ class PipelineVersionFacadeService @Autowired constructor(
                 }
                 if (repoHashId.isNullOrEmpty()) {
                     throw ErrorCodeException(
-                        errorCode = ProcessMessageCode.ERROR_REPO_HASH_ID_IS_NOT_EMPTY
+                        errorCode = PacMessageCode.ERROR_REPO_HASH_ID_IS_NOT_EMPTY
                     )
                 }
                 val repositoryConfig = RepositoryConfig(
@@ -384,7 +780,7 @@ class PipelineVersionFacadeService @Autowired constructor(
         request: TemplateInstanceCreateRequest
     ): DeployPipelineResult {
         val templateModel = if (request.emptyTemplate == true) {
-            initializeModel(userId, request.pipelineName)
+            Model.defaultModel(request.pipelineName, userId)
         } else {
             val templateResource = if (request.templateVersion != null) {
                 pipelineTemplateResourceService.get(
@@ -417,9 +813,13 @@ class PipelineVersionFacadeService @Autowired constructor(
             channelCode = channelCode
         ).copy(
             pipelineAsCodeSettings = pipelineAsCodeSettings,
-            labels = request.labels,
-            envHashId = request.envHashId
-        )
+            labels = request.labels
+        ).also { setting ->
+            // 新建时必须选运行资源；旧入参只带 envHashId 时按环境资源兼容处理
+            val runtimeResource = request.runtimeResource
+                ?: request.envHashId?.takeIf { it.isNotBlank() }?.let { RuntimeResource(resourceId = it) }
+            runtimeResource?.let(setting::applyRuntimeResource)
+        }
 
         return pipelineInfoFacadeService.createPipeline(
             userId = userId,
@@ -442,25 +842,14 @@ class PipelineVersionFacadeService @Autowired constructor(
         )
     }
 
-    private fun initializeModel(
-        userId: String,
-        pipelineName: String
-    ): Model {
-        val isCreativeStream = ChannelCode.getRequestChannelCode() == ChannelCode.CREATIVE_STREAM
-        return if (isCreativeStream) {
-            Model.creativeStreamDefaultModel(pipelineName, userId)
-        } else {
-            Model.defaultModel(pipelineName, userId)
-        }
-    }
-
     fun getVersion(
         userId: String,
         projectId: String,
         pipelineId: String,
-        version: Int,
+        version: Int?,
         archiveFlag: Boolean? = false,
-        source: PipelineGetVersionSource? = PipelineGetVersionSource.VIEW
+        source: PipelineGetVersionSource? = PipelineGetVersionSource.VIEW,
+        draftVersion: Int? = null
     ): PipelineVersionWithModel {
         val pipelineInfo = pipelineRepositoryService.getPipelineInfo(
             projectId = projectId,
@@ -475,24 +864,42 @@ class PipelineVersionFacadeService @Autowired constructor(
             pipelineId = pipelineId,
             permission = AuthPermission.EDIT
         )
-        val resource = pipelineRepositoryService.getPipelineResourceVersion(
-            projectId = projectId,
-            pipelineId = pipelineId,
-            version = version,
-            includeDraft = true,
-            encryptedFlag = !editPermission,
-            archiveFlag = archiveFlag
-        ) ?: throw ErrorCodeException(
+        val resource = if (version != null && draftVersion != null) {
+            pipelineRepositoryService.getPipelineResourceByDraftVersion(
+                projectId = projectId,
+                pipelineId = pipelineId,
+                version = version,
+                draftVersion = draftVersion
+            )
+        } else {
+            pipelineRepositoryService.getPipelineResourceVersion(
+                projectId = projectId,
+                pipelineId = pipelineId,
+                version = version,
+                includeDraft = true,
+                encryptedFlag = !editPermission,
+                archiveFlag = archiveFlag
+            )
+        } ?: throw ErrorCodeException(
             errorCode = ProcessMessageCode.ERROR_NO_PIPELINE_VERSION_EXISTS_BY_ID,
-            params = arrayOf(version.toString())
+            params = arrayOf(version?.toString() ?: pipelineInfo.version.toString())
         )
-        val setting = pipelineSettingFacadeService.userGetSetting(
-            userId = userId,
-            projectId = projectId,
-            pipelineId = pipelineId,
-            version = resource.settingVersion ?: NUM_ZERO, // 历史没有关联过setting版本应该取正式版本
-            archiveFlag = archiveFlag
-        )
+        val setting = if (version != null && draftVersion != null) {
+            pipelineSettingFacadeService.getPipelineSettingByDraftVersion(
+                projectId = projectId,
+                pipelineId = pipelineId,
+                version = version,
+                draftVersion = draftVersion
+            )
+        } else {
+            pipelineSettingFacadeService.userGetSetting(
+                userId = userId,
+                projectId = projectId,
+                pipelineId = pipelineId,
+                version = resource.settingVersion ?: NUM_ZERO, // 历史没有关联过setting版本应该取正式版本
+                archiveFlag = archiveFlag
+            )
+        }
         val model = pipelineInfoFacadeService.getFixedModel(
             resource = resource,
             projectId = projectId,
@@ -567,7 +974,14 @@ class PipelineVersionFacadeService @Autowired constructor(
             updateTime = resource.updateTime?.timestampmilli(),
             versionStatus = resource.status,
             latestVersion = pipelineInfo.version,
-            envHashId = setting.envHashId
+            envHashId = setting.envHashId,
+            runtimeResource = setting.runtimeResource(),
+            draftVersion = resource.draftVersion,
+            yamlLocked = pipelineRepositoryService.isYamlLockedOnRun(
+                projectId = projectId,
+                pipelineId = pipelineId,
+                setting = setting
+            )
         )
     }
 
@@ -620,7 +1034,8 @@ class PipelineVersionFacadeService @Autowired constructor(
         includeDraft: Boolean? = true,
         versionName: String? = null,
         creator: String? = null,
-        description: String? = null
+        description: String? = null,
+        version: Int? = null
     ): Page<PipelineVersionWithInfo> {
         var slqLimit: SQLLimit? = null
         if (pageSize != -1) slqLimit = PageUtil.convertPageSizeToSQLLimit(page, pageSize)
@@ -649,7 +1064,8 @@ class PipelineVersionFacadeService @Autowired constructor(
             includeDraft = includeDraft,
             excludeVersion = fromVersion,
             offset = offset,
-            limit = limit
+            limit = limit,
+            version = version
         )
         fromResource?.let { pipelines.add(it) }
         return Page(
@@ -689,7 +1105,8 @@ class PipelineVersionFacadeService @Autowired constructor(
         creator: String? = null,
         description: String? = null,
         buildOnly: Boolean? = false,
-        archiveFlag: Boolean? = false
+        archiveFlag: Boolean? = false,
+        version: Int? = null
     ): Page<PipelineVersionSimple> {
         var slqLimit: SQLLimit? = null
         if (pageSize != -1) slqLimit = PageUtil.convertPageSizeToSQLLimit(page, pageSize)
@@ -704,7 +1121,7 @@ class PipelineVersionFacadeService @Autowired constructor(
                 projectId = projectId,
                 pipelineId = pipelineId,
                 archiveFlag = archiveFlag
-            )?.toSimple()?.apply {
+            )?.takeIf { version == null || it.version == version }?.toSimple()?.apply {
                 baseVersionName = baseVersion?.let {
                     repositoryVersionService.getPipelineVersionSimple(
                         projectId = projectId, pipelineId = pipelineId, version = it, archiveFlag = archiveFlag
@@ -738,7 +1155,8 @@ class PipelineVersionFacadeService @Autowired constructor(
             offset = offset,
             limit = limit,
             buildOnly = buildOnly,
-            archiveFlag = archiveFlag
+            archiveFlag = archiveFlag,
+            version = version
         )
         draftResource?.let {
             size++
@@ -779,37 +1197,27 @@ class PipelineVersionFacadeService @Autowired constructor(
         userId: String,
         projectId: String,
         pipelineId: String,
-        version: Int
+        version: Int,
+        draftVersion: Int? = null
     ): PipelineVersionSimple {
-        val pipelineInfo = pipelineRepositoryService.getPipelineInfo(projectId, pipelineId)
-            ?: throw ErrorCodeException(
-                statusCode = Response.Status.NOT_FOUND.statusCode,
-                errorCode = ProcessMessageCode.ERROR_PIPELINE_NOT_EXISTS
-            )
-        // 获取目标的版本用于更新草稿
-        val targetVersion = pipelineRepositoryService.getPipelineResourceVersion(
+        val deployPipelineResult = pipelineVersionManager.deployPipeline(
+            userId = userId,
             projectId = projectId,
             pipelineId = pipelineId,
-            version = version
+            version = version,
+            request = PipelineRollbackReq(draftVersion = draftVersion)
+        )
+        val resource = pipelineRepositoryService.getPipelineResourceVersion(
+            projectId = projectId,
+            pipelineId = pipelineId,
+            version = deployPipelineResult.version,
+            includeDraft = true
         ) ?: throw ErrorCodeException(
             statusCode = Response.Status.NOT_FOUND.statusCode,
             errorCode = ProcessMessageCode.ERROR_NO_PIPELINE_VERSION_EXISTS_BY_ID,
             params = arrayOf(version.toString())
         )
-        // 补全模型信息
-        val fixedModel = pipelineInfoFacadeService.getFixedModel(
-            resource = targetVersion,
-            projectId = projectId,
-            pipelineId = pipelineId,
-            userId = userId,
-            pipelineInfo = pipelineInfo
-        )
-        val resource = pipelineRepositoryService.rollbackDraftFromVersion(
-            userId = userId,
-            projectId = projectId,
-            pipelineId = pipelineId,
-            targetVersion = targetVersion.copy(model = fixedModel)
-        )
+
         return PipelineVersionSimple(
             pipelineId = pipelineId,
             creator = resource.creator,
@@ -879,6 +1287,16 @@ class PipelineVersionFacadeService @Autowired constructor(
             projectId = projectId,
             pipelineId = pipelineId,
             version = version
+        )
+        // 清理该版本（含草稿）的公共变量组引用明细：
+        // 删除保护会把草稿版本的引用也算进去（存在任意引用即禁止删组），
+        // 若删除版本时不清理其引用明细，会残留"幽灵引用"导致变量组永远无法删除。
+        publicVarGroupReferManageService.deletePublicGroupRefer(
+            userId = userId,
+            projectId = projectId,
+            referId = pipelineId,
+            referType = PublicVarGroupReferenceTypeEnum.PIPELINE,
+            referVersion = version
         )
         return pipelineRepositoryService.getPipelineInfo(projectId, pipelineId)?.pipelineName ?: pipelineId
     }
@@ -985,18 +1403,22 @@ class PipelineVersionFacadeService @Autowired constructor(
         val finalPage = page ?: 1
         val finalPageSize = pageSize ?: 20
         // PAC 仓库信息
-        val repository = pipelineYamlFacadeService.getRepository(
+        val repository = client.get(ServiceRepositoryResource::class).get(
             projectId = projectId,
-            repoHashId = pipelineYamlInfo.repoHashId
+            repositoryType = RepositoryType.ID,
+            repositoryId = pipelineYamlInfo.repoHashId
+        ).data ?: throw ErrorCodeException(
+            errorCode = ProcessMessageCode.GIT_NOT_FOUND,
+            params = arrayOf(pipelineYamlInfo.repoHashId)
         )
         // 仓库默认分支
-        val defaultBranchName = pipelineYamlFacadeService.getServiceRepository(
+        val defaultBranchName = pipelineYamlCommonService.getServiceRepository(
             projectId = projectId,
             repository = repository
         ).let {
             if (it !is GitScmServerRepository) {
                 throw ErrorCodeException(
-                    errorCode = ProcessMessageCode.ERROR_NOT_SUPPORT_REPOSITORY_TYPE_ENABLE_PAC
+                    errorCode = PacMessageCode.ERROR_NOT_SUPPORT_REPOSITORY_TYPE_ENABLE_PAC
                 )
             }
             it.defaultBranch
@@ -1034,7 +1456,7 @@ class PipelineVersionFacadeService @Autowired constructor(
             )
         }
         // 仓库分支列表
-        pipelineYamlFacadeService.getServiceBranch(
+        pipelineYamlCommonService.getServiceBranch(
             projectId = projectId,
             repository = repository,
             page = finalPage,
@@ -1054,5 +1476,355 @@ class PipelineVersionFacadeService @Autowired constructor(
             )
         }
         return list
+    }
+
+    /**
+     * 获取流水线草稿状态，用于前端进入编辑、保存、发布前判断当前版本是否可继续操作。
+     *
+     * 本方法的核心职责是校验前端展示的流水线版本与后端是否一致，不一致则返回对应的提示状态。
+     *
+     * 参数说明：
+     * - [version] 前端当前操作的流水线版本，必传。
+     * - [versionStatus] 前端持有 [version] 时该版本对应的状态，必传，用于识别前端在编辑草稿还是正式版本。
+     * - [releaseVersion] 前端界面当前展示的正式版本号，必传，用于判断前端界面是否落后于最新正式版本。
+     * - [baseDraftVersion] 草稿并发保存校验版本号，SAVE / RELEASE 时需要传入。
+     */
+    fun getPipelineDraftStatus(
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        actionType: PipelineDraftActionType,
+        version: Int,
+        versionStatus: VersionStatus,
+        releaseVersion: Int,
+        baseDraftVersion: Int?
+    ): PipelineDraftStatusResult {
+        val pipelineInfo = pipelineRepositoryService.getPipelineInfo(
+            projectId = projectId,
+            pipelineId = pipelineId
+        ) ?: throw ErrorCodeException(
+            statusCode = Response.Status.NOT_FOUND.statusCode,
+            errorCode = ProcessMessageCode.ERROR_PIPELINE_NOT_EXISTS
+        )
+        val versionResource = pipelineRepositoryService.getPipelineVersionRecord(
+            projectId = projectId,
+            pipelineId = pipelineId,
+            version = version,
+            includeDraft = true
+        )
+        val releaseResource = if (version == releaseVersion) {
+            versionResource
+        } else {
+            pipelineRepositoryService.getPipelineVersionRecord(
+                projectId = projectId,
+                pipelineId = pipelineId,
+                version = releaseVersion,
+                includeDraft = false
+            )
+        }
+        val draftResource = pipelineRepositoryService.getDraftVersionResource(
+            projectId = projectId,
+            pipelineId = pipelineId
+        )
+        val latestReleaseResource = pipelineRepositoryService.getPipelineResourceVersion(
+            projectId = projectId,
+            pipelineId = pipelineId,
+            version = pipelineInfo.version
+        )
+
+        return when (actionType) {
+            PipelineDraftActionType.EDIT -> getPipelineDraftStatusWhenEdit(
+                userId = userId,
+                releaseVersion = releaseVersion,
+                releaseResource = releaseResource,
+                draftResource = draftResource,
+                latestReleaseResource = latestReleaseResource
+            )
+            PipelineDraftActionType.SAVE -> getPipelineDraftStatusWhenSave(
+                versionStatus = versionStatus,
+                releaseVersion = releaseVersion,
+                versionResource = versionResource,
+                draftResource = draftResource,
+                baseDraftVersion = baseDraftVersion,
+                latestReleaseResource = latestReleaseResource
+            )
+            PipelineDraftActionType.RELEASE -> getPipelineDraftStatusWhenRelease(
+                versionResource = versionResource,
+                latestReleaseResource = latestReleaseResource,
+                baseDraftVersion = baseDraftVersion
+            )
+        }
+    }
+
+    /**
+     * EDIT 场景状态校验：
+     *
+     * - 后端草稿存在：按草稿状态判断（草稿基线落后 → OUTDATED；保存人不同或超 7 天 → EXISTS；否则 NORMAL）
+     * - 后端草稿不存在：
+     *   - releaseVersion 对应资源是分支版本 → BRANCH
+     *   - releaseVersion 与当前最新正式版本不一致 → RELEASE_OUTDATED
+     *   - 否则 → NORMAL
+     *
+     * 说明：无论前端展示的是草稿还是正式/分支版本，统一按上述规则处理；
+     * 原草稿已被删除或发布时，若仍有新草稿则走草稿校验，否则不单独提示 DELETED/PUBLISHED。
+     */
+    private fun getPipelineDraftStatusWhenEdit(
+        userId: String,
+        releaseVersion: Int,
+        releaseResource: PipelineResourceVersion?,
+        draftResource: PipelineResourceVersion?,
+        latestReleaseResource: PipelineResourceVersion?
+    ): PipelineDraftStatusResult {
+        // 若后端已存在草稿，则先按草稿状态做校验
+        if (draftResource != null) {
+            return checkDraftForEdit(
+                userId = userId,
+                draftResource = draftResource,
+                latestReleaseResource = latestReleaseResource
+            )
+        }
+        // 前端展示的版本视图对应分支版本
+        if (latestReleaseResource?.status == VersionStatus.BRANCH) {
+            return PipelineDraftStatusResult(
+                status = PipelineDraftStatus.BRANCH,
+                release = PipelineVersionSimple(latestReleaseResource)
+            )
+        }
+        // 前端展示的正式版本已不是最新
+        return if (latestReleaseResource != null &&
+            latestReleaseResource.version != releaseVersion
+        ) {
+            PipelineDraftStatusResult(
+                status = PipelineDraftStatus.RELEASE_OUTDATED,
+                draft = releaseResource?.let { PipelineVersionSimple(it) },
+                release = PipelineVersionSimple(latestReleaseResource)
+            )
+        } else {
+            PipelineDraftStatusResult(status = PipelineDraftStatus.NORMAL)
+        }
+    }
+
+    /**
+     * SAVE 场景状态校验：
+     *
+     * 1. versionStatus != 草稿状态（前端展示的不是草稿版本，即基于正式版本 / 分支版本进行保存）
+     *    - 后端草稿存在 → CONFLICT（提示"草稿版本冲突"，避免误覆盖）
+     *    - 后端草稿不存在：前端正式版与最新不一致 → RELEASE_OUTDATED，否则 → NORMAL
+     *
+     * 2. versionStatus == 草稿状态（前端展示的是草稿版本）
+     *    - version 已发布 → PUBLISHED
+     *    - version 已删除：若存在新草稿 → CONFLICT；否则校验正式版 → RELEASE_OUTDATED / NORMAL
+     *    - version 仍是草稿态：比对 draftVersion 与 baseDraftVersion，不一致 → CONFLICT，否则 → NORMAL
+     */
+    private fun getPipelineDraftStatusWhenSave(
+        versionStatus: VersionStatus,
+        releaseVersion: Int,
+        versionResource: PipelineResourceVersion?,
+        draftResource: PipelineResourceVersion?,
+        baseDraftVersion: Int?,
+        latestReleaseResource: PipelineResourceVersion?
+    ): PipelineDraftStatusResult {
+        if (versionStatus != VersionStatus.COMMITTING) {
+            // 前端展示的不是草稿版本进行保存，若后端已存在草稿，则提示草稿冲突
+            return if (draftResource != null) {
+                PipelineDraftStatusResult(
+                    status = PipelineDraftStatus.CONFLICT,
+                    draft = PipelineVersionSimple(draftResource)
+                )
+            } else {
+                buildSaveNormalOrReleaseOutdated(
+                    releaseVersion = releaseVersion,
+                    latestReleaseResource = latestReleaseResource
+                )
+            }
+        }
+        // 前端展示的version是草稿版本，但后端version已不是草稿态（可能被发布或删除）
+        if (versionResource?.status != VersionStatus.COMMITTING) {
+            return when (versionResource?.status) {
+                VersionStatus.DELETE -> {
+                    if (draftResource != null) {
+                        PipelineDraftStatusResult(
+                            status = PipelineDraftStatus.CONFLICT,
+                            draft = PipelineVersionSimple(draftResource)
+                        )
+                    } else {
+                        buildSaveNormalOrReleaseOutdated(
+                            releaseVersion = releaseVersion,
+                            latestReleaseResource = latestReleaseResource
+                        )
+                    }
+                }
+                else -> PipelineDraftStatusResult(
+                    status = PipelineDraftStatus.PUBLISHED,
+                    release = latestReleaseResource?.let { PipelineVersionSimple(it) }
+                )
+            }
+        }
+        // 前端展示的version是草稿版本，且后端version仍是草稿态,这里versionResource和draftResource应该是相同的
+        return if (versionResource.draftVersion != baseDraftVersion) {
+            PipelineDraftStatusResult(
+                status = PipelineDraftStatus.CONFLICT,
+                draft = PipelineVersionSimple(versionResource)
+            )
+        } else {
+            PipelineDraftStatusResult(
+                status = PipelineDraftStatus.NORMAL,
+                draft = PipelineVersionSimple(versionResource)
+            )
+        }
+    }
+
+    /**
+     * RELEASE 场景状态校验：
+     *
+     * - version 不是草稿态（可能被发布或删除）：按 version 状态返回（PUBLISHED / DELETED）
+     * - version 仍是草稿态：
+     *   - 比对 draftVersion 与 baseDraftVersion，不一致 → CONFLICT（并发保存冲突）
+     *   - 草稿基线版本与当前最新正式版本不一致 → OUTDATED
+     *   - 否则 → NORMAL
+     */
+    private fun getPipelineDraftStatusWhenRelease(
+        versionResource: PipelineResourceVersion?,
+        latestReleaseResource: PipelineResourceVersion?,
+        baseDraftVersion: Int?
+    ): PipelineDraftStatusResult {
+        // 前端要发布的版本已不是草稿态（可能被发布或删除）
+        if (versionResource?.status != VersionStatus.COMMITTING) {
+            return if (versionResource?.status == VersionStatus.DELETE) {
+                PipelineDraftStatusResult(
+                    status = PipelineDraftStatus.DELETED,
+                    draft = PipelineVersionSimple(versionResource)
+                )
+            } else {
+                PipelineDraftStatusResult(
+                    status = PipelineDraftStatus.PUBLISHED,
+                    release = versionResource?.let { PipelineVersionSimple(it) }
+                )
+            }
+        }
+        // 检测草稿并发保存冲突
+        if (versionResource.draftVersion != baseDraftVersion) {
+            return PipelineDraftStatusResult(
+                status = PipelineDraftStatus.CONFLICT,
+                draft = PipelineVersionSimple(versionResource)
+            )
+        }
+        // 检查当前待发布草稿的基线版本，是否与当前最新正式版本一致
+        return if (latestReleaseResource != null &&
+            versionResource.baseVersion != null &&
+            latestReleaseResource.version != versionResource.baseVersion
+        ) {
+            val baseResource = versionResource.baseVersion?.let { baseVersion ->
+                pipelineRepositoryService.getPipelineResourceVersion(
+                    projectId = versionResource.projectId,
+                    pipelineId = versionResource.pipelineId,
+                    version = baseVersion
+                )
+            }
+            // 若基线是分支版本，则提示草稿基于分支版本,否则提示版本落后
+            val status = if (baseResource?.status == VersionStatus.BRANCH) {
+                PipelineDraftStatus.BASE_BRANCH
+            } else {
+                PipelineDraftStatus.BASE_OUTDATED
+            }
+            PipelineDraftStatusResult(
+                status = status,
+                draft = PipelineVersionSimple(versionResource).copy(
+                    baseVersionName = baseResource?.versionName
+                ),
+                release = PipelineVersionSimple(latestReleaseResource)
+            )
+        } else {
+            PipelineDraftStatusResult(
+                status = PipelineDraftStatus.NORMAL,
+                draft = PipelineVersionSimple(versionResource)
+            )
+        }
+    }
+
+    private fun buildSaveNormalOrReleaseOutdated(
+        releaseVersion: Int,
+        latestReleaseResource: PipelineResourceVersion?
+    ): PipelineDraftStatusResult {
+        // 保存草稿时,如果没有草稿,但是有最新正式版本,则提示正式版本落后
+        // 场景: 模版实例化流水线,tabA在流水线保存页面,tabB模版实例化更新,tabA去保存流水线时,提示正式版本落后
+        return if (latestReleaseResource != null &&
+            latestReleaseResource.version != releaseVersion
+        ) {
+            PipelineDraftStatusResult(
+                status = PipelineDraftStatus.RELEASE_OUTDATED,
+                release = PipelineVersionSimple(latestReleaseResource)
+            )
+        } else {
+            PipelineDraftStatusResult(status = PipelineDraftStatus.NORMAL)
+        }
+    }
+
+    private fun checkDraftForEdit(
+        userId: String,
+        draftResource: PipelineResourceVersion,
+        latestReleaseResource: PipelineResourceVersion?
+    ): PipelineDraftStatusResult {
+        val baseResource = draftResource.baseVersion?.let { baseVersion ->
+            pipelineRepositoryService.getPipelineResourceVersion(
+                projectId = draftResource.projectId,
+                pipelineId = draftResource.pipelineId,
+                version = baseVersion
+            )
+        }
+        val updateTime = draftResource.updateTime?.timestampmilli()
+            ?: draftResource.createTime.timestampmilli()
+        val updater = draftResource.updater ?: draftResource.creator
+        val releaseTime = latestReleaseResource?.releaseTime
+        val baseReleaseTime = baseResource?.releaseTime
+        return when {
+            // 若草稿基线版本早于当前最新版本,则提示草稿版本落后
+            releaseTime != null && baseReleaseTime != null && releaseTime > baseReleaseTime -> {
+                // 如果草稿基线基于分支版本,则提示草稿基于分支版本
+                val status = if (baseResource.status == VersionStatus.BRANCH) {
+                    PipelineDraftStatus.BASE_BRANCH
+                } else {
+                    PipelineDraftStatus.BASE_OUTDATED
+                }
+                PipelineDraftStatusResult(
+                    status = status,
+                    draft = PipelineVersionSimple(draftResource).copy(
+                        baseVersionName = baseResource.versionName
+                    ),
+                    release = PipelineVersionSimple(latestReleaseResource)
+                )
+            }
+
+            // 1. 若当前操作人和原草稿的保存人不相同
+            // 2. 当前操作人和原草稿的保存人相同，则检查最近保存时间是否超过 7 天，若未超过则不重复提醒
+            updater != userId ||
+                    System.currentTimeMillis() - updateTime > TimeUnit.DAYS.toMillis(maxReminderDays) -> {
+                PipelineDraftStatusResult(
+                    status = PipelineDraftStatus.EXISTS,
+                    draft = PipelineVersionSimple(draftResource)
+                )
+            }
+
+            else -> PipelineDraftStatusResult(
+                status = PipelineDraftStatus.NORMAL,
+                draft = PipelineVersionSimple(draftResource)
+            )
+        }
+    }
+
+    fun listPipelineDraftVersions(
+        projectId: String,
+        pipelineId: String,
+        version: Int,
+        page: Int?,
+        pageSize: Int?
+    ): Page<PipelineDraftVersionSimple> {
+        return repositoryVersionService.listPipelineDraftVersion(
+            projectId = projectId,
+            pipelineId = pipelineId,
+            version = version,
+            page = page,
+            pageSize = pageSize
+        )
     }
 }

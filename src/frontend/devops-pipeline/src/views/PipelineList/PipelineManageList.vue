@@ -35,15 +35,6 @@
                     <ArchiveViewName v-if="isArchiveView" />
                     <span v-else>{{ currentViewName }}</span>
                 </p>
-
-                <bk-button
-                    theme="default"
-                    v-if="!isArchiveView"
-                    class="historical-task"
-                    @click="goHistoricalTask"
-                >
-                    {{ $t('historicalTask') }}
-                </bk-button>
             </h5>
             <header class="pipeline-list-main-header">
                 <div class="pipeline-list-main-header-left-area">
@@ -236,8 +227,12 @@
         <disable-dialog
             v-model="pipelineActionState.isDisableDialogShow"
             v-bind="pipelineActionState.activePipeline"
+            :yaml-locked="pipelineActionState.activePipeline?.yamlLocked"
+            :lock-user="pipelineActionState.activePipeline?.lockUser"
+            :lock-time="pipelineActionState.activePipeline?.lockTime"
+            :lock-reason="pipelineActionState.activePipeline?.lockReason"
+            :yaml-info="pipelineActionState.activePipelineYamlInfo"
             @close="closeDisableDialog"
-            :pac-enabled="pipelineActionState.activePipeline?.yamlExist"
             @done="refresh"
         />
         <archive-dialog
@@ -436,7 +431,8 @@
         },
 
         mounted () {
-            webSocketMessage.installWsMessage(this.$refs.pipelineBox?.updatePipelineStatus)
+            webSocketMessage.installWsMessage((data) => this.$refs.pipelineBox?.updatePipelineStatus?.(data))
+            webSocketMessage.registeOnReconnect(() => this.$refs.pipelineBox?.refresh?.())
             bus.$off(ADD_TO_PIPELINE_GROUP, this.handleAddToGroup)
             bus.$on(ADD_TO_PIPELINE_GROUP, this.handleAddToGroup)
             this.updateTableHeight()
@@ -556,14 +552,6 @@
                     filterByPipelineName
                 }
             },
-            goHistoricalTask () {
-                this.$router.push({
-                    name: 'batchHistoricalTask',
-                    params: {
-                        projectId: this.$route.params.projectId
-                    }
-                })
-            }
         }
     }
 

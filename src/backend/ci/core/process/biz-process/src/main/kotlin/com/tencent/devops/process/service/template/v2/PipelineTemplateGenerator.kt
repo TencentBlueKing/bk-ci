@@ -54,6 +54,7 @@ import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_TEMPLATE_LAT
 import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_TEMPLATE_NOT_EXISTS
 import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_TEMPLATE_TYPE_INVALID
 import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_TEMPLATE_VERSION_NOT_EXISTS
+import com.tencent.devops.process.dao.PipelineTemplateResourceDraftVersionDao
 import com.tencent.devops.process.engine.compatibility.BuildPropertyCompatibilityTools
 import com.tencent.devops.process.engine.service.PipelineInfoExtService
 import com.tencent.devops.process.pojo.setting.PipelineSettingVersion
@@ -67,10 +68,11 @@ import com.tencent.devops.process.service.pipeline.PipelineTransferYamlService.C
 import com.tencent.devops.process.service.pipeline.PipelineTransferYamlService.Companion.setting_key
 import com.tencent.devops.process.service.pipeline.PipelineTransferYamlService.Companion.trigger_key
 import com.tencent.devops.process.utils.PipelineVersionUtils
-import com.tencent.devops.process.yaml.PipelineYamlCommonService
+import com.tencent.devops.process.pac.PipelineYamlCommonService
 import com.tencent.devops.process.yaml.transfer.TransferMapper
 import com.tencent.devops.process.yaml.utils.NotifyTemplateUtils
 import com.tencent.devops.project.api.service.ServiceAllocIdResource
+import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
@@ -86,7 +88,9 @@ class PipelineTemplateGenerator @Autowired constructor(
     private val pipelineTemplateResourceService: PipelineTemplateResourceService,
     private val pipelineTemplateSettingService: PipelineTemplateSettingService,
     private val pipelineInfoExtService: PipelineInfoExtService,
-    private val pipelineYamlCommonService: PipelineYamlCommonService
+    private val pipelineYamlCommonService: PipelineYamlCommonService,
+    private val dslContext: DSLContext,
+    private val pipelineTemplateResourceDraftVersionDao: PipelineTemplateResourceDraftVersionDao
 ) {
 
     fun getDefaultTemplateModel(
@@ -210,7 +214,7 @@ class PipelineTemplateGenerator @Autowired constructor(
             projectId = projectId,
             templateId = templateId
         )
-        val latestResource = pipelineTemplateResourceService.getLatestVersionResource(
+        val maxNumberVersion = pipelineTemplateResourceService.getMaxNumberVersion(
             projectId = projectId,
             templateId = templateId
         ) ?: throw ErrorCodeException(errorCode = ERROR_TEMPLATE_LATEST_VERSION_NOT_EXIST)
@@ -223,11 +227,30 @@ class PipelineTemplateGenerator @Autowired constructor(
         }
         return PTemplateResourceOnlyVersion(
             version = generateTemplateVersion(),
-            number = latestResource.number + 1,
-            settingVersion = latestResource.settingVersion + 1,
+            number = maxNumberVersion.number + 1,
+            settingVersion = (maxNumberVersion.settingVersion ?: 0) + 1,
             baseVersion = baseResource?.version ?: latestReleaseResource?.version,
-            baseVersionName = baseResource?.versionName ?: latestReleaseResource?.versionName
+            baseVersionName = baseResource?.versionName ?: latestReleaseResource?.versionName,
+            draftVersion = PipelineTemplateConstant.INIT_VERSION
         )
+    }
+
+    /**
+     * 自增草稿版本
+     */
+    fun incrementDraftVersion(
+        projectId: String,
+        templateId: String,
+        version: Long
+    ): Int {
+        // 获取当前的draftVersion，如果存在则+1，否则为1
+        val latestDraftVersion = pipelineTemplateResourceDraftVersionDao.getLatest(
+            dslContext = dslContext,
+            projectId = projectId,
+            templateId = templateId,
+            version = version
+        )
+        return (latestDraftVersion?.draftVersion ?: 0) + 1
     }
 
     /**
@@ -243,7 +266,7 @@ class PipelineTemplateGenerator @Autowired constructor(
             projectId = projectId,
             templateId = templateId
         )
-        val latestResource = pipelineTemplateResourceService.getLatestVersionResource(
+        val maxNumberVersion = pipelineTemplateResourceService.getMaxNumberVersion(
             projectId = projectId,
             templateId = templateId
         ) ?: throw ErrorCodeException(errorCode = ERROR_TEMPLATE_LATEST_VERSION_NOT_EXIST)
@@ -257,8 +280,8 @@ class PipelineTemplateGenerator @Autowired constructor(
         val (version, number, settingVersion) = if (draftResource == null) {
             Triple(
                 generateTemplateVersion(),
-                latestResource.number + 1,
-                latestResource.settingVersion + 1
+                maxNumberVersion.number + 1,
+                (maxNumberVersion.settingVersion ?: 0) + 1
             )
         } else {
             Triple(draftResource.version, draftResource.number, draftResource.settingVersion)
@@ -417,7 +440,7 @@ class PipelineTemplateGenerator @Autowired constructor(
         newSetting: PipelineSetting,
         customVersionName: String? = null
     ): PTemplateResourceOnlyVersion {
-        val latestResource = pipelineTemplateResourceService.getLatestVersionResource(
+        val maxNumberVersion = pipelineTemplateResourceService.getMaxNumberVersion(
             projectId = projectId, templateId = templateId
         ) ?: throw ErrorCodeException(errorCode = ERROR_TEMPLATE_LATEST_VERSION_NOT_EXIST)
         val latestReleaseResource = pipelineTemplateResourceService.getLatestReleasedResource(
@@ -432,8 +455,8 @@ class PipelineTemplateGenerator @Autowired constructor(
         val (version, number, settingVersion) = if (draftResource == null) {
             Triple(
                 generateTemplateVersion(),
-                latestResource.number + 1,
-                latestResource.settingVersion + 1
+                maxNumberVersion.number + 1,
+                (maxNumberVersion.settingVersion ?: 0) + 1
             )
         } else {
             Triple(draftResource.version, draftResource.number, draftResource.settingVersion)

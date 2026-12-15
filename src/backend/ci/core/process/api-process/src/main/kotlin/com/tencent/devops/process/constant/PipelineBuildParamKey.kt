@@ -43,6 +43,8 @@ object PipelineBuildParamKey {
     const val CI_MILESTONE_ID = "ci.milestone_id"
     const val CI_TAPD_ISSUES = "ci.mr_tapd_issues"
     const val CI_MR_LABELS = "ci.mr_labels"
+    const val CI_MR_ASSIGNEES = "ci.mr_assignees"
+    const val CI_MR_ASSIGNEE_LOGINS = "ci.mr_assignee_logins"
 
     // GIT TAG参数
     const val CI_COMMIT_AUTHOR = "ci.commit_author"
@@ -57,6 +59,14 @@ object PipelineBuildParamKey {
     const val CI_ISSUE_STATE = "ci.issue_state"
     const val CI_ISSUE_OWNER = "ci.issue_owner"
     const val CI_ISSUE_MILESTONE_ID = "ci.issue_milestone_id"
+    const val CI_ISSUE_ASSIGNEES = "ci.issue_assignees"
+    const val CI_ISSUE_ASSIGNEE_LOGINS = "ci.issue_assignee_logins"
+    const val CI_ISSUE_LABEL = "ci.issue_label"
+    const val CI_ISSUE_LABEL_ID = "ci.issue_label_id"
+    const val CI_ISSUE_LABEL_COLOR = "ci.issue_label_color"
+    const val CI_ISSUE_LABEL_DESCRIPTION = "ci.issue_label_description"
+    const val CI_ISSUE_LABELS = "ci.issue_labels"
+    const val CI_ISSUE_LABEL_NAMES = "ci.issue_label_names"
 
     // GIT NOTE参数
     const val CI_NOTE_COMMENT = "ci.note_comment"
@@ -117,12 +127,12 @@ object PipelineBuildParamKey {
 
     // 流水线标识， 可选值为 PIPELINE、CREATIVE_STREAM
     const val CI_CATEGORY = "ci.category"
-    // 创作节点相关信息
-    // 云桌面ID
+    // 启动时指定的节点信息
+    // 节点 ID
     const val CI_NODE_ID = "ci.node_id"
-    // 云桌面名称
+    // 节点名称
     const val CI_NODE_NAME = "ci.node_name"
-    // 云桌面IP
+    // 节点 IP
     const val CI_NODE_IP = "ci.node_ip"
 
     // TAPD 变量
@@ -137,4 +147,24 @@ object PipelineBuildParamKey {
     const val CI_TAPD_TITLE = "ci.tapd_title"
     // IMATE会话ID
     const val CI_IMATE_SESSION_ID = "ci.imate_session_id"
+
+    // 制品到达触发变量（对齐 REQ-PL-009 接入规范 §4.2）
+    // 公共字段
+    const val CI_ARTIFACT_REPO_TYPE = "ci.artifact_repo_type"
+    const val CI_ARTIFACT_KIND = "ci.artifact_kind"
+    // 本次触发的制品数量，单文件 / 镜像为 1
+    const val CI_ARTIFACT_COUNT = "ci.artifact_count"
+    const val CI_ARTIFACT_SOURCE_PIPELINE = "ci.artifact_source_pipeline"
+    const val CI_ARTIFACT_SOURCE_BUILD_ID = "ci.artifact_source_build_id"
+    // 单文件字段
+    const val CI_ARTIFACT_NAME = "ci.artifact_name"
+    const val CI_ARTIFACT_PATH = "ci.artifact_path"
+    const val CI_ARTIFACT_SHA256 = "ci.artifact_sha256"
+    const val CI_ARTIFACT_SIZE = "ci.artifact_size"
+    // 目录字段
+    const val CI_ARTIFACT_DIR = "ci.artifact_dir"
+    // 镜像字段
+    const val CI_ARTIFACT_IMAGE_NAME = "ci.artifact_image_name"
+    const val CI_ARTIFACT_IMAGE_TAG = "ci.artifact_image_tag"
+    const val CI_ARTIFACT_IMAGE_DIGEST = "ci.artifact_image_digest"
 }

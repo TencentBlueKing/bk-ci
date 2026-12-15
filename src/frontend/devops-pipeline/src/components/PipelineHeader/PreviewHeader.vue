@@ -42,7 +42,7 @@
             <span v-bk-tooltips="execTips">
                 <bk-button
                     theme="primary"
-                    :disabled="executeStatus || versionNotMatch || hasPacError || branchLoading"
+                    :disabled="executeStatus || execDisabled || hasPacError || branchLoading"
                     :loading="executeStatus || branchLoading"
                     v-if="!isDebugPipeline"
                     v-perm="{
@@ -65,7 +65,15 @@
 </template>
 
 <script>
-    import { UPDATE_PREVIEW_PIPELINE_NAME, PAC_BRANCH_CHANGE, UPDATE_PAC_ERROR_STATUS, PAC_BRANCH_LOADING, bus } from '@/utils/bus'
+    import {
+        UPDATE_PREVIEW_PIPELINE_NAME,
+        UPDATE_STARTUP_INFO,
+        PAC_BRANCH_CHANGE,
+        UPDATE_PAC_ERROR_STATUS,
+        PAC_BRANCH_LOADING,
+        UPDATE_EXPIRE_RELEASED_VERSION,
+        bus
+    } from '@/utils/bus'
     import {
         RESOURCE_ACTION,
         RESOURCE_TYPE
@@ -83,7 +91,9 @@
                 paramsValid: true,
                 previewPipelineName: '',
                 hasPacError: false,
-                branchLoading: false
+                branchLoading: false,
+                canManualStartup: true,
+                expireReleasedVersion: false
             }
         },
         computed: {
@@ -91,8 +101,7 @@
             ...mapGetters({
                 isEditing: 'atom/isEditing',
                 isBranchVersion: 'atom/isBranchVersion',
-                isReleaseVersion: 'atom/isReleaseVersion',
-                canManualStartup: 'pipelines/canManualStartup'
+                isReleaseVersion: 'atom/isReleaseVersion'
             }),
             ...mapState('atom', [
                 'pipelineInfo'
@@ -131,15 +140,35 @@
             },
             versionNotMatch () {
                 try {
-                    return !this.isDebugPipeline && !this.isBranchVersion && !this.isReleaseVersion
+                    // 调试 / BRANCH / 分支滞后正式版（仅警告可执行）：不做「必须最新正式版」校验
+                    if (this.isDebugPipeline || this.isBranchVersion || this.expireReleasedVersion) return false
+                    return !this.isReleaseVersion
+                } catch (error) {
+                    return false
+                }
+            },
+            execDisabled () {
+                try {
+                    // BRANCH 或分支滞后正式版：只校验是否允许手动触发
+                    if (this.isBranchVersion || this.expireReleasedVersion) return !this.canManualStartup
+                    // 最新正式版路径：需为最新发布版本且允许手动触发
+                    return this.versionNotMatch || !this.canManualStartup
                 } catch (error) {
                     return false
                 }
             },
             execTips () {
+                // 非最新发布版本，提示版本不匹配
+                if (this.versionNotMatch) {
+                    return {
+                        content: this.$t('versionNotMatch'),
+                        disabled: false
+                    }
+                }
+                // 最新版本（含 BRANCH 分支版本）禁止手动触发时，提示非手动触发流水线
                 return {
-                    content: this.$t('versionNotMatch'),
-                    disabled: !this.versionNotMatch
+                    content: this.$t('pipelineManualDisable'),
+                    disabled: this.canManualStartup
                 }
             }
         },
@@ -157,13 +186,17 @@
         },
         mounted () {
             bus.$on(UPDATE_PREVIEW_PIPELINE_NAME, this.updatePipelineName)
+            bus.$on(UPDATE_STARTUP_INFO, this.updateCanManualStartup)
             bus.$on(UPDATE_PAC_ERROR_STATUS, this.updatePacErrorStatus)
             bus.$on(PAC_BRANCH_LOADING, this.updateBranchLoading)
+            bus.$on(UPDATE_EXPIRE_RELEASED_VERSION, this.updateExpireReleasedVersion)
         },
         beforeDestroy () {
             bus.$off(UPDATE_PREVIEW_PIPELINE_NAME, this.updatePipelineName)
+            bus.$off(UPDATE_STARTUP_INFO, this.updateCanManualStartup)
             bus.$off(UPDATE_PAC_ERROR_STATUS, this.updatePacErrorStatus)
             bus.$off(PAC_BRANCH_LOADING, this.updateBranchLoading)
+            bus.$off(UPDATE_EXPIRE_RELEASED_VERSION, this.updateExpireReleasedVersion)
             this.selectPipelineVersion(null)
         },
         methods: {
@@ -171,11 +204,17 @@
             updatePipelineName (name) {
                 this.previewPipelineName = name
             },
+            updateCanManualStartup (canManualStartup) {
+                this.canManualStartup = !!canManualStartup
+            },
             updatePacErrorStatus (hasError) {
                 this.hasPacError = hasError
             },
             updateBranchLoading (isLoading) {
                 this.branchLoading = isLoading
+            },
+            updateExpireReleasedVersion (expired) {
+                this.expireReleasedVersion = !!expired
             },
             handleClick () {
                 bus.$emit('start-execute')

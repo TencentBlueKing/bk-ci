@@ -1,4 +1,7 @@
 <!-- BEGIN MUNGE: GENERATED_TOC -->
+- [v4.2.0-rc.4](#v420-rc4)
+   - [Changelog since v4.2.0-rc.3](#changelog-since-v420-rc3)
+
 - [v4.2.0-rc.3](#v420-rc3)
    - [Changelog since v4.2.0-rc.2](#changelog-since-v420-rc2)
 
@@ -13,6 +16,673 @@
 
 
 <!-- NEW RELEASE NOTES ENTRY -->
+# v4.2.0-rc.10
+## 2026-11-24
+### Changelog since v4.2.0-rc.9
+### Summary
+Key changes in this release:
+
+**Features**
+- Build detail pages show start and end times for each stage, making it easier to review stage durations
+- The Store supports storing, reading, and selection retrieval of plugin runtime contracts, making it easier for AI to obtain plugin capabilities
+- Triggers support artifact arrival events, so pipelines can be triggered when artifacts are stored
+- PAC pipelines can be disabled/enabled from the UI
+- Script plugins can report error codes and error messages
+- Creation Flow supports digital avatar nodes
+- Sensitive permission user groups add risk reminder confirmations, and permission grants add sensitive operation prompts
+
+**Bug Fixes**
+- Fixed the issue where a dependent Job id specified via a variable did not take effect
+- Fixed the occasional "Lock wait timeout" when clearing trigger subscriptions during PAC pipeline publishing
+- Fixed the issue where the build detail page did not auto-refresh to show artifact quality after a pipeline finished, requiring a manual refresh
+
+#### New Features
+
+##### Pipeline
+- [New] feat: Build detail pages show start and end times for each stage [Link](http://github.com/TencentBlueKing/bk-ci/issues/13760)
+- [New] feat: Stage and plugin reviews support WeCom card buttons [Link](http://github.com/TencentBlueKing/bk-ci/issues/13390)
+- [New] feat: Support disabling/enabling PAC pipelines from the UI [Link](http://github.com/TencentBlueKing/bk-ci/issues/13505)
+- [New] feat: Triggers support artifact arrival events [Link](http://github.com/TencentBlueKing/bk-ci/issues/13385)
+- [New] feat: Script plugins support reporting error codes and error messages [Link](http://github.com/TencentBlueKing/bk-ci/issues/13305)
+- [New] feat: Pipeline concurrency queue supports a handling strategy when new tasks arrive [Link](http://github.com/TencentBlueKing/bk-ci/issues/12840)
+
+##### Project Management
+- [New] feat: Add risk reminder confirmations to sensitive permission user groups [Link](http://github.com/TencentBlueKing/bk-ci/issues/13900)
+
+##### Others
+- [New] feat: Optimize dispatch performance [Link](http://github.com/TencentBlueKing/bk-ci/issues/13925)
+- [New] feat: Creation Flow supports digital avatars [Link](http://github.com/TencentBlueKing/bk-ci/issues/13770)
+- [New] feat: Add sensitive operation prompts during permission grants [Link](http://github.com/TencentBlueKing/bk-ci/issues/13863)
+- [New] Close the service/op interfaces [Link](http://github.com/TencentBlueKing/bk-ci/issues/13843)
+
+#### Improvements
+
+##### Pipeline
+- [Improved] perf: Remove cds trigger-related code [Link](http://github.com/TencentBlueKing/bk-ci/issues/13696)
+- [Improved] perf: Improve the poor readability of scripts saved via the pipeline UI after conversion to YAML [Link](http://github.com/TencentBlueKing/bk-ci/issues/13070)
+
+##### Others
+- [Improved] feat: Support AI in obtaining plugin runtime contracts: storage, reading, and selection retrieval [Link](http://github.com/TencentBlueKing/bk-ci/issues/13884)
+- [Improved] pref: Optimize the display of cancellation logic on the build detail page [Link](http://github.com/TencentBlueKing/bk-ci/issues/13837)
+- [Improved] perf: Optimize Creation Flow message notifications [Link](http://github.com/TencentBlueKing/bk-ci/issues/13800)
+
+#### Bug Fixes
+
+##### Pipeline
+- [Fixed] perf: Optimize the issue where overly long review descriptions are obscured [Link](http://github.com/TencentBlueKing/bk-ci/issues/13828)
+- [Fixed] fix: Fix the issue where a dependent Job id specified via a variable does not take effect [Link](http://github.com/TencentBlueKing/bk-ci/issues/11022)
+- [Fixed] bug: After a pipeline finishes, the detail page does not auto-refresh to show artifact quality and requires a manual refresh [Link](http://github.com/TencentBlueKing/bk-ci/issues/13766)
+
+##### Others
+- [Fixed] bug: Occasional Lock wait timeout when clearing trigger subscriptions during PAC pipeline publishing [Link](http://github.com/TencentBlueKing/bk-ci/issues/13910)
+- [Fixed] bugfix: Optimize dispatch slow queries [Link](http://github.com/TencentBlueKing/bk-ci/issues/13894)
+- [Fixed] feat: The matrix job max concurrency supports variable placeholders [Link](http://github.com/TencentBlueKing/bk-ci/issues/13737)
+
+# v4.2.0-rc.9
+## 2026-11-05
+### Changelog since v4.2.0-rc.8
+### Summary
+Key changes in this release:
+
+**Features**
+- Enhanced pipeline concurrency: raised the hard limit on the concurrency upper bound, added a handling strategy for newly arriving tasks in the concurrency queue, and enabled variable placeholders for the matrix job max concurrency
+- Added cause-and-effect summaries to the build detail page and running-state status for easier build traceability
+- Enhanced PAC: non-default branches can register scheduled triggers by their own branch YAML, and the Gongfeng collaboration edition supports PAC
+- Stage and plugin reviews support WeCom card buttons
+- Enhanced Environment Management: searching nodes supports batch IPs, importing build machines supports specifying concurrency and labels, a node task detail view is added, and the third-party build machine scheduling lock is optimized
+- Added backend management capability for the AI module
+- The Git event trigger plugin adds a switch to write back quality gate reports
+- Personal projects are automatically enabled when a user logs in
+
+**Bug Fixes**
+- Fixed the issue where publishing a copied new instance would overwrite the original instance
+- Fixed the pipeline template update instantiation failure
+- Fixed the issue where clicking cancel when a job's plugin executes very fast could fail to cancel the job
+- Fixed the issue where configuring log storage as lucene caused background errors when running pipelines and logs could not be found on the page
+
+#### New Features
+
+##### Pipeline
+- [New] feat: Optimize the time calculation issue of some build detail pages [Link](http://github.com/TencentBlueKing/bk-ci/issues/11448)
+- [New] bug: PAC YAML file deletion does not need to verify whether there is pipeline deletion permission [Link](http://github.com/TencentBlueKing/bk-ci/issues/13689)
+- [New] feat: Raise the hard limit of the pipeline concurrency upper bound [Link](http://github.com/TencentBlueKing/bk-ci/issues/13731)
+- [New] feat: Stage and plugin reviews support WeCom card buttons [Link](http://github.com/TencentBlueKing/bk-ci/issues/13390)
+- [New] feat: [PAC] Non-default branches can register scheduled triggers by their own branch YAML [Link](http://github.com/TencentBlueKing/bk-ci/issues/13742)
+- [New] feat: Add cause-and-effect summary to the status of the build detail page [Link](http://github.com/TencentBlueKing/bk-ci/issues/13477)
+- [New] feat: Clear invalid fields when switching options during UI to YAML conversion [Link](http://github.com/TencentBlueKing/bk-ci/issues/13698)
+- [New] feat: Pipeline concurrency queue supports a handling strategy when new tasks arrive [Link](http://github.com/TencentBlueKing/bk-ci/issues/12840)
+- [New] feat: Git event trigger plugin adds a switch to write back quality gate reports [Link](http://github.com/TencentBlueKing/bk-ci/issues/13682)
+- [New] feat: Add cause-and-effect summary to the running-state build detail [Link](http://github.com/TencentBlueKing/bk-ci/issues/13559)
+- [New] feat: Add cause-and-effect summary to the build detail page in non-end status [Link](http://github.com/TencentBlueKing/bk-ci/issues/13519)
+- [New] feat: Support multi-line variable values when the bash plugin outputs variables [Link](http://github.com/TencentBlueKing/bk-ci/issues/12879)
+- [New] feat: Add cause-and-effect summary to the status of the build detail page [Link](http://github.com/TencentBlueKing/bk-ci/issues/13457)
+
+##### Repository
+- [New] feat: Gongfeng collaboration edition supports PAC [Link](http://github.com/TencentBlueKing/bk-ci/issues/13315)
+
+##### Store
+- [New] feat: The store component list query interface adds an install type return field [Link](http://github.com/TencentBlueKing/bk-ci/issues/13781)
+
+##### Environment Management
+- [New] feat: Searching nodes supports batch IP input by users [Link](http://github.com/TencentBlueKing/bk-ci/issues/13343)
+- [New] feat: Optimize the third-party build machine environment scheduling lock [Link](http://github.com/TencentBlueKing/bk-ci/issues/13743)
+- [New] feat: Add a view to the node task detail in environment management [Link](http://github.com/TencentBlueKing/bk-ci/issues/13340)
+- [New] feat: Support specifying concurrency and labels when importing build machines [Link](http://github.com/TencentBlueKing/bk-ci/issues/13550)
+
+##### Project Management
+- [New] feat: Automatically enable personal projects when a user logs in [Link](http://github.com/TencentBlueKing/bk-ci/issues/13762)
+
+##### Others
+- [New] feat: The matrix job max concurrency supports variable placeholders [Link](http://github.com/TencentBlueKing/bk-ci/issues/13737)
+- [New] feat: Optimize the JDK image certificate for bk-ci [Link](http://github.com/TencentBlueKing/bk-ci/issues/13794)
+- [New] feat: Multi-tenant subpath branch syncs the trunk [Link](http://github.com/TencentBlueKing/bk-ci/issues/13520)
+- [New] feat: The APIGW pipeline template detail interface returns branch version data [Link](http://github.com/TencentBlueKing/bk-ci/issues/13728)
+- [New] feat: Supplement the backend management capability of the AI module [Link](http://github.com/TencentBlueKing/bk-ci/issues/13535)
+
+#### Improvements
+
+##### Pipeline
+- [Improved] perf: Optimize pipeline cancellation logic [Link](http://github.com/TencentBlueKing/bk-ci/issues/13433)
+
+##### Environment Management
+- [Improved] bug: Handle the case where there is no pipelineId when jumping to the environment management pipeline/Job/Creation Flow view detail [Link](http://github.com/TencentBlueKing/bk-ci/issues/13709)
+
+##### Others
+- [Improved] perf: Optimize the container restart scenario [Link](http://github.com/TencentBlueKing/bk-ci/issues/13732)
+- [Improved] perf: Optimize data cleanup logic [Link](http://github.com/TencentBlueKing/bk-ci/issues/13786)
+- [Improved] perf: Optimize Creation Flow details [Link](http://github.com/TencentBlueKing/bk-ci/issues/13755)
+- [Improved] perf: Add an authorization URL to the interface that determines whether the user has completed Gongfeng OAuth [Link](http://github.com/TencentBlueKing/bk-ci/issues/13717)
+
+#### Bug Fixes
+
+##### Pipeline
+- [Fixed] bug: Optimize the slow query of the T_PIPELINE_TRIGGER_DETAIL table [Link](http://github.com/TencentBlueKing/bk-ci/issues/13783)
+- [Fixed] fix: Fix the issue where publishing a copied new instance would overwrite the original instance [Link](http://github.com/TencentBlueKing/bk-ci/issues/13780)
+- [Fixed] bug: Fix the pipeline template update instantiation failure [Link](http://github.com/TencentBlueKing/bk-ci/issues/13773)
+- [Fixed] bug: Checking "Do not trigger during WIP stage" in the TGit trigger does not take effect [Link](http://github.com/TencentBlueKing/bk-ci/issues/13744)
+- [Fixed] feat: Optimize the search function of Creation Flow orchestration plugins [Link](http://github.com/TencentBlueKing/bk-ci/issues/13527)
+- [Fixed] fix: When a variable alias contains a percent sign, editing the variable cannot be saved [Link](http://github.com/TencentBlueKing/bk-ci/issues/13740)
+- [Fixed] bug: When a job's plugin executes very fast, clicking cancel sometimes fails to cancel the job [Link](http://github.com/TencentBlueKing/bk-ci/issues/13581)
+- [Fixed] The file type variable upload of the pipeline gets stuck [Link](http://github.com/TencentBlueKing/bk-ci/issues/13719)
+- [Fixed] bug: When a PAC pipeline has many branch versions and the official version is pushed to a later page, it cannot be executed [Link](http://github.com/TencentBlueKing/bk-ci/issues/13697)
+- [Fixed] bug: Configuring a fail-continue plugin plus a plugin with the run condition "only run when a previous plugin fails" may cause the job to fail to cancel [Link](http://github.com/TencentBlueKing/bk-ci/issues/13676)
+
+##### Log Service
+- [Fixed] When configuring log storage as lucene, running a pipeline causes background errors and the page cannot find logs [Link](http://github.com/TencentBlueKing/bk-ci/issues/5007)
+
+##### Others
+- [Fixed] bug: The Creation Flow SubParameter component request parameters should prioritize the projectId/pipelineId/buildId in the plugin fields [Link](http://github.com/TencentBlueKing/bk-ci/issues/13756)
+
+# v4.2.0-rc.8
+## 2026-10-13
+### Changelog since v4.2.0-rc.7
+### Summary
+Key changes in this release:
+
+**Features**
+- Creation Flow orchestration plugins support search
+- Third-party build machines support specifying CPU/memory limits when running build tasks with Docker
+- When a Gongfeng MR triggers a pipeline that requires review, the review info is synced to the Gongfeng MR
+- Environment Management adds a node task detail view and supports searching nodes by batch IPs
+- Project Management supports tag capability
+- The BK-CI intelligent assistant supports pipeline-level sessions
+- The bash plugin supports multi-line variable values when outputting variables
+
+**Bug Fixes**
+- Fixed retries potentially cancelling the latest build when only one pipeline is allowed to run at a time
+- Fixed PAC template instantiation branches not being isolated by user and time, causing MRs to mix in others' changes
+- Fixed abnormal build status display after a pipeline is cancelled
+- Fixed YAML variable values being incorrectly parsed as integers
+
+#### New Features
+
+##### Pipeline
+- [New] feat: Add an API to query pipeline IDs and names by permission [Link](http://github.com/TencentBlueKing/bk-ci/issues/13522)
+- [New] feat: Optimize the search function of Creation Flow orchestration plugins [Link](http://github.com/TencentBlueKing/bk-ci/issues/13527)
+- [New] feat: Support specifying CPU/memory limits when third-party build machines run build tasks with Docker [Link](http://github.com/TencentBlueKing/bk-ci/issues/13513)
+- [New] feat: Add an API to query the tasks in the current group by mutual exclusion group name [Link](http://github.com/TencentBlueKing/bk-ci/issues/13142)
+- [New] feat: Adjust the disable logic of the run button on the pipeline execution preview page [Link](http://github.com/TencentBlueKing/bk-ci/issues/13563)
+- [New] feat: When a Gongfeng MR triggers a pipeline that requires review, sync the review info to the Gongfeng MR [Link](http://github.com/TencentBlueKing/bk-ci/issues/13504)
+
+##### Repository
+- [New] bug: Fix incorrect data display when switching between different repositories for repository trigger events [Link](http://github.com/TencentBlueKing/bk-ci/issues/13612)
+
+##### Environment Management
+- [New] feat: Add a node task detail view in environment management [Link](http://github.com/TencentBlueKing/bk-ci/issues/13340)
+- [New] feat: Support searching nodes by batch IPs entered by the user [Link](http://github.com/TencentBlueKing/bk-ci/issues/13343)
+
+##### Project Management
+- [New] feat: Project Management supports tag capability [Link](http://github.com/TencentBlueKing/bk-ci/issues/13620)
+- [New] feat: Optimize switching the project list and project list [Link](http://github.com/TencentBlueKing/bk-ci/issues/13408)
+
+##### Agent
+- [New] feat: Agent reports concurrency metric data [Link](http://github.com/TencentBlueKing/bk-ci/issues/12526)
+
+##### Others
+- [New] feat: backend.conf uses prefix matching [Link](http://github.com/TencentBlueKing/bk-ci/issues/13708)
+- [New] feat: Fix quality red line security issues [Link](http://github.com/TencentBlueKing/bk-ci/issues/13665)
+- [New] feat: Remove the dispatch k8s module [Link](http://github.com/TencentBlueKing/bk-ci/issues/13649)
+- [New] feat: Support multi-line variable values when the bash plugin outputs variables [Link](http://github.com/TencentBlueKing/bk-ci/issues/12879)
+- [New] feat: The BK-CI intelligent assistant supports pipeline-level sessions [Link](http://github.com/TencentBlueKing/bk-ci/issues/13617)
+
+#### Improvements
+
+##### Pipeline
+- [Improved] perf: Stage retry should select "run only failed Jobs" by default [Link](http://github.com/TencentBlueKing/bk-ci/issues/11834)
+- [Improved] perf: Public variable optimization [Link](http://github.com/TencentBlueKing/bk-ci/issues/13566)
+- [Improved] perf: Optimize the performance of PipelineYamlService#yamlExistInDefaultBranch [Link](http://github.com/TencentBlueKing/bk-ci/issues/13521)
+- [Improved] perf: Optimize the performance of com.tencent.devops.common.web.utils.ApiAccessLimitCacheManager#checkMigratingPipelines [Link](http://github.com/TencentBlueKing/bk-ci/issues/13523)
+- [Improved] perf: Optimize the interaction of the input dropdown box [Link](http://github.com/TencentBlueKing/bk-ci/issues/12717)
+
+##### Store
+- [Improved] perf: Add an expiration time to the plugin runtime cache [Link](http://github.com/TencentBlueKing/bk-ci/issues/13659)
+- [Improved] perf: Optimize the completeness of the plugin version list display in the Store [Link](http://github.com/TencentBlueKing/bk-ci/issues/13436)
+
+##### Environment Management
+- [Improved] perf: Add error codes to environment management [Link](http://github.com/TencentBlueKing/bk-ci/issues/13695)
+
+##### Quality Gate
+- [Improved] perf: Add a Service-mode interface to ExternalQualityResource [Link](http://github.com/TencentBlueKing/bk-ci/issues/13666)
+- [Improved] perf: Automatically complete the <a> tag for quality red line metric prompts that are links, to display them as hyperlinks [Link](http://github.com/TencentBlueKing/bk-ci/issues/13606)
+
+##### Permission Center
+- [Improved] perf: Add validation when deleting project artifact quality metadata tags [Link](http://github.com/TencentBlueKing/bk-ci/issues/13670)
+
+##### Project Management
+- [Improved] perf: Optimize the sub-table routing rule allocation for the pipeline archive database [Link](http://github.com/TencentBlueKing/bk-ci/issues/13552)
+
+##### Others
+- [Improved] perf: Improve permission validation for relevant interfaces [Link](http://github.com/TencentBlueKing/bk-ci/issues/13679)
+- [Improved] perf: Immediately stop the build and display error info when the container restarts [Link](http://github.com/TencentBlueKing/bk-ci/issues/13587)
+- [Improved] perf: Team Creation Flow supports digital avatar nodes [Link](http://github.com/TencentBlueKing/bk-ci/issues/13600)
+
+#### Bug Fixes
+
+##### Pipeline
+- [Fixed] bug: PAC template instantiation branches should be isolated by user and time to avoid MRs mixing in others' changes [Link](http://github.com/TencentBlueKing/bk-ci/issues/13626)
+- [Fixed] bug: When instantiating a PAC pipeline template, if there is no change and the MR is closed, the instantiation status stays "updating" [Link](http://github.com/TencentBlueKing/bk-ci/issues/13495)
+- [Fixed] bug: Fix the empty value issue for boolean type variables [Link](http://github.com/TencentBlueKing/bk-ci/issues/13658)
+- [Fixed] bug: Updating version references should not change the version update time [Link](http://github.com/TencentBlueKing/bk-ci/issues/13629)
+- [Fixed] bug: When a PAC instantiation uses a branch version, it may not be the latest branch version [Link](http://github.com/TencentBlueKing/bk-ci/issues/13645)
+- [Fixed] bug: PAC/YAML conversion hardcodes instanceFromTemplate to false, causing template quality red lines to not take effect [Link](http://github.com/TencentBlueKing/bk-ci/issues/13650)
+- [Fixed] bug: When a job's plugin executes very fast, clicking cancel sometimes fails to cancel the job [Link](http://github.com/TencentBlueKing/bk-ci/issues/13581)
+- [Fixed] bug: Fix incorrect workspace description display when Docker is enabled to run build tasks [Link](http://github.com/TencentBlueKing/bk-ci/issues/13633)
+- [Fixed] bug: Fix the issue that checking the markdown option in the manual review plugin does not take effect [Link](http://github.com/TencentBlueKing/bk-ci/issues/13635)
+- [Fixed] bug: When a pipeline is configured to allow only one pipeline to run at a time (cancel the running build), retry may mistakenly cancel the latest build [Link](http://github.com/TencentBlueKing/bk-ci/issues/13450)
+- [Fixed] bug: PAC YAML parsing failure should not trigger execution again [Link](http://github.com/TencentBlueKing/bk-ci/issues/13623)
+- [Fixed] bug: YAML variable value 2026_8_6 is parsed as integer 202686 [Link](http://github.com/TencentBlueKing/bk-ci/issues/13618)
+- [Fixed] bug: PAC should use the logged-in username to get the fork repository YAML content [Link](http://github.com/TencentBlueKing/bk-ci/issues/13591)
+- [Fixed] The request-selector component does not support searching variable substitution [Link](http://github.com/TencentBlueKing/bk-ci/issues/13614)
+- [Fixed] bug: The SVN trigger plugin does not output the ci.repo_url context [Link](http://github.com/TencentBlueKing/bk-ci/issues/13536)
+- [Fixed] bug: When registering a repository trigger, if a repository branch type variable is used, it prompts that the repository cannot be found [Link](http://github.com/TencentBlueKing/bk-ci/issues/13512)
+- [Fixed] bug: Build status display issue after pipeline cancellation [Link](http://github.com/TencentBlueKing/bk-ci/issues/13579)
+- [Fixed] bug: The maximum queue count configured for a pipeline does not take effect in some scenarios [Link](http://github.com/TencentBlueKing/bk-ci/issues/13499)
+
+##### Repository
+- [Fixed] bug: Fix the "current user has no platform management permission, please contact the administrator to add operation permission" prompt on the My Authorization page [Link](http://github.com/TencentBlueKing/bk-ci/issues/13589)
+
+##### Credential Management
+- [Fixed] feat: Secrets support automatic refresh [Link](http://github.com/TencentBlueKing/bk-ci/issues/12971)
+
+##### Environment Management
+- [Fixed] bugfix: Incorrect exported node data [Link](http://github.com/TencentBlueKing/bk-ci/issues/13642)
+- [Fixed] bugfix: Fix node management related display bugs [Link](http://github.com/TencentBlueKing/bk-ci/issues/13491)
+- [Fixed] bugfix: Dynamic environment tag selection rules [Link](http://github.com/TencentBlueKing/bk-ci/issues/13575)
+
+##### Agent
+- [Fixed] bugfix: Creation environment agent cannot be upgraded [Link](http://github.com/TencentBlueKing/bk-ci/issues/13604)
+- [Fixed] bugfix: Fix the macOS agent blocking monitoring issue caused by process sleep in the new version [Link](http://github.com/TencentBlueKing/bk-ci/issues/13526)
+
+##### Others
+- [Fixed] bug: Supplement interface permissions [Link](http://github.com/TencentBlueKing/bk-ci/issues/13669)
+- [Fixed] bug: An empty page number when querying the template version list generates illegal SQL OFFSET [Link](http://github.com/TencentBlueKing/bk-ci/issues/13686)
+- [Fixed] bug: Fix incorrect domain when the Creation Flow jumps to the Environment Management service [Link](http://github.com/TencentBlueKing/bk-ci/issues/13631)
+- [Fixed] bug: The os data for plugins that support Creation Flow cloud task environments should be empty [Link](http://github.com/TencentBlueKing/bk-ci/issues/13621)
+
+# v4.2.0-rc.7
+## 2026-09-08
+### Changelog since v4.2.0-rc.6
+### Summary
+Key changes in this release:
+
+**Features**
+- Build steps support displaying runtime progress details
+- Pipelines support public variable management, with improved compatibility, count statistics, and internationalization configuration for public variable groups
+- Plugin run conditions add a "run only when a preceding plugin failed (excluding skipped failures)" condition
+- Environment Management optimizes node list display and adds a cloud desktop type
+- Creation Flow supports copying to personal projects by following the manifest, adds stage review locking, and Creation Environments support specifying the OS
+- Added backend management capabilities for the AI module
+
+**Bug Fixes**
+- Fixed cancelled jobs during a retried build leaving a residual CANCELED status that wrongly marked the final build status as cancelled
+- Fixed PAC listening incorrectly prompting an invalid configuration and allowing input
+- Fixed stage reviews not skipping already-executed stages during retries
+- Fixed Creation Flow scheduled triggers not executing
+
+#### New Features
+
+##### Pipeline
+- [New] feat: build steps support displaying runtime progress details [Link](http://github.com/TencentBlueKing/bk-ci/issues/12805)
+- [New] feat: pipeline public variable management [Link](http://github.com/TencentBlueKing/bk-ci/issues/12010)
+- [New] feat: plugin run conditions add the "run only when a preceding plugin failed (excluding skipped failures)" condition [Link](http://github.com/TencentBlueKing/bk-ci/issues/13429)
+
+##### Environment Management
+- [New] feat: environment - node list display optimization [Link](http://github.com/TencentBlueKing/bk-ci/issues/13384)
+- [New] feat: environment adds cloud desktop type [Link](http://github.com/TencentBlueKing/bk-ci/issues/13486)
+
+##### Others
+- [New] feat: stage review locking added to creation flows initiated from imate sessions [Link](http://github.com/TencentBlueKing/bk-ci/issues/13530)
+- [New] feat: supplement backend management capabilities for the AI module [Link](http://github.com/TencentBlueKing/bk-ci/issues/13535)
+- [New] feat: creation flow supports copying to personal projects by following the manifest [Link](http://github.com/TencentBlueKing/bk-ci/issues/13432)
+- [New] feat: creation environment supports specifying the OS [Link](http://github.com/TencentBlueKing/bk-ci/issues/13375)
+
+#### Improvements
+
+##### Pipeline
+- [Improved] perf: validate project id when creating/editing a pipeline [Link](http://github.com/TencentBlueKing/bk-ci/issues/13475)
+- [Improved] perf: supplement internationalization config for public variable group release logs [Link](http://github.com/TencentBlueKing/bk-ci/issues/13509)
+- [Improved] perf: public variable group YAML parsing environment compatibility [Link](http://github.com/TencentBlueKing/bk-ci/issues/13467)
+- [Improved] perf: public variable count statistics optimization [Link](http://github.com/TencentBlueKing/bk-ci/issues/13274)
+- [Improved] perf: pipeline model serialization processing of variable parameters logic optimization [Link](http://github.com/TencentBlueKing/bk-ci/issues/13257)
+
+##### Log Service
+- [Improved] perf: log module supports project-aggregated statistics and circuit breaking [Link](http://github.com/TencentBlueKing/bk-ci/issues/13379)
+- [Improved] perf: supplement pipeline build log interface parameters [Link](http://github.com/TencentBlueKing/bk-ci/issues/13525)
+
+##### Others
+- [Improved] bug: version experience ext code rollback [Link](http://github.com/TencentBlueKing/bk-ci/issues/13368)
+- [Improved] perf: optimize service configuration [Link](http://github.com/TencentBlueKing/bk-ci/issues/13546)
+- [Improved] perf: sync update build log resource openapi interface with the latest parameters [Link](http://github.com/TencentBlueKing/bk-ci/issues/13508)
+
+#### Bug Fixes
+
+##### Pipeline
+- [Fixed] fix: when listening to PAC, it should not prompt an invalid configuration nor allow input [Link](http://github.com/TencentBlueKing/bk-ci/issues/13554)
+- [Fixed] bug: stage review not skipping already-executed stages during retries [Link](http://github.com/TencentBlueKing/bk-ci/issues/13500)
+- [Fixed] bug: cancelled jobs during a retried build leave a residual CANCELED status, causing the final build status to be wrongly marked as cancelled [Link](http://github.com/TencentBlueKing/bk-ci/issues/13407)
+- [Fixed] bug: scheduled task parameter checkbox type gets converted to [] [Link](http://github.com/TencentBlueKing/bk-ci/issues/13472)
+- [Fixed] bug: codecc channel does not limit the maximum number of pipelines [Link](http://github.com/TencentBlueKing/bk-ci/issues/13465)
+
+##### Environment Management
+- [Fixed] bug: environment management - node detail page, Agent offline records table not fully displayed and cannot scroll [Link](http://github.com/TencentBlueKing/bk-ci/issues/13496)
+
+##### Log Service
+- [Fixed] bug: exception handling for burst traffic in the log module [Link](http://github.com/TencentBlueKing/bk-ci/issues/13327)
+
+##### Permission Center
+- [Fixed] fix: the project selected by default in the permission center is incorrect [Link](http://github.com/TencentBlueKing/bk-ci/issues/13478)
+
+##### Others
+- [Fixed] bug: creation flow scheduled trigger not executing [Link](http://github.com/TencentBlueKing/bk-ci/issues/13490)
+
+# v4.2.0-rc.6
+## 2026-08-18
+### Changelog since v4.2.0-rc.5
+### Summary
+Key changes in this release:
+
+**Features**
+- Creation Flow: support copying to personal projects by following the manifest, add start-node keywords to scheduled-trigger YAML, and optimize OpenAPI routing to no longer distinguish by project
+- Matrix jobs: support manual retry of failed steps, and when retrying a failed job, only rerun the failed job instead of the entire matrix
+- Log Service: add multiple query interfaces
+- Repository: support user-mode interfaces to get branch and tag lists
+- Store: plugin external task links support SDK reporting and canvas navigation
+- Support GitHub issue assignee and label events
+- Version changelog supports separation from the frontend image, with independent mounting across multiple clusters
+- Build history supports hiding the actions column
+
+**Bug Fixes**
+- Fixed cancelled jobs during a retried build leaving a residual CANCELED status that wrongly marked the final build status as cancelled
+- Fixed "pipeline build does not exist" error when cancelling and restarting a build (buildRestart) that replayed an already-retried build
+- Fixed retries mistakenly running prior matrix jobs
+- Fixed pipeline-level callbacks not being cleaned up after the start events were cleared
+
+#### New Features
+
+##### Pipeline
+- [New] feat: steps under a matrix job support manual retry on failure [Link](http://github.com/TencentBlueKing/bk-ci/issues/10780)
+
+##### Repository
+- [New] feat: support user-mode interfaces to get repository branch list / tag list [Link](http://github.com/TencentBlueKing/bk-ci/issues/13013)
+
+##### Store
+- [New] feat: plugin external task link SDK reporting and canvas navigation [Link](http://github.com/TencentBlueKing/bk-ci/issues/13312)
+
+##### Log Service
+- [New] feat: Log Service adds multiple query interfaces [Link](http://github.com/TencentBlueKing/bk-ci/issues/13230)
+
+##### Others
+- [New] bug: support GitHub issue assignee and label events [Link](http://github.com/TencentBlueKing/bk-ci/issues/13404)
+- [New] feat: Creation Flow supports copying to personal projects by following the manifest [Link](http://github.com/TencentBlueKing/bk-ci/issues/13432)
+- [New] feat: add an OP interface to modify the maximum number of pipelines under a project [Link](http://github.com/TencentBlueKing/bk-ci/issues/13423)
+- [New] feat: when retrying a failed job, if it is a matrix job, support rerunning only the failed job instead of the whole matrix [Link](http://github.com/TencentBlueKing/bk-ci/issues/10799)
+- [New] feat: Creation Flow scheduled-trigger YAML adds start-node keywords [Link](http://github.com/TencentBlueKing/bk-ci/issues/13309)
+- [New] Support hiding the actions column in build history table settings [Link](http://github.com/TencentBlueKing/bk-ci/issues/13376)
+- [New] feat: version changelog supports separation from the frontend image, enabling independent mounting across multiple clusters [Link](http://github.com/TencentBlueKing/bk-ci/issues/13363)
+
+#### Improvements
+
+##### Pipeline
+- [Improved] perf: [PAC] use the user-entered description for the MR title when publishing pipelines/templates [Link](http://github.com/TencentBlueKing/bk-ci/issues/13444)
+
+##### Others
+- [Improved] pref: Creation Flow OpenAPI requests no longer route to different clusters by project [Link](http://github.com/TencentBlueKing/bk-ci/issues/13410)
+- [Improved] chore: upgrade devopsScm to 1.1.10 [Link](http://github.com/TencentBlueKing/bk-ci/issues/13373)
+
+#### Bug Fixes
+
+##### Pipeline
+- [Fixed] bug: draftVersion duplication under concurrent/same-second draft saves causes primary key conflict in T_PIPELINE_RESOURCE_DRAFT_VERSION [Link](http://github.com/TencentBlueKing/bk-ci/issues/13459)
+- [Fixed] bug: TAPD API-created requirements/bugs lack the ci.event_url variable [Link](http://github.com/TencentBlueKing/bk-ci/issues/13405)
+- [Fixed] bug: when a PAC template instantiates a pipeline triggered from the repository, checkbox/multi-select dropdown default values are broken into [] [Link](http://github.com/TencentBlueKing/bk-ci/issues/13447)
+- [Fixed] bug: remove sub-pipeline branch version validation when saving pipelines/templates [Link](http://github.com/TencentBlueKing/bk-ci/issues/13412)
+- [Fixed] bug: [PAC] branch version execution should use the branch version settings [Link](http://github.com/TencentBlueKing/bk-ci/issues/12697)
+- [Fixed] bug: optimize text when trigger event has no permission [Link](http://github.com/TencentBlueKing/bk-ci/issues/13103)
+- [Fixed] bug: pipeline-level callback is not cleaned up after the start events are cleared [Link](http://github.com/TencentBlueKing/bk-ci/issues/13313)
+
+##### Others
+- [Fixed] bug: fix draft save validation error showing function source code [Link](http://github.com/TencentBlueKing/bk-ci/issues/13454)
+- [Fixed] Fix real-time updates in the Creative Stream embedded view [Link](http://github.com/TencentBlueKing/bk-ci/issues/13426)
+- [Fixed] bug: cancel API interception of non-formal pipeline versions [Link](http://github.com/TencentBlueKing/bk-ci/issues/13402)
+- [Fixed] bug: resource lock errors when converting YAML to UI with variables [Link](http://github.com/TencentBlueKing/bk-ci/issues/13421)
+- [Fixed] fix: cancelling and restarting a build (buildRestart) that replays an already-retried build reports "pipeline build [xxx] does not exist" [Link](http://github.com/TencentBlueKing/bk-ci/issues/13430)
+- [Fixed] bug: publishing a template with the same name fails when the branch version/version is behind [Link](http://github.com/TencentBlueKing/bk-ci/issues/13427)
+- [Fixed] bug: retries mistakenly run prior matrix jobs [Link](http://github.com/TencentBlueKing/bk-ci/issues/13084)
+- [Fixed] fix: refresh timer trigger start-parameter options after flow variable changes [Link](http://github.com/TencentBlueKing/bk-ci/issues/13413)
+- [Fixed] bugfix: environment management start/stop function overridden, dynamic environments not started/stopped [Link](http://github.com/TencentBlueKing/bk-ci/issues/13398)
+- [Fixed] bug: a cancelled Job during a retried build leaves a residual CANCELED status, causing the final build status to be wrongly marked as cancelled [Link](http://github.com/TencentBlueKing/bk-ci/issues/13407)
+- [Fixed] Fix boolean pipeline variable default value handling [Link](http://github.com/TencentBlueKing/bk-ci/issues/13329)
+- [Fixed] bug: optimize Creation Flow plugin query by specified OS [Link](http://github.com/TencentBlueKing/bk-ci/issues/13396)
+- [Fixed] bug: draft overwrite warning popup fetches an incorrect unpublished draft version number [Link](http://github.com/TencentBlueKing/bk-ci/issues/13387)
+- [Fixed] bug: adjust yaml schema $.concurrency.queue-length default length to 200 [Link](http://github.com/TencentBlueKing/bk-ci/issues/13292)
+- [Fixed] bug: after adding a variable (set runtime read-only) to a template, the instance cannot modify the variable value on update [Link](http://github.com/TencentBlueKing/bk-ci/issues/13369)
+- [Fixed] Optimize artifact download preparation text spacing [Link](http://github.com/TencentBlueKing/bk-ci/issues/13328)
+
+# v4.2.0-rc.5
+## 2026-08-04
+### Changelog since v4.2.0-rc.4
+### Summary
+Key changes in this release:
+
+**Features**
+- Creation Flow: support Creation Flow management; Creation Flow environments and creation environments support system attributes and specified OS
+- Support storage and query of pipeline metadata for image artifacts
+- Pipeline group management: provide Apigw interfaces for pipeline group management and optimize pipeline group display
+- Repository trigger flow changed from serial to parallel pipeline execution
+- Review plugin supports sending reminders to specific users
+- Optimize concurrent draft editing interaction
+- Provide some cloud-dev OpenAPI interfaces
+- GONGFENGSCAN (Gongfeng Commit Check) uses the CodeCC result URL
+
+**Bug Fixes**
+- Fixed timed task deletion failure causing Quartz RAMJobStore memory leak
+- Fixed template instance upgrade with parameter type changes triggering infinite updates and crashing the page
+- Fixed webhook build parameter overflow discarding the entire payload (now only drops oversized environment variables)
+- Fixed PAC-instantiated YAML pipelines showing abnormal status when deleted or when the YAML format is invalid
+
+#### New Features
+
+##### Pipeline
+- [New] feat: optimize concurrent draft editing interaction [Link](http://github.com/TencentBlueKing/bk-ci/issues/10553)
+- [New] feat: support storage and query of pipeline metadata for image artifacts [Link](http://github.com/TencentBlueKing/bk-ci/issues/13160)
+- [New] feat: GONGFENGSCAN (Gongfeng Commit Check) uses the CodeCC result URL [Link](http://github.com/TencentBlueKing/bk-ci/issues/13253)
+- [New] feat: optimize repository trigger flow: serial to parallel pipeline execution [Link](http://github.com/TencentBlueKing/bk-ci/issues/13186)
+
+##### Environment Management
+- [New] feat: Creation Flow environment supports system attributes [Link](http://github.com/TencentBlueKing/bk-ci/issues/13282)
+- [New] feat: optimize task list for environments/nodes under environment management [Link](http://github.com/TencentBlueKing/bk-ci/issues/13269)
+- [New] feat: third-party build machine Docker supports no-mount keywords [Link](http://github.com/TencentBlueKing/bk-ci/issues/13251)
+
+##### Others
+- [New] feat: review plugin supports sending reminders to specific users [Link](http://github.com/TencentBlueKing/bk-ci/issues/13382)
+- [New] feat: creation environment supports specified OS [Link](http://github.com/TencentBlueKing/bk-ci/issues/13324)
+- [New] feat: Creation Flow management [Link](http://github.com/TencentBlueKing/bk-ci/issues/12414)
+- [New] feat: provide Apigw interfaces for pipeline group management [Link](http://github.com/TencentBlueKing/bk-ci/issues/13289)
+- [New] feat: provide some cloud-dev OpenAPI interfaces [Link](http://github.com/TencentBlueKing/bk-ci/issues/13279)
+
+#### Improvements
+- [Improved] pref: improve store upload filename validation [Link](http://github.com/TencentBlueKing/bk-ci/issues/13027)
+- [Improved] pref: CodeCC rule set id conversion [Link](http://github.com/TencentBlueKing/bk-ci/issues/13354)
+- [Improved] pref: add per-candidate total execution timeout to AI model failover [Link](http://github.com/TencentBlueKing/bk-ci/issues/13255)
+- [Improved] pref: strengthen AI's ability to locate sub-pipeline builds [Link](http://github.com/TencentBlueKing/bk-ci/issues/13262)
+- [Improved] perf: optimize pipeline group display [Link](http://github.com/TencentBlueKing/bk-ci/issues/12943)
+- [Improved] perf: optimize required-field check strategy when setting matrix jobs via UI [Link](http://github.com/TencentBlueKing/bk-ci/issues/12957)
+
+#### Bug Fixes
+
+##### Pipeline
+- [Fixed] bug: fix webhook build parameter overflow handling - drop oversized environment variables instead of the whole payload [Link](http://github.com/TencentBlueKing/bk-ci/issues/13356)
+- [Fixed] bug: timed task deletion failure causing Quartz RAMJobStore memory leak [Link](http://github.com/TencentBlueKing/bk-ci/issues/13352)
+- [Fixed] bug: optimize template instantiation message when scheduled trigger repository does not exist [Link](http://github.com/TencentBlueKing/bk-ci/issues/13346)
+- [Fixed] bug: repository branch parameter type not repopulated from previous build parameters [Link](http://github.com/TencentBlueKing/bk-ci/issues/13336)
+- [Fixed] bug: [PAC] deleted YAML pipelines should be removed from the YAML pipeline group [Link](http://github.com/TencentBlueKing/bk-ci/issues/12870)
+- [Fixed] bug: PAC-instantiated pipelines stay in "upgrading" status when YAML format is invalid [Link](http://github.com/TencentBlueKing/bk-ci/issues/13261)
+- [Fixed] bug: template instance upgrade with parameter type changes triggers infinite updates and crashes the page [Link](http://github.com/TencentBlueKing/bk-ci/issues/13294)
+- [Fixed] bug: [PAC] finding the pipeline version for the default branch YAML should not require checking whether the version is active [Link](http://github.com/TencentBlueKing/bk-ci/issues/13295)
+- [Fixed] bug: clicking artifacts whose name contains '#' on the build artifact page has no effect [Link](http://github.com/TencentBlueKing/bk-ci/issues/13270)
+
+##### Repository
+- [Fixed] bug: platform-managed GitHub config not taking effect [Link](http://github.com/TencentBlueKing/bk-ci/issues/13231)
+
+##### Environment Management
+- [Fixed] bugfix: add node compatibility logic fix [Link](http://github.com/TencentBlueKing/bk-ci/issues/13355)
+- [Fixed] bug: job execution page scrollbar disappears [Link](http://github.com/TencentBlueKing/bk-ci/issues/13254)
+
+##### Log Service
+- [Fixed] bug: exception handling for sudden traffic spikes in the log module [Link](http://github.com/TencentBlueKing/bk-ci/issues/13327)
+
+##### Project Management
+- [Fixed] bug: the total service count shown in the homepage menu does not match the actual displayed count [Link](http://github.com/TencentBlueKing/bk-ci/issues/13322)
+- [Fixed] bug: project route publish batch interface supports passing project blacklist and project enable params [Link](http://github.com/TencentBlueKing/bk-ci/issues/13319)
+
+##### Dispatch
+- [Fixed] bugfix: third-party build redirect link issue [Link](http://github.com/TencentBlueKing/bk-ci/issues/13301)
+
+##### Others
+- [Fixed] bug: optimize GitApi trigger judgment [Link](http://github.com/TencentBlueKing/bk-ci/issues/13392)
+- [Fixed] bug: Creation Flow draft save occasionally reverts to old orchestration; version delete confirmation dialog blocked by sidebar [Link](http://github.com/TencentBlueKing/bk-ci/issues/13386)
+- [Fixed] bug: fix v4_user_repository_get and v4_app_repository_get APIs cannot query repository aliases [Link](http://github.com/TencentBlueKing/bk-ci/issues/13308)
+- [Fixed] bugfix: fix start/stop node openapi [Link](http://github.com/TencentBlueKing/bk-ci/issues/13287)
+- [Fixed] bug: the "Add Variable" panel field should be named "Variable Name" instead of "Variable ID" [Link](http://github.com/TencentBlueKing/bk-ci/issues/13246)
+
+# v4.2.0-rc.4
+## 2026-07-16
+### Changelog since v4.2.0-rc.3
+### Summary
+Key changes in this release:
+
+**Features**
+- Creation Flow phase 1: management, visibility scope, workspace, YAML bidirectional conversion, repository event triggers, and third-party build agents
+- Pipelines support TAPD event triggers (phase 1)
+- Support copying pipelines across projects
+- Support pipeline public variable management
+- Support custom parameter types and list parameter types for complex inputs
+- Store supports project-level visibility scope and version changelog display
+- Environment management refactor: node enable/disable supports reason notes and operation logs
+
+**Bug Fixes**
+- Fixed deleting early pipeline versions that could remove a version still used by a stuck build
+- Fixed build environment auto-retry not releasing the reuse lock
+- Fixed failed plugins that could not be retried or skipped when a later plugin runs only if previous plugins failed
+
+#### New Features
+
+##### Pipeline
+- [New] feat: Support phase 1 of TAPD event triggering [Link](http://github.com/TencentBlueKing/bk-ci/issues/12959)
+- [New] feat: Generate AI summaries when publishing regular pipelines [Link](http://github.com/TencentBlueKing/bk-ci/issues/13100)
+- [New] feat: Support copying pipelines across projects [Link](http://github.com/TencentBlueKing/bk-ci/issues/12918)
+- [New] feat: Support more operators for variable condition display [Link](http://github.com/TencentBlueKing/bk-ci/issues/12335)
+- [New] feat: Python plugin supports running in an isolated virtual environment when compiling and executing [Link](http://github.com/TencentBlueKing/bk-ci/issues/12656)
+- [New] feat: Support retrieving sub-pipeline startup parameters by channel [Link](http://github.com/TencentBlueKing/bk-ci/issues/13155)
+- [New] feat: Refactor the build environment [Link](http://github.com/TencentBlueKing/bk-ci/issues/13050)
+- [New] feat: Support repository event triggering for creation flows [Link](http://github.com/TencentBlueKing/bk-ci/issues/12842)
+- [New] feat: Provide custom parameter types and list parameter types to facilitate entering complex parameters [Link](http://github.com/TencentBlueKing/bk-ci/issues/12689)
+- [New] feat: Support retrieving the list of pipelines the user has permission for by channel [Link](http://github.com/TencentBlueKing/bk-ci/issues/13115)
+- [New] feat: Validate circular dependency of sub-pipelines when saving a pipeline [Link](http://github.com/TencentBlueKing/bk-ci/issues/10479)
+- [New] feat: Add node IP response fields to the build history API [Link](http://github.com/TencentBlueKing/bk-ci/issues/13009)
+- [New] feat: Support starting via the API by specifying a trigger plugin [Link](http://github.com/TencentBlueKing/bk-ci/issues/12828)
+- [New] feat: Platform management - register events [Link](http://github.com/TencentBlueKing/bk-ci/issues/12379)
+- [New] feat: Pipeline public variable management [Link](http://github.com/TencentBlueKing/bk-ci/issues/12010)
+
+##### Repository
+- [New] feat: Associated repositories can adjust the repository URL within their original configuration [Link](http://github.com/TencentBlueKing/bk-ci/issues/13130)
+
+##### Store
+- [New] feat: Unified switch of Store comment-related APIs to public APIs [Link](http://github.com/TencentBlueKing/bk-ci/issues/13242)
+- [New] feat: Store - support setting visibility scope by BlueKing project [Link](http://github.com/TencentBlueKing/bk-ci/issues/13080)
+- [New] feat: Store - support application installation paths and installation methods [Link](http://github.com/TencentBlueKing/bk-ci/issues/13105)
+- [New] Store: Support displaying version logs [Link](http://github.com/TencentBlueKing/bk-ci/issues/1761)
+- [New] feat: Store plugin homepage API supports filtering data by service scope [Link](http://github.com/TencentBlueKing/bk-ci/issues/12785)
+- [New] feat: OP supports modifying a plugin's "Applicable Scope" [Link](http://github.com/TencentBlueKing/bk-ci/issues/12803)
+
+##### Environment Management
+- [New] feat: Add reason descriptions and operation logs when disabling/enabling nodes in the build environment [Link](http://github.com/TencentBlueKing/bk-ci/issues/12764)
+- [New] Add skip policies for build nodes and deployment nodes [Link](http://github.com/TencentBlueKing/bk-ci/issues/13145)
+- [New] feat: Node filtering in environment management supports filtering by node status [Link](http://github.com/TencentBlueKing/bk-ci/issues/12851)
+- [New] feat: Add the node list returned by the creation flow trigger environment [Link](http://github.com/TencentBlueKing/bk-ci/issues/13064)
+- [New] feat: Create environment/node management [Link](http://github.com/TencentBlueKing/bk-ci/issues/12389)
+- [New] feat: Team creation flow third-party machine related [Link](http://github.com/TencentBlueKing/bk-ci/issues/13004)
+- [New] feat: Refactor environment management [Link](http://github.com/TencentBlueKing/bk-ci/issues/12416)
+
+##### Log Service
+- [New] feat: Add various query interfaces to the log service [Link](http://github.com/TencentBlueKing/bk-ci/issues/13230)
+
+##### Quality Red Line
+- [New] feat: The CodeCC metric jump link in CodeCC comments on Gongfeng MRs prioritizes the configured logPrompt [Link](http://github.com/TencentBlueKing/bk-ci/issues/13137)
+
+##### Permission Center
+- [New] feat: Support migrating project-level user groups and members to other projects [Link](http://github.com/TencentBlueKing/bk-ci/issues/13109)
+
+##### Others
+- [New] feat: Optimize task list of environments/nodes under environment management [Link](http://github.com/TencentBlueKing/bk-ci/issues/13269)
+- [New] feat: Creation flow management [Link](http://github.com/TencentBlueKing/bk-ci/issues/12414)
+- [New] feat: Creation flows support workspaces [Link](http://github.com/TencentBlueKing/bk-ci/issues/13208)
+- [New] feat: Creation flows support YAML conversion [Link](http://github.com/TencentBlueKing/bk-ci/issues/12862)
+- [New] feat: Add permission checks for the trigger user and machine when starting a team creation flow [Link](http://github.com/TencentBlueKing/bk-ci/issues/13139)
+- [New] Return the corresponding host for the report URL based on the request source [Link](http://github.com/TencentBlueKing/bk-ci/issues/13135)
+- [New] feat: Add an API Gateway interface for querying project members by condition [Link](http://github.com/TencentBlueKing/bk-ci/issues/13094)
+- [New] feat: Add a session ID system variable when starting a creation flow [Link](http://github.com/TencentBlueKing/bk-ci/issues/13014)
+- [New] feat: Provide an OpenAPI interface for retrieving plugin YAML files [Link](http://github.com/TencentBlueKing/bk-ci/issues/12977)
+- [New] feat: Add a visibility scope to creation flows [Link](http://github.com/TencentBlueKing/bk-ci/issues/12823)
+- [New] feat: Creation flow phase 1 [Link](http://github.com/TencentBlueKing/bk-ci/issues/12400)
+- [New] feat: Automatically add AI descriptions when publishing creation flows [Link](http://github.com/TencentBlueKing/bk-ci/issues/12825)
+- [New] feat: Creation flow - third-party machines [Link](http://github.com/TencentBlueKing/bk-ci/issues/12354)
+
+#### Improvements
+
+##### Pipeline
+- [Improved] perf: Add cleanup reminders to the recycle bin [Link](http://github.com/TencentBlueKing/bk-ci/issues/13171)
+- [Improved] perf: Reduce access frequency for Redis hot keys [Link](http://github.com/TencentBlueKing/bk-ci/issues/12488)
+
+##### Store
+- [Improved] perf: Optimize the plugin feature whitelist cache mechanism [Link](http://github.com/TencentBlueKing/bk-ci/issues/13244)
+- [Improved] perf: Auto-update fixes stale plugin run info cache [Link](http://github.com/TencentBlueKing/bk-ci/issues/13213)
+- [Improved] perf: Adjust creation flow plugin category information [Link](http://github.com/TencentBlueKing/bk-ci/issues/12819)
+
+##### Permission Center
+- [Improved] perf: Optimize department validation after removing users from a project [Link](http://github.com/TencentBlueKing/bk-ci/issues/13164)
+
+##### Others
+- [Improved] perf: Click to batch display batch task history [Link](http://github.com/TencentBlueKing/bk-ci/issues/13267)
+- [Improved] perf: Optimize the BK-CI intelligent assistant's analysis of pipeline error scenarios [Link](http://github.com/TencentBlueKing/bk-ci/issues/13219)
+- [Improved] perf: Optimize plugin permission checks under creation flows [Link](http://github.com/TencentBlueKing/bk-ci/issues/13190)
+- [Improved] perf: Enhance the BK-CI intelligent assistant's capability to analyze user permissions [Link](http://github.com/TencentBlueKing/bk-ci/issues/13117)
+- [Improved] perf: Support routing some CodeCC interfaces to corresponding clusters by specified tag [Link](http://github.com/TencentBlueKing/bk-ci/issues/13129)
+- [Improved] perf: Support a switch to control whether to write monitoring data to InfluxDB [Link](http://github.com/TencentBlueKing/bk-ci/issues/13077)
+
+#### Bug Fixes
+
+##### Pipeline
+- [Fixed] bug: Incorrect format validation for the trigger-conf.variables parameter in scheduled trigger YAML configuration [Link](http://github.com/TencentBlueKing/bk-ci/issues/13192)
+- [Fixed] Bug: Pipeline Code (YAML) edit mode: a blank panel at the bottom obscures the horizontal scrollbar when a code line is long, preventing horizontal scrolling/selection [Link](http://github.com/TencentBlueKing/bk-ci/issues/13232)
+- [Fixed] bug: Deleting early pipeline version records might delete the version currently stuck in a build [Link](http://github.com/TencentBlueKing/bk-ci/issues/13218)
+- [Fixed] bugfix: Build environment auto-retry failed to release the reuse lock [Link](http://github.com/TencentBlueKing/bk-ci/issues/13214)
+- [Fixed] feat: Optimize sub-pipeline access [Link](http://github.com/TencentBlueKing/bk-ci/issues/13003)
+- [Fixed] Fix missing add trigger action for imported pipeline drafts [Link](http://github.com/TencentBlueKing/bk-ci/issues/13202)
+- [Fixed] bug: A plugin whose run condition is "Run only when a preceding plugin fails" prevents the preceding failed plugin from being retried or skipped [Link](http://github.com/TencentBlueKing/bk-ci/issues/13167)
+- [Fixed] bug: Re-validate plugin visibility when instantiating Store templates [Link](http://github.com/TencentBlueKing/bk-ci/issues/13170)
+- [Fixed] bug: The baseline version of a template draft may not be the latest official version [Link](http://github.com/TencentBlueKing/bk-ci/issues/13125)
+- [Fixed] bug: Editing a template via code mode may turn other variables into input parameters [Link](http://github.com/TencentBlueKing/bk-ci/issues/13126)
+- [Fixed] bug: Modifying as-instance-input via template code mode did not take effect [Link](http://github.com/TencentBlueKing/bk-ci/issues/13113)
+- [Fixed] fix: Display issue with the duration of a running step on the build detail page [Link](http://github.com/TencentBlueKing/bk-ci/issues/9705)
+
+##### Store
+- [Fixed] bug: When searching by keyword on the plugin selection page in a pipeline, if the result set is large, some plugins may fail to display properly [Link](http://github.com/TencentBlueKing/bk-ci/issues/12808)
+- [Fixed] bug: Old configurations were not fully cleaned when reducing the service scope while modifying plugin basic information [Link](http://github.com/TencentBlueKing/bk-ci/issues/13182)
+
+##### Environment Management
+- [Fixed] bugfix: Fix creation flow environment related bugs [Link](http://github.com/TencentBlueKing/bk-ci/issues/13225)
+- [Fixed] bugfix: Global agent acquisition failure caused tasks to be un-cancelable [Link](http://github.com/TencentBlueKing/bk-ci/issues/13193)
+- [Fixed] fix: Incorrect node count in the environment management node list [Link](http://github.com/TencentBlueKing/bk-ci/issues/13151)
+
+##### Others
+- [Fixed] bug: Job execution page scrollbar disappeared [Link](http://github.com/TencentBlueKing/bk-ci/issues/13254)
+- [Fixed] bug: Fix creation flow trigger bug [Link](http://github.com/TencentBlueKing/bk-ci/issues/13226)
+- [Fixed] bug: When viewing plugin details, if under the creation flow service, clicking through to the Store should go to the creation flow plugin [Link](http://github.com/TencentBlueKing/bk-ci/issues/13228)
+- [Fixed] bug: Handle permission logic that was missed for channel-based validation in creation flows [Link](http://github.com/TencentBlueKing/bk-ci/issues/13239)
+- [Fixed] feat: Support specifying a custom workspace for creation-flow Job [Link](http://github.com/TencentBlueKing/bk-ci/issues/13209)
+- [Fixed] bug: Node information of creation flows triggered by WEB_HOOK type was not persisted [Link](http://github.com/TencentBlueKing/bk-ci/issues/13187)
+
 # v4.2.0-rc.3
 ## 2026-06-08
 ### Changelog since v4.2.0-rc.2

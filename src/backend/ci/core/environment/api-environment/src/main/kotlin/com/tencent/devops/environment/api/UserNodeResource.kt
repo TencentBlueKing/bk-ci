@@ -34,9 +34,11 @@ import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.environment.pojo.DisplayName
 import com.tencent.devops.environment.pojo.NodeFetchReq
 import com.tencent.devops.environment.pojo.NodeWithPermission
+import com.tencent.devops.environment.pojo.enums.CreateEnvType
 import com.tencent.devops.environment.pojo.enums.NodeOperatorStatus
 import com.tencent.devops.environment.pojo.enums.NodeStatus
 import com.tencent.devops.environment.pojo.enums.NodeType
+import com.tencent.devops.environment.pojo.thirdpartyagent.create.AgentPropsSource
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.tags.Tag
@@ -159,7 +161,13 @@ interface UserNodeResource {
         collation: String?,
         @Parameter(description = "是否是创作流模式", required = false)
         @QueryParam("createMode")
-        createMode: Boolean?
+        createMode: Boolean?,
+        @Parameter(
+            description = "节点来源：REMOTEDEV/IEG_IMATE 按数字同事合并筛选，CLOUD_DESKTOP_NODE 云桌面，DEVCLOUD TEG iMate",
+            required = false
+        )
+        @QueryParam("nodeSource")
+        nodeSource: AgentPropsSource? = null
     ): Result<Page<NodeWithPermission>>
 
     @Operation(summary = "获取项目节点列表")
@@ -236,13 +244,37 @@ interface UserNodeResource {
         @Parameter(description = "是否是创作流模式", required = false)
         @QueryParam("createMode")
         createMode: Boolean?,
-        data: NodeFetchReq?
+        data: NodeFetchReq?,
+        @Parameter(
+            description = "节点来源：REMOTEDEV/IEG_IMATE 按数字同事合并筛选，CLOUD_DESKTOP_NODE 云桌面，DEVCLOUD TEG iMate",
+            required = false
+        )
+        @QueryParam("nodeSource")
+        nodeSource: AgentPropsSource? = null
     ): Result<Page<NodeWithPermission>>
+
+    @Operation(summary = "按创作流环境类型统计节点数量（数字同事/云桌面）")
+    @GET
+    @Path("/{projectId}/nodeSourceCounts")
+    fun fetchNodeSourceCounts(
+        @HeaderParam(AUTH_HEADER_USER_ID) userId: String,
+        @PathParam("projectId") projectId: String
+    ): Result<Map<CreateEnvType, Int>>
 
     @Operation(summary = "项目节点个数")
     @GET
     @Path("/{projectId}/nodesCount")
-    fun fetchNodesCount(@PathParam("projectId") projectId: String): Result<Map<NodeType, Int>>
+    fun fetchNodesCount(
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_USER_ID)
+        userId: String,
+        @Parameter(description = "项目ID", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @Parameter(description = "true 仅统计创作节点，false 仅统计普通节点，不传则统计全部", required = false)
+        @QueryParam("createMode")
+        createMode: Boolean? = null
+    ): Result<Map<NodeType, Int>>
 
     @Operation(summary = "导出节点管理列表相关信息csv文件")
     @POST
@@ -304,7 +336,13 @@ interface UserNodeResource {
         createMode: Boolean?,
         data: NodeFetchReq?,
         @Context
-        response: HttpServletResponse
+        response: HttpServletResponse,
+        @Parameter(
+            description = "节点来源：REMOTEDEV/IEG_IMATE 按数字同事合并筛选，CLOUD_DESKTOP_NODE 云桌面，DEVCLOUD TEG iMate",
+            required = false
+        )
+        @QueryParam("nodeSource")
+        nodeSource: AgentPropsSource? = null
     )
 
     @Operation(summary = "获取用户有权限使用的服务器列表")

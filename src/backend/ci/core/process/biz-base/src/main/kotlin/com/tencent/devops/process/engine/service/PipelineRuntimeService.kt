@@ -57,6 +57,7 @@ import com.tencent.devops.common.pipeline.container.VMBuildContainer
 import com.tencent.devops.common.pipeline.enums.BuildRecordTimeStamp
 import com.tencent.devops.common.pipeline.enums.BuildStatus
 import com.tencent.devops.common.pipeline.enums.ChannelCode
+import com.tencent.devops.common.pipeline.pojo.BuildEndInfo
 import com.tencent.devops.common.pipeline.enums.EnvControlTaskType
 import com.tencent.devops.common.pipeline.enums.StageRunCondition
 import com.tencent.devops.common.pipeline.enums.StartType
@@ -82,8 +83,11 @@ import com.tencent.devops.environment.pojo.NodeWithPermission
 import com.tencent.devops.model.process.tables.records.TPipelineBuildSummaryRecord
 import com.tencent.devops.model.process.tables.records.TPipelineInfoRecord
 import com.tencent.devops.process.constant.ProcessMessageCode
+import com.tencent.devops.process.dao.record.BuildRecordContainerDao
 import com.tencent.devops.process.dao.record.BuildRecordModelDao
+import com.tencent.devops.process.dao.record.BuildRecordStageDao
 import com.tencent.devops.process.engine.common.BS_CANCEL_BUILD_SOURCE
+import com.tencent.devops.process.engine.common.BuildTimeCostUtils.criticalPathCost
 import com.tencent.devops.process.engine.common.BS_MANUAL_ACTION
 import com.tencent.devops.process.engine.common.BS_MANUAL_ACTION_DESC
 import com.tencent.devops.process.engine.common.BS_MANUAL_ACTION_PARAMS
@@ -95,10 +99,13 @@ import com.tencent.devops.process.engine.control.lock.PipelineBuildNumAliasLock
 import com.tencent.devops.process.engine.dao.PipelineBuildDao
 import com.tencent.devops.process.engine.dao.PipelineBuildSummaryDao
 import com.tencent.devops.process.engine.dao.PipelineInfoDao
+import com.tencent.devops.process.engine.dao.PipelineResourceDao
 import com.tencent.devops.process.engine.dao.PipelineResourceVersionDao
 import com.tencent.devops.process.engine.dao.PipelineTriggerReviewDao
 import com.tencent.devops.process.engine.pojo.AgentReuseMutexTree
 import com.tencent.devops.process.engine.pojo.BuildInfo
+import com.tencent.devops.process.pojo.ConcurrencyQueueBuild
+import com.tencent.devops.process.engine.pojo.ConcurrencyGroupBuild
 import com.tencent.devops.process.engine.pojo.BuildRetryInfo
 import com.tencent.devops.process.engine.pojo.LatestRunningBuild
 import com.tencent.devops.process.engine.pojo.PipelineBuildContainer
@@ -143,6 +150,7 @@ import com.tencent.devops.process.pojo.pipeline.record.BuildRecordStage.Companio
 import com.tencent.devops.process.pojo.pipeline.record.BuildRecordTask
 import com.tencent.devops.process.pojo.pipeline.record.BuildRecordTask.Companion.addRecords
 import com.tencent.devops.process.service.BuildVariableService
+import com.tencent.devops.process.service.SubPipelineStatusService
 import com.tencent.devops.process.service.StageTagService
 import com.tencent.devops.process.util.BuildMsgUtils
 import com.tencent.devops.process.util.TaskUtils
@@ -163,6 +171,7 @@ import org.springframework.stereotype.Service
 import java.time.LocalDateTime
 import java.util.Date
 import java.util.concurrent.TimeUnit
+import kotlin.collections.forEach
 
 /**
  * 流水线运行时相关的服务
@@ -188,10 +197,13 @@ class PipelineRuntimeService @Autowired constructor(
     private val pipelineTriggerReviewDao: PipelineTriggerReviewDao,
     private val pipelineBuildSummaryDao: PipelineBuildSummaryDao,
     private val pipelineResourceVersionDao: PipelineResourceVersionDao,
+    private val pipelineResourceDao: PipelineResourceDao,
     private val pipelineStageService: PipelineStageService,
     private val pipelineContainerService: PipelineContainerService,
     private val pipelineTaskService: PipelineTaskService,
     private val recordModelDao: BuildRecordModelDao,
+    private val recordStageDao: BuildRecordStageDao,
+    private val recordContainerDao: BuildRecordContainerDao,
     private val buildVariableService: BuildVariableService,
     private val pipelineSettingService: PipelineSettingService,
     private val modelCheckPlugin: ModelCheckPlugin,
@@ -203,6 +215,7 @@ class PipelineRuntimeService @Autowired constructor(
     private val repositoryVersionService: PipelineRepositoryVersionService,
     private val pipelineArtifactQualityService: PipelineArtifactQualityService,
     private val client: Client,
+    private val pipelineRepositoryVersionService: PipelineRepositoryVersionService,
     private val pipelineTriggerResourceService: PipelineTriggerResourceService
 ) {
     companion object {
@@ -213,6 +226,15 @@ class PipelineRuntimeService @Autowired constructor(
         private const val BUILD_REMARK_MAX_LENGTH = 4096
         private const val NODE_INFO_CACHE_MAX_SIZE = 5000
         private const val NODE_INFO_CACHE_EXPIRE_MINUTES = 30L
+
+        /**
+         * #13581 需要写入 Job 取消标记的状态：Agent 已经在领任务或马上会领任务。
+         */
+        private val JOB_CANCEL_FLAG_STATUS_SET = setOf(
+            BuildStatus.QUEUE_CACHE,
+            BuildStatus.PREPARE_ENV,
+            BuildStatus.RUNNING
+        )
     }
 
     private data class NodeDisplayInfo(val name: String, val ip: String?)
@@ -243,7 +265,10 @@ class PipelineRuntimeService @Autowired constructor(
                         userId = userId,
                         buildId = build.buildId,
                         status = BuildStatus.TERMINATE,
-                        executeCount = build.executeCount
+                        executeCount = build.executeCount,
+                        buildEndInfo = BuildEndInfo.ofCancelSystem(
+                            reasonCode = ProcessMessageCode.BK_BUILD_CANCEL_SYSTEM_PIPELINE_DELETED
+                        )
                     )
                 )
             }
@@ -265,33 +290,87 @@ class PipelineRuntimeService @Autowired constructor(
         return pipelineBuildDao.countAllBuildWithStatus(dslContext, projectId, pipelineId, setOf(BuildStatus.RUNNING))
     }
 
-    /** 根据状态信息获取并发组构建列表
-     * @return Pair( PIPELINE_ID , BUILD_ID )
-     */
+    /** 根据状态信息获取并发组构建列表 */
     fun getBuildInfoListByConcurrencyGroup(
         projectId: String,
         concurrencyGroup: String,
-        status: List<BuildStatus>
-    ): List<Pair<String, String>> {
+        status: List<BuildStatus>,
+        excludeBuildId: String? = null
+    ): List<ConcurrencyGroupBuild> {
         return pipelineBuildDao.getBuildTasksByConcurrencyGroup(
             dslContext = dslContext,
             projectId = projectId,
             concurrencyGroup = concurrencyGroup,
-            statusSet = status
-        ).map { Pair(it.value1(), it.value2()) }
+            statusSet = status,
+            excludeBuildId = excludeBuildId
+        )
     }
 
     fun getBuildInfoListByConcurrencyGroupNull(
         projectId: String,
         pipelineId: String,
-        status: List<BuildStatus>
-    ): List<Pair<String, String>> {
+        status: List<BuildStatus>,
+        excludeBuildId: String? = null
+    ): List<ConcurrencyGroupBuild> {
         return pipelineBuildDao.getBuildTasksByConcurrencyGroupNull(
             dslContext = dslContext,
             projectId = projectId,
             pipelineId = pipelineId,
-            statusSet = status
-        ).map { Pair(it.value1(), it.value2()) }
+            statusSet = status,
+            excludeBuildId = excludeBuildId
+        )
+    }
+
+    fun getUserBuildInfo(projectId: String, buildId: String): BuildInfo? {
+        return pipelineBuildDao.getUserBuildInfo(dslContext, projectId, buildId)
+    }
+
+    fun listConcurrencyQueueCards(
+        projectId: String,
+        concurrencyGroup: String? = null,
+        nullGroupPipelineId: String? = null,
+        status: List<BuildStatus>,
+        beforeQueueTime: Long? = null,
+        beforePipelineId: String? = null,
+        beforeBuildNum: Int? = null,
+        excludeBuildId: String? = null,
+        limit: Int,
+        orderByStartTime: Boolean = false
+    ): List<ConcurrencyQueueBuild> {
+        return pipelineBuildDao.listConcurrencyQueueCards(
+            dslContext = dslContext,
+            projectId = projectId,
+            concurrencyGroup = concurrencyGroup,
+            nullGroupPipelineId = nullGroupPipelineId,
+            statusSet = status,
+            beforeQueueTime = beforeQueueTime,
+            beforePipelineId = beforePipelineId,
+            beforeBuildNum = beforeBuildNum,
+            excludeBuildId = excludeBuildId,
+            limit = limit,
+            orderByStartTime = orderByStartTime
+        )
+    }
+
+    fun countConcurrencyQueueCards(
+        projectId: String,
+        concurrencyGroup: String,
+        status: List<BuildStatus>,
+        beforeQueueTime: Long,
+        beforePipelineId: String,
+        beforeBuildNum: Int,
+        excludeBuildId: String?
+    ): Int {
+        return pipelineBuildDao.countConcurrencyQueueCards(
+            dslContext = dslContext,
+            projectId = projectId,
+            concurrencyGroup = concurrencyGroup,
+            statusSet = status,
+            beforeQueueTime = beforeQueueTime,
+            beforePipelineId = beforePipelineId,
+            beforeBuildNum = beforeBuildNum,
+            excludeBuildId = excludeBuildId
+        )
     }
 
     fun getBuildNoByByPair(buildIds: Set<String>, projectId: String?): MutableMap<String, String> {
@@ -352,7 +431,7 @@ class PipelineRuntimeService @Autowired constructor(
                 startUser = it.latestStartUser ?: "",
                 startTime = DateTimeUtil.toDateTime(it.latestStartTime),
                 endTime = DateTimeUtil.toDateTime(it.latestEndTime),
-                status = if (status != null) BuildStatus.values()[status].name else null
+                status = if (status != null) BuildStatus.entries[status].name else null
             )
         }
 
@@ -639,9 +718,10 @@ class PipelineRuntimeService @Autowired constructor(
                     triggerEventInfo[triggerEventType] ?: ""
                 } else { // 基础触发
                     StartType.toReadableString(
-                        trigger,
-                        channelCode,
-                        I18nUtil.getLanguage(I18nUtil.getRequestUserId())
+                        type = trigger,
+                        channelCode = channelCode,
+                        language = I18nUtil.getLanguage(I18nUtil.getRequestUserId()),
+                        webhookType = webhookType
                     )
                 },
                 buildNum = buildNum,
@@ -657,7 +737,8 @@ class PipelineRuntimeService @Autowired constructor(
                 artifactList = artifactList,
                 artifactQuality = artifactQuality,
                 remark = remark,
-                totalTime = if (startTime != null && endTime != null) {
+                // 调试历史把未开始的 startTime 兜成 0。排队中被取消时不能用结束时间去减 0，否则耗时变成时间戳。
+                totalTime = if ((startTime ?: 0L) > 0L && (endTime ?: 0L) > 0L) {
                     (endTime!! - startTime!!).takeIf { it > 0 }
                 } else null,
                 executeTime = executeTime,
@@ -762,40 +843,11 @@ class PipelineRuntimeService @Autowired constructor(
         userId: String,
         executeCount: Int,
         buildStatus: BuildStatus,
-        terminateFlag: Boolean = false
+        terminateFlag: Boolean = false,
+        buildEndInfo: BuildEndInfo? = null
     ): Boolean {
         logger.info("[$buildId]|SHUTDOWN_BUILD|userId=$userId|status=$buildStatus|terminateFlag=$terminateFlag")
-        // 记录该构建取消人信息
-        pipelineBuildRecordService.updateBuildCancelUser(
-            projectId = projectId,
-            buildId = buildId,
-            executeCount = executeCount,
-            cancelUserId = userId
-        )
-        // 发送取消事件
-        val actionType = if (terminateFlag) ActionType.TERMINATE else ActionType.END
-        // 发送取消事件
-        pipelineEventDispatcher.dispatch(
-            PipelineBuildCancelEvent(
-                source = javaClass.simpleName,
-                projectId = projectId,
-                pipelineId = pipelineId,
-                userId = userId,
-                buildId = buildId,
-                status = buildStatus,
-                actionType = actionType,
-                executeCount = executeCount
-            ),
-            PipelineBuildCancelBroadCastEvent(
-                source = "cancelBuild",
-                projectId = projectId,
-                pipelineId = pipelineId,
-                userId = userId,
-                buildId = buildId,
-                actionType = actionType
-            )
-        )
-        // 给未结束的job发送心跳监控事件
+        // 心跳监控沿用历史范围，查询结果同时用于 #13581 打取消标记
         val statusSet = setOf(
             BuildStatus.QUEUE,
             BuildStatus.QUEUE_CACHE,
@@ -809,6 +861,67 @@ class PipelineRuntimeService @Autowired constructor(
             buildId = buildId,
             statusSet = statusSet
         )
+        // #13581 先同步给运行中的 Job 打取消标记，再发异步取消事件。
+        // Agent 认领插件是 HTTP 同步路径，若等 MQ 落地再标记，快插件已经切到下一步。
+        // QUEUE / DEPENDENT_WAITING / LOOP_WAITING 尚未真正运行，不写标，避免同 buildId 重试误命中残留 Key。
+        containers.forEach { container ->
+            if (container.status in JOB_CANCEL_FLAG_STATUS_SET) {
+                TaskUtils.markJobCancelFlag(
+                    redisOperation = redisOperation,
+                    buildId = buildId,
+                    containerId = container.containerId
+                )
+            }
+        }
+        // 只把真人操作人记成取消人。系统取消的 userId 往往是构建启动人或新构建的触发人，
+        // 父级联再拿这个值往下传，就会把子流水线的权限代持人显示成取消人。
+        BuildEndInfo.inheritedCancelOperator(buildEndInfo, userId)?.let { cancelUserId ->
+            pipelineBuildRecordService.updateBuildCancelUser(
+                projectId = projectId,
+                buildId = buildId,
+                executeCount = executeCount,
+                cancelUserId = cancelUserId
+            )
+        }
+        // 终态详情在停止在途任务之后才落库，这里先缓存取消原因供级联取消的子构建读取；
+        // 缓存失败时子构建降级为不还原父取消原因，不阻断取消事件派发
+        buildEndInfo?.reasonCode?.takeIf { it.isNotBlank() }?.let { reasonCode ->
+            runCatching {
+                pipelineBuildRecordService.saveBuildCancelReasonCode(
+                    projectId = projectId,
+                    buildId = buildId,
+                    executeCount = executeCount,
+                    reasonCode = reasonCode
+                )
+            }.onFailure {
+                logger.warn("[$buildId]|save cancel reason code failed|$reasonCode", it)
+            }
+        }
+        // 发送取消事件
+        val actionType = if (terminateFlag) ActionType.TERMINATE else ActionType.END
+        // 发送取消事件
+        pipelineEventDispatcher.dispatch(
+            PipelineBuildCancelEvent(
+                source = javaClass.simpleName,
+                projectId = projectId,
+                pipelineId = pipelineId,
+                userId = userId,
+                buildId = buildId,
+                status = buildStatus,
+                actionType = actionType,
+                executeCount = executeCount,
+                buildEndInfo = buildEndInfo
+            ),
+            PipelineBuildCancelBroadCastEvent(
+                source = "cancelBuild",
+                projectId = projectId,
+                pipelineId = pipelineId,
+                userId = userId,
+                buildId = buildId,
+                actionType = actionType
+            )
+        )
+        // 给未结束的job发送心跳监控事件
         containers.forEach { container ->
             pipelineEventDispatcher.dispatch(
                 PipelineContainerAgentHeartBeatEvent(
@@ -826,12 +939,42 @@ class PipelineRuntimeService @Autowired constructor(
         return true
     }
 
+    /**
+     * 初始化Stage内Job的dependOn映射：
+     * 插件/Stage重试与运行中重试沿用上次持久化的映射，运行中重试据此判断需要刷新的Job；
+     * 构建/重新构建按启动参数预算并校验循环依赖，最终以Stage启动时DependOnStageCmd重算的结果为准
+     */
+    private fun initStageDependOn(
+        stage: Stage,
+        context: StartBuildContext,
+        lastTimeBuildContainers: List<PipelineBuildContainer>
+    ) {
+        if (!context.retryStartTaskId.isNullOrBlank()) {
+            val dbDependOn = lastTimeBuildContainers.filter { it.stageId == stage.id }
+                .associate { it.containerId to it.controlOption.jobControlOption.dependOnContainerId2JobIds }
+            stage.containers.forEach { c ->
+                val jobControlOption = when (c) {
+                    is VMBuildContainer -> c.jobControlOption
+                    is NormalContainer -> c.jobControlOption
+                    else -> null
+                } ?: return@forEach
+                jobControlOption.dependOnContainerId2JobIds = dbDependOn[c.id]
+            }
+            return
+        }
+        if (stage.containers.any { DependOnUtils.enableDependOn(it) }) {
+            DependOnUtils.initDependOn(stage = stage, params = context.variables)
+        }
+    }
+
     fun startBuild(fullModel: Model, context: StartBuildContext): BuildId {
         buildLogPrinter.startLog(
             buildId = context.buildId,
             tag = null,
             containerHashId = null,
-            executeCount = context.executeCount
+            executeCount = context.executeCount,
+            projectId = context.projectId,
+            pipelineId = context.pipelineId
         )
 
         val defaultStageTagId by lazy { stageTagService.getDefaultStageTag().data?.id }
@@ -839,6 +982,14 @@ class PipelineRuntimeService @Autowired constructor(
         val lastTimeBuildTasks = pipelineTaskService.listByBuildId(context.projectId, context.buildId)
         val lastTimeBuildContainers = pipelineContainerService.listByBuildId(context.projectId, context.buildId)
         val lastTimeBuildStages = pipelineStageService.listStages(context.projectId, context.buildId)
+        // 同 buildId 重试时先清掉上一轮取消集合，避免新一轮领取误命中旧 Key。
+        if (lastTimeBuildContainers.isNotEmpty()) {
+            TaskUtils.clearBuildJobCancelFlags(
+                redisOperation = redisOperation,
+                buildId = context.buildId,
+                containerIds = lastTimeBuildContainers.map { it.containerId }
+            )
+        }
 
         val buildInfo = pipelineBuildDao.getBuildInfo(dslContext, context.projectId, context.buildId)
         context.watcher.stop()
@@ -861,6 +1012,10 @@ class PipelineRuntimeService @Autowired constructor(
         // #10082 针对构建容器的第三方构建机组装复用互斥信息
         val agentReuseMutexTree = AgentReuseMutexTree(context.executeCount, mutableListOf())
         fullModel.stages.forEachIndexed nextStage@{ index, stage ->
+            // 先标记是否已到达重试目标 Stage，后续跳过/禁止重置 checkIn 都依赖该标记
+            if (context.isRetryTargetStage(stage)) {
+                context.reachedRetryTargetStage = true
+            }
             // 运行中重试,如果不是重试插件的stage，则不处理
             if (context.shouldSkipRefreshWhenRetryRunning(stage)) {
                 logger.info("${context.buildId}|EXECUTE|#${stage.id!!}|${stage.status}|NOT_RUNNING_STAGE")
@@ -869,7 +1024,7 @@ class PipelineRuntimeService @Autowired constructor(
             }
             context.needUpdateStage = stage.finally // final stage 每次重试都会参与执行检查
 
-            // #2318 如果是stage重试不是当前stage且当前stage已经是完成状态，或者该stage被禁用，则直接跳过
+            // #2318 Stage 失败重试 / 任务级局部重试：前序已完成 Stage 整段跳过，禁止刷新以免清空 checkIn 再次审核
             if (context.needSkipWhenStageFailRetry(stage) || stage.stageControlOption?.enable == false) {
                 logger.info("[${context.buildId}|EXECUTE|#${stage.id!!}|${stage.status}|NOT_EXECUTE_STAGE")
                 context.containerSeq += stage.containers.size // Job跳过计数也需要增加
@@ -896,11 +1051,11 @@ class PipelineRuntimeService @Autowired constructor(
                 return@nextStage
             }
 
-            DependOnUtils.initDependOn(stage = stage, params = context.variables)
+            initStageDependOn(stage = stage, context = context, lastTimeBuildContainers = lastTimeBuildContainers)
             // --- 第2层循环：Container遍历处理 ---
             stage.containers.forEach nextContainer@{ container ->
                 // 运行中重试,如果不是重试插件的container或者依赖重试插件的container,则不处理
-                if (context.shouldSkipRefreshWhenRetryRunning(container)) {
+                if (context.shouldSkipRefreshWhenRetryRunning(stage, container)) {
                     logger.info(
                         "${context.buildId}|EXECUTE|#${container.id!!}|${container.status}|NOT_RUNNING_CONTAINER"
                     )
@@ -962,12 +1117,30 @@ class PipelineRuntimeService @Autowired constructor(
                 modelCheckPlugin.checkJobCondition(container, stage.finally, context.variables)
                 modelCheckPlugin.checkMutexGroup(container, context.variables)
 
+                /* #13500
+                    任务级局部重试：同 Stage 内已经成功/跳过的兄弟 Job 不再刷新。
+                    否则 UNEXEC POST 等残留会把更高 executeCount 已跑完的 Job 重置后再下发。
+                    独立于 #2318，避免改动失败/取消 Job 的跳过条件。
+                 */
+                if (context.needSkipCompletedContainerWhenTaskRetry(stage, container) &&
+                    lastTimeBuildContainers.isNotEmpty()
+                ) {
+                    logger.info(
+                        "[${context.buildId}|RETRY_SKIP_COMPLETED_JOB|j(${container.id!!})|${container.name}"
+                    )
+                    context.containerSeq++
+                    return@nextContainer
+                }
+
                 /* #2318
                     原则：当存在多个失败插件时，进行失败插件重试时，一次只能对单个插件进行重试，其他失败插件不会重试，所以：
                     如果是插件失败重试，并且当前的Job状态是失败的，则检查重试的插件是不是属于该失败Job:
                     如果不属于，则表示该Job在本次重试不会被执行到，则不做处理，保持原状态, 跳过
                  */
+                // 矩阵局部重试豁免：父矩阵容器不含子task，findLastTimeBuildTask 按子task id 必然找不到，
+                // 若不豁免会被整体跳过，导致局部重试的子Job无法下发。矩阵父容器的重置交由 prepareMatrixGroupRetry 处理。
                 if (context.needSkipContainerWhenFailRetry(stage, container) &&
+                    !context.isRetryMatrixGroup(container) &&
                     lastTimeBuildContainers.isNotEmpty()
                 ) {
                     if (null == pipelineContainerService.findLastTimeBuildTask(
@@ -1039,14 +1212,25 @@ class PipelineRuntimeService @Autowired constructor(
             }
 
             if (lastTimeBuildStages.isNotEmpty()) {
+                // 前序 Stage 即使因 UNEXEC/CANCELED 的 post 被标脏，也禁止 resetBuildOption 清空审核组
+                if (context.needUpdateStage && !context.allowResetStageReview()) {
+                    logger.warn(
+                        "${context.buildId}|SKIP_RESET_STAGE_REVIEW|#${stage.id}|${stage.status}|keep checkIn"
+                    )
+                    context.needUpdateStage = false
+                }
                 if (context.needUpdateStage) {
                     afterRetryStage = true
                     stage.resetBuildOption(true)
+                    // 整体重跑才改起始时间；中途续上保留原起始时间，只清结束时间，结束时再写
+                    val refreshStageStart = context.refreshStageRuntime(stage)
                     run findHistoryStage@{
                         lastTimeBuildStages.forEach {
                             if (it.stageId == stage.id!!) {
                                 it.status = stageStatus
-                                it.startTime = stageStartTime
+                                if (refreshStageStart) {
+                                    it.startTime = stageStartTime
+                                }
                                 it.endTime = null
                                 it.executeCount = context.executeCount
                                 it.checkIn = stage.checkIn
@@ -1108,7 +1292,12 @@ class PipelineRuntimeService @Autowired constructor(
                     }
                     newList
                 },
-                concurrencyGroup = context.concurrencyGroup
+                concurrencyGroup = context.concurrencyGroup,
+                concurrencySubGroup = context.concurrencySubGroup,
+                // 执行人要对齐到本次操作人：权限按操作人校验，插件也以操作人身份运行，
+                // 记录上还写着原触发人的话，展示和实际执行身份就是脱节的。
+                // 触发人则不覆盖，它代表构建因何而来，重试不改变触发来源
+                startUser = context.userId
             )
         } else {
             // 自定义构建号生成, 如果是自定义构建号会有锁，放到事务外面防止影响整体事务性能
@@ -1130,6 +1319,38 @@ class PipelineRuntimeService @Autowired constructor(
                     )
                 }
             } else {
+                if (!context.debug) {
+                    // 更新版本引用标识（草稿版本会是最新的版本，不会被清理，故无需处理草稿版本）。
+                    // UPDATE 自身会对该版本行加写锁，天然与版本回收(deleteEarlyVersion)串行，无需额外悲观锁：
+                    // - 若命中 1 行，则本事务持有该行写锁直到提交，令并发的 deleteEarlyVersion 串行等待，
+                    //   待其重新判定 REFER_FLAG=true 后跳过该版本，保证本次构建正常执行；
+                    // - 若命中 0 行，说明该版本不在版本表中：既可能是被并发回收(本次要修复的竞态)，
+                    //   也可能是历史数据仅存于旧资源表(T_PIPELINE_RESOURCE)。此时与 getRecordModel 取模型的
+                    //   兜底逻辑保持一致——仅当旧资源表也取不到该版本的 model 时，才判定为“版本已被回收且不可渲染”，
+                    //   在写入任何构建记录之前抛异常回滚整个启动事务，杜绝产生无法渲染的“孤儿”构建；
+                    //   否则(历史数据)保持既有行为放行，避免影响历史逻辑。
+                    val affected = pipelineResourceVersionDao.updatePipelineVersionReferInfo(
+                        dslContext = transactionContext,
+                        projectId = context.projectId,
+                        pipelineId = context.pipelineId,
+                        versions = listOf(context.resourceVersion),
+                        referFlag = true
+                    )
+                    if (affected == 0) {
+                        val existInOldResource = pipelineResourceDao.getVersionModelString(
+                            dslContext = transactionContext,
+                            projectId = context.projectId,
+                            pipelineId = context.pipelineId,
+                            version = context.resourceVersion
+                        ) != null
+                        if (!existInOldResource) {
+                            throw ErrorCodeException(
+                                errorCode = ProcessMessageCode.ERROR_PIPELINE_VERSION_RECYCLED,
+                                params = arrayOf(context.resourceVersion.toString())
+                            )
+                        }
+                    }
+                }
                 context.watcher.start("updateBuildNum")
                 // 构建号递增
                 context.buildNum = pipelineBuildSummaryDao.updateBuildNum(
@@ -1143,16 +1364,6 @@ class PipelineRuntimeService @Autowired constructor(
                 context.watcher.stop()
                 // 创建构建记录
                 pipelineBuildDao.create(dslContext = transactionContext, startBuildContext = context)
-                if (!context.debug) {
-                    // 更新版本引用标识（草稿版本会是最新的版本，不会被清理，故无需处理草稿版本）
-                    pipelineResourceVersionDao.updatePipelineVersionReferInfo(
-                        dslContext = transactionContext,
-                        projectId = context.projectId,
-                        pipelineId = context.pipelineId,
-                        versions = listOf(context.resourceVersion),
-                        referFlag = true
-                    )
-                }
             }
 
             context.pipelineParamMap[PIPELINE_BUILD_NUM] = BuildParameters(
@@ -1205,6 +1416,15 @@ class PipelineRuntimeService @Autowired constructor(
             context.watcher.stop()
         }
 
+        // #8609 子流水线触发的构建在重试重新入队时，需在发出 BuildStartEvent 前将状态缓存置为 RUNNING：
+        // 此时仍在子构建 BuildIdLock 保护下且尚未开始执行，严格保证 RUNNING 写入早于后续 BuildEndControl -> onFinish 终态写入，
+        // 防止子构建秒级跑完后父步骤复用轮询时读到过期终态或被晚到的 RUNNING 覆盖导致死等。
+        val isSubPipelineRetry =
+            context.actionType == ActionType.RETRY && context.startType == StartType.PIPELINE
+        if (isSubPipelineRetry && !context.retryOnRunningBuild && context.startBuildStatus.isReadyToRun()) {
+            SubPipelineStatusService.markSubPipelineRunning(redisOperation, context.buildId)
+        }
+
         when {
             context.retryOnRunningBuild -> {
                 context.sendBuildStageEvent()
@@ -1228,7 +1448,9 @@ class PipelineRuntimeService @Autowired constructor(
                 buildLogPrinter.addYellowLine(
                     buildId = context.buildId, message = "Waiting for the review of ${context.triggerReviewers}",
                     tag = TAG, containerHashId = JOB_ID, executeCount = 1,
-                    jobId = null, stepId = TAG
+                    jobId = null, stepId = TAG,
+                    projectId = context.projectId,
+                    pipelineId = context.pipelineId
                 )
             }
         }
@@ -1290,8 +1512,32 @@ class PipelineRuntimeService @Autowired constructor(
         taskBuildRecords: MutableList<BuildRecordTask>
     ) {
         val modelRecord = if (context.retryOnRunningBuild) {
+            // 运行中重试复用同一执行次数的记录行，需清掉本次执行中已落库的终态详情
+            // （Agent失联、Job超时这类入口在构建运行中就会写入），否则构建结束时的
+            // IfAbsent 写入会被残留值挡住，页面展示的详情与最终状态不符
+            pipelineBuildRecordService.clearBuildEndInfo(
+                transactionContext = transactionContext,
+                projectId = context.projectId,
+                pipelineId = context.pipelineId,
+                buildId = context.buildId,
+                executeCount = context.executeCount
+            )
             null
         } else {
+            // 未指定重试起点即整条流水线重跑，起始时间留空，等触发阶段按当前时间写入。
+            // 指定了起点（Stage/Job/插件续上）则继承上一轮的触发时间与起始时间，只让结束时间在本轮结束时重写。
+            // 耗时不按这对起止算：本轮真正的起点记在 BUILD_CONCURRENCY_QUEUE 时间戳上，见 BuildTimeCostUtils
+            val previous = if (context.retryStartTaskId.isNullOrBlank()) {
+                null
+            } else {
+                recordModelDao.getRecord(
+                    dslContext = transactionContext,
+                    projectId = context.projectId,
+                    pipelineId = context.pipelineId,
+                    buildId = context.buildId,
+                    executeCount = context.executeCount - 1
+                )
+            }
             BuildRecordModel(
                 resourceVersion = context.resourceVersion, startUser = context.triggerUser,
                 startType = context.startType.name, buildNum = context.buildNum,
@@ -1301,7 +1547,9 @@ class PipelineRuntimeService @Autowired constructor(
                 timestamps = mapOf(
                     BuildTimestampType.BUILD_CONCURRENCY_QUEUE to
                         BuildRecordTimeStamp(context.now.timestampmilli(), null)
-                ), queueTime = context.now
+                ),
+                queueTime = previous?.queueTime ?: context.now,
+                startTime = previous?.startTime
             )
         }
         // #8955 针对单独写入的插件记录可以覆盖根据build数据生成的记录
@@ -1319,22 +1567,22 @@ class PipelineRuntimeService @Autowired constructor(
             pipelineContainerService.batchUpdate(
                 transactionContext, updateExistsContainer.map { it.first }
             )
-            saveContainerRecords(updateExistsContainer, containerBuildRecords, context.resourceVersion)
+            saveContainerRecords(transactionContext, updateExistsContainer, containerBuildRecords, context)
         }
         if (buildContainers.isNotEmpty()) {
             pipelineContainerService.batchSave(
                 transactionContext, buildContainers.map { it.first }
             )
-            saveContainerRecords(buildContainers, containerBuildRecords, context.resourceVersion)
+            saveContainerRecords(transactionContext, buildContainers, containerBuildRecords, context)
         }
 
         if (updateExistsStage.isNotEmpty()) {
             pipelineStageService.batchUpdate(transactionContext, updateExistsStage)
-            saveStageRecords(updateExistsStage, stageBuildRecords, context.resourceVersion)
+            saveStageRecords(transactionContext, updateExistsStage, stageBuildRecords, context)
         }
         if (buildStages.isNotEmpty()) {
             pipelineStageService.batchSave(transactionContext, buildStages)
-            saveStageRecords(buildStages, stageBuildRecords, context.resourceVersion)
+            saveStageRecords(transactionContext, buildStages, stageBuildRecords, context)
         }
         pipelineBuildRecordService.batchSave(
             transactionContext, modelRecord, stageBuildRecords,
@@ -1342,11 +1590,39 @@ class PipelineRuntimeService @Autowired constructor(
         )
     }
 
+    /**
+     * 取上一轮记录里展示用的起始时间。
+     *
+     * 不能拿运行时表的起始时间当展示值：那一列每轮开跑都会被重写（Job 超时监控、运行时耗时都依赖本轮的值），
+     * 续上第二次就会把展示的起点也带成上一轮的。记录表里的这个变量是一路继承下来的，取它才是最初那次的起点。
+     */
+    private fun inheritedStartTime(recordVar: Map<String, Any>, recordStartTime: LocalDateTime?): Long? {
+        return (recordVar[Container::startTime.name] as? Number)?.toLong() ?: recordStartTime?.timestampmilli()
+    }
+
+    /**
+     * 本轮续上了上一轮的 Job 时返回上一轮的记录，整体重跑、首次执行、运行中重试都返回 null。
+     * 运行时表的起始时间在整体重跑时已被清空，留着值就说明是中途续上。
+     */
+    private fun previousContainerRecord(
+        transactionContext: DSLContext,
+        build: PipelineBuildContainer,
+        context: StartBuildContext
+    ): BuildRecordContainer? {
+        if (context.retryOnRunningBuild || context.executeCount <= 1 || build.startTime == null) return null
+        return recordContainerDao.getLatestRecord(
+            dslContext = transactionContext, projectId = build.projectId, pipelineId = build.pipelineId,
+            buildId = build.buildId, containerId = build.containerId, executeCount = context.executeCount - 1
+        )
+    }
+
     private fun saveContainerRecords(
+        transactionContext: DSLContext,
         buildContainers: MutableList<Pair<PipelineBuildContainer, Container>>,
         containerBuildRecords: MutableList<BuildRecordContainer>,
-        resourceVersion: Int
+        context: StartBuildContext
     ) {
+        val resourceVersion = context.resourceVersion
         buildContainers.forEach { (build, detail) ->
             val containerVar = mutableMapOf<String, Any>()
             containerVar[Container::name.name] = detail.name
@@ -1374,6 +1650,14 @@ class PipelineRuntimeService @Autowired constructor(
                     JsonUtil.toMutableMap(it)
                 }
             }
+            // 局部重试续上的 Job：记录表只留本轮的起止，否则两轮之间等人重试的空档会被算进本轮耗时；
+            // 最初那次的起始时间转存到变量里，只给详情页展示
+            val previous = previousContainerRecord(transactionContext, build, context)
+            if (previous != null) {
+                containerVar[Container::startTime.name] = inheritedStartTime(
+                    recordVar = previous.containerVar, recordStartTime = previous.startTime
+                ) ?: build.startTime!!.timestampmilli()
+            }
             containerBuildRecords.add(
                 BuildRecordContainer(
                     projectId = build.projectId, pipelineId = build.pipelineId,
@@ -1381,7 +1665,8 @@ class PipelineRuntimeService @Autowired constructor(
                     stageId = build.stageId, containerId = build.containerId,
                     containerType = build.containerType, executeCount = build.executeCount,
                     containPostTaskFlag = build.containPostTaskFlag, matrixGroupFlag = build.matrixGroupFlag,
-                    matrixGroupId = build.matrixGroupId, status = null, startTime = build.startTime,
+                    matrixGroupId = build.matrixGroupId, status = null,
+                    startTime = if (previous != null) null else build.startTime,
                     endTime = build.endTime, timestamps = mapOf(), containerVar = containerVar
                 )
             )
@@ -1389,18 +1674,37 @@ class PipelineRuntimeService @Autowired constructor(
     }
 
     private fun saveStageRecords(
+        transactionContext: DSLContext,
         updateStageExistsRecord: MutableList<PipelineBuildStage>,
         stageBuildRecords: MutableList<BuildRecordStage>,
-        resourceVersion: Int
+        context: StartBuildContext
     ) {
+        // 与 Job 同一口径：续上的 Stage 记录表只留本轮起止，最初那次的起始时间转存到变量里给展示用
+        val previousStages by lazy {
+            recordStageDao.getLatestRecords(
+                dslContext = transactionContext, projectId = context.projectId,
+                pipelineId = context.pipelineId, buildId = context.buildId,
+                executeCount = context.executeCount - 1
+            ).associateBy { it.stageId }
+        }
         updateStageExistsRecord.forEach { build ->
+            val stageVar = mutableMapOf<String, Any>(Stage::name.name to (build.name ?: ""))
+            val resumeAble = !context.retryOnRunningBuild && context.executeCount > 1 && build.startTime != null
+            val previous = if (resumeAble) previousStages[build.stageId] else null
+            if (previous != null) {
+                stageVar[Stage::startTime.name] = inheritedStartTime(
+                    recordVar = previous.stageVar, recordStartTime = previous.startTime
+                ) ?: build.startTime!!.timestampmilli()
+            }
             stageBuildRecords.add(
                 BuildRecordStage(
                     projectId = build.projectId, pipelineId = build.pipelineId,
-                    resourceVersion = resourceVersion, buildId = build.buildId,
+                    resourceVersion = context.resourceVersion, buildId = build.buildId,
                     stageId = build.stageId, stageSeq = build.seq,
-                    executeCount = build.executeCount, stageVar = mutableMapOf(Stage::name.name to (build.name ?: "")),
-                    timestamps = mapOf(), startTime = build.startTime, endTime = build.endTime
+                    executeCount = build.executeCount, stageVar = stageVar,
+                    timestamps = mapOf(),
+                    startTime = if (previous != null) null else build.startTime,
+                    endTime = build.endTime
                 )
             )
         }
@@ -1432,7 +1736,9 @@ class PipelineRuntimeService @Autowired constructor(
             buildLogPrinter.addYellowLine(
                 buildId = buildInfo.buildId, message = "Approved by user($userId)",
                 tag = TAG, containerHashId = JOB_ID, executeCount = 1,
-                jobId = null, stepId = TAG
+                jobId = null, stepId = TAG,
+                projectId = buildInfo.projectId,
+                pipelineId = buildInfo.pipelineId
             )
             StartBuildContext.init4SendBuildStartEvent(
                 userId = userId,
@@ -1491,7 +1797,9 @@ class PipelineRuntimeService @Autowired constructor(
         buildLogPrinter.addYellowLine(
             buildId = buildId, message = "Disapproved by user($userId)",
             tag = TAG, containerHashId = JOB_ID, executeCount = 1,
-            jobId = null, stepId = TAG
+            jobId = null, stepId = TAG,
+            projectId = projectId,
+            pipelineId = pipelineId
         )
     }
 
@@ -1576,7 +1884,9 @@ class PipelineRuntimeService @Autowired constructor(
             tag = retryStartTaskId!!,
             jobId = retryTaskInContainerId,
             executeCount = executeCount,
-            stepId = null
+            stepId = null,
+            projectId = projectId,
+            pipelineId = pipelineId
         )
     }
 
@@ -1977,22 +2287,39 @@ class PipelineRuntimeService @Autowired constructor(
         )
         val executeTask = pipelineTaskService.listByBuildId(projectId, buildId)
             .filter { !filter.contains(it.taskType) }
-        var executeTime = 0L
-        val stageTotalTime = mutableMapOf<String, MutableMap<String, Long>>()
+        val stageJobTime = mutableMapOf<String, MutableMap<String, Long>>()
         executeTask.forEach { task ->
-            val jobTime = stageTotalTime.computeIfAbsent(task.stageId) { mutableMapOf(task.containerId to 0L) }
+            val jobTime = stageJobTime.computeIfAbsent(task.stageId) { mutableMapOf() }
             jobTime[task.containerId] = (jobTime[task.containerId] ?: 0L) + (task.totalTime ?: 0L)
         }
-        stageTotalTime.forEach { job ->
-            var maxJobTime = 0L
-            job.value.forEach {
-                if (maxJobTime < it.value) {
-                    maxJobTime = it.value
-                }
-            }
-            executeTime += maxJobTime
+        val containersByStage = pipelineContainerService.listByBuildId(projectId, buildId).groupBy { it.stageId }
+        var executeTime = 0L
+        stageJobTime.forEach { (stageId, jobTime) ->
+            // Stage 之间串行，Stage 内按 dependOn 走关键路径：并行取最慢，串行链路相加
+            executeTime += criticalPathCost(
+                jobCosts = jobTime,
+                dependencies = dependOnMap(containersByStage[stageId].orEmpty())
+            )
         }
         return executeTime
+    }
+
+    /**
+     * containerId -> 它直接依赖的 containerId。
+     * 矩阵分裂后子 Job 自身通常没有 dependOn，继承矩阵组上的依赖，否则组依赖会被当成并行。
+     */
+    private fun dependOnMap(containers: List<PipelineBuildContainer>): Map<String, Set<String>> {
+        val byId = containers.associateBy { it.containerId }
+        return containers.associate { container ->
+            val own = container.controlOption.jobControlOption.dependOnContainerId2JobIds?.keys ?: emptySet()
+            val groupId = container.matrixGroupId
+            val inherited = if (groupId.isNullOrBlank()) {
+                emptySet()
+            } else {
+                byId[groupId]?.controlOption?.jobControlOption?.dependOnContainerId2JobIds?.keys ?: emptySet()
+            }
+            container.containerId to (own + inherited)
+        }
     }
 
     fun getLastTimeBuild(projectId: String, pipelineId: String, debug: Boolean): BuildInfo? {
@@ -2212,7 +2539,8 @@ class PipelineRuntimeService @Autowired constructor(
         buildId: String,
         userId: String,
         groupName: String,
-        detailUrl: String
+        detailUrl: String,
+        reasonMessage: String? = null
     ) {
         val redisLock = BuildIdLock(redisOperation = redisOperation, buildId = buildId)
         try {
@@ -2225,28 +2553,40 @@ class PipelineRuntimeService @Autowired constructor(
                 logger.info("build($buildId) shutdown by $userId, taskId: $taskId, status: ${task["status"] ?: ""}")
                 val containerId = task["containerId"]?.toString() ?: ""
                 // #7599 兼容短时间取消状态异常优化
-                val cancelTaskSetKey = TaskUtils.getCancelTaskIdRedisKey(buildId, containerId, false)
-                redisOperation.addSetValue(cancelTaskSetKey, taskId)
-                redisOperation.expire(cancelTaskSetKey, TimeUnit.DAYS.toSeconds(Timeout.MAX_JOB_RUN_DAYS))
+                TaskUtils.recordCancelTaskId(
+                    redisOperation = redisOperation,
+                    buildId = buildId,
+                    containerId = containerId,
+                    taskId = taskId
+                )
                 buildLogPrinter.addYellowLine(
                     buildId = buildId,
-                    message = "[concurrency] Canceling since <a target='_blank' href='$detailUrl'>" +
-                        "a higher priority waiting request</a> for group($groupName) exists",
+                    message = reasonMessage ?: (
+                        "[concurrency] Canceling since <a target='_blank' href='$detailUrl'>" +
+                            "a higher priority waiting request</a> for group($groupName) exists"
+                        ),
                     tag = taskId,
                     containerHashId = task["containerId"]?.toString() ?: "",
                     executeCount = task["executeCount"] as? Int ?: 1,
-                    jobId = null, stepId = stepId
+                    jobId = null, stepId = stepId,
+                    projectId = projectId,
+                    pipelineId = pipelineId
                 )
             }
             if (tasks.isEmpty()) {
                 buildLogPrinter.addRedLine(
                     buildId = buildId,
-                    message = "[concurrency] Canceling all since <a target='_blank' href='$detailUrl'>" +
-                        "a higher priority waiting request</a> for group($groupName) exists",
+                    message = reasonMessage ?: (
+                        "[concurrency] Canceling all since <a target='_blank' href='$detailUrl'>" +
+                            "a higher priority waiting request</a> for group($groupName) exists"
+                        ),
                     tag = "QueueInterceptor",
                     containerHashId = "",
-                    executeCount = 1,
-                    jobId = null, stepId = "QueueInterceptor"
+                    // 重试后的构建被并发挤出时，日志要落在当前执行次数上，否则只能在第 1 次里看到
+                    executeCount = buildInfo?.executeCount ?: 1,
+                    jobId = null, stepId = "QueueInterceptor",
+                    projectId = projectId,
+                    pipelineId = pipelineId
                 )
             }
             try {
@@ -2256,7 +2596,11 @@ class PipelineRuntimeService @Autowired constructor(
                     buildId = buildId,
                     userId = userId,
                     executeCount = buildInfo?.executeCount ?: 1,
-                    buildStatus = BuildStatus.CANCELED
+                    buildStatus = BuildStatus.CANCELED,
+                    buildEndInfo = BuildEndInfo.ofCancelSystem(
+                            reasonCode = ProcessMessageCode.BK_BUILD_CANCEL_SYSTEM_CONCURRENCY_PRIORITY,
+                            reasonParams = listOf(groupName)
+                        )
                 )
                 logger.info("Cancel the pipeline($pipelineId) of instance($buildId) by the user($userId)")
             } catch (t: Throwable) {

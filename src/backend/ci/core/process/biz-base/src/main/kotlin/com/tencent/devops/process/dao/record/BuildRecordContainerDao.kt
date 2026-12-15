@@ -29,6 +29,7 @@ package com.tencent.devops.process.dao.record
 
 import com.fasterxml.jackson.core.type.TypeReference
 import com.tencent.devops.common.api.util.JsonUtil
+import com.tencent.devops.common.db.utils.JooqUtils
 import com.tencent.devops.common.pipeline.enums.BuildRecordTimeStamp
 import com.tencent.devops.common.pipeline.enums.BuildStatus
 import com.tencent.devops.common.pipeline.pojo.time.BuildTimestampType
@@ -38,6 +39,8 @@ import com.tencent.devops.model.process.tables.records.TPipelineBuildRecordConta
 import com.tencent.devops.process.pojo.KEY_CONTAINER_ID
 import com.tencent.devops.process.pojo.KEY_EXECUTE_COUNT
 import com.tencent.devops.process.pojo.pipeline.record.BuildRecordContainer
+import com.tencent.devops.process.pojo.record.LargeVariableRecordQuery
+import com.tencent.devops.process.pojo.record.LargeVariableScope
 import com.tencent.devops.process.pojo.task.PipelineContainerBuild
 import org.jooq.Condition
 import org.jooq.DSLContext
@@ -174,6 +177,36 @@ class BuildRecordContainerDao {
         }
     }
 
+    /**
+     * 从指定 Job、指定一次执行的记录里取出某个大变量的引用串。只查这一行。
+     */
+    fun getLargeVariableReference(
+        dslContext: DSLContext,
+        query: LargeVariableRecordQuery
+    ): String? {
+        val containerId = (query.scope as? LargeVariableScope.Job)?.containerId ?: return null
+        val jsonPath = BuildRecordVarPath.largeVariable(
+            BuildRecordVarPath.BK_LARGE_VARIABLES, query.varName
+        ) ?: return null
+        with(TPipelineBuildRecordContainer.T_PIPELINE_BUILD_RECORD_CONTAINER) {
+            val reference = JooqUtils.jsonExtract(
+                t1 = CONTAINER_VAR,
+                t2 = jsonPath,
+                removeDoubleQuotes = true
+            )
+            return dslContext.select(reference)
+                .from(this)
+                .where(
+                    PROJECT_ID.eq(query.projectId)
+                        .and(PIPELINE_ID.eq(query.pipelineId))
+                        .and(BUILD_ID.eq(query.buildId))
+                        .and(EXECUTE_COUNT.eq(query.executeCount))
+                        .and(CONTAINER_ID.eq(containerId))
+                )
+                .fetchOne(reference)
+        }
+    }
+
     fun getLatestRecord(
         dslContext: DSLContext,
         projectId: String,
@@ -206,7 +239,8 @@ class BuildRecordContainerDao {
         executeCount: Int,
         stageId: String? = null,
         matrixGroupId: String? = null,
-        buildStatusSet: Set<BuildStatus>? = null
+        buildStatusSet: Set<BuildStatus>? = null,
+        containerIds: Collection<String>? = null
     ): List<BuildRecordContainer> {
         with(TPipelineBuildRecordContainer.T_PIPELINE_BUILD_RECORD_CONTAINER) {
             val conditions = mutableListOf<Condition>()
@@ -217,6 +251,9 @@ class BuildRecordContainerDao {
             stageId?.let { conditions.add(STAGE_ID.eq(stageId)) }
             matrixGroupId?.let { conditions.add(MATRIX_GROUP_ID.eq(matrixGroupId)) }
             buildStatusSet?.let { conditions.add(STATUS.`in`(it.map { status -> status.name })) }
+            if (!containerIds.isNullOrEmpty()) {
+                conditions.add(CONTAINER_ID.`in`(containerIds))
+            }
             return dslContext.selectFrom(this)
                 .where(conditions).orderBy(CONTAINER_ID.asc()).fetch(mapper)
         }
@@ -234,14 +271,19 @@ class BuildRecordContainerDao {
         with(TPipelineBuildRecordContainer.T_PIPELINE_BUILD_RECORD_CONTAINER) {
             val update = dslContext.update(this)
                 .set(STATUS, buildStatus.name)
-                .where(
-                    BUILD_ID.eq(buildId)
-                        .and(PROJECT_ID.eq(projectId))
-                        .and(PIPELINE_ID.eq(pipelineId))
-                        .and(EXECUTE_COUNT.eq(executeCount))
-                )
-            stageId?.let { update.and(STAGE_ID.eq(stageId)) }
-            update.execute()
+            // 阶段跳过会把底下的 Job 整批改成跳过，原来只改状态，已经跑过的 Job 会停在"有开始无结束"。
+            // 这里按终态补一次结束时间，口径与 updateContainerRecord 一致：空才补，已有的不覆盖。
+            if (buildStatus.isFinish()) {
+                update.set(END_TIME, DSL.coalesce(END_TIME, LocalDateTime.now()))
+            }
+            val conditioned = update.where(
+                BUILD_ID.eq(buildId)
+                    .and(PROJECT_ID.eq(projectId))
+                    .and(PIPELINE_ID.eq(pipelineId))
+                    .and(EXECUTE_COUNT.eq(executeCount))
+            )
+            stageId?.let { conditioned.and(STAGE_ID.eq(stageId)) }
+            conditioned.execute()
         }
     }
 
@@ -338,47 +380,72 @@ class BuildRecordContainerDao {
     ): List<PipelineContainerBuild> {
         val container = TPipelineBuildRecordContainer.T_PIPELINE_BUILD_RECORD_CONTAINER
         val model = TPipelineBuildRecordModel.T_PIPELINE_BUILD_RECORD_MODEL
-        return dslContext.select(
-            // Container 字段
+        val containerRecords = dslContext.select(
             container.BUILD_ID,
             container.PROJECT_ID,
             container.PIPELINE_ID,
             container.CONTAINER_ID,
             container.EXECUTE_COUNT,
             container.STATUS,
-            container.CONTAINER_VAR,
-            container.CONTAINER_TYPE,
             container.START_TIME,
-            container.END_TIME,
-            // Model 字段（你需要的额外信息）
-            model.START_USER,
-            model.BUILD_NUM
+            container.END_TIME
         )
             .from(container)
-            .leftJoin(model).on(
-                container.BUILD_ID.eq(model.BUILD_ID)
-                    .and(container.EXECUTE_COUNT.eq(model.EXECUTE_COUNT))
-            )
             .where(container.PROJECT_ID.eq(projectId))
             .and(container.PIPELINE_ID.eq(pipelineId))
             .and(container.CONTAINER_ID.eq(containerId))
             .orderBy(container.START_TIME.desc())
             .offset(offset)
             .limit(limit)
-            .fetch { record ->
-                PipelineContainerBuild(
-                    buildId = record[container.BUILD_ID],
-                    projectId = record[container.PROJECT_ID],
-                    pipelineId = record[container.PIPELINE_ID],
-                    containerId = record[container.CONTAINER_ID],
-                    executeCount = record[container.EXECUTE_COUNT],
-                    status = record[container.STATUS],
-                    startTime = record[container.START_TIME],
-                    endTime = record[container.END_TIME],
-                    buildNum = record[model.BUILD_NUM],
-                    creator = record[model.START_USER]
-                )
-            }
+            .fetch()
+        if (containerRecords.isEmpty()) {
+            return emptyList()
+        }
+
+        val buildKeys = containerRecords.map {
+            DSL.row(it[container.BUILD_ID], it[container.EXECUTE_COUNT])
+        }
+        val modelRecords = dslContext.select(
+            model.BUILD_ID,
+            model.EXECUTE_COUNT,
+            model.START_USER,
+            model.BUILD_NUM
+        )
+            .from(model)
+            .where(DSL.row(model.BUILD_ID, model.EXECUTE_COUNT).`in`(buildKeys))
+            .fetch()
+            .associateBy { it[model.BUILD_ID] to it[model.EXECUTE_COUNT] }
+
+        return containerRecords.map { record ->
+            val modelRecord = modelRecords[record[container.BUILD_ID] to record[container.EXECUTE_COUNT]]
+            PipelineContainerBuild(
+                buildId = record[container.BUILD_ID],
+                projectId = record[container.PROJECT_ID],
+                pipelineId = record[container.PIPELINE_ID],
+                containerId = record[container.CONTAINER_ID],
+                executeCount = record[container.EXECUTE_COUNT],
+                status = record[container.STATUS],
+                startTime = record[container.START_TIME],
+                endTime = record[container.END_TIME],
+                buildNum = modelRecord?.get(model.BUILD_NUM) ?: 0,
+                creator = modelRecord?.get(model.START_USER).orEmpty()
+            )
+        }
+    }
+
+    fun fetchContainerRecords(
+        dslContext: DSLContext,
+        buildId: String,
+        containerIdList: List<String>,
+        executeCount: Int
+    ): List<BuildRecordContainer> {
+        with(TPipelineBuildRecordContainer.T_PIPELINE_BUILD_RECORD_CONTAINER) {
+            return dslContext.selectFrom(this)
+                .where(BUILD_ID.eq(buildId))
+                .and(CONTAINER_ID.`in`(containerIdList))
+                .and(EXECUTE_COUNT.eq(executeCount))
+                .fetch(mapper)
+        }
     }
 
     private fun TPipelineBuildRecordContainer.generateBuildRecordContainer(

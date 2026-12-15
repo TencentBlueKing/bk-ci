@@ -4,6 +4,9 @@ package com.tencent.devops.process.constant
  * TAPD webhook相关常量
  */
 object TapdWebhookConstant {
+    // webhook 密钥字段名（TAPD 侧配置后会随 body 一起下发）
+    const val TAPD_KEY_SECRET = "secret"
+
     // 事件标识字段名，例如 story::create / bug::update
     const val TAPD_KEY_EVENT = "event"
 
@@ -56,14 +59,32 @@ object TapdWebhookConstant {
 
     const val TAPD_KEY_EVENT_ID = "event_id"
 
-    // 用于从中提取 TAPD 主机地址（schema + host）
-    const val TAPD_KEY_REFERER = "referer"
-
     const val TAPD_KEY_CHANGE_FIELDS = "change_fields"
 
     const val TAPD_KEY_STATUS = "status"
 
+    // 更新事件中的变更后状态字段（英文状态 key）
+    const val TAPD_KEY_NEW_STATUS = "new_status"
+
+    // 派生字段：单据当前英文状态 key（变更后状态优先，创建等事件用 status 兜底）
+    const val TAPD_KEY_CURRENT_STATUS = "current_status"
+
+    // 派生字段：单据当前中文状态名（由 TapdWebhookRequestService 实时映射 TAPD 状态接口得到）
+    const val TAPD_KEY_CURRENT_STATUS_NAME = "current_status_name"
+
+    // 派生字段：TAPD 状态中英文映射失败标记
+    const val TAPD_KEY_STATUS_MAPPING_FAILED = "tapd_status_mapping_failed"
+
     const val TAPD_KEY_DESCRIPTION = "description"
+
+    // 派生字段：TAPD 项目名称（由 TapdWebhookRequestService 塞入 body，供构建端组装启动参数使用）
+    const val TAPD_KEY_WORKSPACE_NAME = "workspace_name"
+
+    // 派生字段：工单详情页链接（由 TapdWebhookRequestService 塞入 body，供构建端组装启动参数使用）
+    const val TAPD_KEY_OBJECT_URL = "object_url"
+
+    // 派生字段：事件对象ID（不同事件动作下从不同 body 字段派生，供构建端组装启动参数使用）
+    const val TAPD_KEY_OBJECT_ID = "object_id"
 
     // 需求详情：{tapdHost}/tapd_fe/{workspaceId}/story/detail/{id}
     const val TAPD_STORY_URL_PATTERN = "%s/tapd_fe/%s/story/detail/%s"

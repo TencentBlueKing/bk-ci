@@ -1,5 +1,11 @@
 <template>
     <div class="pipeline-history-header">
+        <div
+            style="display: none;"
+            :key="Date.now()"
+        >
+            <pipeline-disabled-tooltip id="pipelineDisabledTooltip" />
+        </div>
         <component
             :is="breadCrumb"
             v-bind="breadCrumbProps"
@@ -68,6 +74,7 @@
                 :draft-creator="activePipelineVersion?.creator"
                 :draft-create-time="activePipelineVersion?.createTime"
                 :rollback-id="uniqueId"
+                :click-action-type="actionType"
             >
                 {{ operateName }}
             </RollbackEntry>
@@ -85,7 +92,7 @@
                         action: resourceEditAction
                     }
                 }"
-                @click="goEdit"
+                @click="handleEdit"
             >
                 {{ isTemplate ? $t('template.editTemplate') : $t('edit') }}
             </bk-button>
@@ -107,6 +114,7 @@
                 <template v-if="editAndExecutable">
                     <span
                         v-if="!archiveFlag"
+                        :key="Date.now()"
                         v-bk-tooltips="tooltip"
                     >
                         <bk-button
@@ -131,6 +139,19 @@
                 </template>
             </template>
         </aside>
+        <DraftConfirmDialog
+            v-model="isShowConfirmDialog"
+            :has-draft="hasDraft"
+            :draft-status="draftStatus"
+            :draft-save-info="draftSaveInfo"
+            :draft-hint-title="draftHintTitle"
+            :version="currentVersion"
+            :version-name="activePipelineVersion?.versionName"
+            :draft-version="pipelineInfo?.version"
+            @confirm="confirmEdit"
+            @edit-draft="goEditDraft"
+            @cancel="closeDialog"
+        />
         <VersionHistorySideSlider
             :show-version-sideslider="showVersionSideslider"
             @close="closeVersionSideSlider"
@@ -151,10 +172,13 @@
         RESOURCE_TYPE,
         TEMPLATE_RESOURCE_ACTION,
     } from '@/utils/permission'
-    import { pipelineTabIdMap } from '@/utils/pipelineConst'
-    import { mapActions, mapGetters, mapState } from 'vuex'
+    import { pipelineTabIdMap, DRAFT_STATUS, VERSION_STATUS_ENUM } from '@/utils/pipelineConst'
+    import { mapActions, mapGetters, mapMutations, mapState } from 'vuex'
     import MoreActions from './MoreActions.vue'
     import PipelineBreadCrumb from './PipelineBreadCrumb.vue'
+    import DraftConfirmDialog from './DraftConfirmDialog.vue'
+    import useDraftStatus from '@/hook/useDraftStatus'
+    import PipelineDisabledTooltip from '@/components/PipelineDisabledTooltip.vue'
 
     export default {
         components: {
@@ -166,17 +190,28 @@
             VersionHistorySideSlider,
             VersionDiffEntry,
             RollbackEntry,
-            InstanceReleaseBtn
+            DraftConfirmDialog,
+            InstanceReleaseBtn,
+            PipelineDisabledTooltip
         },
         props: {
             isSwitchPipeline: Boolean
+        },
+        setup () {
+            const { fetchLatestDraftStatus } = useDraftStatus()
+            return {
+                fetchLatestDraftStatus
+            }
         },
         data () {
             return {
                 RESOURCE_TYPE,
                 RESOURCE_ACTION,
                 showVersionSideslider: false,
-                isPipelineIdChanged: false
+                isShowConfirmDialog: false,
+                draftStatus: DRAFT_STATUS.NORMAL,
+                draftSaveInfo: null,
+                loading: false,
             }
         },
         computed: {
@@ -186,8 +221,10 @@
                 'activePipelineVersion',
                 'switchingVersion'
             ]),
+            ...mapState('common', ['hasDraft']),
             ...mapGetters({
                 isCurPipelineLocked: 'atom/isCurPipelineLocked',
+                isCurPipelineYamlLocked: 'atom/isCurPipelineYamlLocked',
                 isReleasePipeline: 'atom/isReleasePipeline',
                 isReleaseVersion: 'atom/isReleaseVersion',
                 isActiveDraftVersion: 'atom/isActiveDraftVersion',
@@ -251,30 +288,61 @@
                 return this.pipelineInfo?.permissions?.canExecute ?? true
             },
             executable () {
-                return (!this.isCurPipelineLocked && this.canManualStartup && this.editAndExecutable) || this.isActiveDraftVersion
+                return (!this.isCurPipelineLocked && !this.isCurPipelineYamlLocked && this.canManualStartup && this.editAndExecutable) || this.isActiveDraftVersion
             },
             canManualStartup () {
                 return this.pipelineInfo?.canManualStartup ?? true
+            },
+            isEditCurrentDraft (){
+                return this.pipelineInfo?.baseVersion && this.activePipelineVersion?.version === this.pipelineInfo?.baseVersion
+            },
+            draftHintTitle () {
+                switch (true) {
+                    case this.hasDraft && this.isActiveBranchVersion:
+                        return this.$t('template.templateCoverWarning')
+                    case this.hasDraft:
+                        return this.$t('hasDraft')
+                    default:
+                        // 1. 分支版本
+                        if (this.isActiveBranchVersion) {
+                            return this.$t('createBranchDraftTips', [this.pipelineInfo?.versionName])
+                        }
+                        // 基线版本落后状态
+                        return this.$t('pipelineUpdated')
+                }
             },
             operateName () {
                 switch (true) {
                     case this.editAndExecutable:
                         return this.isTemplate ? this.$t('template.editTemplate') : this.$t('edit')
-                    case this.pipelineInfo?.baseVersion && this.activePipelineVersion?.version === this.pipelineInfo?.baseVersion:
+                    case this.isEditCurrentDraft:
                         return this.$t('editCurDraft')
                     default:
                         return this.$t('rollback')
                 }
             },
+            actionType () {
+                return this.editAndExecutable || this.isEditCurrentDraft ? 'edit' : 'rollback'
+            },
             tooltip () {
-                return this.executable
-                    ? {
-                        disabled: true
-                    }
-                    : {
-                        content: this.$t(this.isCurPipelineLocked ? 'pipelineLockTips' : !(this.isReleasePipeline || this.onlyBranchPipeline) ? 'draftPipelineExecTips' : 'pipelineManualDisable'),
+                if (this.executable) {
+                    return { disabled: true }
+                }
+                // 禁用态：展示禁用人/时间/原因等详细信息
+                if (this.isCurPipelineLocked || this.isCurPipelineYamlLocked) {
+                    return {
+                        allowHTML: true,
+                        width: 320,
+                        theme: 'light',
+                        content: '#pipelineDisabledTooltip',
+                        placement: 'bottom-end',
                         delay: [300, 0]
                     }
+                }
+                return {
+                    content: this.$t(!(this.isReleasePipeline || this.onlyBranchPipeline) ? 'draftPipelineExecTips' : 'pipelineManualDisable'),
+                    delay: [300, 0]
+                }
             },
             editRouteName () {
                 return this.isTemplate ? 'templateEdit' : 'pipelinesEdit'
@@ -304,17 +372,101 @@
             }
         },
         methods: {
+            ...mapMutations('common', ['SET_HAS_DRAFT']),
             ...mapActions('atom', [
                 'selectPipelineVersion',
                 'requestPipeline',
                 'setSwitchingPipelineVersion',
-                'setShowVariable'
+                'setShowVariable',
+                'requestPipelineSummary',
+                'requestTemplateSummary',
+                'togglePropertyPanel'
             ]),
-            goEdit () {
+            ...mapActions({
+                rollbackPipelineVersion: 'pipelines/rollbackPipelineVersion',
+                rollbackTemplateVersion: 'templates/rollbackTemplateVersion'
+            }),
+            async handleEdit () {
+                try {
+                    const result = await this.fetchLatestDraftStatus({
+                        projectId: this.projectId,
+                        id: this.uniqueId,
+                        actionType: 'EDIT',
+                        isTemplate: this.isTemplate,
+                        pipelineInfo: this.pipelineInfo
+                    })
+                    
+                    this.draftStatus = result.status
+                    this.draftSaveInfo = result.draftSaveInfo
+                    // 状态为NORMAL时，直接编辑
+                    if (this.draftStatus === DRAFT_STATUS.NORMAL) {
+                        this.goEdit()
+                        return
+                    }
+                    // 有草稿冲突/分支版本/基线落后，弹窗确认
+                    this.isShowConfirmDialog = true
+                } catch (error) {
+                    this.$bkMessage({
+                        theme: 'error',
+                        message: error.message || error
+                    })
+                }
+            },
+            async confirmEdit () {
+                try {
+                    this.loading = true
+                    let res
+                    
+                    if (this.isTemplate) {
+                        res = await this.rollbackTemplateVersion({
+                            ...this.$route.params,
+                            version: this.draftSaveInfo.releaseVersion
+                        })
+                        await this.requestTemplateSummary(this.$route.params)
+                    } else {
+                        res = await this.rollbackPipelineVersion({
+                            ...this.$route.params,
+                            version: this.draftSaveInfo.releaseVersion
+                        })
+                        await this.requestPipelineSummary(this.$route.params)
+                    }
+                    
+                    if (res.version) {
+                        this.goEdit(res.version)
+                    }
+                } catch (error) {
+                    this.$bkMessage({
+                        theme: 'error',
+                        message: error.message || error
+                    })
+                } finally {
+                    this.loading = false
+                }
+            },
+            goEditDraft (version) {
+                this.$router.push({
+                    name: this.editRouteName,
+                    params: {
+                        ...this.$route.params,
+                        version
+                    },
+                    query: {
+                        tab: pipelineTabIdMap[this.$route.params.type] ?? 'pipeline'
+                    }
+                })
+            },
+            closeDialog () {
+                this.draftSaveInfo = null
+                this.draftStatus = DRAFT_STATUS.NORMAL
+                this.isShowConfirmDialog = false
+                this.SET_HAS_DRAFT(false)
+            },
+            goEdit (version) {
                 this.$router.push({
                     name: this.editRouteName,
                     query: {
-                        tab: pipelineTabIdMap[this.$route.params.type] ?? 'pipeline'
+                        tab: pipelineTabIdMap[this.$route.params.type] ?? 'pipeline',
+                        version
                     }
                 })
             },
@@ -366,6 +518,11 @@
                     const cacheKey = `pac_branch_${this.$route.params.projectId}_${this.$route.params.pipelineId}`
                     sessionStorage.setItem(cacheKey, this.activePipelineVersion.versionName)
                 }
+                // 执行预览页不会拉取插件/触发器数据，若属性面板处于打开状态则先关闭，避免跳转后侧边栏空白
+                this.togglePropertyPanel({
+                    isShow: false,
+                    showPanelType: ''
+                })
                 this.$router.push({
                     name: 'executePreview',
                     query,
@@ -380,14 +537,21 @@
             },
 
             handleVersionChange (versionId, version) {
-                let routeType = this.$route.params.type || this.isTemplate ? 'instanceList' : 'history'
+                let routeType = this.isTemplate ? 'instanceList' : 'history'
                 const noRecordVersionTab = this.isTemplate ? ['instanceList'] : ['history', 'triggerEvent']
+                const moreTabs = ['delegation', 'changeLog']
 
                 if (version) {
                     this.selectPipelineVersion(version)
                     if (this.releaseVersion) {
-                        const noRecordVersion = noRecordVersionTab.includes(this.$route.params.type) && !(versionId === this.releaseVersion || version.isBranchVersion)
-                        routeType = noRecordVersion ? pipelineTabIdMap.pipeline : this.$route.params.type
+                        // 当前 tab 按默认值兜底（路由无 type 参数时流水线默认 history、模板默认 instanceList）
+                        const curType = this.$route.params.type || routeType
+                        const isReleaseTarget = versionId === this.releaseVersion && version.status === VERSION_STATUS_ENUM.RELEASED
+                        const isBranchTarget = version.isBranchVersion
+                        const curTabDisabled = noRecordVersionTab.includes(curType)
+                            ? (!isReleaseTarget && !isBranchTarget)
+                            : (moreTabs.includes(curType) && !isReleaseTarget)
+                        routeType = curTabDisabled ? pipelineTabIdMap.pipeline : curType
                     }
                 }
 

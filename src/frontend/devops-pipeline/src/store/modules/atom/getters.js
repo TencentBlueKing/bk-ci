@@ -18,10 +18,12 @@
  */
 
 import { buildEnvMap, jobConst, semverVersionKeySet, VERSION_STATUS_ENUM } from '@/utils/pipelineConst'
+import { buildPipelineSnapshot, isPipelineModified } from '@/utils/pipelineSnapshotUtil'
 import Vue from 'vue'
 import { getAtomModalKey, isCodePullAtom, isNewAtomTemplate, isNormalContainer, isTriggerContainer, isVmContainer } from './atomUtil'
 import { buildNoRules, defaultBuildNo, platformList } from './constants'
-import { VAR_MAX_LENGTH } from '@/store/constants'
+import { getVariableValueIssue } from '../../../../../common-lib/variableValue'
+import { validateStartupValues } from '@/utils/startupParamValidation'
 
 function isSkip (status) {
     return status === 'SKIP'
@@ -33,6 +35,10 @@ export default {
     isCurPipelineLocked: state => {
         return state.pipelineInfo?.locked ?? false
     },
+    isCurPipelineYamlLocked: state => {
+        return state.pipelineInfo?.yamlLocked ?? false
+    },
+    // 这个仅在编辑页中判断是否可以进行草稿差异对比以及版本列表操作栏编辑和回滚按钮展示的判断
     hasDraftPipeline: state => {
         return state.pipelineInfo?.version !== state.pipelineInfo?.releaseVersion
     },
@@ -70,7 +76,6 @@ export default {
         return state.pipelineInfo?.pipelineAsCodeSettings?.enable ?? false
     },
     failIfVariableInvalid: state => {
-        console.log(state?.pipelineSetting?.failIfVariableInvalid)
         return state?.pipelineSetting?.failIfVariableInvalid ?? false
     },
     yamlInfo: state => {
@@ -187,8 +192,25 @@ export default {
         })
     },
     getEditingElementPos: state => state.editingElementPos,
-    isEditing: state => {
-        return state.isPipelineEditing
+    isEditing: (state, getters, rootState) => {
+        if (!state.originalPipelineSnapshot) {
+            return false
+        }
+        
+        // 显式访问响应式属性，让 Vue 追踪依赖
+        const _ = {
+            pipeline: state.pipeline,
+            pipelineSetting: state.pipelineSetting,
+            pipelineWithoutTrigger: state.pipelineWithoutTrigger,
+            mode: rootState.pipelineMode
+        }
+        
+        // 构建当前快照
+        const currentSnapshot = buildPipelineSnapshot(state, _.mode)
+        
+        // 直接深度对比快照
+        const result = isPipelineModified(currentSnapshot, state.originalPipelineSnapshot)
+        return result
     },
     checkPipelineInvalid: (state, getters) => (stages, pipelineSetting) => {
         try {
@@ -202,6 +224,16 @@ export default {
 
             if (pipelineSetting && pipelineSetting.buildNumRule && !/^[\w-{}() +?.:$"]{1,256}$/.test(pipelineSetting.buildNumRule)) {
                 throw new Error(window.pipelineVue.$i18n && window.pipelineVue.$i18n.t('settings.correctBuildNumber'))
+            }
+
+            const savedArrival = state.concurrencyArrivalPolicy
+            const arrivalPolicy = savedArrival && savedArrival.pipelineId === pipelineSetting?.pipelineId
+                ? savedArrival.policy
+                : null
+            const isGroupLock = ['GROUP_LOCK', 'SINGLE'].includes(pipelineSetting?.runLockType)
+            const subGroup = (pipelineSetting?.concurrencySubGroup || '').trim()
+            if (isGroupLock && (arrivalPolicy === 'CANCEL_BATCH' || arrivalPolicy === 'KEEP_BATCH') && !subGroup) {
+                throw new Error(window.pipelineVue.$i18n && window.pipelineVue.$i18n.t('settings.subGroupRequired'))
             }
 
             if (stages.length > state.pipelineLimit.stageLimit) {
@@ -229,23 +261,13 @@ export default {
             
 
             const allContainers = getters.getAllContainers(stages)
-            if (allContainers.length > 0 && pipelineSetting?.failIfVariableInvalid) {
-                const invalidList = allContainers[0].params.filter(param => typeof param.defaultValue === 'string' && param.defaultValue.length > VAR_MAX_LENGTH)
-                if (invalidList.length) {
-                    invalidList.forEach(item => {
-                        Vue.set(item, 'isInvalid', true)
-                    })
-                    throw new Error(window.pipelineVue.$i18n && window.pipelineVue.$i18n.t('storeMap.paramLengthLimitTips', [invalidList[0].id, invalidList[0].defaultValue.length, VAR_MAX_LENGTH]))
-                }
-                
-            } else if (allContainers.length > 0) {
-                allContainers[0].params.forEach(item => {
-                    if (item.isInvalid) {
-                        Vue.set(item, 'isInvalid', false)
-                    }
-                })
-            }
-
+            const startupParams = stages[0]?.containers?.[0]?.params || []
+            const values = startupParams.reduce((acc, param) => {
+                Vue.set(param, 'isInvalid', !!getVariableValueIssue(param.defaultValue))
+                acc[param.id] = param.defaultValue
+                return acc
+            }, {})
+            validateStartupValues(values)
 
             // 当前所有插件element
             const elementsMap = allContainers.reduce(function (prev, cur) {
@@ -309,7 +331,7 @@ export default {
     },
     getAllElements: state => stages => {
         const allElements = []
-        stages.map(stage => stage.containers.map(container => allElements.splice(0, 0, ...container.elements)))
+        stages.map(stage => stage?.containers?.map(container => allElements.splice(0, 0, ...container.elements)))
         return allElements
     },
     getAllContainers: state => stages => {

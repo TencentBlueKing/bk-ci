@@ -27,6 +27,7 @@
 
 package com.tencent.devops.process.service
 
+import com.tencent.devops.common.api.context.ChannelContext
 import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.api.exception.OperationException
 import com.tencent.devops.common.api.pojo.Result
@@ -34,11 +35,13 @@ import com.tencent.devops.common.api.util.EnvUtils
 import com.tencent.devops.common.api.util.Watcher
 import com.tencent.devops.common.auth.api.AuthPermission
 import com.tencent.devops.common.client.Client
+import com.tencent.devops.common.log.utils.BuildLogPrinter
 import com.tencent.devops.common.pipeline.enums.ChannelCode
 import com.tencent.devops.common.pipeline.enums.StartType
 import com.tencent.devops.common.pipeline.pojo.BuildParameters
 import com.tencent.devops.common.pipeline.pojo.element.Element
 import com.tencent.devops.common.pipeline.pojo.element.SubPipelineCallElement
+import com.tencent.devops.common.pipeline.pojo.element.SubPipelineBuildInfo
 import com.tencent.devops.common.pipeline.pojo.element.market.MarketBuildAtomElement
 import com.tencent.devops.common.pipeline.pojo.element.market.MarketBuildLessAtomElement
 import com.tencent.devops.common.pipeline.pojo.element.trigger.enums.CodeEventType
@@ -57,6 +60,7 @@ import com.tencent.devops.process.engine.service.PipelineRepositoryService
 import com.tencent.devops.process.engine.service.PipelineRuntimeService
 import com.tencent.devops.process.engine.service.PipelineTaskService
 import com.tencent.devops.process.engine.service.SubPipelineRefService
+import com.tencent.devops.process.engine.service.record.TaskBuildRecordService
 import com.tencent.devops.process.permission.PipelinePermissionService
 import com.tencent.devops.process.pojo.BuildId
 import com.tencent.devops.process.pojo.PipelineId
@@ -67,6 +71,7 @@ import com.tencent.devops.process.pojo.pipeline.SubPipelineStatus
 import com.tencent.devops.process.service.builds.PipelineBuildFacadeService
 import com.tencent.devops.process.service.pipeline.PipelineBuildService
 import com.tencent.devops.process.service.template.TemplateFacadeService
+import com.tencent.devops.process.utils.PIPELINE_START_SUB_RETRY_SYNC
 import com.tencent.devops.process.utils.PIPELINE_START_SUB_RUN_MODE
 import com.tencent.devops.process.utils.PIPELINE_START_CHANNEL
 import com.tencent.devops.process.utils.PIPELINE_START_PARENT_BUILD_ID
@@ -101,6 +106,9 @@ class SubPipelineStartUpService @Autowired constructor(
     private val pipelineUrlBean: PipelineUrlBean,
     private val templateFacadeService: TemplateFacadeService,
     private val subPipelineRefService: SubPipelineRefService,
+    private val taskBuildRecordService: TaskBuildRecordService,
+    private val subPipelineRetryAttachService: SubPipelineRetryAttachService,
+    private val buildLogPrinter: BuildLogPrinter,
     private val client: Client
 ) {
 
@@ -131,9 +139,23 @@ class SubPipelineStartUpService @Autowired constructor(
         channelCode: ChannelCode? = null,
         values: Map<String, String>,
         executeCount: Int?,
-        branch: String?
+        branch: String?,
+        enableRetrySync: Boolean? = null
     ): Result<ProjectBuildId> {
         val fixProjectId = callProjectId.ifBlank { projectId }
+        // #8609 同项目调用与内置插件 SubPipelineCallAtom 入口：若命中子流水线重试绑定凭证，
+        // 跳过新建子构建，直接返回正在重试的原 subBuildId 供插件继续轮询。
+        tryAttachExistingSubBuild(
+            parentProjectId = projectId,
+            parentPipelineId = parentPipelineId,
+            parentBuildId = buildId,
+            callProjectId = fixProjectId,
+            callPipelineId = callPipelineId,
+            taskId = taskId,
+            runMode = runMode,
+            executeCount = executeCount
+        )?.let { return it }
+
         // PAC子流水线相关的参数
         val yamlParams = mutableMapOf<String, BuildParameters>()
         // 获取分支版本Model
@@ -229,14 +251,8 @@ class SubPipelineStartUpService @Autowired constructor(
             runMode = runMode,
             parentExecuteCount = executeCount,
             pipelineResource = subPipelineResource,
-            branch = branch
-        )
-        pipelineTaskService.updateSubBuildId(
-            projectId = projectId,
-            buildId = buildId,
-            taskId = taskId,
-            subBuildId = subBuildId.id,
-            subProjectId = fixProjectId
+            branch = branch,
+            enableRetrySync = enableRetrySync
         )
         if (runMode == SYNC_RUN_MODE) {
             subPipelineStatusService.onStart(subBuildId.id)
@@ -247,6 +263,112 @@ class SubPipelineStartUpService @Autowired constructor(
                 id = subBuildId.id,
                 projectId = fixProjectId,
                 buildNum = subBuildId.num
+            )
+        )
+    }
+
+    /**
+     * #8609 在父构建所属集群解析当前父步骤是否开启了子流水线重试同步开关（同步模式 + enableRetrySync == true）。
+     */
+    fun isParentTaskRetrySyncEnabled(
+        parentProjectId: String,
+        parentBuildId: String,
+        parentTaskId: String,
+        runMode: String
+    ): Boolean {
+        if (runMode != SYNC_RUN_MODE) return false
+        val parentTask = runCatching {
+            pipelineTaskService.getByTaskId(
+                transactionContext = null,
+                projectId = parentProjectId,
+                buildId = parentBuildId,
+                taskId = parentTaskId
+            )
+        }.getOrNull() ?: return false
+        return SubPipelineRetryAttachService.isRetrySyncEnabled(parentTask)
+    }
+
+    /**
+     * #8609 尝试复用由「子流水线重试联动」绑定的原重试子构建：
+     * 仅在同步模式且校验并一次性消费绑定凭证后生效；命中后不启动新子构建，
+     * 仅刷新本次执行记录的 subPipelineBuildInfo 并打印可追溯日志，直接返回原 ProjectBuildId 供插件轮询。
+     */
+    fun tryAttachExistingSubBuild(
+        parentProjectId: String,
+        parentPipelineId: String,
+        parentBuildId: String,
+        callProjectId: String,
+        callPipelineId: String,
+        taskId: String,
+        runMode: String,
+        executeCount: Int?
+    ): Result<ProjectBuildId>? {
+        if (runMode != SYNC_RUN_MODE) return null
+        val fixCallProjectId = callProjectId.ifBlank { parentProjectId }
+        val actualExecuteCount = executeCount ?: 1
+        val parentTask = pipelineTaskService.getByTaskId(
+            transactionContext = null,
+            projectId = parentProjectId,
+            buildId = parentBuildId,
+            taskId = taskId
+        ) ?: return null
+        val attach = subPipelineRetryAttachService.consumeAttachInfo(
+            parentProjectId = parentProjectId,
+            parentBuildId = parentBuildId,
+            parentTaskId = taskId,
+            actualExecuteCount = actualExecuteCount,
+            callProjectId = fixCallProjectId,
+            callPipelineId = callPipelineId,
+            taskSubProjectId = parentTask.subProjectId,
+            taskSubBuildId = parentTask.subBuildId
+        ) ?: return null
+
+        taskBuildRecordService.updateTaskRecord(
+            projectId = parentProjectId,
+            pipelineId = parentPipelineId,
+            buildId = parentBuildId,
+            taskId = taskId,
+            executeCount = actualExecuteCount,
+            taskVar = mapOf(
+                Element::subPipelineBuildInfo.name to SubPipelineBuildInfo(
+                    projectId = attach.subProjectId,
+                    pipelineId = attach.subPipelineId,
+                    buildId = attach.subBuildId,
+                    pipelineName = attach.subPipelineName,
+                    buildNum = attach.subBuildNum
+                )
+            ),
+            buildStatus = null,
+            operation = "attachSubPipelineRetry#$taskId",
+            timestamps = null
+        )
+
+        val subBuildNumLabel = attach.subBuildNum?.let { "#$it" } ?: attach.subBuildId
+        val operatorLabel = attach.operator?.takeIf { it.isNotBlank() } ?: "-"
+        val detailUrl = "/console/pipeline/${attach.subProjectId}/${attach.subPipelineId}/detail/${attach.subBuildId}"
+        buildLogPrinter.addLine(
+            buildId = parentBuildId,
+            message = "[SubPipelineRetrySync] Triggered by sub-pipeline retry (operator=$operatorLabel, " +
+                "executeCount=${attach.subExecuteCount}), attaching to existing sub-build " +
+                "<a target='_blank' href='$detailUrl'>${attach.subPipelineName} $subBuildNumLabel</a>",
+            tag = taskId,
+            containerHashId = parentTask.containerHashId,
+            executeCount = actualExecuteCount,
+            jobId = null,
+            stepId = parentTask.stepId,
+            projectId = parentProjectId,
+            pipelineId = parentPipelineId
+        )
+
+        logger.info(
+            "SUB_PIPELINE_RETRY_ATTACH|attached|parent=$parentProjectId/$parentBuildId|taskId=$taskId|" +
+                "executeCount=$actualExecuteCount|sub=${attach.subProjectId}/${attach.subBuildId}"
+        )
+        return Result(
+            ProjectBuildId(
+                id = attach.subBuildId,
+                projectId = attach.subProjectId,
+                buildNum = attach.subBuildNum
             )
         )
     }
@@ -266,7 +388,8 @@ class SubPipelineStartUpService @Autowired constructor(
         runMode: String,
         parentExecuteCount: Int?,
         pipelineResource: PipelineResourceVersion?,
-        branch: String?
+        branch: String?,
+        enableRetrySync: Boolean? = null
     ): BuildId {
         val readyToBuildPipelineInfo = getPipelineInfo(
             projectId = projectId,
@@ -325,6 +448,20 @@ class SubPipelineStartUpService @Autowired constructor(
                 BuildParameters(key = PIPELINE_START_PARENT_BUILD_ID, value = parentBuildId)
             params[PIPELINE_START_SUB_RUN_MODE] =
                 BuildParameters(key = PIPELINE_START_SUB_RUN_MODE, value = runMode, readOnly = true)
+            // #8609 透传父步骤插件级开关 enableRetrySync 至子构建只读变量，
+            // 供子构建重试入队时 O(1) 前置过滤存量调用（未开启或存量旧插件写入 false，避免无效 MQ）。
+            // 跨项目/跨集群场景优先采用父集群入口透传值，同项目/老入口回落本地解析父步骤。
+            val retrySyncEnabled = enableRetrySync ?: isParentTaskRetrySyncEnabled(
+                parentProjectId = parentProjectId,
+                parentBuildId = parentBuildId,
+                parentTaskId = parentTaskId,
+                runMode = runMode
+            )
+            params[PIPELINE_START_SUB_RETRY_SYNC] = BuildParameters(
+                key = PIPELINE_START_SUB_RETRY_SYNC,
+                value = retrySyncEnabled.toString(),
+                readOnly = true
+            )
             // 父流水线执行次数
             parentExecuteCount?.let {
                 params[PIPELINE_START_PARENT_EXECUTE_COUNT] =
@@ -347,7 +484,8 @@ class SubPipelineStartUpService @Autowired constructor(
                         buildId = parentBuildId,
                         position = null,
                         stageId = null,
-                        needShortUrl = false
+                        needShortUrl = false,
+                        channelCode = parentPipelineInfo.channelCode
                     )
                 )
             // 给触发材料展示时使用
@@ -365,7 +503,10 @@ class SubPipelineStartUpService @Autowired constructor(
                 pipelineId = pipelineId
             ) ?: readyToBuildPipelineInfo.lastModifyUser
             // 校验父流水线授权人是否有子流水线执行权限
-            checkPermission(userId = oauthUser, projectId = projectId, pipelineId = pipelineId)
+            // 以子流水线自身渠道恢复上下文,确保权限校验命中子流水线在权限中心的正确资源类型
+            ChannelContext.withChannel(readyToBuildPipelineInfo.channelCode.name) {
+                checkPermission(userId = oauthUser, projectId = projectId, pipelineId = pipelineId)
+            }
             // 子流水线的调用不受频率限制
             val subBuildId = pipelineBuildService.startPipeline(
                 userId = oauthUser,
@@ -386,6 +527,29 @@ class SubPipelineStartUpService @Autowired constructor(
                 subBuildId = subBuildId.id,
                 subProjectId = readyToBuildPipelineInfo.projectId
             )
+            parentExecuteCount?.let { ec ->
+                taskBuildRecordService.updateTaskRecord(
+                    projectId = parentProjectId,
+                    pipelineId = parentPipelineId,
+                    buildId = parentBuildId,
+                    taskId = parentTaskId,
+                    executeCount = ec,
+                    taskVar = mapOf(
+                        Element::subPipelineBuildInfo.name to SubPipelineBuildInfo(
+                            projectId = readyToBuildPipelineInfo.projectId,
+                            pipelineId = pipelineId,
+                            buildId = subBuildId.id,
+                            // 子流水线失败时父构建的终态详情需展示子流水线名称与构建号，
+                            // 此处随构建信息一并记录，避免读取详情时再跨流水线查询
+                            pipelineName = readyToBuildPipelineInfo.pipelineName,
+                            buildNum = subBuildId.num
+                        )
+                    ),
+                    buildStatus = null,
+                    operation = "updateSubPipelineBuildInfo#$parentTaskId",
+                    timestamps = null
+                )
+            }
             return subBuildId
         } finally {
             logger.info("It take(${System.currentTimeMillis() - startEpoch})ms to start sub-pipeline($pipelineId)")
@@ -577,7 +741,8 @@ class SubPipelineStartUpService @Autowired constructor(
             userId
         }
         val subPipelineSetting = pipelineRepositoryService.getSetting(projectId, pipelineId)
-        val list = subPipelineSetting?.envHashId?.let { env ->
+        // 子创作流绑定单台数字分身/云桌面时不展示「运行节点」，由子构建启动时按自身运行资源解析
+        val list = subPipelineSetting?.runtimeResource()?.envHashId?.let { env ->
             client.get(ServiceEnvironmentResource::class).listNodesNew(
                 userId = oauthUser,
                 projectId = projectId,

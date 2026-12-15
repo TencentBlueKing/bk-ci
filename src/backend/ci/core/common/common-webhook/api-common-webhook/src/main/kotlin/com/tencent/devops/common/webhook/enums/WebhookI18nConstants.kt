@@ -56,6 +56,38 @@ object WebhookI18nConstants {
     const val GITHUB_CREATE_TAG_EVENT_DESC = "bkGithubCreateTagEventDesc"
     const val GITHUB_CREATE_BRANCH_EVENT_DESC = "bkGithubCreateBranchEventDesc"
     const val GITHUB_PR_EVENT_DESC = "bkGithubPrEventDesc"
+    const val GITHUB_ISSUE_ASSIGNED_EVENT_DESC = "bkGitIssueAssignedEventDesc"
+    const val GITHUB_ISSUE_UNASSIGNED_EVENT_DESC = "bkGitIssueUnassignedEventDesc"
+    const val GITHUB_ISSUE_LABELED_EVENT_DESC = "bkGitIssueLabeledEventDesc"
+    const val GITHUB_ISSUE_UNLABELED_EVENT_DESC = "bkGitIssueUnlabeledEventDesc"
+    const val GITHUB_ISSUE_STATUS_CHANGED_EVENT_DESC = "bkGithubIssueStatusChangedEventDesc"
+    const val GITHUB_PR_ASSIGNED_EVENT_DESC = "bkGitPrAssignedEventDesc"
+    const val GITHUB_PR_UNASSIGNED_EVENT_DESC = "bkGitPrUnassignedEventDesc"
+    const val GITHUB_PR_LABELED_EVENT_DESC = "bkGitPrLabeledEventDesc"
+    const val GITHUB_PR_UNLABELED_EVENT_DESC = "bkGitPrUnlabeledEventDesc"
+
+    // scm webhook事件描述
+    const val GIT_PUSH_EVENT_DESC = "bkGitPushEventDesc"
+    const val GIT_PUSH_CREATE_EVENT_DESC = "bkGitPushCreateEventDesc"
+    const val GIT_PUSH_DELETE_EVENT_DESC = "bkGitPushDeleteEventDesc"
+    const val GIT_ISSUE_OPENED_EVENT_DESC = "bkGitIssueOpenedEventDesc"
+    const val GIT_ISSUE_UPDATED_EVENT_DESC = "bkGitIssueUpdatedEventDesc"
+    const val GIT_ISSUE_CLOSED_EVENT_DESC = "bkGitIssueClosedEventDesc"
+    const val GIT_ISSUE_REOPENED_EVENT_DESC = "bkGitIssueReopenedEventDesc"
+    const val GIT_PR_CREATED_EVENT_DESC = "bkGitPrCreatedEventDesc"
+    const val GIT_PR_UPDATED_EVENT_DESC = "bkGitPrUpdatedEventDesc"
+    const val GIT_PR_CLOSED_EVENT_DESC = "bkGitPrClosedEventDesc"
+    const val GIT_PR_REOPENED_EVENT_DESC = "bkGitPrReopenedEventDesc"
+    const val GIT_PR_PUSH_UPDATED_EVENT_DESC = "bkGitPrPushUpdatedEventDesc"
+    const val GIT_PR_MERGED_EVENT_DESC = "bkGitPrMergedEventDesc"
+    const val GIT_NOTE_EVENT_DESC = "bkGitNoteEventDesc"
+    const val GIT_REVIEW_APPROVED_EVENT_DESC = "bkGitReviewApprovedEventDesc"
+    const val GIT_REVIEW_APPROVING_EVENT_DESC = "bkGitReviewApprovingEventDesc"
+    const val GIT_REVIEW_CLOSED_EVENT_DESC = "bkGitReviewClosedEventDesc"
+    const val GIT_REVIEW_CHANGE_DENIED_EVENT_DESC = "bkGitReviewChangeDeniedEventDesc"
+    const val GIT_REVIEW_CHANGE_REQUIRED_EVENT_DESC = "bkGitReviewChangeRequiredEventDesc"
+    const val GIT_TAG_PUSH_EVENT_DESC = "bkGitTagPushEventDesc"
+    const val GIT_TAG_DELETE_EVENT_DESC = "bkGitTagDeleteEventDesc"
 
     // P4事件描述
     const val P4_EVENT_DESC = "bkP4EventDesc"
@@ -165,6 +197,9 @@ object WebhookI18nConstants {
     // 代码库开启PAC事件描述
     const val ENABLE_PAC_EVENT_DESC = "bkRepoEnablePacEventDesc"
 
+    // 代码库关闭PAC事件描述
+    const val DISABLE_PAC_EVENT_DESC = "bkRepoDisablePacEventDesc"
+
     // Git Tag操作类型不匹配
     const val TAG_ACTION_NOT_MATCH = "bkRepoTriggerTagActionNotMatch"
 
@@ -246,4 +281,61 @@ object WebhookI18nConstants {
 
     // 通用: 优先级不匹配
     const val BK_TRIGGER_PRIORITY_NOT_MATCH = "bkTriggerPriorityNotMatch"
+
+    // 制品到达触发事件描述-文件：制品 {name} {size}到达，来源 {pipeline}#{buildNo}, by {user}，{repo}
+    const val BK_ARTIFACT_FILE_ARRIVED_EVENT_DESC = "bkArtifactFileArrivedEventDesc"
+
+    // 制品到达触发事件描述-目录：制品目录 {name} {size}到达，来源 {pipeline}#{buildNo}，by {user}，{repo}
+    const val BK_ARTIFACT_FOLDER_ARRIVED_EVENT_DESC = "bkArtifactFolderArrivedEventDesc"
+
+    // 制品到达触发事件描述-镜像：镜像: {name} 到达，来源: {pipeline}#{buildNo}, by {user}
+    const val BK_ARTIFACT_IMAGE_ARRIVED_EVENT_DESC = "bkArtifactImageArrivedEventDesc"
+
+    // 制品到达构建信息：制品{0}到达
+    const val BK_ARTIFACT_ARRIVED_BUILD_MSG = "bkArtifactArrivedBuildMsg"
+
+    // 制品到达构建信息-目录：制品目录{0}到达
+    const val BK_ARTIFACT_FOLDER_ARRIVED_BUILD_MSG = "bkArtifactFolderArrivedBuildMsg"
+
+    // 制品到达构建信息-镜像：镜像{0}到达
+    const val BK_ARTIFACT_IMAGE_ARRIVED_BUILD_MSG = "bkArtifactImageArrivedBuildMsg"
+
+    // 制品触发: 自产制品跳过（防循环）
+    const val BK_ARTIFACT_SOURCE_PIPELINE_SELF = "bkArtifactSourcePipelineSelf"
+
+    // 制品触发: 来源流水线不满足触发条件
+    const val BK_ARTIFACT_WATCH_PIPELINE_NOT_MATCH = "bkArtifactWatchPipelineNotMatch"
+
+    // 制品触发: 元数据不满足触发条件
+    const val BK_ARTIFACT_METADATA_NOT_MATCH = "bkArtifactMetadataNotMatch"
+
+    // 制品触发: 镜像名不满足触发条件
+    const val BK_ARTIFACT_IMAGE_NAME_NOT_MATCH = "bkArtifactImageNameNotMatch"
+
+    // 制品触发: 仓库类型不满足触发条件
+    const val BK_ARTIFACT_REPO_TYPE_NOT_MATCH = "bkArtifactRepoTypeNotMatch"
+
+    // 制品触发: 根路径不满足触发条件
+    const val BK_ARTIFACT_WATCH_ROOT_PATH_NOT_MATCH = "bkArtifactWatchRootPathNotMatch"
+
+    // 制品触发: 制品名称不满足触发条件
+    const val BK_ARTIFACT_NAME_NOT_MATCH = "bkArtifactNameNotMatch"
+
+    // 制品触发: 制品名称被排除
+    const val BK_ARTIFACT_NAME_IGNORED = "bkArtifactNameIgnored"
+
+    // 制品触发: 镜像Tag不满足触发条件
+    const val BK_ARTIFACT_TAG_NOT_MATCH = "bkArtifactTagNotMatch"
+
+    // 制品触发: 镜像Tag被排除
+    const val BK_ARTIFACT_TAG_IGNORED = "bkArtifactTagIgnored"
+
+    // TAPD 触发: 状态不在监听范围内
+    const val BK_TAPD_STATUS_NOT_MATCH = "bkTapdStatusNotMatch"
+
+    // TAPD 触发: 状态被排除
+    const val BK_TAPD_STATUS_IGNORED = "bkTapdStatusIgnored"
+
+    // TAPD 触发: 状态中英文映射失败
+    const val BK_TAPD_STATUS_MAPPING_FAILED = "bkTapdStatusMappingFailed"
 }

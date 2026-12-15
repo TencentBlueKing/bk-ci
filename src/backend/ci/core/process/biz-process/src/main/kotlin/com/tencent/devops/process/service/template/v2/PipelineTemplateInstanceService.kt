@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.tencent.devops.common.api.constant.CommonMessageCode
 import com.tencent.devops.common.api.constant.CommonMessageCode.USER_NOT_PERMISSIONS_OPERATE_PIPELINE
+import com.tencent.devops.common.api.enums.ScmType
 import com.tencent.devops.common.api.exception.CustomMessageException
 import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.api.exception.PermissionForbiddenException
@@ -23,16 +24,12 @@ import com.tencent.devops.common.pipeline.enums.TemplateRefType
 import com.tencent.devops.common.pipeline.pojo.BuildFormProperty
 import com.tencent.devops.common.pipeline.pojo.PipelineModelAndSetting
 import com.tencent.devops.common.pipeline.pojo.TemplateInstanceField
-import com.tencent.devops.common.pipeline.pojo.element.atom.PipelineCheckFailedErrors
-import com.tencent.devops.common.pipeline.pojo.element.atom.PipelineCheckFailedMsg
-import com.tencent.devops.common.pipeline.pojo.element.atom.PipelineCheckFailedReason
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
 import com.tencent.devops.common.pipeline.pojo.transfer.TransferActionType
 import com.tencent.devops.common.pipeline.pojo.transfer.TransferBody
 import com.tencent.devops.common.pipeline.pojo.transfer.YamlWithVersion
 import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.process.constant.ProcessMessageCode
-import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_PIPELINE_ELEMENT_CHECK_FAILED
 import com.tencent.devops.process.constant.ProcessMessageCode.USER_NEED_PIPELINE_X_PERMISSION
 import com.tencent.devops.process.engine.cfg.PipelineIdGenerator
 import com.tencent.devops.process.engine.dao.PipelineBuildSummaryDao
@@ -79,13 +76,12 @@ import com.tencent.devops.process.service.pipeline.PipelineTransferYamlService
 import com.tencent.devops.process.service.pipeline.PipelineYamlVersionResolver
 import com.tencent.devops.process.service.pipeline.version.PipelineVersionGenerator
 import com.tencent.devops.process.service.pipeline.version.PipelineVersionManager
-import com.tencent.devops.process.yaml.PipelineYamlService
+import com.tencent.devops.process.trigger.pac.PipelineYamlService
 import com.tencent.devops.repository.api.ServiceRepositoryResource
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.dao.DuplicateKeyException
 import org.springframework.stereotype.Service
 
 @Service
@@ -150,6 +146,7 @@ class PipelineTemplateInstanceService @Autowired constructor(
         val failurePipelines = mutableListOf<String>()
         val successPipelineIds = mutableListOf<String>()
         val failureMessages = mutableMapOf<String, String>()
+        val instanceTime = System.currentTimeMillis()
 
         instances.forEach { instance ->
             try {
@@ -175,7 +172,8 @@ class PipelineTemplateInstanceService @Autowired constructor(
                     repoHashId = request.repoHashId,
                     filePath = instance.filePath,
                     targetAction = request.targetAction,
-                    targetBranch = request.targetBranch
+                    targetBranch = request.targetBranch,
+                    instanceTime = instanceTime
                 )
                 val deployPipeline = pipelineVersionManager.deployPipeline(
                     userId = userId,
@@ -185,7 +183,7 @@ class PipelineTemplateInstanceService @Autowired constructor(
                 successPipelines.add(instance.pipelineName)
                 successPipelineIds.add(deployPipeline.pipelineId)
             } catch (ignored: Throwable) {
-                val errorMessage = translateInstanceException(
+                val errorMessage = TemplateInstanceUtil.translateInstanceException(
                     userId = userId,
                     projectId = projectId,
                     pipelineId = instance.pipelineId,
@@ -255,6 +253,7 @@ class PipelineTemplateInstanceService @Autowired constructor(
         val failurePipelines = mutableListOf<String>()
         val successPipelineIds = mutableListOf<String>()
         val failureMessages = mutableMapOf<String, String>()
+        val instanceTime = System.currentTimeMillis()
 
         instances.forEach { instance ->
             try {
@@ -283,7 +282,8 @@ class PipelineTemplateInstanceService @Autowired constructor(
                     filePath = instance.filePath,
                     targetAction = request.targetAction,
                     targetBranch = request.targetBranch,
-                    resetBuildNo = instance.resetBuildNo
+                    resetBuildNo = instance.resetBuildNo,
+                    instanceTime = instanceTime
                 )
                 val deployPipeline = pipelineVersionManager.deployPipeline(
                     userId = userId,
@@ -294,7 +294,7 @@ class PipelineTemplateInstanceService @Autowired constructor(
                 successPipelines.add(instance.pipelineName)
                 successPipelineIds.add(deployPipeline.pipelineId)
             } catch (ignored: Throwable) {
-                val errorMessage = translateInstanceException(
+                val errorMessage = TemplateInstanceUtil.translateInstanceException(
                     userId = userId,
                     projectId = projectId,
                     pipelineId = instance.pipelineId,
@@ -589,39 +589,6 @@ class PipelineTemplateInstanceService @Autowired constructor(
         }
     }
 
-    fun translateInstanceException(
-        userId: String,
-        projectId: String,
-        pipelineId: String,
-        exception: Throwable
-    ): PipelineCheckFailedReason {
-        logger.warn("Failed to instance template|$userId|$projectId|$pipelineId|${exception.message}")
-        return when (exception) {
-            is DuplicateKeyException -> {
-                PipelineCheckFailedMsg("duplicate!")
-            }
-
-            is ErrorCodeException -> {
-                val message = I18nUtil.generateResponseDataObject(
-                    messageCode = exception.errorCode,
-                    params = exception.params,
-                    data = null,
-                    defaultMessage = exception.defaultMessage
-                ).message ?: exception.defaultMessage ?: "unknown!"
-                // ERROR_PIPELINE_ELEMENT_CHECK_FAILED输出的是一个json,需要格式化输出
-                if (exception.errorCode == ERROR_PIPELINE_ELEMENT_CHECK_FAILED) {
-                    JsonUtil.to(message, PipelineCheckFailedErrors::class.java)
-                } else {
-                    PipelineCheckFailedMsg(message)
-                }
-            }
-
-            else -> {
-                PipelineCheckFailedMsg(exception.message ?: "template instance fail")
-            }
-        }
-    }
-
     @Suppress("CyclomaticComplexMethod", "LongMethod")
     fun listTemplateInstances(
         userId: String,
@@ -813,6 +780,12 @@ class PipelineTemplateInstanceService @Autowired constructor(
         version: Long,
         pipelineIds: Set<String>
     ): Map<String, TemplateInstanceParams> {
+        permissionService.checkPipelineTemplatePermissionWithMessage(
+            userId = userId,
+            projectId = projectId,
+            permission = AuthPermission.VIEW,
+            templateId = templateId
+        )
         val templateResource = pipelineTemplateResourceService.get(
             projectId = projectId,
             templateId = templateId,
@@ -847,6 +820,19 @@ class PipelineTemplateInstanceService @Autowired constructor(
             pipelineIds = pipelineIds.toList()
         )
         val yamlPipelineMap = pipelineYamlInfoList.associateBy { it.pipelineId }
+        val repoScmTypeMap = try {
+            val repoHashIds = pipelineYamlInfoList.map { it.repoHashId }.toSet()
+            if (repoHashIds.isNotEmpty()) {
+                client.get(ServiceRepositoryResource::class)
+                    .listRepoByIds(repoHashIds).data?.associate { it.repoHashId!! to it.getScmType() }
+                    ?: emptyMap()
+            } else {
+                emptyMap()
+            }
+        } catch (e: Exception) {
+            logger.warn("Failed to get repo scm type for project [$projectId]", e)
+            emptyMap()
+        }
         // 增加缓存,防止相同的版本重复解析
         val templateResourceCache = mutableMapOf<String, PipelineTemplateResource>()
         // 解析模版的参数,主要是为了获取模版的options字段,然后填充给实例化的options
@@ -874,7 +860,8 @@ class PipelineTemplateInstanceService @Autowired constructor(
                         pipelineCurrentBuildNos = pipelineCurrentBuildNos,
                         templateParams = templateParams,
                         pipelineId2Name = pipelineId2Name,
-                        yamlPipelineMap = yamlPipelineMap
+                        yamlPipelineMap = yamlPipelineMap,
+                        repoScmTypeMap = repoScmTypeMap
                     )
                 } else {
                     listTemplateInstancesParamsByRelated(
@@ -885,7 +872,8 @@ class PipelineTemplateInstanceService @Autowired constructor(
                         templateModel = templateModel,
                         pipelineCurrentBuildNos = pipelineCurrentBuildNos,
                         pipelineId2Name = pipelineId2Name,
-                        yamlPipelineMap = yamlPipelineMap
+                        yamlPipelineMap = yamlPipelineMap,
+                        repoScmTypeMap = repoScmTypeMap
                     )
                 }
             }.toMap()
@@ -907,7 +895,8 @@ class PipelineTemplateInstanceService @Autowired constructor(
         pipelineCurrentBuildNos: Map<String, Int>,
         templateParams: List<BuildFormProperty>,
         pipelineId2Name: Map<String, String>,
-        yamlPipelineMap: Map<String, PipelineYamlInfo>
+        yamlPipelineMap: Map<String, PipelineYamlInfo>,
+        repoScmTypeMap: Map<String, ScmType>
     ): Pair<String, TemplateInstanceParams> {
         // ID的方式,在保存的时候,存储的是完整的实例化model,所以这里可以直接使用pipelineModel,减少模版查询
         val instanceModel = if (templateDescriptor.templateRefType == TemplateRefType.ID) {
@@ -942,6 +931,7 @@ class PipelineTemplateInstanceService @Autowired constructor(
             param = instanceParams.onEach { p -> p.name = p.name ?: p.id },
             repoHashId = yamlPipelineMap[pipelineId]?.repoHashId,
             filePath = yamlPipelineMap[pipelineId]?.filePath,
+            scmType = yamlPipelineMap[pipelineId]?.repoHashId?.let { repoScmTypeMap[it] },
             triggerElements = pipelineModel.getTriggerContainer().elements,
             overrideTemplateField =
                 pipelineModel.overrideTemplateField ?: TemplateInstanceField.initFromTemplate(model = templateModel)
@@ -956,7 +946,8 @@ class PipelineTemplateInstanceService @Autowired constructor(
         templateParams: List<BuildFormProperty>,
         pipelineCurrentBuildNos: Map<String, Int>,
         pipelineId2Name: Map<String, String>,
-        yamlPipelineMap: Map<String, PipelineYamlInfo>
+        yamlPipelineMap: Map<String, PipelineYamlInfo>,
+        repoScmTypeMap: Map<String, ScmType>
     ): Pair<String, TemplateInstanceParams> {
         val overrideTemplateField = TemplateInstanceField.initFromTemplate(model = templateModel)
         val instanceTriggerContainer = pipelineModel.getTriggerContainer()
@@ -975,6 +966,7 @@ class PipelineTemplateInstanceService @Autowired constructor(
             param = instanceParams.onEach { p -> p.name = p.name ?: p.id },
             repoHashId = yamlPipelineMap[pipelineId]?.repoHashId,
             filePath = yamlPipelineMap[pipelineId]?.filePath,
+            scmType = yamlPipelineMap[pipelineId]?.repoHashId?.let { repoScmTypeMap[it] },
             triggerElements = pipelineModel.getTriggerContainer().elements,
             overrideTemplateField = overrideTemplateField
         )
@@ -1065,6 +1057,7 @@ class PipelineTemplateInstanceService @Autowired constructor(
         request: PipelineTemplateInstancesRequest
     ): List<PrefetchReleaseResult> {
         return pipelineVersionGenerator.batchPreFetchInstanceVersion(
+            userId = userId,
             projectId = projectId,
             templateId = templateId,
             version = version,

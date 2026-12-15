@@ -58,6 +58,8 @@ data class PipelineDetail(
     val version: Int,
     @get:Schema(title = "草稿或最新的发布版本名称")
     val versionName: String?,
+    @get:Schema(title = "草稿或最新的发布版本状态")
+    val versionStatus: VersionStatus?,
     @get:Schema(title = "草稿的基准版本（存在草稿才有值）", required = false)
     val baseVersion: Int?,
     @get:Schema(title = "草稿的基准版本的状态（存在草稿才有值）", required = false)
@@ -94,6 +96,20 @@ data class PipelineDetail(
     var yamlExist: Boolean? = false,
     @get:Schema(title = "运行锁定", required = false)
     val locked: Boolean,
+    @get:Schema(title = "UI禁用操作人", required = false)
+    val lockUser: String? = null,
+    @get:Schema(title = "UI禁用原因", required = false)
+    val lockReason: String? = null,
+    @get:Schema(title = "UI禁用操作时间", required = false)
+    val lockTime: Long? = null,
+    @get:Schema(title = "YAML是否禁用", required = false)
+    val yamlLocked: Boolean = false,
+    @get:Schema(title = "YAML禁用操作人", required = false)
+    val yamlLockUser: String? = null,
+    @get:Schema(title = "YAML禁用操作时间", required = false)
+    val yamlLockTime: Long? = null,
     @get:Schema(title = "构建取消权限策略", required = false)
-    var buildCancelPolicy: BuildCancelPolicy? = BuildCancelPolicy.EXECUTE_PERMISSION
+    var buildCancelPolicy: BuildCancelPolicy? = BuildCancelPolicy.EXECUTE_PERMISSION,
+    @get:Schema(title = "草稿版本号", required = false)
+    val draftVersion: Int? = null
 )

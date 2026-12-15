@@ -66,10 +66,10 @@ import com.tencent.devops.common.pipeline.extend.ModelCheckPlugin
 import com.tencent.devops.common.pipeline.pojo.BuildFormProperty
 import com.tencent.devops.common.pipeline.pojo.BuildNo
 import com.tencent.devops.common.pipeline.pojo.PipelineModelAndSetting
+import com.tencent.devops.common.pipeline.pojo.PipelineRunEnvOsChange
 import com.tencent.devops.common.pipeline.pojo.TemplateInstanceField
 import com.tencent.devops.common.pipeline.pojo.TemplateVariable
 import com.tencent.devops.common.pipeline.pojo.element.atom.BeforeDeleteParam
-import com.tencent.devops.common.pipeline.pojo.setting.PipelineRunLockType
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
 import com.tencent.devops.common.pipeline.pojo.transfer.TransferActionType
 import com.tencent.devops.common.pipeline.pojo.transfer.TransferBody
@@ -79,6 +79,7 @@ import com.tencent.devops.common.service.utils.CommonUtils
 import com.tencent.devops.common.service.utils.LogUtils
 import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.process.audit.service.AuditService
+import com.tencent.devops.process.constant.PacMessageCode
 import com.tencent.devops.process.constant.PipelineViewType
 import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_MAX_PIPELINE_COUNT_PER_PROJECT
@@ -98,6 +99,7 @@ import com.tencent.devops.process.jmx.pipeline.PipelineBean
 import com.tencent.devops.process.permission.PipelineAuthorizationService
 import com.tencent.devops.process.permission.PipelinePermissionService
 import com.tencent.devops.process.pojo.PipelineCopy
+import com.tencent.devops.process.pojo.PipelineLockRequest
 import com.tencent.devops.process.pojo.audit.Audit
 import com.tencent.devops.process.pojo.classify.PipelineViewBulkAdd
 import com.tencent.devops.process.pojo.pipeline.DeletePipelineResult
@@ -106,30 +108,26 @@ import com.tencent.devops.process.pojo.pipeline.PipelineResourceVersion
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlFileInfo
 import com.tencent.devops.process.pojo.template.TemplateType
 import com.tencent.devops.process.service.label.PipelineGroupService
+import com.tencent.devops.process.service.pipeline.MatrixConcurrencyCheckService
 import com.tencent.devops.process.service.pipeline.PipelineSettingFacadeService
 import com.tencent.devops.process.service.pipeline.PipelineTransferYamlService
+import com.tencent.devops.process.service.pipeline.version.PipelineRunEnvOsChangeResolver
 import com.tencent.devops.process.service.template.v2.PipelineTemplateInfoService
 import com.tencent.devops.process.service.template.v2.PipelineTemplateRelatedService
 import com.tencent.devops.process.service.template.v2.PipelineTemplateResourceService
+import com.tencent.devops.process.service.`var`.PublicVarGroupService
 import com.tencent.devops.process.service.view.PipelineViewGroupService
 import com.tencent.devops.process.strategy.context.UserPipelinePermissionCheckContext
 import com.tencent.devops.process.strategy.factory.UserPipelinePermissionCheckStrategyFactory
 import com.tencent.devops.process.template.service.TemplateService
+import com.tencent.devops.process.trigger.timer.PipelineYamlBranchTimerService
+import com.tencent.devops.process.trigger.pac.PipelineYamlFacadeService
 import com.tencent.devops.process.util.FileExportUtil
-import com.tencent.devops.process.yaml.PipelineYamlFacadeService
 import com.tencent.devops.process.yaml.transfer.aspect.IPipelineTransferAspect
 import com.tencent.devops.store.api.template.ServiceTemplateResource
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import jakarta.ws.rs.core.StreamingOutput
-import org.jooq.DSLContext
-import org.jooq.impl.DSL
-import org.slf4j.LoggerFactory
-import org.slf4j.MDC
-import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.beans.factory.annotation.Value
-import org.springframework.dao.DuplicateKeyException
-import org.springframework.stereotype.Service
 import java.io.File
 import java.io.FileInputStream
 import java.net.URLEncoder
@@ -138,6 +136,14 @@ import java.util.LinkedList
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import org.jooq.DSLContext
+import org.jooq.impl.DSL
+import org.slf4j.LoggerFactory
+import org.slf4j.MDC
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.dao.DuplicateKeyException
+import org.springframework.stereotype.Service
 
 @Suppress("ALL")
 @Service
@@ -165,7 +171,11 @@ class PipelineInfoFacadeService @Autowired constructor(
     private val auditService: AuditService,
     private val pipelineTemplateRelatedService: PipelineTemplateRelatedService,
     private val pipelineTemplateResourceService: PipelineTemplateResourceService,
-    private val pipelineTemplateInfoService: PipelineTemplateInfoService
+    private val pipelineTemplateInfoService: PipelineTemplateInfoService,
+    private val publicVarGroupService: PublicVarGroupService,
+    private val pipelineRunEnvOsChangeResolver: PipelineRunEnvOsChangeResolver,
+    private val pipelineYamlBranchTimerService: PipelineYamlBranchTimerService,
+    private val matrixConcurrencyCheckService: MatrixConcurrencyCheckService
 ) {
 
     @Value("\${process.deletedPipelineStoreDays:30}")
@@ -565,12 +575,12 @@ class PipelineInfoFacadeService @Autowired constructor(
                 )
             }
 
-            // 如果是渠道是创作流，环境hashId不能为空
-            if (channelCode == ChannelCode.CREATIVE_STREAM && setting?.envHashId.isNullOrBlank()) {
+            // 创作流必须绑定运行资源：数字分身、数字分身环境、云桌面、云桌面环境四选一
+            if (channelCode == ChannelCode.CREATIVE_STREAM && setting?.runtimeResource() == null) {
                 throw ErrorCodeException(
                     statusCode = Response.Status.BAD_REQUEST.statusCode,
                     errorCode = CommonMessageCode.ERROR_NEED_PARAM_,
-                    params = arrayOf(PipelineSetting::envHashId.name)
+                    params = arrayOf(PipelineSetting::runtimeResourceType.name)
                 )
             }
 
@@ -597,7 +607,8 @@ class PipelineInfoFacadeService @Autowired constructor(
             watcher.start("project_v_pipeline")
             // 检查用户流水线是否达到上限
             val projectVO = projectCacheService.getProject(projectId)
-            if (projectVO?.pipelineLimit != null) {
+            // codecc等无需注册鉴权的渠道不受项目流水线数量上限约束
+            if (ChannelCode.isNeedAuth(channelCode) && projectVO?.pipelineLimit != null) {
                 val preCount = pipelineRepositoryService.countByProjectIds(setOf(projectId), channelCode)
                 if (preCount >= projectVO.pipelineLimit!!) {
                     throw OperationException(
@@ -612,10 +623,10 @@ class PipelineInfoFacadeService @Autowired constructor(
             watcher.stop()
 
             var pipelineId: String? = null
+            val triggerContainer = model.getTriggerContainer()
             try {
                 val instance = if (instanceType == PipelineInstanceTypeEnum.FREEDOM.type) {
                     // 将模版常量变更实例化为流水线变量
-                    val triggerContainer = model.getTriggerContainer()
                     PipelineUtils.instanceModel(
                         templateModel = model,
                         pipelineName = model.name,
@@ -624,7 +635,14 @@ class PipelineInfoFacadeService @Autowired constructor(
                         instanceFromTemplate = false,
                         labels = model.labels,
                         defaultStageTagId = stageTagService.getDefaultStageTag().data?.id
-                    )
+                    ).also {
+                        // 最大并发数支持变量，从模板创建流水线时用实例参数解析后严格校验，不通过则创建失败
+                        matrixConcurrencyCheckService.checkInstanceMatrixMaxConcurrency(
+                            projectId = projectId,
+                            pipelineName = it.name,
+                            model = it
+                        )
+                    }
                 } else {
                     model
                 }
@@ -647,7 +665,17 @@ class PipelineInfoFacadeService @Autowired constructor(
                     yaml = yaml,
                     baseVersion = null,
                     yamlFileInfo = yamlFileInfo,
-                    pipelineDisable = pipelineDisable
+                    pipelineDisable = pipelineDisable,
+                    // 新建时首次指定运行环境，编排(如模板带入的插件)未必适用于该环境的操作系统，需要一并校验
+                    runEnvOsChange = setting?.let {
+                        pipelineRunEnvOsChangeResolver.resolve(
+                            userId = userId,
+                            projectId = projectId,
+                            pipelineId = fixPipelineId ?: "",
+                            channelCode = channelCode,
+                            setting = it
+                        )
+                    }
                 )
                 pipelineId = result.pipelineId
                 watcher.stop()
@@ -699,13 +727,16 @@ class PipelineInfoFacadeService @Autowired constructor(
                     watcher.stop()
                 }
 
-                // 添加标签
-                if (versionStatus == VersionStatus.RELEASED) pipelineGroupService.addPipelineLabel(
-                    userId = userId,
-                    projectId = projectId,
-                    pipelineId = pipelineId,
-                    labelIds = model.labels
-                )
+                // 新建时写入标签。已发布版本，以及仅草稿的新建（复制为草稿）都要带上。
+                // 草稿更新不走创建，避免未发布的改动覆盖已发布标签。
+                if (versionStatus == VersionStatus.RELEASED || versionStatus == VersionStatus.COMMITTING) {
+                    pipelineGroupService.addPipelineLabel(
+                        userId = userId,
+                        projectId = projectId,
+                        pipelineId = pipelineId,
+                        labelIds = model.labels
+                    )
+                }
 
                 // 添加到静态分组
                 val bulkAdd = PipelineViewBulkAdd(pipelineIds = listOf(pipelineId), viewIds = model.staticViews)
@@ -717,6 +748,7 @@ class PipelineInfoFacadeService @Autowired constructor(
                     pipelineId = pipelineId,
                     userId = userId
                 )
+
                 ActionAuditContext.current()
                     .addInstanceInfo(pipelineId, model.name, null, null)
                 success = true
@@ -804,8 +836,7 @@ class PipelineInfoFacadeService @Autowired constructor(
             versionStatus = versionStatus,
             branchName = branchName,
             description = description,
-            yamlFileInfo = yamlFileInfo,
-            pipelineDisable = newResource.setting.runLockType == PipelineRunLockType.LOCK
+            yamlFileInfo = yamlFileInfo
         )
     }
 
@@ -867,8 +898,7 @@ class PipelineInfoFacadeService @Autowired constructor(
             versionStatus = versionStatus,
             branchName = branchName,
             description = description,
-            yamlFileInfo = yamlFileInfo,
-            pipelineDisable = newResource.setting.runLockType == PipelineRunLockType.LOCK
+            yamlFileInfo = yamlFileInfo
         )
     }
 
@@ -974,7 +1004,8 @@ class PipelineInfoFacadeService @Autowired constructor(
             if (result.modelAndSetting == null) {
                 logger.warn("TRANSFER_YAML|$projectId|$userId|$isDefaultBranch|yml=\n$yaml")
                 throw ErrorCodeException(
-                    errorCode = ProcessMessageCode.ERROR_OCCURRED_IN_TRANSFER
+                    errorCode = ProcessMessageCode.ERROR_OCCURRED_IN_TRANSFER,
+                    params = arrayOf("modelAndSetting is null")
                 )
             }
             Pair(result.modelAndSetting!!, result.yamlWithVersion!!)
@@ -982,7 +1013,8 @@ class PipelineInfoFacadeService @Autowired constructor(
             if (ignore is ErrorCodeException) throw ignore
             logger.warn("TRANSFER_YAML|$projectId|$userId|$branchName|$isDefaultBranch|yml=\n$yaml", ignore)
             throw ErrorCodeException(
-                errorCode = ProcessMessageCode.ERROR_OCCURRED_IN_TRANSFER
+                errorCode = ProcessMessageCode.ERROR_OCCURRED_IN_TRANSFER,
+                params = arrayOf(ignore.message ?: "")
             )
         }
     }
@@ -1081,7 +1113,7 @@ class PipelineInfoFacadeService @Autowired constructor(
                 errorCode = ProcessMessageCode.ERROR_PIPELINE_NOT_EXISTS
             )
 
-        logger.info("Start to copy the pipeline $pipelineId")
+        logger.info("Start to copy the pipeline $pipelineId|copyAsDraft=${pipelineCopy.copyAsDraft}")
         if (checkPermission) {
             val permission = AuthPermission.EDIT
             pipelinePermissionService.validPipelinePermission(
@@ -1151,6 +1183,13 @@ class PipelineInfoFacadeService @Autowired constructor(
             )
             modelCheckPlugin.clearUpModel(copyMode)
             val settingInfo = pipelineSettingFacadeService.getSettingInfo(projectId, pipelineId)
+            // 不传 copyAsDraft 时直接发布。为 true 时只落草稿：触发器编排会带上，
+            // 但定时注册和代码库 Webhook 要等发布（isReleasing）才生效，开放接口启动也会被拒绝。
+            val versionStatus = if (pipelineCopy.copyAsDraft) {
+                VersionStatus.COMMITTING
+            } else {
+                VersionStatus.RELEASED
+            }
             val newPipelineId = createPipeline(
                 userId = userId,
                 projectId = projectId,
@@ -1158,7 +1197,8 @@ class PipelineInfoFacadeService @Autowired constructor(
                 channelCode = channelCode,
                 setting = settingInfo?.copy(
                     labels = pipelineCopy.labels
-                )
+                ),
+                versionStatus = versionStatus
             ).pipelineId
             return newPipelineId
         } catch (e: JsonParseException) {
@@ -1326,8 +1366,33 @@ class PipelineInfoFacadeService @Autowired constructor(
                 yaml = yaml,
                 baseVersion = baseVersion,
                 yamlFileInfo = yamlFileInfo,
-                pipelineDisable = pipelineDisable
+                pipelineDisable = pipelineDisable,
+                runEnvOsChange = resolveRunEnvOsChange(
+                    userId = userId,
+                    projectId = projectId,
+                    pipelineId = pipelineId,
+                    channelCode = channelCode,
+                    setting = savedSetting
+                )
             )
+            if (versionStatus == VersionStatus.BRANCH && !branchName.isNullOrBlank()) {
+                yamlFacadeService.getPipelineYamlInfo(
+                    projectId = projectId,
+                    pipelineId = pipelineId
+                )?.let { yamlInfo ->
+                    pipelineYamlBranchTimerService.reconcile(
+                        userId = userId,
+                        projectId = projectId,
+                        pipelineId = pipelineId,
+                        version = deployResult.version,
+                        branch = branchName,
+                        defaultBranch = yamlInfo.defaultBranch ?: branchName,
+                        repoHashId = yamlInfo.repoHashId,
+                        filePath = yamlInfo.filePath,
+                        channelCode = channelCode
+                    )
+                }
+            }
             // 审计
             ActionAuditContext.current()
                 .addInstanceInfo(pipelineId, model.name, existModel, model)
@@ -1338,6 +1403,33 @@ class PipelineInfoFacadeService @Autowired constructor(
             processJmxApi.execute(ProcessJmxApi.NEW_PIPELINE_EDIT, System.currentTimeMillis() - apiStartEpoch)
             logger.info("EDIT_PIPELINE|$pipelineId|$channelCode|p=$checkPermission|u=$userId")
         }
+    }
+
+    /**
+     * 解析本次保存需要校验的运行环境操作系统。
+     *
+     * [setting] 为本次一并保存的设置，为空时取流水线当前设置：只改编排不改设置时，
+     * 运行环境虽未变，但新增的插件仍可能不适用于当前环境，同样需要校验。
+     */
+    private fun resolveRunEnvOsChange(
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        channelCode: ChannelCode,
+        setting: PipelineSetting?
+    ): PipelineRunEnvOsChange? {
+        // 先判渠道再取设置，普通流水线在此返回，不产生额外查询
+        if (!pipelineRunEnvOsChangeResolver.isRunEnvSpecifiedBySetting(channelCode)) return null
+        val effectiveSetting = setting
+            ?: pipelineRepositoryService.getSetting(projectId, pipelineId)
+            ?: return null
+        return pipelineRunEnvOsChangeResolver.resolve(
+            userId = userId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            channelCode = channelCode,
+            setting = effectiveSetting
+        )
     }
 
     fun renamePipeline(
@@ -1468,7 +1560,10 @@ class PipelineInfoFacadeService @Autowired constructor(
             pipelineId = pipelineId,
             setting = setting,
             checkPermission = checkPermission,
-            dispatchPipelineUpdateEvent = false
+            dispatchPipelineUpdateEvent = false,
+            // 设置先于编排落库，其中的运行环境校验须以本次要保存的编排为准，
+            // 否则用户在同一次里既换了环境又把插件改成适配的，会被上一版编排误判为不适配
+            savingModel = model
         )
         val pipelineResult = editPipeline(
             userId = userId,
@@ -1592,7 +1687,9 @@ class PipelineInfoFacadeService @Autowired constructor(
             model.name = pipelineInfo.pipelineName
             model.desc = pipelineInfo.pipelineDesc
             model.pipelineCreator = pipelineInfo.creator
-            model.latestVersion = pipelineInfo.version
+            // latestVersion 是公共变量组引用信息（referVersion）的载体，历史数据可能缺省，
+            // 这里按实际返回的资源版本回填，避免下游按错误版本查引用信息
+            model.latestVersion = resource.version
             val defaultTagId by lazy { stageTagService.getDefaultStageTag().data?.id } // 优化
             model.stages.forEach {
                 if (it.name.isNullOrBlank()) it.name = it.id
@@ -1663,6 +1760,8 @@ class PipelineInfoFacadeService @Autowired constructor(
                 templateRefType = TemplateRefType.ID,
                 templateId = pipelineTemplateRelated.templateId,
                 templateVersionName = templateResource.versionName,
+                parsedTemplateId = templateResource.templateId,
+                parsedTemplateVersion = templateResource.version,
                 templateVariables = triggerContainer.params.filter { param ->
                     param.constant != true
                 }.map { param ->
@@ -1724,6 +1823,11 @@ class PipelineInfoFacadeService @Autowired constructor(
                     channelCode = channelCode ?: ChannelCode.getRequestChannelCode()
                 )
                 modelCheckPlugin.beforeDeleteElementInExistsModel(existModel, null, param)
+                pipelineYamlBranchTimerService.deletePipeline(
+                    userId = userId,
+                    projectId = projectId,
+                    pipelineId = pipelineId
+                )
                 watcher.start("s_c_yaml_del")
                 val setting = pipelineSettingFacadeService.userGetSetting(userId, projectId, pipelineId)
                 if (setting.pipelineAsCodeSettings?.enable == true) {
@@ -1733,7 +1837,7 @@ class PipelineInfoFacadeService @Autowired constructor(
                     )
                     if (yamlExist) {
                         throw ErrorCodeException(
-                            errorCode = ProcessMessageCode.ERROR_DELETE_YAML_PIPELINE_IN_DEFAULT_BRANCH
+                            errorCode = PacMessageCode.ERROR_DELETE_YAML_PIPELINE_IN_DEFAULT_BRANCH
                         )
                     }
                     pipelineSettingFacadeService.saveSetting(
@@ -1827,17 +1931,19 @@ class PipelineInfoFacadeService @Autowired constructor(
         userId: String,
         projectId: String,
         pipelineId: String,
-        enable: Boolean
+        enable: Boolean,
+        request: PipelineLockRequest? = null
     ) {
         val pipelineInfo = locked(
             userId = userId,
             projectId = projectId,
             pipelineId = pipelineId,
-            locked = !enable
+            locked = !enable,
+            request = request
         )
         auditService.createAudit(
             Audit(
-                resourceType = AuthResourceType.PIPELINE_DEFAULT.value,
+                resourceType = AuthResourceType.getAuthResourceTypeByChannel(AuthResourceType.PIPELINE_DEFAULT).value,
                 resourceId = pipelineId,
                 resourceName = pipelineInfo.pipelineName,
                 userId = userId,
@@ -1848,7 +1954,14 @@ class PipelineInfoFacadeService @Autowired constructor(
         )
     }
 
-    fun locked(userId: String, projectId: String, pipelineId: String, locked: Boolean): PipelineInfo {
+    fun locked(
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        locked: Boolean,
+        request: PipelineLockRequest? = null
+    ): PipelineInfo {
+        val lockReason = request?.lockReason
         val language = I18nUtil.getLanguage(userId)
         val permission = AuthPermission.EDIT
         pipelinePermissionService.validPipelinePermission(
@@ -1868,8 +1981,21 @@ class PipelineInfoFacadeService @Autowired constructor(
                 statusCode = Response.Status.NOT_FOUND.statusCode,
                 errorCode = ProcessMessageCode.ERROR_PIPELINE_NOT_EXISTS
             )
+        if (locked && (lockReason?.length ?: 0) > PipelineLockRequest.LOCK_REASON_MAX_LENGTH) {
+            throw ErrorCodeException(
+                errorCode = CommonMessageCode.PARAMETER_LENGTH_TOO_LONG,
+                params = arrayOf(PipelineLockRequest.LOCK_REASON_MAX_LENGTH.toString())
+            )
+        }
 
-        if (!pipelineRepositoryService.updateLocked(userId, projectId, pipelineId, locked)) { // 可能重复操作，不打扰用户
+        val changed = pipelineRepositoryService.updateLocked(
+            userId = userId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            locked = locked,
+            lockReason = lockReason?.takeIf { locked && it.isNotBlank() }
+        )
+        if (!changed) { // 可能重复操作，不打扰用户
             logger.warn("Locked Pipeline|$userId|$projectId|$pipelineId|locked=$locked, may be duplicated")
         }
         operationLogService.addOperationLog(

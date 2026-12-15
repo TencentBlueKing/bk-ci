@@ -43,6 +43,7 @@ import com.tencent.devops.common.pipeline.Model
 import com.tencent.devops.common.pipeline.container.Stage
 import com.tencent.devops.common.pipeline.enums.BuildRecordTimeStamp
 import com.tencent.devops.common.pipeline.enums.BuildStatus
+import com.tencent.devops.common.pipeline.pojo.BuildEndInfo
 import com.tencent.devops.common.pipeline.pojo.time.BuildRecordTimeCost
 import com.tencent.devops.common.pipeline.pojo.time.BuildTimestampType
 import com.tencent.devops.common.pipeline.utils.ModelUtils
@@ -55,6 +56,7 @@ import com.tencent.devops.process.dao.record.BuildRecordModelDao
 import com.tencent.devops.process.engine.control.lock.PipelineBuildRecordLock
 import com.tencent.devops.process.engine.dao.PipelineBuildDao
 import com.tencent.devops.process.engine.dao.PipelineResourceDao
+import com.tencent.devops.process.engine.dao.PipelineResourceDraftVersionDao
 import com.tencent.devops.process.engine.dao.PipelineResourceVersionDao
 import com.tencent.devops.process.engine.pojo.BuildInfo
 import com.tencent.devops.process.engine.pojo.event.PipelineBuildWebSocketPushEvent
@@ -77,11 +79,12 @@ open class BaseBuildRecordService(
     private val buildRecordModelDao: BuildRecordModelDao,
     val pipelineBuildDao: PipelineBuildDao,
     private val pipelineEventDispatcher: PipelineEventDispatcher,
-    private val redisOperation: RedisOperation,
+    protected val redisOperation: RedisOperation,
     private val stageTagService: StageTagService,
     private val recordModelService: PipelineRecordModelService,
     private val pipelineResourceDao: PipelineResourceDao,
-    private val pipelineResourceVersionDao: PipelineResourceVersionDao
+    private val pipelineResourceVersionDao: PipelineResourceVersionDao,
+    private val pipelineResourceDraftVersionDao: PipelineResourceDraftVersionDao
 ) {
 
     protected fun update(
@@ -134,7 +137,11 @@ open class BaseBuildRecordService(
                 endTime = null,
                 errorInfoList = null,
                 cancelUser = cancelUser // 系统行为导致的取消状态(仅当在取消状态时，还没有设置过取消人，才默认为System)
-                    ?: if (buildStatus.isCancel() && record.cancelUser.isNullOrBlank()) "System" else null,
+                    ?: if (buildStatus.isCancel() && record.cancelUser.isNullOrBlank()) {
+                        BuildEndInfo.SYSTEM_CANCEL_USER
+                    } else {
+                        null
+                    },
                 timestamps = null
             )
             message = "Will not update"
@@ -232,8 +239,9 @@ open class BaseBuildRecordService(
         // 当debug没有传的时候，从数据库中获取数据判断是否是调试产生的构建
         val debugFlag = debug ?: pipelineBuildDao.getDebugFlag(finalDSLContext, projectId, buildId)
         val resourceStr = if (debugFlag) {
-            pipelineBuildDao.getDebugResourceStr(
+            getDebugResourceStr(
                 dslContext = finalDSLContext,
+                pipelineId = pipelineId,
                 projectId = projectId,
                 buildId = buildId
             )
@@ -392,5 +400,34 @@ open class BaseBuildRecordService(
             }
             return result
         }
+    }
+
+    /**
+     * 先从草稿版本记录中获取资源
+     */
+    private fun getDebugResourceStr(
+        dslContext: DSLContext,
+        projectId: String,
+        pipelineId: String,
+        buildId: String
+    ): String? {
+        val buildInfo = pipelineBuildDao.getBuildInfo(
+            dslContext = dslContext,
+            projectId = projectId,
+            buildId = buildId
+        )
+        return buildInfo?.draftVersion?.let {
+            pipelineResourceDraftVersionDao.getVersionModelString(
+                dslContext = dslContext,
+                projectId = projectId,
+                pipelineId = pipelineId,
+                version = buildInfo.version,
+                draftVersion = it
+            )
+        } ?: pipelineBuildDao.getDebugResourceStr(
+            dslContext = dslContext,
+            projectId = projectId,
+            buildId = buildId
+        )
     }
 }

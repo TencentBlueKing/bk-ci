@@ -25,7 +25,22 @@
         "items" : {
           "type" : "object",
           "minProperties" : 1,
-          "additionalProperties" : false,
+          "additionalProperties" : {
+            "type" : "object",
+            "minProperties" : 1,
+            "properties" : {
+              "id" : {
+                "type" : "string"
+              },
+              "name" : {
+                "type" : "string"
+              },
+              "enable" : {
+                "type" : "boolean"
+              }
+            },
+            "additionalProperties" : true
+          },
           "properties" : {
             "push" : {
               "oneOf" : [ {
@@ -230,7 +245,7 @@
                     "type" : "array",
                     "uniqueItems" : true,
                     "items" : {
-                      "enum" : [ "open", "close", "reopen", "push-update", "merge", "edit" ]
+                      "enum" : [ "open", "close", "reopen", "push-update", "merge", "edit", "assigned", "unassigned", "labeled", "unlabeled" ]
                     },
                     "additionalItems" : false
                   },
@@ -246,7 +261,22 @@
                       "type" : "string"
                     }
                   },
+                  "assignees" : {
+                    "type" : "array",
+                    "items" : {
+                      "type" : "string"
+                    }
+                  },
+                  "assignees-ignore" : {
+                    "type" : "array",
+                    "items" : {
+                      "type" : "string"
+                    }
+                  },
                   "report-commit-check" : {
+                    "type" : "boolean"
+                  },
+                  "report-quality-results" : {
                     "type" : "boolean"
                   },
                   "block-mr" : {
@@ -361,6 +391,9 @@
                   "report-commit-check" : {
                     "type" : "boolean"
                   },
+                  "report-quality-results" : {
+                    "type" : "boolean"
+                  },
                   "webhook-queue" : {
                     "type" : "boolean"
                   },
@@ -454,6 +487,22 @@
                         "type" : "string"
                       }
                     },
+                    "yaml-branch" : {
+                      "type" : "string"
+                    },
+                    "nodes" : {
+                      "oneOf" : [ {
+                        "enum" : [ "all" ]
+                      }, {
+                        "type" : "string",
+                        "pattern" : "^ins-.+"
+                      }, {
+                        "type" : "array",
+                        "items" : {
+                          "type" : "string"
+                        }
+                      } ]
+                    },
                     "advance-cron" : {
                       "type" : "array"
                     },
@@ -516,6 +565,22 @@
                       "type" : "string"
                     }
                   },
+                  "yaml-branch" : {
+                    "type" : "string"
+                  },
+                  "nodes" : {
+                    "oneOf" : [ {
+                      "enum" : [ "all" ]
+                    }, {
+                      "type" : "string",
+                      "pattern" : "^ins-.+"
+                    }, {
+                      "type" : "array",
+                      "items" : {
+                        "type" : "string"
+                      }
+                    } ]
+                  },
                   "advance-cron" : {
                     "type" : "array"
                   },
@@ -551,9 +616,39 @@
                     "type" : "array",
                     "uniqueItems" : true,
                     "items" : {
-                      "enum" : [ "open", "close", "reopen", "update" ]
+                      "enum" : [ "open", "close", "reopen", "update", "assigned", "unassigned", "labeled", "unlabeled" ]
                     },
                     "additionalItems" : false
+                  },
+                  "assignees" : {
+                    "type" : "array",
+                    "items" : {
+                      "type" : "string"
+                    }
+                  },
+                  "assignees-ignore" : {
+                    "type" : "array",
+                    "items" : {
+                      "type" : "string"
+                    }
+                  },
+                  "users-ignore" : {
+                    "type" : "array",
+                    "items" : {
+                      "type" : "string"
+                    }
+                  },
+                  "labels" : {
+                    "type" : "array",
+                    "items" : {
+                      "type" : "string"
+                    }
+                  },
+                  "labels-ignore" : {
+                    "type" : "array",
+                    "items" : {
+                      "type" : "string"
+                    }
                   }
                 }
               } ]
@@ -683,12 +778,7 @@
               "type" : "string"
             },
             "type" : {
-              "type" : "string",
-              "uniqueItems" : true,
-              "items" : {
-                "enum" : [ "git", "tgit", "github", "svn", "p4", "gitlab", "scm_git", "scm_svn" ]
-              },
-              "additionalItems" : false
+              "type" : "string"
             },
             "change-commit" : {
               "oneOf" : [ {
@@ -863,159 +953,186 @@
             "scm-code" : {
               "type" : "string"
             },
-            "tapd" : {
-              "anyOf" : [ {
-                "type" : "array",
-                "items" : {
+            "workspace-id" : {
+              "type" : "string"
+            },
+            "story" : {
+              "type" : "object",
+              "additionalProperties" : false,
+              "required" : [ "action" ],
+              "properties" : {
+                "id" : {
                   "type" : "string"
-                }
-              }, {
-                "type" : "array",
-                "items" : {
-                  "type" : "object",
-                  "additionalProperties" : false,
-                  "properties" : {
-                    "id" : {
-                      "type" : "string"
-                    },
-                    "name" : {
-                      "type" : "string"
-                    },
-                    "enable" : {
-                      "type" : "boolean"
-                    },
-                    "project-id" : {
-                      "type" : "string"
-                    },
-                    "event-type" : {
-                      "type" : "string"
-                    },
-                    "action" : {
-                      "type" : "array",
-                      "items" : {
-                        "type" : "string"
-                      }
-                    },
-                    "users" : {
-                      "type" : "array",
-                      "items" : {
-                        "type" : "string"
-                      }
-                    },
-                    "users-ignore" : {
-                      "type" : "array",
-                      "items" : {
-                        "type" : "string"
-                      }
-                    },
-                    "owners" : {
-                      "type" : "array",
-                      "items" : {
-                        "type" : "string"
-                      }
-                    },
-                    "owners-ignore" : {
-                      "type" : "array",
-                      "items" : {
-                        "type" : "string"
-                      }
-                    },
-                    "priorities" : {
-                      "type" : "array",
-                      "items" : {
-                        "type" : "string"
-                      }
-                    },
-                    "labels" : {
-                      "type" : "array",
-                      "items" : {
-                        "type" : "string"
-                      }
-                    },
-                    "labels-ignore" : {
-                      "type" : "array",
-                      "items" : {
-                        "type" : "string"
-                      }
-                    }
+                },
+                "name" : {
+                  "type" : "string"
+                },
+                "enable" : {
+                  "type" : "boolean"
+                },
+                "action" : {
+                  "uniqueItems" : true,
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string",
+                    "enum" : [ "create", "update", "delete", "status_change", "bug_link", "bug_unlink", "story_link", "story_unlink", "add_comment", "update_comment", "delete_comment" ]
+                  }
+                },
+                "users" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
+                "users-ignore" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
+                "owners" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
+                "owners-ignore" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
+                "priorities" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
+                "labels" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
+                "labels-ignore" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
+                "states" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
+                "states-ignore" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
                   }
                 }
-              }, {
-                "type" : "object",
-                "additionalProperties" : false,
-                "properties" : {
-                  "id" : {
+              }
+            },
+            "bug" : {
+              "type" : "object",
+              "additionalProperties" : false,
+              "required" : [ "action" ],
+              "properties" : {
+                "id" : {
+                  "type" : "string"
+                },
+                "name" : {
+                  "type" : "string"
+                },
+                "enable" : {
+                  "type" : "boolean"
+                },
+                "action" : {
+                  "uniqueItems" : true,
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string",
+                    "enum" : [ "create", "update", "delete", "status_change", "add_comment", "update_comment", "delete_comment" ]
+                  }
+                },
+                "users" : {
+                  "type" : "array",
+                  "items" : {
                     "type" : "string"
-                  },
-                  "name" : {
+                  }
+                },
+                "users-ignore" : {
+                  "type" : "array",
+                  "items" : {
                     "type" : "string"
-                  },
-                  "enable" : {
-                    "type" : "boolean"
-                  },
-                  "project-id" : {
+                  }
+                },
+                "owners" : {
+                  "type" : "array",
+                  "items" : {
                     "type" : "string"
-                  },
-                  "event-type" : {
+                  }
+                },
+                "owners-ignore" : {
+                  "type" : "array",
+                  "items" : {
                     "type" : "string"
-                  },
-                  "action" : {
-                    "type" : "array",
-                    "items" : {
-                      "type" : "string"
-                    }
-                  },
-                  "users" : {
-                    "type" : "array",
-                    "items" : {
-                      "type" : "string"
-                    }
-                  },
-                  "users-ignore" : {
-                    "type" : "array",
-                    "items" : {
-                      "type" : "string"
-                    }
-                  },
-                  "owners" : {
-                    "type" : "array",
-                    "items" : {
-                      "type" : "string"
-                    }
-                  },
-                  "owners-ignore" : {
-                    "type" : "array",
-                    "items" : {
-                      "type" : "string"
-                    }
-                  },
-                  "priorities" : {
-                    "type" : "array",
-                    "items" : {
-                      "type" : "string"
-                    }
-                  },
-                  "labels" : {
-                    "type" : "array",
-                    "items" : {
-                      "type" : "string"
-                    }
-                  },
-                  "labels-ignore" : {
-                    "type" : "array",
-                    "items" : {
-                      "type" : "string"
-                    }
+                  }
+                },
+                "priorities" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
+                "labels" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
+                "labels-ignore" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
+                "states" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
+                "states-ignore" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
                   }
                 }
-              } ]
+              }
             }
           }
         }
       }, {
         "type" : "object",
         "minProperties" : 1,
-        "additionalProperties" : false,
+        "additionalProperties" : {
+          "type" : "object",
+          "minProperties" : 1,
+          "properties" : {
+            "id" : {
+              "type" : "string"
+            },
+            "name" : {
+              "type" : "string"
+            },
+            "enable" : {
+              "type" : "boolean"
+            }
+          },
+          "additionalProperties" : true
+        },
         "properties" : {
           "push" : {
             "oneOf" : [ {
@@ -1220,7 +1337,7 @@
                   "type" : "array",
                   "uniqueItems" : true,
                   "items" : {
-                    "enum" : [ "open", "close", "reopen", "push-update", "merge", "edit" ]
+                    "enum" : [ "open", "close", "reopen", "push-update", "merge", "edit", "assigned", "unassigned", "labeled", "unlabeled" ]
                   },
                   "additionalItems" : false
                 },
@@ -1236,7 +1353,22 @@
                     "type" : "string"
                   }
                 },
+                "assignees" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
+                "assignees-ignore" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
                 "report-commit-check" : {
+                  "type" : "boolean"
+                },
+                "report-quality-results" : {
                   "type" : "boolean"
                 },
                 "block-mr" : {
@@ -1351,6 +1483,9 @@
                 "report-commit-check" : {
                   "type" : "boolean"
                 },
+                "report-quality-results" : {
+                  "type" : "boolean"
+                },
                 "webhook-queue" : {
                   "type" : "boolean"
                 },
@@ -1444,6 +1579,22 @@
                       "type" : "string"
                     }
                   },
+                  "yaml-branch" : {
+                    "type" : "string"
+                  },
+                  "nodes" : {
+                    "oneOf" : [ {
+                      "enum" : [ "all" ]
+                    }, {
+                      "type" : "string",
+                      "pattern" : "^ins-.+"
+                    }, {
+                      "type" : "array",
+                      "items" : {
+                        "type" : "string"
+                      }
+                    } ]
+                  },
                   "advance-cron" : {
                     "type" : "array"
                   },
@@ -1506,6 +1657,22 @@
                     "type" : "string"
                   }
                 },
+                "yaml-branch" : {
+                  "type" : "string"
+                },
+                "nodes" : {
+                  "oneOf" : [ {
+                    "enum" : [ "all" ]
+                  }, {
+                    "type" : "string",
+                    "pattern" : "^ins-.+"
+                  }, {
+                    "type" : "array",
+                    "items" : {
+                      "type" : "string"
+                    }
+                  } ]
+                },
                 "advance-cron" : {
                   "type" : "array"
                 },
@@ -1541,9 +1708,39 @@
                   "type" : "array",
                   "uniqueItems" : true,
                   "items" : {
-                    "enum" : [ "open", "close", "reopen", "update" ]
+                    "enum" : [ "open", "close", "reopen", "update", "assigned", "unassigned", "labeled", "unlabeled" ]
                   },
                   "additionalItems" : false
+                },
+                "assignees" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
+                "assignees-ignore" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
+                "users-ignore" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
+                "labels" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
+                "labels-ignore" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
                 }
               }
             } ]
@@ -1673,12 +1870,7 @@
             "type" : "string"
           },
           "type" : {
-            "type" : "string",
-            "uniqueItems" : true,
-            "items" : {
-              "enum" : [ "git", "tgit", "github", "svn", "p4", "gitlab", "scm_git", "scm_svn" ]
-            },
-            "additionalItems" : false
+            "type" : "string"
           },
           "change-commit" : {
             "oneOf" : [ {
@@ -1853,152 +2045,164 @@
           "scm-code" : {
             "type" : "string"
           },
-          "tapd" : {
-            "anyOf" : [ {
-              "type" : "array",
-              "items" : {
+          "workspace-id" : {
+            "type" : "string"
+          },
+          "story" : {
+            "type" : "object",
+            "additionalProperties" : false,
+            "required" : [ "action" ],
+            "properties" : {
+              "id" : {
                 "type" : "string"
-              }
-            }, {
-              "type" : "array",
-              "items" : {
-                "type" : "object",
-                "additionalProperties" : false,
-                "properties" : {
-                  "id" : {
-                    "type" : "string"
-                  },
-                  "name" : {
-                    "type" : "string"
-                  },
-                  "enable" : {
-                    "type" : "boolean"
-                  },
-                  "project-id" : {
-                    "type" : "string"
-                  },
-                  "event-type" : {
-                    "type" : "string"
-                  },
-                  "action" : {
-                    "type" : "array",
-                    "items" : {
-                      "type" : "string"
-                    }
-                  },
-                  "users" : {
-                    "type" : "array",
-                    "items" : {
-                      "type" : "string"
-                    }
-                  },
-                  "users-ignore" : {
-                    "type" : "array",
-                    "items" : {
-                      "type" : "string"
-                    }
-                  },
-                  "owners" : {
-                    "type" : "array",
-                    "items" : {
-                      "type" : "string"
-                    }
-                  },
-                  "owners-ignore" : {
-                    "type" : "array",
-                    "items" : {
-                      "type" : "string"
-                    }
-                  },
-                  "priorities" : {
-                    "type" : "array",
-                    "items" : {
-                      "type" : "string"
-                    }
-                  },
-                  "labels" : {
-                    "type" : "array",
-                    "items" : {
-                      "type" : "string"
-                    }
-                  },
-                  "labels-ignore" : {
-                    "type" : "array",
-                    "items" : {
-                      "type" : "string"
-                    }
-                  }
+              },
+              "name" : {
+                "type" : "string"
+              },
+              "enable" : {
+                "type" : "boolean"
+              },
+              "action" : {
+                "uniqueItems" : true,
+                "type" : "array",
+                "items" : {
+                  "type" : "string",
+                  "enum" : [ "create", "update", "delete", "status_change", "bug_link", "bug_unlink", "story_link", "story_unlink", "add_comment", "update_comment", "delete_comment" ]
+                }
+              },
+              "users" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
+              },
+              "users-ignore" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
+              },
+              "owners" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
+              },
+              "owners-ignore" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
+              },
+              "priorities" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
+              },
+              "labels" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
+              },
+              "labels-ignore" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
+              },
+              "states" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
+              },
+              "states-ignore" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
                 }
               }
-            }, {
-              "type" : "object",
-              "additionalProperties" : false,
-              "properties" : {
-                "id" : {
+            }
+          },
+          "bug" : {
+            "type" : "object",
+            "additionalProperties" : false,
+            "required" : [ "action" ],
+            "properties" : {
+              "id" : {
+                "type" : "string"
+              },
+              "name" : {
+                "type" : "string"
+              },
+              "enable" : {
+                "type" : "boolean"
+              },
+              "action" : {
+                "uniqueItems" : true,
+                "type" : "array",
+                "items" : {
+                  "type" : "string",
+                  "enum" : [ "create", "update", "delete", "status_change", "add_comment", "update_comment", "delete_comment" ]
+                }
+              },
+              "users" : {
+                "type" : "array",
+                "items" : {
                   "type" : "string"
-                },
-                "name" : {
+                }
+              },
+              "users-ignore" : {
+                "type" : "array",
+                "items" : {
                   "type" : "string"
-                },
-                "enable" : {
-                  "type" : "boolean"
-                },
-                "project-id" : {
+                }
+              },
+              "owners" : {
+                "type" : "array",
+                "items" : {
                   "type" : "string"
-                },
-                "event-type" : {
+                }
+              },
+              "owners-ignore" : {
+                "type" : "array",
+                "items" : {
                   "type" : "string"
-                },
-                "action" : {
-                  "type" : "array",
-                  "items" : {
-                    "type" : "string"
-                  }
-                },
-                "users" : {
-                  "type" : "array",
-                  "items" : {
-                    "type" : "string"
-                  }
-                },
-                "users-ignore" : {
-                  "type" : "array",
-                  "items" : {
-                    "type" : "string"
-                  }
-                },
-                "owners" : {
-                  "type" : "array",
-                  "items" : {
-                    "type" : "string"
-                  }
-                },
-                "owners-ignore" : {
-                  "type" : "array",
-                  "items" : {
-                    "type" : "string"
-                  }
-                },
-                "priorities" : {
-                  "type" : "array",
-                  "items" : {
-                    "type" : "string"
-                  }
-                },
-                "labels" : {
-                  "type" : "array",
-                  "items" : {
-                    "type" : "string"
-                  }
-                },
-                "labels-ignore" : {
-                  "type" : "array",
-                  "items" : {
-                    "type" : "string"
-                  }
+                }
+              },
+              "priorities" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
+              },
+              "labels" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
+              },
+              "labels-ignore" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
+              },
+              "states" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
+              },
+              "states-ignore" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
                 }
               }
-            } ]
+            }
           }
         }
       } ]
@@ -2141,7 +2345,7 @@
                   "fields" : {
                     "type" : "object",
                     "patternProperties" : {
-                      "additionalProperties" : {
+                      "^(?!template$)(?!^[A-Z][A-Z0-9_]*$).+$" : {
                         "anyOf" : [ {
                           "type" : "object",
                           "additionalProperties" : false,
@@ -2242,7 +2446,8 @@
                           }
                         } ]
                       }
-                    }
+                    },
+                    "additionalProperties" : false
                   }
                 },
                 "allOf" : [ {
@@ -2428,7 +2633,7 @@
                 "fields" : {
                   "type" : "object",
                   "patternProperties" : {
-                    "additionalProperties" : {
+                    "^(?!template$)(?!^[A-Z][A-Z0-9_]*$).+$" : {
                       "anyOf" : [ {
                         "type" : "object",
                         "additionalProperties" : false,
@@ -2529,7 +2734,8 @@
                         }
                       } ]
                     }
-                  }
+                  },
+                  "additionalProperties" : false
                 }
               },
               "allOf" : [ {
@@ -2941,6 +3147,15 @@
                           },
                           "user" : {
                             "type" : "string"
+                          },
+                          "cpus" : {
+                            "anyOf": [
+                              { "type": "string" },
+                              { "type": "number" }
+                            ]
+                          },
+                          "memory" : {
+                            "type" : "string"
                           }
                         }
                       },
@@ -2961,6 +3176,18 @@
                   },
                   "xcode" : {
                     "type" : "string"
+                  },
+                  "docker-build" : {
+                    "type" : "object",
+                    "additionalProperties" : false,
+                    "properties" : {
+                      "enabled" : {
+                        "type" : "boolean"
+                      },
+                      "version" : {
+                        "type" : "string"
+                      }
+                    }
                   }
                 }
               } ]
@@ -3066,7 +3293,7 @@
             "type" : "boolean"
           },
           "if" : {
-            "enum" : [ "FAILURE", "SUCCESS" ]
+            "enum" : [ "FAILURE", "SUCCESS", "CANCELED", "CANCELLED", "ALWAYS", "RELEASED" ]
           }
         }
       }
@@ -3078,13 +3305,16 @@
         "group" : {
           "type" : "string"
         },
+        "sub-group" : {
+          "type" : "string"
+        },
         "cancel-in-progress" : {
           "type" : "boolean"
         },
         "queue-length" : {
           "type" : "integer",
           "minimum" : 1,
-          "maximum" : 20
+          "maximum" : 200
         },
         "queue-timeout-minutes" : {
           "type" : "integer",
@@ -3094,7 +3324,7 @@
         "max-parallel" : {
           "type" : "integer",
           "minimum" : 1,
-          "maximum" : 200
+          "maximum" : 500
         }
       }
     },
@@ -3152,19 +3382,25 @@
     },
     "runs-on" : {
       "oneOf" : [ {
-        "type" : "string",
-        "description" : "创作流运行环境，默认为 self 指代我的创作节点，也可按 name 指定"
+        "type" : "string"
       }, {
         "type" : "object",
         "additionalProperties" : false,
         "properties" : {
+          "avatar-id" : {
+            "type" : "string"
+          },
+          "desktop-id" : {
+            "type" : "string"
+          },
           "pool-name" : {
-            "type" : "string",
-            "description" : "按名称指定创作流运行环境"
+            "type" : "string"
           },
           "pool-id" : {
-            "type" : "string",
-            "description" : "按 ID 指定创作流运行环境"
+            "type" : "string"
+          },
+          "workspace" : {
+            "type" : "string"
           }
         }
       } ]
@@ -3422,6 +3658,15 @@
                           },
                           "user" : {
                             "type" : "string"
+                          },
+                          "cpus" : {
+                            "anyOf": [
+                              { "type": "string" },
+                              { "type": "number" }
+                            ]
+                          },
+                          "memory" : {
+                            "type" : "string"
                           }
                         }
                       },
@@ -3442,6 +3687,18 @@
                   },
                   "xcode" : {
                     "type" : "string"
+                  },
+                  "docker-build" : {
+                    "type" : "object",
+                    "additionalProperties" : false,
+                    "properties" : {
+                      "enabled" : {
+                        "type" : "boolean"
+                      },
+                      "version" : {
+                        "type" : "string"
+                      }
+                    }
                   }
                 }
               } ]
@@ -3555,10 +3812,22 @@
                 "fast-kill" : {
                   "type" : "boolean"
                 },
-                "max-parallel" : {
-                  "type" : "integer",
-                  "minimum" : 0,
-                  "maximum" : 20
+                "max-parallel": {
+                  "description": "允许的最大并发数，不超过 50，支持变量表达式（变量须含 ${} 或 ${{}} 占位符）；留空表示使用默认值 5",
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 50
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\s*$|\\$(?:\\{\\{.*?\\}\\}|\\{[^{}]+\\})"
+                    }
+                  ]
                 }
               }
             },

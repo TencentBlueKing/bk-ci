@@ -82,7 +82,11 @@ data class BuildInfo(
     val errorCode: Int? = null,
     val errorMsg: String? = null,
     val nodeHashId: String? = null,
-    val triggerEventType: String? = null
+    val triggerEventType: String? = null,
+    // 草稿版本号
+    val draftVersion: Int? = null,
+    // 同一批标识。null 表示未配置；空串表示配置了但启动时解析为空
+    var concurrencySubGroup: String? = null
 ) {
 
     fun isFinish() = when {

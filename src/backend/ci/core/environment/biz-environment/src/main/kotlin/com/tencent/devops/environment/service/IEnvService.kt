@@ -36,6 +36,7 @@ import com.tencent.devops.environment.pojo.EnvWithNodeCount
 import com.tencent.devops.environment.pojo.EnvWithPermission
 import com.tencent.devops.environment.pojo.EnvironmentId
 import com.tencent.devops.environment.pojo.NodeBaseInfo
+import com.tencent.devops.environment.pojo.enums.CreateEnvType
 import com.tencent.devops.environment.pojo.enums.EnvType
 import com.tencent.devops.environment.pojo.enums.NodeStatus
 import com.tencent.devops.environment.pojo.envOperate.EnvOperateOrigin
@@ -57,7 +58,8 @@ interface IEnvService {
         envName: String? = null,
         envType: EnvType? = null,
         nodeHashId: String? = null,
-        createMode: Boolean? = null
+        createMode: Boolean? = null,
+        nodeSource: CreateEnvType? = null
     ): List<EnvWithPermission>
 
     fun listUsableServerEnvs(userId: String, projectId: String): List<EnvWithPermission>
@@ -92,12 +94,14 @@ interface IEnvService {
         envHashIds: List<String>
     ): Map<String, List<NodeBaseInfo>>
 
+    @Deprecated("这个方法如果不传入 envId 那么得到的环境相关的结果不可控，后续修改尽量不使用这个方法")
     fun listAllEnvNodes(
         userId: String,
         projectId: String,
         envHashIds: List<String>
     ): List<NodeBaseInfo>
 
+    @Deprecated("这个方法如果不传入 envId 那么得到的环境相关的结果不可控，后续修改尽量不使用这个方法")
     fun listAllEnvNodesNew(
         userId: String,
         projectId: String,
@@ -110,6 +114,12 @@ interface IEnvService {
         createdUser: String?,
         nodeStatus: NodeStatus?
     ): Page<NodeBaseInfo>
+
+    fun fetchEnvFirstAgentHashId(
+        userId: String,
+        projectId: String,
+        envHashId: String
+    ): String?
 
     fun addEnvNodes(
         userId: String,

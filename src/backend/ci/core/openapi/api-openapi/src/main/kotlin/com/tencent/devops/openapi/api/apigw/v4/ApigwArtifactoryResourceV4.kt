@@ -29,6 +29,7 @@ package com.tencent.devops.openapi.api.apigw.v4
 
 import com.tencent.devops.artifactory.pojo.FileInfo
 import com.tencent.devops.artifactory.pojo.Url
+import com.tencent.devops.artifactory.pojo.artifact.PipelineArtifactInfo
 import com.tencent.devops.artifactory.pojo.enums.ArtifactoryType
 import com.tencent.devops.common.api.auth.AUTH_HEADER_DEVOPS_APP_CODE
 import com.tencent.devops.common.api.auth.AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE
@@ -59,7 +60,11 @@ interface ApigwArtifactoryResourceV4 {
 
     @Operation(
         summary = "获取用户下载链接",
-        tags = ["v4_app_artifactory_userDownloadUrl", "v4_user_artifactory_userDownloadUrl"]
+        tags = [
+            "v4_app_artifactory_userDownloadUrl",
+            "v4_user_artifactory_userDownloadUrl",
+            "ai_user_artifactory_userDownloadUrl"
+        ]
     )
     @Path("/user_download_url")
     @GET
@@ -76,17 +81,24 @@ interface ApigwArtifactoryResourceV4 {
         @Parameter(description = "项目ID(项目英文名)", required = true)
         @PathParam("projectId")
         projectId: String,
-        @Parameter(description = "版本仓库类型", required = true)
+        @Parameter(
+            description = "版本仓库类型：PIPELINE(流水线仓库)、CUSTOM_DIR(自定义仓库)、IMAGE(镜像仓库)、REPORT(报告仓库)",
+            required = true
+        )
         @QueryParam("artifactoryType")
         artifactoryType: ArtifactoryType,
-        @Parameter(description = "路径", required = true)
+        @Parameter(description = "文件完整路径(fullPath，可通过构建产物列表接口获取)", required = true)
         @QueryParam("path")
         path: String
     ): Result<Url>
 
     @Operation(
         summary = "获取APP跳转链接",
-        tags = ["v4_app_artifactory_appDownloadUrl", "v4_user_artifactory_appDownloadUrl"]
+        tags = [
+            "v4_app_artifactory_appDownloadUrl",
+            "v4_user_artifactory_appDownloadUrl",
+            "ai_user_artifactory_appDownloadUrl"
+        ]
     )
     @Path("/app_download_url")
     @GET
@@ -100,20 +112,24 @@ interface ApigwArtifactoryResourceV4 {
         @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
         @HeaderParam(AUTH_HEADER_USER_ID)
         userId: String,
-        @Parameter(description = "项目ID", required = true)
+        @Parameter(description = "项目ID(项目英文名)", required = true)
         @PathParam("projectId")
         projectId: String,
-        @Parameter(description = "版本仓库类型", required = true)
+        @Parameter(
+            description = "版本仓库类型：PIPELINE(流水线仓库)、CUSTOM_DIR(自定义仓库)",
+            required = true
+        )
         @QueryParam("artifactoryType")
         artifactoryType: ArtifactoryType,
-        @Parameter(description = "路径", required = true)
+        @Parameter(description = "文件完整路径(fullPath，仅支持.apk/.apks/.ipa/.hap安装包)", required = true)
         @QueryParam("path")
         path: String
     ): Result<Url>
 
     @Operation(
-        summary = "根据元数据获取文件(注意: 如果需要构建产物的下载url，请单独调用下载接口，如 v4_app_artifactory_userDownloadUrl)",
-        tags = ["v4_app_artifactory_list", "v4_user_artifactory_list"]
+        summary = "根据元数据获取文件(注意: 如果需要构建产物的下载url，请单独调用下载接口，如 " +
+            "v4_app_artifactory_userDownloadUrl / ai_user_artifactory_userDownloadUrl)",
+        tags = ["v4_app_artifactory_list", "v4_user_artifactory_list", "ai_user_artifactory_list"]
     )
     @Path("/file_info")
     @GET
@@ -130,10 +146,10 @@ interface ApigwArtifactoryResourceV4 {
         @Parameter(description = "项目ID(项目英文名)", required = true)
         @PathParam("projectId")
         projectId: String,
-        @Parameter(description = "流水线ID", required = false)
+        @Parameter(description = "流水线ID(字符串p-开头)", required = false)
         @QueryParam("pipelineId")
         pipelineId: String?,
-        @Parameter(description = "构建ID", required = true)
+        @Parameter(description = "构建ID(字符串b-开头)", required = true)
         @QueryParam("buildId")
         buildId: String,
         @Parameter(description = "第几页", required = false, example = "1")
@@ -146,7 +162,11 @@ interface ApigwArtifactoryResourceV4 {
 
     @Operation(
         summary = "下载熔断归档的全量日志（开源版暂未实现）",
-        tags = ["v4_app_artifactory_log_download", "v4_user_artifactory_log_download"]
+        tags = [
+            "v4_app_artifactory_log_download",
+            "v4_user_artifactory_log_download",
+            "ai_user_artifactory_log_download"
+        ]
     )
     @GET
     @Path("/log")
@@ -206,4 +226,50 @@ interface ApigwArtifactoryResourceV4 {
         @QueryParam("modifiedTimeDesc")
         modifiedTimeDesc: Boolean?
     ): Result<Page<FileInfo>>
+
+    @Operation(
+        summary = "分页查询制品元数据列表",
+        description = "根据项目ID等条件分页查询制品元数据，包含代码库地址和Commit ID",
+        tags = ["v4_app_artifactory_metadata_list", "v4_user_artifactory_metadata_list"]
+    )
+    @GET
+    @Path("/metadata/list")
+    fun listArtifactInfo(
+        @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_DEVOPS_APP_CODE)
+        appCode: String?,
+        @Parameter(description = "apigw Type", required = true)
+        @PathParam("apigwType")
+        apigwType: String?,
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_USER_ID)
+        userId: String,
+        @Parameter(description = "项目ID", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @Parameter(description = "流水线ID（可选）", required = false)
+        @QueryParam("pipelineId")
+        pipelineId: String?,
+        @Parameter(description = "制品类型：FILE/IMAGE/REPORT/PACKAGE等（不传返回全部类型）", required = false)
+        @QueryParam("artifactType")
+        artifactType: String?,
+        @Parameter(description = "制品名称，如文件名、镜像名", required = false)
+        @QueryParam("artifactName")
+        artifactName: String?,
+        @Parameter(description = "制品版本，如镜像Tag、包版本", required = false)
+        @QueryParam("artifactVersion")
+        artifactVersion: String?,
+        @Parameter(description = "构建ID（可选），不传则不按构建ID过滤", required = false)
+        @QueryParam("buildId")
+        buildId: String?,
+        @Parameter(description = "执行次数（可选），不传则匹配所有执行次数；传 buildId 时不传则取当次构建最新", required = false)
+        @QueryParam("executeCount")
+        executeCount: Int?,
+        @Parameter(description = "第几页，默认1", required = false)
+        @QueryParam("page")
+        page: Int?,
+        @Parameter(description = "每页条数，默认20", required = false)
+        @QueryParam("pageSize")
+        pageSize: Int?
+    ): Result<Page<PipelineArtifactInfo>>
 }

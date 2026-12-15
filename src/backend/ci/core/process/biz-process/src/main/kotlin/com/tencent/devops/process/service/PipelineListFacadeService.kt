@@ -107,6 +107,7 @@ import com.tencent.devops.process.service.view.PipelineViewGroupService
 import com.tencent.devops.process.service.view.PipelineViewService
 import com.tencent.devops.process.strategy.context.UserPipelinePermissionCheckContext
 import com.tencent.devops.process.strategy.factory.UserPipelinePermissionCheckStrategyFactory
+import com.tencent.devops.process.trigger.pac.PipelineYamlService
 import com.tencent.devops.process.util.BuildMsgUtils
 import com.tencent.devops.process.utils.KEY_PIPELINE_ID
 import com.tencent.devops.process.utils.PIPELINE_VIEW_ALL_PIPELINES
@@ -115,7 +116,6 @@ import com.tencent.devops.process.utils.PIPELINE_VIEW_MY_LIST_PIPELINES
 import com.tencent.devops.process.utils.PIPELINE_VIEW_MY_PIPELINES
 import com.tencent.devops.process.utils.PIPELINE_VIEW_RECENT_USE
 import com.tencent.devops.process.utils.PIPELINE_VIEW_UNCLASSIFIED
-import com.tencent.devops.process.yaml.PipelineYamlService
 import com.tencent.devops.quality.api.v2.pojo.response.QualityPipeline
 import com.tencent.devops.scm.utils.code.git.GitUtils
 import jakarta.ws.rs.core.Response
@@ -554,6 +554,7 @@ class PipelineListFacadeService @Autowired constructor(
                 filterByViewIds = filterByViewIds
             )
             val includeDelete = showDelete && (PIPELINE_VIEW_RECENT_USE == viewId || !DEFAULT_VIEW_IDS.contains(viewId))
+
             // 查询有权限查看的流水线总数
             val totalAvailablePipelineSize = pipelineBuildSummaryDao.listPipelineInfoBuildSummaryCount(
                 dslContext = dslContext,
@@ -570,7 +571,8 @@ class PipelineListFacadeService @Autowired constructor(
             )
             val pipelineList = mutableListOf<Pipeline>()
             val isPipelineListPermissionControl = pipelinePermissionService.isControlPipelineListPermission(projectId)
-            if (includeDelete) {
+            if (isPipelineListPermissionControl) {
+                // 开启了不展示无权限流水线
                 handlePipelineQueryList(
                     pipelineList = pipelineList,
                     projectId = projectId,
@@ -584,13 +586,38 @@ class PipelineListFacadeService @Autowired constructor(
                     permissionFlag = true,
                     page = page,
                     pageSize = pageSize,
+                    includeDelete = includeDelete,
+                    collation = collation,
+                    userId = userId,
+                    queryByWeb = queryByWeb
+                )
+            } else if (includeDelete) {
+                // 流水线组逻辑
+                val specialAuthPipelines = if (pipelineIdsFilterByView.isNotEmpty()) {
+                    authPipelines + pipelineIdsFilterByView
+                } else {
+                    authPipelines
+                }
+                handlePipelineQueryList(
+                    pipelineList = pipelineList,
+                    projectId = projectId,
+                    channelCode = channelCode,
+                    sortType = sortType,
+                    pipelineIds = pipelineIdsFilterByView,
+                    favorPipelines = favorPipelines,
+                    authPipelines = specialAuthPipelines,
+                    viewId = viewId,
+                    pipelineFilterParamList = pipelineFilterParamList,
+                    permissionFlag = true,
+                    page = page,
+                    pageSize = pageSize,
                     includeDelete = true,
                     collation = collation,
                     userId = userId,
                     queryByWeb = queryByWeb
                 )
-            } else if (!isPipelineListPermissionControl) {
-                // 无列表权限控制下的流水线获取方法
+            } else {
+                // 默认逻辑
                 listPipelineWithoutPermission(
                     userId = userId,
                     projectId = projectId,
@@ -609,26 +636,6 @@ class PipelineListFacadeService @Autowired constructor(
                     includeDelete = includeDelete,
                     page = page,
                     pageSize = pageSize
-                )
-            } else {
-                // 列表权限控制下的流水线获取方法
-                handlePipelineQueryList(
-                    pipelineList = pipelineList,
-                    projectId = projectId,
-                    channelCode = channelCode,
-                    sortType = sortType,
-                    pipelineIds = pipelineIdsFilterByView,
-                    favorPipelines = favorPipelines,
-                    authPipelines = authPipelines,
-                    viewId = viewId,
-                    pipelineFilterParamList = pipelineFilterParamList,
-                    permissionFlag = true,
-                    page = page,
-                    pageSize = pageSize,
-                    includeDelete = includeDelete,
-                    collation = collation,
-                    userId = userId,
-                    queryByWeb = queryByWeb
                 )
             }
             watcher.stop()
@@ -1552,10 +1559,11 @@ class PipelineListFacadeService @Autowired constructor(
             projectId = projectId, pipelineIds = pipelineIds.toList()
         )
 
-        // 获取归档中的流水线信息（使用缓存管理器优化）
+        // 获取归档中的流水线信息，项目不存在归档标识时不会产生逐条查询
         val pipelineArchivingFlagMap = ApiAccessLimitCacheManager.checkMigratingPipelines(
             redisOperation = redisOperation,
             moduleCode = SystemModuleEnum.PROCESS.name,
+            projectId = projectId,
             pipelineIds = pipelineIds.toTypedArray()
         )
 
@@ -1636,9 +1644,10 @@ class PipelineListFacadeService @Autowired constructor(
                 it.latestBuildUserId = lastBuild.triggerUser ?: lastBuild.startUser
                 it.startType = StartType.transform(lastBuild.trigger, lastBuild.webhookType)
                 it.trigger = StartType.toReadableString(
-                    lastBuild.trigger,
-                    lastBuild.channelCode,
-                    I18nUtil.getLanguage(I18nUtil.getRequestUserId())
+                    type = lastBuild.trigger,
+                    channelCode = lastBuild.channelCode,
+                    language = I18nUtil.getLanguage(I18nUtil.getRequestUserId()),
+                    webhookType = lastBuild.webhookType
                 )
                 val webhookInfo = lastBuild.webhookInfo
                 if (webhookInfo != null) {
@@ -1715,6 +1724,12 @@ class PipelineListFacadeService @Autowired constructor(
                     autoSummary = it.autoSummary,
                     taskCount = it.taskCount,
                     lock = it.locked,
+                    lockUser = it.lockUser,
+                    lockReason = it.lockReason,
+                    lockTime = it.lockTime?.timestampmilli(),
+                    yamlLocked = it.yamlLocked ?: false,
+                    yamlLockUser = it.yamlLockUser,
+                    yamlLockTime = it.yamlLockTime?.timestampmilli(),
                     canManualStartup = it.manualStartup == 1,
                     latestBuildEstimatedExecutionSeconds = latestBuildEstimatedExecutionSeconds,
                     deploymentTime = (it.updateTime)?.timestampmilli() ?: 0,
@@ -2064,7 +2079,13 @@ class PipelineListFacadeService @Autowired constructor(
             updateTime = pipelineInfo.updateTime,
             viewNames = pipelineViewNames,
             latestVersionStatus = pipelineInfo.latestVersionStatus,
-            locked = pipelineInfo.locked ?: false
+            locked = pipelineInfo.locked ?: false,
+            lockUser = pipelineInfo.lockUser,
+            lockReason = pipelineInfo.lockReason,
+            lockTime = pipelineInfo.lockTime,
+            yamlLocked = pipelineInfo.yamlLocked ?: false,
+            yamlLockUser = pipelineInfo.yamlLockUser,
+            yamlLockTime = pipelineInfo.yamlLockTime
         )
     }
 
@@ -2326,6 +2347,83 @@ class PipelineListFacadeService @Autowired constructor(
             PipelineIdAndName(it.pipelineId, it.pipelineName)
         } ?: emptyList()
         return SQLPage(count = count.toLong(), records = records)
+    }
+
+    fun listPipelineIdAndName(
+        userId: String,
+        projectId: String,
+        permission: Permission,
+        excludePipelineId: String?,
+        page: Int?,
+        pageSize: Int?,
+        pipelineName: String? = null,
+        channelCode: ChannelCode = ChannelCode.getRequestChannelCode(),
+        selectedPipelineId: String? = null
+    ): SQLPage<PipelineIdAndName> {
+        val authPermission = when (permission) {
+            Permission.DEPLOY -> AuthPermission.DEPLOY
+            Permission.DOWNLOAD -> AuthPermission.DOWNLOAD
+            Permission.EDIT -> AuthPermission.EDIT
+            Permission.EXECUTE -> AuthPermission.EXECUTE
+            Permission.DELETE -> AuthPermission.DELETE
+            Permission.VIEW -> AuthPermission.VIEW
+            Permission.CREATE -> AuthPermission.CREATE
+            Permission.LIST -> AuthPermission.LIST
+        }
+        val permissionIds = pipelinePermissionService.getResourceByPermission(
+            userId = userId,
+            projectId = projectId,
+            permission = authPermission
+        ).toMutableList()
+        if (!excludePipelineId.isNullOrBlank()) {
+            permissionIds.remove(excludePipelineId)
+        }
+        if (permissionIds.isEmpty()) {
+            return SQLPage(count = 0, records = emptyList())
+        }
+        val pageSizeNotNull = pageSize ?: -1
+        val sqlLimit = if (pageSizeNotNull == -1) {
+            null
+        } else {
+            PageUtil.convertPageSizeToSQLLimit(page ?: 1, pageSizeNotNull)
+        }
+        val condition = PipelineInfoQueryCondition(
+            projectId = projectId,
+            pipelineIds = permissionIds.toSet(),
+            excludePipelineIds = excludePipelineId?.takeIf { it.isNotBlank() }?.let { setOf(it) },
+            channelCode = channelCode,
+            pipelineName = pipelineName,
+            limit = sqlLimit?.limit,
+            offset = sqlLimit?.offset
+        )
+        val count = pipelineInfoDao.countByCondition(dslContext, condition)
+        val records = pipelineInfoDao.listByCondition(dslContext, condition).map {
+            PipelineIdAndName(it.pipelineId, it.pipelineName)
+        }
+        // 选中项不在第一页时补到最前面，用于前端回显；count 和分页保持不变
+        val needQuerySelectedPipeline = sqlLimit?.offset == 0 &&
+            !selectedPipelineId.isNullOrBlank() &&
+            permissionIds.contains(selectedPipelineId) &&
+            records.none { it.pipelineId == selectedPipelineId }
+        val selectedPipelineRecords = if (needQuerySelectedPipeline) {
+            listOfNotNull(
+                pipelineInfoDao.getPipelineId(
+                    dslContext = dslContext,
+                    projectId = projectId,
+                    pipelineId = selectedPipelineId!!
+                )?.takeIf { it.delete != true }?.let { PipelineIdAndName(it.pipelineId, it.pipelineName) }
+            )
+        } else {
+            emptyList()
+        }
+        return SQLPage(
+            count = count,
+            records = if (selectedPipelineRecords.isEmpty()) {
+                records
+            } else {
+                selectedPipelineRecords + records
+            }
+        )
     }
 
     fun listDisabledPipelines(

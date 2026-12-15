@@ -37,11 +37,15 @@ import com.tencent.devops.common.pipeline.pojo.element.agent.LinuxScriptElement
 import com.tencent.devops.common.pipeline.pojo.element.agent.WindowsScriptElement
 import com.tencent.devops.process.pojo.BuildTask
 import com.tencent.devops.process.pojo.BuildVariables
+import com.tencent.devops.process.utils.BuildVarOverflowUtils
 import com.tencent.devops.process.utils.PIPELINE_START_USER_ID
 import com.tencent.devops.store.pojo.app.BuildEnv
 import com.tencent.devops.worker.common.api.ApiFactory
 import com.tencent.devops.worker.common.api.archive.ArchiveSDKApi
 import com.tencent.devops.worker.common.api.quality.QualityGatewaySDKApi
+import com.tencent.devops.worker.common.constants.WorkerMessageCode.BK_MULTILINE_OUTPUT_CONTEXT_MISSING
+import com.tencent.devops.worker.common.constants.WorkerMessageCode.BK_MULTILINE_OUTPUT_KEY_INVALID
+import com.tencent.devops.worker.common.constants.WorkerMessageCode.BK_MULTILINE_OUTPUT_LINE_INVALID
 import com.tencent.devops.worker.common.constants.WorkerMessageCode.BK_NO_FILES_TO_ARCHIVE
 import com.tencent.devops.worker.common.constants.WorkerMessageCode.BK_USER_SET_ERROR_FAILED
 import com.tencent.devops.worker.common.constants.WorkerMessageCode.BK_VARIABLE_PARAM_MAX_LENGTH
@@ -53,6 +57,7 @@ import com.tencent.devops.worker.common.task.TaskDaemon.Companion.PARAM_MAX_LENG
 import com.tencent.devops.worker.common.task.script.bat.WindowsScriptTask
 import com.tencent.devops.worker.common.utils.ArchiveUtils
 import com.tencent.devops.worker.common.utils.CredentialUtils.parseCredentialValue
+import com.tencent.devops.worker.common.utils.LargeVariableStore
 import com.tencent.devops.worker.common.utils.TaskUtil
 import java.io.File
 import java.net.URLDecoder
@@ -106,7 +111,7 @@ open class ScriptTask : ITask() {
         var failIfVariableInvalidCheckFlag = true
         val projectId = buildVariables.projectId
 
-        ScriptEnvUtils.cleanEnv(buildId, workspace)
+        ScriptEnvUtils.cleanEnv(buildId, workspace, buildTask.taskId)
         ScriptEnvUtils.cleanContext(buildId, workspace)
 
         try {
@@ -176,21 +181,59 @@ open class ScriptTask : ITask() {
             )
         } finally {
             // 成功失败都写入全局变量
-            val envs = ScriptEnvUtils.getEnv(buildId, workspace)
+            val envs = ScriptEnvUtils.getEnv(buildId, workspace, buildTask.taskId)
             val context = ScriptEnvUtils.getContext(buildId, workspace)
-            failIfVariableInvalidCheckFlag = failIfVariableInvalidCheck(failIfVariableInvalid, envs) &&
-                failIfVariableInvalidCheck(failIfVariableInvalid, context)
+            // 读取多行输出（format_multiple_lines），合并到 context
+            val multiLineLines = ScriptEnvUtils.getMultipleLines(buildId, workspace)
+            if (multiLineLines.isNotEmpty() &&
+                (buildVariables.jobId.isNullOrBlank() || buildTask.stepId.isNullOrBlank())
+            ) {
+                LoggerService.addWarnLine(
+                    MessageUtil.getMessageByLocale(
+                        messageCode = BK_MULTILINE_OUTPUT_CONTEXT_MISSING,
+                        language = AgentEnv.getLocaleLanguage()
+                    )
+                )
+            }
+            val multiLineContext = decodeMultipleLines(
+                lines = multiLineLines,
+                jobId = buildVariables.jobId,
+                stepId = buildTask.stepId,
+                onInvalidKey = { key ->
+                    LoggerService.addWarnLine(
+                        MessageUtil.getMessageByLocale(
+                            messageCode = BK_MULTILINE_OUTPUT_KEY_INVALID,
+                            language = AgentEnv.getLocaleLanguage(),
+                            params = arrayOf(key)
+                        )
+                    )
+                },
+                onInvalidLine = { line ->
+                    LoggerService.addWarnLine(
+                        MessageUtil.getMessageByLocale(
+                            messageCode = BK_MULTILINE_OUTPUT_LINE_INVALID,
+                            language = AgentEnv.getLocaleLanguage(),
+                            params = arrayOf(line)
+                        )
+                    )
+                }
+            )
+            val envsCheck = failIfVariableInvalidCheck(failIfVariableInvalid, envs)
+            val contextCheck = failIfVariableInvalidCheck(failIfVariableInvalid, context)
+            val multiLineCheck = failIfVariableInvalidCheck(failIfVariableInvalid, multiLineContext)
+            failIfVariableInvalidCheckFlag = envsCheck && contextCheck && multiLineCheck
             addEnv(envs)
             addEnv(context)
+            addEnv(multiLineContext)
 
             // 增加操作系统类型的输出
             buildVariables.jobId?.let { addEnv(mapOf("jobs.$it.os" to AgentEnv.getOS().name)) }
 
             // 设置质量红线指标信息
-            setGatewayValue(workspace, buildTask.taskId ?: "", buildTask.elementName ?: "")
+            setGatewayValue(buildId, workspace, buildTask.taskId ?: "", buildTask.elementName ?: "")
 
             // 清理所有执行的中间输出文件
-            ScriptEnvUtils.cleanWhenEnd(buildId, workspace)
+            ScriptEnvUtils.cleanWhenEnd(buildId, workspace, buildTask.taskId)
         }
 
         if (!failIfVariableInvalidCheckFlag) {
@@ -230,26 +273,58 @@ open class ScriptTask : ITask() {
         }
     }
 
+    /**
+     * 开启「变量值超长时失败」时校验脚本写出的变量，存在超限值时返回 false。
+     *
+     * 不支持大变量时，超过 4000 字符即失败，文案与改造前一致；
+     * 支持时，不超过 256KB（UTF-8 字节）的值交给制品库，超过才失败。
+     * 开关关闭、或没有超 4000 的值时直接返回，不查询制品库。
+     */
     private fun failIfVariableInvalidCheck(
         failIfVariableInvalid: Boolean,
-        it: Map<String, String>
+        variables: Map<String, String>
     ): Boolean {
-        var res = true
-        if (failIfVariableInvalid) {
-            it.forEach { (key, value) ->
-                if (value.length > PARAM_MAX_LENGTH) {
-                    LoggerService.addErrorLine(
-                        MessageUtil.getMessageByLocale(
-                            messageCode = BK_VARIABLE_PARAM_MAX_LENGTH,
-                            language = AgentEnv.getLocaleLanguage(),
-                            params = arrayOf(key, PARAM_MAX_LENGTH.toString(), value.length.toString())
-                        )
-                    )
-                    res = false
-                }
-            }
+        if (!failIfVariableInvalid) {
+            return true
         }
-        return res
+        LargeVariableStore.ensureLargeValueLimit()
+        var largeVariableSupported: Boolean? = null
+        var valid = true
+        variables.forEach { (key, value) ->
+            if (value.length <= PARAM_MAX_LENGTH) {
+                return@forEach
+            }
+            val supported = largeVariableSupported
+                ?: LargeVariableStore.isSupported().also { largeVariableSupported = it }
+            if (supported && !BuildVarOverflowUtils.exceedsLargeValueLimit(value)) {
+                return@forEach
+            }
+            LoggerService.addErrorLine(
+                MessageUtil.getMessageByLocale(
+                    messageCode = BK_VARIABLE_PARAM_MAX_LENGTH,
+                    language = AgentEnv.getLocaleLanguage(),
+                    params = variableLengthErrorParams(supported, key, value)
+                )
+            )
+            valid = false
+        }
+        return valid
+    }
+
+    /** 不支持大变量时按字符数报错；支持时按 UTF-8 字节数报错。 */
+    private fun variableLengthErrorParams(
+        largeVariableSupported: Boolean,
+        key: String,
+        value: String
+    ): Array<String> {
+        if (!largeVariableSupported) {
+            return arrayOf(key, PARAM_MAX_LENGTH.toString(), value.length.toString())
+        }
+        return arrayOf(
+            key,
+            BuildVarOverflowUtils.largeValueMaxBytes().toString(),
+            BuildVarOverflowUtils.utf8Length(value).toString()
+        )
     }
 
     open fun takeBuildEnvs(
@@ -257,23 +332,17 @@ open class ScriptTask : ITask() {
         buildVariables: BuildVariables
     ): List<BuildEnv> = buildVariables.buildEnvs
 
-    private fun setGatewayValue(workspace: File, taskId: String, taskName: String) {
+    private fun setGatewayValue(buildId: String, workspace: File, taskId: String, taskName: String) {
         try {
             val gatewayFile = File(workspace, ScriptEnvUtils.getQualityGatewayEnvFile())
             if (!gatewayFile.exists()) return
-            val data = gatewayFile.readLines().map {
-                val key = it.split("=").getOrNull(0) ?: throw TaskExecuteException(
-                    errorMsg = "Illegal gateway key set: $it",
-                    errorType = ErrorType.USER,
-                    errorCode = ErrorCode.USER_INPUT_INVAILD
-                )
-                val value = it.split("=").getOrNull(1) ?: throw TaskExecuteException(
-                    errorMsg = "Illegal gateway key set: $it",
-                    errorType = ErrorType.USER,
-                    errorCode = ErrorCode.USER_INPUT_INVAILD
-                )
-                key to value.trim()
-            }.toMap()
+            val data = ScriptEnvUtils.readEnvFile(
+                gatewayFile,
+                strict = true,
+                validateKey = false,
+                buildId = buildId,
+                taskId = taskId
+            )
             val elementType = if (this is WindowsScriptTask) {
                 WindowsScriptElement.classType
             } else {
@@ -290,5 +359,48 @@ open class ScriptTask : ITask() {
 
     companion object {
         private val logger = LoggerFactory.getLogger(ScriptTask::class.java)
+
+        /**
+         * 解码 format_multiple_lines 写入的多行输出内容
+         * 格式: ::set-output name=KEY::VALUE (VALUE 中换行/回车/百分号经 URL 编码)
+         * 变量名不合法或缺少 :: 分隔符的行通过 onInvalidKey 回调，缺少输出前缀的行通过 onInvalidLine 回调
+         * （回调入参均截断至 100 字符）
+         */
+        fun decodeMultipleLines(
+            lines: List<String>,
+            jobId: String?,
+            stepId: String?,
+            onInvalidKey: ((String) -> Unit)? = null,
+            onInvalidLine: ((String) -> Unit)? = null
+        ): Map<String, String> {
+            if (lines.isEmpty() || jobId.isNullOrBlank() || stepId.isNullOrBlank()) return emptyMap()
+            val prefixOutput = "::set-output name="
+            val result = mutableMapOf<String, String>()
+            for (line in lines) {
+                if (!line.startsWith(prefixOutput)) {
+                    onInvalidLine?.invoke(line.take(100))
+                    continue
+                }
+                val value = line.removePrefix(prefixOutput)
+                val firstColonIndex = value.indexOf("::")
+                val key = if (firstColonIndex >= 0) value.substring(0, firstColonIndex) else value
+                if (firstColonIndex < 0 || key.isBlank() || !key.matches(ScriptEnvUtils.varNameRegex)) {
+                    onInvalidKey?.invoke(key.take(100))
+                    continue
+                }
+                /*
+                 * 解码顺序必须与编码逆序：
+                 * 编码: % → %25(先)  \n → %0A  \r → %0D(后)
+                 * 解码: %0D → \r(先)  %0A → \n  %25 → %(后)
+                 * %25 必须最后还原，否则 %25 后面的 "0A" 会拼出假的 %0A 导致数据损坏
+                 */
+                val outputValue = value.substring(firstColonIndex + 2)
+                    .replace("%0D", "\r")
+                    .replace("%0A", "\n")
+                    .replace("%25", "%")
+                result["jobs.$jobId.steps.$stepId.outputs.$key"] = outputValue
+            }
+            return result
+        }
     }
 }

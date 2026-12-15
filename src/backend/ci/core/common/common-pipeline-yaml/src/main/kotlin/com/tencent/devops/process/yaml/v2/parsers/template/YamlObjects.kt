@@ -266,7 +266,9 @@ object YamlObjects {
                     } else {
                         transValue<List<String>>(fromPath, "network", optionsMap["network"])
                     },
-                    user = getNullValue("user", optionsMap)
+                    user = getNullValue("user", optionsMap),
+                    cpus = getNullValue("cpus", optionsMap),
+                    memory = getNullValue("memory", optionsMap)
                 )
             },
             imagePullPolicy = getNullValue(key = "image-pull-policy", map = containerMap)
@@ -286,7 +288,7 @@ object YamlObjects {
             include = include,
             exclude = exclude,
             fastKill = getNullValue("fast-kill", strategyMap)?.toBoolean(),
-            maxParallel = getNullValue("max-parallel", strategyMap)?.toInt()
+            maxParallel = getNullValue("max-parallel", strategyMap)
         )
     }
 

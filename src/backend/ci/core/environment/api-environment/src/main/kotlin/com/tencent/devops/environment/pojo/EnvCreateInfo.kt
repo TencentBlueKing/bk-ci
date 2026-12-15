@@ -27,6 +27,8 @@
 
 package com.tencent.devops.environment.pojo
 
+import com.tencent.devops.common.api.pojo.OS
+import com.tencent.devops.environment.pojo.enums.CreateEnvType
 import com.tencent.devops.environment.pojo.enums.EnvNodeType
 import com.tencent.devops.environment.pojo.enums.EnvType
 import com.tencent.devops.environment.pojo.enums.NodeSource
@@ -49,5 +51,12 @@ data class EnvCreateInfo(
     @get:Schema(title = "节点 HashId 列表", required = false)
     val nodeHashIds: List<String>?,
     @get:Schema(title = "节点标签列表", required = false)
-    val nodeTags: List<NodeTagAddOrDeleteTagItem>?
+    val nodeTags: List<NodeTagAddOrDeleteTagItem>?,
+    @get:Schema(title = "环境系统，创作流环境必填", required = false)
+    val os: OS?,
+    @get:Schema(
+        title = "创作流环境类型：IEG_IMATE 数字同事（含 REMOTEDEV 个人项目数字同事） / CLOUD_DESKTOP_NODE 云桌面，为空表示不限制（存量环境）",
+        required = false
+    )
+    val nodeSource: CreateEnvType? = null
 )

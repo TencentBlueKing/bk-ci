@@ -36,6 +36,7 @@ import com.tencent.devops.store.pojo.atom.AtomProp
 import com.tencent.devops.store.pojo.atom.AtomResp
 import com.tencent.devops.store.pojo.atom.AtomRespItem
 import com.tencent.devops.store.pojo.atom.AtomRunInfo
+import com.tencent.devops.store.pojo.atom.AtomSelectResp
 import com.tencent.devops.store.pojo.atom.InstalledAtom
 import com.tencent.devops.store.pojo.atom.MarketAtomResp
 import com.tencent.devops.store.pojo.atom.PipelineAtom
@@ -205,10 +206,10 @@ interface ServiceAtomResource {
         @Parameter(description = "userId", required = true)
         @HeaderParam(AUTH_HEADER_USER_ID)
         userId: String,
-        @Parameter(description = "支持的服务范围（pipeline/quality/all 分别表示流水线/质量红线/全部）", required = false)
+        @Parameter(description = "支持的服务范围：PIPELINE / QUALITY / CREATIVE_STREAM", required = false)
         @QueryParam("serviceScope")
         serviceScope: String?,
-        @Parameter(description = "job类型，AGENT： 编译环境，AGENT_LESS：无编译环境", required = false)
+        @Parameter(description = "job类型。流水线：AGENT / AGENT_LESS；创作流：CREATIVE_STREAM / CLOUD_TASK", required = false)
         @QueryParam("jobType")
         jobType: String?,
         @Parameter(description = "操作系统（ALL/WINDOWS/LINUX/MACOS）", required = false)
@@ -235,7 +236,13 @@ interface ServiceAtomResource {
         @Parameter(description = "是否适配操作系统标识", required = false)
         @QueryParam("fitOsFlag")
         fitOsFlag: Boolean? = true,
-        @Parameter(description = "查询支持有编译环境下的无编译环境插件标识", required = false)
+        @Parameter(
+            description = "编译环境下是否包含可在无编译环境运行的插件。" +
+                "PIPELINE+AGENT：true 同时匹配 BUILD_LESS_RUN_FLAG=true，false 排除；" +
+                "CREATIVE_STREAM：true 包含同时支持 CLOUD_TASK 的插件，false 仅返回只支持 CREATIVE_STREAM 的插件；" +
+                "null 不附加该条件。默认 true",
+            required = false
+        )
         @QueryParam("queryFitAgentBuildLessAtomFlag")
         queryFitAgentBuildLessAtomFlag: Boolean? = true,
         @Parameter(description = "页码", required = true)
@@ -245,4 +252,31 @@ interface ServiceAtomResource {
         @QueryParam("pageSize")
         pageSize: Int = 10
     ): Result<AtomResp<AtomRespItem>?>
+
+    @Operation(summary = "按检索词从全商店召回有运行时契约的候选插件")
+    @GET
+    @Path("/projectCodes/{projectCode}/select")
+    fun selectAtoms(
+        @Parameter(description = "userId", required = true)
+        @HeaderParam(AUTH_HEADER_USER_ID)
+        userId: String,
+        @Parameter(description = "项目编码", required = true)
+        @PathParam("projectCode")
+        projectCode: String,
+        @Parameter(description = "检索词，逗号、顿号或空白分隔，最多 8 个；等于插件代码或插件名时置顶", required = true)
+        @QueryParam("keywords")
+        keywords: String,
+        @Parameter(description = "job类型：AGENT / AGENT_LESS", required = false)
+        @QueryParam("jobType")
+        jobType: String?,
+        @Parameter(description = "操作系统（ALL/WINDOWS/LINUX/MACOS）", required = false)
+        @QueryParam("os")
+        os: String?,
+        @Parameter(description = "插件所属范畴，TRIGGER：触发器类插件 TASK：任务类插件", required = false)
+        @QueryParam("category")
+        category: String? = AtomCategoryEnum.TASK.name,
+        @Parameter(description = "返回条数，1～20", required = false)
+        @QueryParam("limit")
+        limit: Int? = null
+    ): Result<AtomSelectResp>
 }

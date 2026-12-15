@@ -56,6 +56,7 @@ import com.tencent.devops.common.pipeline.container.Container
 import com.tencent.devops.common.pipeline.container.TriggerContainer
 import com.tencent.devops.common.pipeline.enums.ChannelCode
 import com.tencent.devops.common.pipeline.enums.PipelineInstanceTypeEnum
+import com.tencent.devops.common.pipeline.enums.PublicVarGroupReferenceTypeEnum
 import com.tencent.devops.common.pipeline.extend.ModelCheckPlugin
 import com.tencent.devops.common.pipeline.pojo.BuildFormProperty
 import com.tencent.devops.common.pipeline.pojo.BuildNo
@@ -127,17 +128,20 @@ import com.tencent.devops.process.pojo.template.TemplateType
 import com.tencent.devops.process.pojo.template.TemplateVersion
 import com.tencent.devops.process.pojo.template.TemplateWithPermission
 import com.tencent.devops.process.pojo.template.v2.PipelineTemplateCompatibilityCreateReq
+import com.tencent.devops.process.pojo.`var`.dto.PublicVarGroupReferDTO
 import com.tencent.devops.process.service.ParamFacadeService
 import com.tencent.devops.process.service.PipelineAsCodeService
 import com.tencent.devops.process.service.PipelineInfoFacadeService
 import com.tencent.devops.process.service.PipelineRemoteAuthService
 import com.tencent.devops.process.service.StageTagService
 import com.tencent.devops.process.service.label.PipelineGroupService
+import com.tencent.devops.process.service.pipeline.MatrixConcurrencyCheckService
 import com.tencent.devops.process.service.pipeline.PipelineSettingFacadeService
 import com.tencent.devops.process.service.template.v2.PipelineTemplateMarketFacadeService
 import com.tencent.devops.process.service.template.v2.PipelineTemplateResourceService
 import com.tencent.devops.process.service.template.v2.version.PipelineTemplateVersionManager
 import com.tencent.devops.process.util.PipelineTemplateUtil
+import com.tencent.devops.process.service.`var`.PublicVarGroupReferManageService
 import com.tencent.devops.process.util.TempNotifyTemplateUtils
 import com.tencent.devops.process.utils.BK_EMPTY_PIPELINE
 import com.tencent.devops.process.utils.KEY_PIPELINE_ID
@@ -149,6 +153,8 @@ import com.tencent.devops.store.api.template.ServiceTemplateResource
 import com.tencent.devops.store.pojo.atom.AtomCodeVersionReqItem
 import jakarta.ws.rs.NotFoundException
 import jakarta.ws.rs.core.Response
+import java.text.MessageFormat
+import java.time.LocalDateTime
 import org.jooq.DSLContext
 import org.jooq.Record
 import org.jooq.Result
@@ -159,8 +165,6 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.cloud.context.config.annotation.RefreshScope
 import org.springframework.dao.DuplicateKeyException
 import org.springframework.stereotype.Service
-import java.text.MessageFormat
-import java.time.LocalDateTime
 
 @Suppress("ALL")
 @Service
@@ -195,7 +199,9 @@ class TemplateFacadeService @Autowired constructor(
     private val pipelineTemplateVersionManager: PipelineTemplateVersionManager,
     private val pipelineTemplateMarketFacadeService: PipelineTemplateMarketFacadeService,
     private val pipelineTemplateResourceService: PipelineTemplateResourceService,
-    private val pipelineEventDispatcher: PipelineEventDispatcher
+    private val pipelineEventDispatcher: PipelineEventDispatcher,
+    private val publicVarGroupReferManageService: PublicVarGroupReferManageService,
+    private val matrixConcurrencyCheckService: MatrixConcurrencyCheckService
 ) {
 
     @Value("\${template.maxSyncInstanceNum:10}")
@@ -235,13 +241,22 @@ class TemplateFacadeService @Autowired constructor(
         )
         checkTemplate(template, projectId, userId)
         val templateId = UUIDUtil.generate()
+        val version = client.get(ServiceAllocIdResource::class).generateSegmentId(TEMPLATE_BIZ_TAG_NAME).data ?: 0
+        val versionName = INIT_TEMPLATE_NAME
         templateCommonService.checkTemplateName(
             dslContext = dslContext,
             name = template.name,
             projectId = projectId,
             templateId = templateId
         )
-        updateModelParam(template)
+        updateModelParam(
+            projectId = projectId,
+            userId = userId,
+            templateId = templateId,
+            version = version.toInt(),
+            versionName = versionName,
+            model = template
+        )
         val setting = templateCommonService.getDefaultSetting(
             projectId = projectId,
             templateId = templateId,
@@ -380,6 +395,10 @@ class TemplateFacadeService @Autowired constructor(
         )
         checkTemplateAtomsForExplicitVersion(templateModel, userId)
         val templateId = UUIDUtil.generate()
+        val templateVersion = client.get(ServiceAllocIdResource::class).generateSegmentId(TEMPLATE_BIZ_TAG_NAME).data
+        templateModel.projectId = projectId
+        templateModel.templateId = templateId
+        templateModel.latestVersion = templateVersion?.toInt() ?: 0
         templateCommonService.checkTemplateName(
             dslContext = dslContext,
             name = templateModel.name,
@@ -569,9 +588,6 @@ class TemplateFacadeService @Autowired constructor(
             .setInstanceId(templateId)
             .setInstanceName(template.name)
 
-        // 注意：此方法会直接修改入参template对象
-        updateModelParam(template)
-
         // 2. 决策：根据数据同步状态，选择更新路径
         val v2LatestTemplateResource = pipelineTemplateResourceService.getLatestReleasedResource(projectId, templateId)
         val needsMigration = v2LatestTemplateResource == null ||
@@ -601,6 +617,15 @@ class TemplateFacadeService @Autowired constructor(
                 v1LatestTemplate = v1LatestTemplate
             )
         }
+        // 注意：此方法会直接修改入参template对象
+        updateModelParam(
+            projectId = projectId,
+            userId = userId,
+            templateId = templateId,
+            version = version.toInt(),
+            versionName = versionName,
+            model = template
+        )
         logger.info("Get the update template version $version")
         return version
     }
@@ -1746,6 +1771,12 @@ class TemplateFacadeService @Autowired constructor(
                         defaultStageTagId = defaultStageTagId
                     )
                 instanceModel.templateId = templateId
+                // 最大并发数支持变量，实例化时用实例参数解析后严格校验，不通过则实例化失败
+                matrixConcurrencyCheckService.checkInstanceMatrixMaxConcurrency(
+                    projectId = projectId,
+                    pipelineName = pipelineName,
+                    model = instanceModel
+                )
                 // TODO #9145 创建流水线实例时的yaml覆盖逻辑
                 val pipelineId = pipelineInfoFacadeService.createPipeline(
                     userId = userId,
@@ -1973,6 +2004,12 @@ class TemplateFacadeService @Autowired constructor(
         )
 
         instanceModel.templateId = templateId
+        // 最大并发数支持变量，更新实例时用最新参数解析后严格校验，不通过则更新失败
+        matrixConcurrencyCheckService.checkInstanceMatrixMaxConcurrency(
+            projectId = projectId,
+            pipelineName = templateInstanceUpdate.pipelineName,
+            model = instanceModel
+        )
         dslContext.transaction { configuration ->
             val context = DSL.using(configuration)
             templatePipelineDao.update(
@@ -2592,9 +2629,32 @@ class TemplateFacadeService @Autowired constructor(
         return null
     }
 
-    private fun updateModelParam(model: Model) {
+    private fun updateModelParam(
+        projectId: String,
+        userId: String,
+        templateId: String,
+        version: Int,
+        versionName: String,
+        model: Model
+    ) {
         val defaultStageTagId = stageTagService.getDefaultStageTag().data?.id
         val defaultTagIds = defaultStageTagId?.let { listOf(it) }
+        model.handlePublicVarInfo()
+        publicVarGroupReferManageService.validateVarGroupReferences(model = model, projectId = projectId)
+        publicVarGroupReferManageService.handleVarGroupReferBus(
+            PublicVarGroupReferDTO(
+                userId = userId,
+                projectId = projectId,
+                model = model,
+                referId = templateId,
+                referType = PublicVarGroupReferenceTypeEnum.TEMPLATE,
+                referName = model.name,
+                referVersion = version,
+                referVersionName = versionName,
+                // V1 模板创建/更新均为已发布（生效）版本，无草稿态：需同步 LATEST_FLAG
+                activeVersion = true
+            )
+        )
         var randomSeed = 1
         val jobIdSet = mutableSetOf<String>()
         model.stages.forEachIndexed { index, stage ->
@@ -2621,6 +2681,9 @@ class TemplateFacadeService @Autowired constructor(
                 }
             }
         }
+        model.projectId = projectId
+        model.templateId = templateId
+        model.latestVersion = version
     }
 
     fun listLatestModel(projectId: String, pipelineIds: Set<String>): Map<String/*Pipeline ID*/, String/*Model*/> {
@@ -2831,6 +2894,7 @@ class TemplateFacadeService @Autowired constructor(
 
     companion object {
         private val logger = LoggerFactory.getLogger(TemplateFacadeService::class.java)
+        private const val INIT_TEMPLATE_NAME = "init"
         private const val TEMPLATE_BIZ_TAG_NAME = "TEMPLATE"
         private const val TEMPLATE_MIGRATE_REDIS_KEY = "pipeline:template:migrate"
     }

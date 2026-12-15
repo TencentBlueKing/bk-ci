@@ -34,8 +34,10 @@ import com.tencent.devops.common.pipeline.container.NormalContainer
 import com.tencent.devops.common.pipeline.container.Stage
 import com.tencent.devops.common.pipeline.container.VMBuildContainer
 import com.tencent.devops.common.pipeline.enums.DependOnType
+import com.tencent.devops.common.pipeline.option.JobControlOption
 import com.tencent.devops.common.pipeline.pojo.DependOnConfig
 import com.tencent.devops.process.constant.ProcessMessageCode
+import com.tencent.devops.process.pojo.DependOnJob
 import java.util.regex.Pattern
 import jakarta.ws.rs.core.Response
 
@@ -98,60 +100,77 @@ object DependOnUtils {
      * 前端通过jobId声明依赖关系,流水线真正运行是通过containerId
      */
     fun initDependOn(stage: Stage, params: Map<String, String>) {
-        val allJobId2JobMap = mutableMapOf<String, Container>()
-        stage.containers.forEach container@{ c ->
-            if (c.jobId.isNullOrBlank()) {
-                return@container
-            }
-            allJobId2JobMap[c.jobId!!] = c
-        }
-        if (allJobId2JobMap.isEmpty()) {
-            return
-        }
-
-        val cycleCheckJobMap = mutableMapOf<String, List<String>>()
+        val jobs = mutableListOf<DependOnJob>()
         stage.containers.forEach container@{ c ->
             val jobControlOption = when (c) {
                 is VMBuildContainer -> c.jobControlOption
                 is NormalContainer -> c.jobControlOption
                 else -> null
             } ?: return@container
+            val containerId = c.id ?: return@container
+            jobs.add(
+                DependOnJob(
+                    jobId = c.jobId,
+                    containerId = containerId,
+                    jobControlOption = jobControlOption
+                )
+            )
+        }
+        initDependOn(jobs = jobs, params = params)
+    }
+
+    /**
+     * 按给定变量解析 dependOn，并做循环依赖校验。
+     * 解析出的 jobId 在本Stage均不存在时会清空旧映射，避免沿用启动期过期结果。
+     * @return containerId 与本Stage中找不到的依赖jobId列表
+     */
+    fun initDependOn(jobs: List<DependOnJob>, params: Map<String, String>): Map<String, List<String>> {
+        val allJobId2JobMap = jobs.filter { !it.jobId.isNullOrBlank() }.associateBy { it.jobId!! }
+        if (allJobId2JobMap.isEmpty()) {
+            return emptyMap()
+        }
+
+        val unresolvedJobIds = mutableMapOf<String, List<String>>()
+        val cycleCheckJobMap = mutableMapOf<String, List<String>>()
+        jobs.forEach job@{ job ->
             val dependOnJobIds = getDependOnJobIds(
                 dependOnConfig = DependOnConfig(
-                    dependOnType = jobControlOption.dependOnType,
-                    dependOnId = jobControlOption.dependOnId,
-                    dependOnName = jobControlOption.dependOnName
+                    dependOnType = job.jobControlOption.dependOnType,
+                    dependOnId = job.jobControlOption.dependOnId,
+                    dependOnName = job.jobControlOption.dependOnName
                 ),
                 params = params
             )
             if (dependOnJobIds.isEmpty()) {
-                return@container
+                return@job
             }
-            if (!c.jobId.isNullOrBlank()) {
-                cycleCheckJobMap[c.jobId!!] = dependOnJobIds
+            if (!job.jobId.isNullOrBlank()) {
+                cycleCheckJobMap[job.jobId!!] = dependOnJobIds
             }
             val containerId2JobIds = mutableMapOf<String, String>()
-            // containerId与jobId做映射
+            val notFoundJobIds = mutableListOf<String>()
             dependOnJobIds.forEach { dependOnJobId ->
-                val dependOnJob = allJobId2JobMap[dependOnJobId] ?: return@forEach
-                containerId2JobIds[dependOnJob.id!!] = dependOnJobId
+                val dependOnJob = allJobId2JobMap[dependOnJobId] ?: run {
+                    notFoundJobIds.add(dependOnJobId)
+                    return@forEach
+                }
+                containerId2JobIds[dependOnJob.containerId] = dependOnJobId
             }
-            if (containerId2JobIds.isNotEmpty()) {
-                jobControlOption.dependOnContainerId2JobIds = containerId2JobIds
+            job.jobControlOption.dependOnContainerId2JobIds = containerId2JobIds.takeIf { it.isNotEmpty() }
+            if (notFoundJobIds.isNotEmpty()) {
+                unresolvedJobIds[job.containerId] = notFoundJobIds
             }
         }
 
-        // 校验是否循环依赖
         val visited = mutableMapOf<String, Int>()
         cycleCheckJobMap.keys.forEach { jobId ->
             dsf(
                 jobId = jobId,
                 dependOnMap = cycleCheckJobMap,
-                visited = visited,
-                stage = stage,
-                allJobId2JobMap = allJobId2JobMap
+                visited = visited
             )
         }
+        return unresolvedJobIds
     }
 
     fun enableDependOn(container: Container): Boolean {
@@ -160,6 +179,10 @@ object DependOnUtils {
             is NormalContainer -> container.jobControlOption
             else -> null
         } ?: return false
+        return enableDependOn(jobControlOption)
+    }
+
+    fun enableDependOn(jobControlOption: JobControlOption): Boolean {
         return when (jobControlOption.dependOnType) {
             DependOnType.ID ->
                 jobControlOption.dependOnId != null && jobControlOption.dependOnId!!.isNotEmpty()
@@ -168,6 +191,43 @@ object DependOnUtils {
             else ->
                 false
         }
+    }
+
+    /**
+     * 判断[container]是否直接或间接依赖[targetContainerId]所指的Job。
+     * dependOn关系只在同一个Stage内声明，因此只在[stage]范围内做传递闭包搜索。
+     * 依赖映射由[initDependOn]刷新，调用前需确保其已执行。
+     */
+    fun dependOnContainer(stage: Stage, container: Container, targetContainerId: String): Boolean {
+        if (container.id == targetContainerId) {
+            return false
+        }
+        val containerMap = stage.containers.filter { !it.id.isNullOrBlank() }.associateBy { it.id!! }
+        val visited = mutableSetOf<String>()
+        val pending = mutableListOf(container)
+        while (pending.isNotEmpty()) {
+            val current = pending.removeAt(pending.size - 1)
+            val currentId = current.id
+            // initDependOn已做循环依赖校验，这里的visited仅作兜底防止意外死循环
+            if (currentId.isNullOrBlank() || !visited.add(currentId)) {
+                continue
+            }
+            val dependOnContainerIds = getDependOnContainerIds(current)
+            if (dependOnContainerIds.contains(targetContainerId)) {
+                return true
+            }
+            dependOnContainerIds.forEach { id -> containerMap[id]?.let { pending.add(it) } }
+        }
+        return false
+    }
+
+    private fun getDependOnContainerIds(container: Container): Set<String> {
+        val jobControlOption = when (container) {
+            is VMBuildContainer -> container.jobControlOption
+            is NormalContainer -> container.jobControlOption
+            else -> null
+        } ?: return emptySet()
+        return jobControlOption.dependOnContainerId2JobIds?.keys ?: emptySet()
     }
 
     private fun getDependOnJobIds(dependOnConfig: DependOnConfig, params: Map<String, String>): List<String> {
@@ -197,9 +257,7 @@ object DependOnUtils {
     private fun dsf(
         jobId: String,
         dependOnMap: Map<String, List<String>>,
-        visited: MutableMap<String, Int>,
-        stage: Stage,
-        allJobId2JobMap: Map<String, Container>
+        visited: MutableMap<String, Int>
     ): Boolean {
         if (visited[jobId] == 1) {
             return true
@@ -213,16 +271,12 @@ object DependOnUtils {
             if (dsf(
                     jobId = dependOnJobId,
                     dependOnMap = dependOnMap,
-                    visited = visited,
-                    stage = stage,
-                    allJobId2JobMap = allJobId2JobMap
+                    visited = visited
                 )
             ) {
-                val jobName = getContainerName(stage = stage, container = allJobId2JobMap[jobId], jobId = jobId)
-                val dependJobName = getContainerName(stage, allJobId2JobMap[dependOnJobId], jobId = dependOnJobId)
                 throw ErrorCodeException(
                     errorCode = ProcessMessageCode.ERROR_PIPELINE_DEPENDON_CYCLE,
-                    params = arrayOf(jobName, dependJobName)
+                    params = arrayOf(jobId, dependOnJobId)
                 )
             }
         }

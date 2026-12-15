@@ -299,7 +299,8 @@
         methods: {
             ...mapActions({
                 fetchVersionDetail: 'atom/getPipelineVersionInfo',
-                updateBuildRemark: 'pipelines/updateBuildRemark'
+                updateBuildRemark: 'pipelines/updateBuildRemark',
+                setExecInfo: 'atom/setExecInfo'
             }),
             async updateCurVersionDesc () {
                 try {
@@ -308,6 +309,7 @@
                         ...this.$route.params,
                         ...this.$route.query
                     })
+                    this.setExecInfo(result.data)
                     this.curVersionDesc = result.data.description
                 } catch (error) {
                     this.$showTips({
@@ -486,7 +488,7 @@
       }
       .version-changed-info {
         color: $warningColor;
-        margin: -16px 0 0 4px;
+        margin-left: 4px;
       }
 
       .exec-remark {

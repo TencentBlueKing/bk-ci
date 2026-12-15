@@ -27,16 +27,16 @@
 
 package com.tencent.devops.process.service.pipeline.version.processor
 
-import com.tencent.devops.common.api.util.AESUtil
 import com.tencent.devops.common.pipeline.enums.VersionStatus
 import com.tencent.devops.common.pipeline.event.PipelineCallbackEvent
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
+import com.tencent.devops.process.crypto.PipelineCallbackCryptoHelper
 import com.tencent.devops.process.dao.PipelineCallbackDao
+import com.tencent.devops.process.dao.PipelineCallbackSource
 import com.tencent.devops.process.pojo.pipeline.PipelineResourceVersion
 import com.tencent.devops.process.service.pipeline.version.PipelineVersionCreateContext
 import org.jooq.DSLContext
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 
 /**
@@ -44,11 +44,9 @@ import org.springframework.stereotype.Service
  */
 @Service
 class PipelineCallbackEventVersionPostProcessor @Autowired constructor(
-    private val pipelineCallbackDao: PipelineCallbackDao
+    private val pipelineCallbackDao: PipelineCallbackDao,
+    private val pipelineCallbackCryptoHelper: PipelineCallbackCryptoHelper
 ) : PipelineVersionCreatePostProcessor {
-
-    @Value("\${project.callback.aes-key}")
-    private lateinit var aesKey: String
 
     override fun postProcessInTransactionVersionCreate(
         transactionContext: DSLContext,
@@ -82,30 +80,44 @@ class PipelineCallbackEventVersionPostProcessor @Autowired constructor(
         dslContext: DSLContext,
         userId: String
     ) {
-        if (events.isNullOrEmpty()) return
-        val existEventNames = pipelineCallbackDao.list(
+        val existRecords = pipelineCallbackDao.list(
             dslContext = dslContext,
             projectId = projectId,
             pipelineId = pipelineId
-        ).map { it.name }.toSet()
-        if (existEventNames.isNotEmpty()) {
-            val needDelNames = existEventNames.subtract(events.keys).toSet()
+        )
+        // 接口注册的回调不随编排删除或覆盖
+        val apiNames = existRecords.filter { it.source == PipelineCallbackSource.API.name }
+            .map { it.name }.toSet()
+        val modelEvents = events?.filterKeys { it !in apiNames } ?: emptyMap()
+        val needDelNames = existRecords.filter { it.source == PipelineCallbackSource.MODEL.name }
+            .map { it.name }.toSet()
+            .subtract(modelEvents.keys)
+        if (needDelNames.isNotEmpty()) {
             pipelineCallbackDao.delete(
                 dslContext = dslContext,
                 projectId = projectId,
                 pipelineId = pipelineId,
-                names = needDelNames
+                names = needDelNames,
+                source = PipelineCallbackSource.MODEL
             )
         }
         // 保存回调事件
-        pipelineCallbackDao.save(
-            dslContext = dslContext,
-            projectId = projectId,
-            pipelineId = pipelineId,
-            userId = userId,
-            list = events.map { (key, value) ->
-                value.copy(secretToken = value.secretToken?.let { AESUtil.encrypt(aesKey, it) })
-            }
-        )
+        if (modelEvents.isNotEmpty()) {
+            pipelineCallbackDao.save(
+                dslContext = dslContext,
+                projectId = projectId,
+                pipelineId = pipelineId,
+                userId = userId,
+                list = modelEvents.map { (_, value) ->
+                    value.copy(
+                        secretToken = value.secretToken?.let {
+                            pipelineCallbackCryptoHelper.encryptSm4ButAes(it)
+                        }
+                    )
+                },
+                aesKeySha = pipelineCallbackCryptoHelper.currentKeySha(),
+                source = PipelineCallbackSource.MODEL
+            )
+        }
     }
 }

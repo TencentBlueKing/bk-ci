@@ -36,11 +36,11 @@ import com.tencent.devops.common.pipeline.enums.ChannelCode
 import com.tencent.devops.common.pipeline.enums.PipelineInstanceTypeEnum
 import com.tencent.devops.common.pipeline.enums.TemplateRefType
 import com.tencent.devops.common.pipeline.enums.VersionStatus
+import com.tencent.devops.common.pipeline.pojo.PipelineRunEnvOsChange
 import com.tencent.devops.common.pipeline.pojo.TemplateInstanceField
 import com.tencent.devops.common.pipeline.pojo.TemplateInstanceRecommendedVersion
 import com.tencent.devops.common.pipeline.pojo.TemplateInstanceTriggerConfig
 import com.tencent.devops.common.pipeline.pojo.TemplateVariable
-import com.tencent.devops.common.pipeline.pojo.element.market.MarketEventAtomElement
 import com.tencent.devops.common.pipeline.pojo.element.trigger.ManualTriggerElement
 import com.tencent.devops.common.pipeline.template.PipelineTemplateType
 import com.tencent.devops.process.constant.ProcessMessageCode
@@ -53,7 +53,6 @@ import com.tencent.devops.process.pojo.pipeline.PipelineYamlFileInfo
 import com.tencent.devops.process.service.pipeline.PipelineModelParser
 import com.tencent.devops.process.service.template.v2.PipelineTemplateInfoService
 import com.tencent.devops.project.api.service.ServiceAllocIdResource
-import com.tencent.devops.store.pojo.common.BK_STORE_CREATIVE_STREAM_MANUAL_TRIGGER
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 
@@ -70,8 +69,7 @@ class PipelineResourceFactory @Autowired constructor(
         pipelineId: String,
         channelCode: ChannelCode,
         pipelineName: String,
-        pipelineDesc: String?,
-        pipelineDisable: Boolean? = false
+        pipelineDesc: String?
     ): PipelineBasicInfo {
         val id = client.get(ServiceAllocIdResource::class).generateSegmentId("PIPELINE_INFO").data
         return PipelineBasicInfo(
@@ -80,8 +78,7 @@ class PipelineResourceFactory @Autowired constructor(
             pipelineName = pipelineName,
             pipelineDesc = pipelineDesc,
             channelCode = channelCode,
-            id = id,
-            pipelineDisable = pipelineDisable
+            id = id
         )
     }
 
@@ -95,30 +92,18 @@ class PipelineResourceFactory @Autowired constructor(
         versionStatus: VersionStatus? = VersionStatus.RELEASED,
         channelCode: ChannelCode,
         yamlFileInfo: PipelineYamlFileInfo? = null,
-        pipelineDialect: IPipelineDialect? = null
+        pipelineDialect: IPipelineDialect? = null,
+        runEnvOsChange: PipelineRunEnvOsChange? = null,
+        modelCarriedOver: Boolean = false
     ): PipelineModelBasicInfo {
         val triggerContainer = model.getTriggerContainer()
         var canManualStartup = false
         var canElementSkip = false
         run lit@{
             triggerContainer.elements.forEach {
-                val targetElement = it is ManualTriggerElement ||
-                        if (channelCode == ChannelCode.CREATIVE_STREAM) {
-                            it is MarketEventAtomElement &&
-                                    it.atomCode == BK_STORE_CREATIVE_STREAM_MANUAL_TRIGGER
-                        } else {
-                            false
-                        }
-                if (targetElement && it.elementEnabled()) {
+                if (it is ManualTriggerElement && it.elementEnabled()) {
                     canManualStartup = true
-                    canElementSkip = when (it) {
-                        is ManualTriggerElement -> it.canElementSkip ?: false
-                        is MarketEventAtomElement -> {
-                            val input = it.data["input"] as Map<String, Any>? ?: emptyMap()
-                            input["canElementSkip"] as? Boolean ?: false
-                        }
-                        else -> false
-                    }
+                    canElementSkip = it.canElementSkip ?: false
                     return@lit
                 }
             }
@@ -140,7 +125,9 @@ class PipelineResourceFactory @Autowired constructor(
             versionStatus = versionStatus,
             channelCode = channelCode,
             yamlFileInfo = yamlFileInfo,
-            pipelineDialect = pipelineDialect
+            pipelineDialect = pipelineDialect,
+            runEnvOsChange = runEnvOsChange,
+            modelCarriedOver = modelCarriedOver
         )
         return PipelineModelBasicInfo(
             canManualStartup = canManualStartup,
@@ -163,6 +150,8 @@ class PipelineResourceFactory @Autowired constructor(
         refType: TemplateRefType?,
         templateId: String? = null,
         templateVersionName: String? = null,
+        parsedTemplateId: String? = null,
+        parsedTemplateVersion: Long? = null,
         templatePath: String? = null,
         templateRef: String? = null,
         templateVariables: List<TemplateVariable>? = null,
@@ -185,7 +174,9 @@ class PipelineResourceFactory @Autowired constructor(
                     templateRef = templateRef,
                     templateVariables = templateVariables,
                     triggerConfigs = triggerConfigs,
-                    recommendedVersion = recommendedVersion
+                    recommendedVersion = recommendedVersion,
+                    parsedTemplateId = parsedTemplateId,
+                    parsedTemplateVersion = parsedTemplateVersion
                 ),
                 overrideTemplateField = overrideTemplateField
             )
@@ -205,7 +196,9 @@ class PipelineResourceFactory @Autowired constructor(
                     templateVersionName = templateVersionName,
                     templateVariables = templateVariables,
                     triggerConfigs = triggerConfigs,
-                    recommendedVersion = recommendedVersion
+                    recommendedVersion = recommendedVersion,
+                    parsedTemplateId = parsedTemplateId,
+                    parsedTemplateVersion = parsedTemplateVersion
                 ),
                 overrideTemplateField = overrideTemplateField
             )
