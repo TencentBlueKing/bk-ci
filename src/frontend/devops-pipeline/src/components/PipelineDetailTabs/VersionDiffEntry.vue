@@ -429,7 +429,8 @@
                     this.isLoadYaml = true
                     // 如果是草稿，传递 initialVersion 和 draftVersion；否则只传 versionId
                     const version = versionData.isDraftVersion ? versionData.initialVersion : versionId
-                    this.activeYaml = await this.fetchPipelineYaml(version, versionData.draftVersion || undefined)
+                    const draftVersion = versionData.isDraftVersion ? (versionData.draftVersion || undefined) : undefined
+                    this.activeYaml = await this.fetchPipelineYaml(version, draftVersion)
                     this.isLoadYaml = false
                 }
             },
@@ -440,8 +441,10 @@
                 } else {
                     this.currentVersion = versionId
                     this.isLoadYaml = true
+                    // 草稿传 initialVersion + draftVersion；非草稿只传 versionId（同 diffActiveVersion）
                     const version = versionData.isDraftVersion ? versionData.initialVersion : versionId
-                    this.currentYaml = await this.fetchPipelineYaml(version, versionData.draftVersion || undefined)
+                    const draftVersion = versionData.isDraftVersion ? (versionData.draftVersion || undefined) : undefined
+                    this.currentYaml = await this.fetchPipelineYaml(version, draftVersion)
                     this.isLoadYaml = false
                 }
             }

@@ -10,7 +10,7 @@
 
 <script>
     import MonacoEditor from '@/utils/monacoEditor'
-    // 差异块状态：0 表示视口在第一处差异之上，1~N 表示视口处于第 n 处差异
+    // 差异块跳转状态：currentIndex 0 表示位于第一处之上，1~N 表示处于第 n 处
     const DEFAULT_DIFF_STATE = {
         count: 0,
         currentIndex: 0,
@@ -39,9 +39,9 @@
             return {
                 isLoading: false,
                 diffBlocks: [],
-                // 跳转固定态：打开/点击箭头后计数固定为跳转目标，用户滚动后才按视口重算
+                // 跳转后计数固定为跳转目标，用户滚动后才按视口重算
                 stickyIndex: null,
-                // 跳转后忽略滚动事件的截止时间（吸收同步滚动的定位抖动）
+                // 跳转后忽略滚动事件的截止时间
                 suppressRecalcUntil: 0
             }
         },
@@ -78,7 +78,7 @@
                 this.editor.onDidUpdateDiff(() => this.updateDiffBlocks()),
                 this.editor.getModifiedEditor().onDidScrollChange(() => this.updateCurrentDiffIndex()),
                 this.editor.getOriginalEditor().onDidScrollChange(() => this.updateCurrentDiffIndex()),
-                // 弹窗打开瞬间布局尚未稳定时，布局完成后重算当前差异块位置
+                // 布局未就绪时（如弹窗打开动画中）重算会被跳过，布局完成后补算一次
                 this.editor.getModifiedEditor().onDidLayoutChange(() => this.updateCurrentDiffIndex())
             ]
             this.diff(this.oldYaml, this.newYaml)
@@ -106,12 +106,11 @@
                     original: originalModel,
                     modified: modifiedModel
                 })
-                // 释放旧的 model，避免切换版本对比时内存泄漏
+                // 释放旧 model 防止内存泄漏；重置状态等待 diff 重新计算
                 if (this.originalModel) this.originalModel.dispose()
                 if (this.modifiedModel) this.modifiedModel.dispose()
                 this.originalModel = originalModel
                 this.modifiedModel = modifiedModel
-                // 切换版本后重置差异块状态，等待 diff 重新计算
                 this.diffBlocks = []
                 this.stickyIndex = null
                 this.suppressRecalcUntil = 0
@@ -140,72 +139,81 @@
                 })
                 this.diffBlocks = blocks
                 if (blocks.length) {
-                    // 打开/切换版本后，第一处差异滚动到视口中部
+                    // 打开/切换版本后定位到第一处
                     this.$nextTick(() => this.revealDiffBlock(0))
                 } else {
                     this.updateCurrentDiffIndex()
                 }
             },
-            // 判定当前所在差异块：块的定位行越过视口中线才算到达该块。
-            // 左右两栏行号会因大块增删而错位（如大段删除只存在于左栏、大段新增只存在于右栏），
-            // 任一栏还停留在第 n 块时仍算第 n 块，因此取两栏计算结果中较小的序号
+            // 当前所在差异块序号：块的定位行越过视口中线即视为到达。
+            // 左右两栏行号会因大块增删而错位，任一栏还停留在第 n 块就算第 n 块，故取两栏结果中较小者；
+            // 任一栏布局未就绪时返回 null，调用方应跳过重算
             getCurrentDiffIndex () {
-                return Math.min(
-                    this.calcReachedIndex(
-                        this.editor.getOriginalEditor(),
-                        block => block.originalStartLineNumber || block.originalEndLineNumber
-                    ),
-                    this.calcReachedIndex(
-                        this.editor.getModifiedEditor(),
-                        block => block.modifiedStartLineNumber || block.modifiedEndLineNumber
-                    )
+                const originalIndex = this.calcReachedIndex(
+                    this.editor.getOriginalEditor(),
+                    block => block.originalStartLineNumber || block.originalEndLineNumber
                 )
+                const modifiedIndex = this.calcReachedIndex(
+                    this.editor.getModifiedEditor(),
+                    block => block.modifiedStartLineNumber || block.modifiedEndLineNumber
+                )
+                if (originalIndex == null || modifiedIndex == null) {
+                    return null
+                }
+                return Math.min(originalIndex, modifiedIndex)
             },
-            // 计算某栏视口下已到达的差异块序号：块在该栏的定位行（与跳转居中使用的行一致）越过视口中线即视为到达
+            // 计算某栏视口下已到达的差异块序号，布局未就绪时返回 null
             calcReachedIndex (editor, getRevealLine) {
                 const model = editor.getModel()
                 if (!model) {
-                    return 0
+                    return null
                 }
                 const lineHeight = editor.getOption(this.monaco.editor.EditorOption.lineHeight)
                 const layoutInfo = editor.getLayoutInfo()
                 if (!lineHeight || !layoutInfo?.height) {
-                    return 0
+                    return null
                 }
                 const lineCount = model.getLineCount()
                 const scrollTop = editor.getScrollTop()
                 const viewTop = Math.floor(scrollTop / lineHeight) + 1
                 const viewBottom = Math.ceil((scrollTop + layoutInfo.height) / lineHeight)
-                // 滚动条已在顶端且第一处差异仍在视口内时，当前处就是第一处：
-                // 第一处贴着文件开头时滚不到视口中部，避免中线判定一直停在后面的块上
-                const firstRevealLine = Math.min(Math.max(1, getRevealLine(this.diffBlocks[0])), lineCount)
-                if (scrollTop === 0 && firstRevealLine <= viewBottom) {
+                const firstRevealLine = this.clampLine(getRevealLine(this.diffBlocks[0]), lineCount)
+                const isFirstVisible = firstRevealLine <= viewBottom
+                // 置顶且第一处可见时固定为第一处：首屏上部挤有多处差异时，中线已越过后面的块
+                if (scrollTop === 0 && isFirstVisible) {
                     return 1
                 }
                 const middleLine = (viewTop + viewBottom) / 2
                 let currentIndex = 0
                 this.diffBlocks.forEach((block, index) => {
-                    // 与 revealDiffBlock 相同的钳制规则，保证跳转后序号稳定
-                    const revealLine = Math.min(Math.max(1, getRevealLine(block)), lineCount)
-                    // +2 容差：居中定位后左右两栏的同步滚动会有 1~2 行的定位偏差，
-                    // 容差过小会导致打开/跳转后序号被判定回上一块
-                    if (revealLine <= middleLine + 2) {
+                    // +2 容差：吸收居中定位后两栏同步滚动的定位偏差
+                    if (this.clampLine(getRevealLine(block), lineCount) <= middleLine + 2) {
                         currentIndex = index + 1
                     }
                 })
+                // 第一处已进入视口但中线尚未越过时至少算第一处，避免顶部附近 1/N 与 共N处 跳变
+                if (!currentIndex && isFirstVisible) {
+                    currentIndex = 1
+                }
                 return currentIndex
             },
-            // 根据视口位置判定当前所在差异块（仅用户滚动时重算，跳转后的计数由 stickyIndex 固定）
+            // 行号钳制到有效范围（纯增/删的空区间行号可能为 0 或越界），计算与跳转使用同一钳制规则，保证跳转后序号稳定
+            clampLine (line, lineCount) {
+                return Math.min(Math.max(1, line), lineCount)
+            },
+            // 按视口重算当前序号并上报；跳转窗口期内与布局未就绪时跳过
             updateCurrentDiffIndex () {
                 if (!this.editor || !this.diffBlocks.length) {
                     this.emitDiffState(DEFAULT_DIFF_STATE)
                     return
                 }
-                // 跳转后的窗口期内不重算，吸收同步滚动带来的定位抖动
                 if (Date.now() < this.suppressRecalcUntil) {
                     return
                 }
                 const currentIndex = this.getCurrentDiffIndex()
+                if (currentIndex == null) {
+                    return
+                }
                 // 用户滚动后解除跳转固定态
                 this.stickyIndex = null
                 this.emitDiffState({
@@ -216,6 +224,7 @@
                     hasNext: currentIndex < this.diffBlocks.length
                 })
             },
+            // 状态去重后上报
             emitDiffState (state) {
                 const last = this.lastEmittedState
                 if (last
@@ -229,7 +238,7 @@
                 this.lastEmittedState = state
                 this.$emit('diff-change', state)
             },
-            // 将目标差异块滚动到视口中部，左右两栏一起滚动
+            // 将目标差异块滚动到视口中部（左右两栏一起），计数固定为跳转目标
             revealDiffBlock (index) {
                 const block = this.diffBlocks[index]
                 if (!block || !this.editor) {
@@ -237,21 +246,16 @@
                 }
                 const originalEditor = this.editor.getOriginalEditor()
                 const modifiedEditor = this.editor.getModifiedEditor()
-                const originalLineCount = originalEditor.getModel()?.getLineCount() || 1
-                const modifiedLineCount = modifiedEditor.getModel()?.getLineCount() || 1
-                // 纯增/纯删的空区间行号可能为 0 或超出文件行数，需钳制到有效范围
-                const originalLine = Math.min(
-                    Math.max(1, block.originalStartLineNumber || block.originalEndLineNumber),
-                    originalLineCount
+                const originalLine = this.clampLine(
+                    block.originalStartLineNumber || block.originalEndLineNumber,
+                    originalEditor.getModel()?.getLineCount() || 1
                 )
-                const modifiedLine = Math.min(
-                    Math.max(1, block.modifiedStartLineNumber || block.modifiedEndLineNumber),
-                    modifiedLineCount
+                const modifiedLine = this.clampLine(
+                    block.modifiedStartLineNumber || block.modifiedEndLineNumber,
+                    modifiedEditor.getModel()?.getLineCount() || 1
                 )
                 originalEditor.revealLineInCenter(originalLine)
                 modifiedEditor.revealLineInCenter(modifiedLine)
-                // 计数先认跳转：打开或点击箭头后，计数固定为这次要去的那一处，
-                // 目标块因贴近文件开头/末尾而无法滚动到视口中部时也停在这一处
                 this.stickyIndex = index + 1
                 this.suppressRecalcUntil = Date.now() + 300
                 this.emitDiffState({
@@ -261,8 +265,8 @@
                     hasNext: this.stickyIndex < this.diffBlocks.length
                 })
             },
-            // 箭头导航使用的当前序号：跳转固定态（打开/点击箭头后未滚动）以 stickyIndex 为准，
-            // 与计数显示保持一致；避免顶部边界场景下视口重算（顶部规则）把导航基准算回上一块
+            // 箭头导航基准序号：固定态用 stickyIndex（与计数显示一致），
+            // 布局未就绪时回退到当前显示的序号
             getNavIndex () {
                 if (!this.editor || !this.diffBlocks.length) {
                     return 0
@@ -270,16 +274,16 @@
                 if (this.stickyIndex != null) {
                     return this.stickyIndex
                 }
-                return this.getCurrentDiffIndex()
+                return this.getCurrentDiffIndex() ?? this.lastEmittedState?.currentIndex ?? 0
             },
-            // 跳转到上一处差异，到头即停住
+            // 跳转到上一处，到头停住
             goPrev () {
                 const index = this.getNavIndex()
                 if (index > 1) {
                     this.revealDiffBlock(index - 2)
                 }
             },
-            // 跳转到下一处差异，到头即停住
+            // 跳转到下一处，到头停住
             goNext () {
                 const index = this.getNavIndex()
                 if (index < this.diffBlocks.length) {
