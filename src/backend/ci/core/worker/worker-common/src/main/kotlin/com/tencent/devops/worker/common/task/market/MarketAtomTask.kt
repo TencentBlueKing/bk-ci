@@ -118,20 +118,22 @@ import com.tencent.devops.worker.common.service.SensitiveValueService
 import com.tencent.devops.worker.common.task.ITask
 import com.tencent.devops.worker.common.task.TaskDaemon
 import com.tencent.devops.worker.common.task.TaskFactory
+import com.tencent.devops.worker.common.task.script.ScriptEnvUtils
 import com.tencent.devops.worker.common.utils.ArchiveUtils
 import com.tencent.devops.worker.common.utils.BatScriptUtil
 import com.tencent.devops.worker.common.utils.BuildVarOverflowExprSupport
 import com.tencent.devops.worker.common.utils.CredentialUtils
 import com.tencent.devops.worker.common.utils.CredentialUtils.parseCredentialValue
+import com.tencent.devops.worker.common.utils.EnvReplaceBatScriptUtil
 import com.tencent.devops.worker.common.utils.FileUtils
 import com.tencent.devops.worker.common.utils.LargeVariableStore
-import com.tencent.devops.worker.common.utils.ShellUtil
+import com.tencent.devops.worker.common.utils.ScriptEnvCommand
 import com.tencent.devops.worker.common.utils.TaskUtil
 import com.tencent.devops.worker.common.utils.TemplateAcrossInfoUtil
+import org.slf4j.LoggerFactory
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Paths
-import org.slf4j.LoggerFactory
 
 /**
  * 构建脚本任务
@@ -174,6 +176,7 @@ open class MarketAtomTask : ITask() {
             "${buildTask.buildId}|RUN_ATOM|taskName=$taskName|ver=$atomVersion|code=$atomCode" +
                 "|workspace=$workspacePath"
         )
+        ScriptEnvUtils.deleteEnvDump(buildTask.buildId, buildTask.taskId)
 
         // 获取插件基本信息
         val atomEnvResult = atomApi.getAtomEnv(
@@ -388,7 +391,7 @@ open class MarketAtomTask : ITask() {
                         val script = runCmds.joinToString(
                             separator = "\r\n"
                         ) { "\r\n$it" }
-                        BatScriptUtil.execute(
+                        ScriptEnvCommand.executeBat(
                             buildId = buildVariables.buildId,
                             script = script,
                             runtimeVariables = runtimeVariables,
@@ -405,7 +408,7 @@ open class MarketAtomTask : ITask() {
                         val script = runCmds.joinToString(
                             separator = "\n"
                         ) { "\n$it" }
-                        ShellUtil.execute(
+                        ScriptEnvCommand.executeShell(
                             buildId = buildVariables.buildId,
                             script = script,
                             dir = atomTmpSpace,
@@ -443,6 +446,7 @@ open class MarketAtomTask : ITask() {
                 atomCode = atomCode,
                 checkOutputLength = checkOutputLength
             )
+            ScriptEnvUtils.deleteEnvDump(buildTask.buildId, buildTask.taskId)
             atomData.finishKillFlag?.let { addFinishKillFlag(it) }
             if (error != null) {
                 throw if (error is TaskExecuteException) {
@@ -859,13 +863,15 @@ open class MarketAtomTask : ITask() {
             addMonitorData(monitorData)
         }
         // 对windows市场插件bat启动脚本执行失败进行监控
-        if (BatScriptUtil.retryTimes() > 0) {
+        val batRetryTimes = maxOf(BatScriptUtil.retryTimes(), EnvReplaceBatScriptUtil.retryTimes())
+        if (batRetryTimes > 0) {
             val extData: MutableMap<String, Any> = getMonitorData()[AtomMonitorData::extData.name]?.let {
                 JsonUtil.toMutableMap(it)
             } ?: mutableMapOf()
-            extData["market-atom-start-bat-auto-retry-times"] = BatScriptUtil.retryTimes()
+            extData["market-atom-start-bat-auto-retry-times"] = batRetryTimes
             addMonitorData(mapOf(AtomMonitorData::extData.name to extData))
             BatScriptUtil.retryClean()
+            EnvReplaceBatScriptUtil.retryClean()
         }
         // 校验插件对接平台错误码信息失败
         val platformCode = atomResult?.platformCode

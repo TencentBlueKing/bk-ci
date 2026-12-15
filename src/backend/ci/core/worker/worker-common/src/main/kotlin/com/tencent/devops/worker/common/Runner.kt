@@ -69,6 +69,7 @@ import com.tencent.devops.worker.common.task.TaskFactory
 import com.tencent.devops.worker.common.utils.CredentialUtils
 import com.tencent.devops.worker.common.utils.BuildVarOverflowExprSupport
 import com.tencent.devops.worker.common.utils.KillBuildProcessTree
+import com.tencent.devops.worker.common.utils.EnvReplaceRuntime
 import com.tencent.devops.worker.common.utils.ShellUtil
 import org.slf4j.LoggerFactory
 import java.io.File
@@ -208,6 +209,7 @@ object Runner {
         LoggerService.elementId = VMUtils.genStartVMTaskId(buildVariables.containerId)
         LoggerService.stepId = VMUtils.genStartVMTaskId(buildVariables.containerId)
         LoggerService.buildVariables = buildVariables
+        EnvReplaceRuntime.projectEnabled = buildVariables.enableEnvReplace == true
 
         addSensitiveValues(buildVariables.variablesWithType)
         showBuildStartupLog(buildVariables.buildId, buildVariables.vmSeqId)
