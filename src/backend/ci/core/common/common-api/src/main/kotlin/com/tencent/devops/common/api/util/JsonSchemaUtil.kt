@@ -27,10 +27,7 @@
 
 package com.tencent.devops.common.api.util
 
-import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.ObjectReader
 import com.github.fge.jackson.JsonLoader
 import com.github.fge.jsonschema.main.JsonSchemaFactory
 import org.json.JSONArray
@@ -48,32 +45,14 @@ object JsonSchemaUtil {
 
     fun validateSchema(schema: String): Boolean = validateJson(schema)
 
-    /**
-     * 构建机打包时排除了 Guava，fge 会抛 [LinkageError]（NoClassDefFoundError）；若被吞成 false，
-     * [ObjectReplaceEnvVarUtil] 会把 JSON 文本参数退化成文本拼接，变量值里的 `\` `"` 不再被转义。
-     * 此时改用与 fge 同一严格口径的 Jackson 解析（不放开裸控制字符、注释、单引号，不允许尾随内容）。
-     */
     fun validateJson(json: String): Boolean {
-        return try {
+        try {
             jsonNodeFromString(json)
-            true
-        } catch (ignore: LinkageError) {
-            strictValidateJson(json)
         } catch (ignore: Throwable) {
-            false
+            return false
         }
+        return true
     }
-
-    internal fun strictValidateJson(json: String): Boolean {
-        return try {
-            strictJsonReader.readTree(json)?.isMissingNode == false
-        } catch (ignore: Throwable) {
-            false
-        }
-    }
-
-    private val strictJsonReader: ObjectReader = ObjectMapper().reader()
-        .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
 
     fun isJsonArray(json: String): Boolean {
         return try {
