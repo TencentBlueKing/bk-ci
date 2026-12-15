@@ -236,6 +236,21 @@ class BuildVariableService @Autowired constructor(
         )
     }
 
+    fun setAgentReuseContext(
+        projectId: String,
+        pipelineId: String,
+        buildId: String,
+        jobId: String,
+        agentId: String,
+        envId: Long
+    ) {
+        commonDslContext.transaction { config ->
+            pipelineBuildVarDao.saveAgentReuseContext(
+                DSL.using(config), projectId, pipelineId, buildId, jobId, agentId, envId
+            )
+        }
+    }
+
     fun batchUpdateVariable(
         projectId: String,
         pipelineId: String,

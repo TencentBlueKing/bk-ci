@@ -1,25 +1,34 @@
 package com.tencent.devops.dispatch
 
 import com.tencent.devops.common.api.enums.AgentStatus
+import com.tencent.devops.common.api.exception.RemoteServiceException
 import com.tencent.devops.common.api.pojo.AgentResult
 import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.event.dispatcher.SampleEventDispatcher
+import com.tencent.devops.common.pipeline.type.agent.ThirdPartyAgentDockerInfoDispatch
 import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.dispatch.dao.ThirdPartyAgentBuildDao
+import com.tencent.devops.dispatch.dao.ThirdPartyAgentDockerDebugDao
 import com.tencent.devops.dispatch.pojo.enums.PipelineTaskStatus
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.AskEnable
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.BuildJobType
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.ThirdPartyAskInfo
+import com.tencent.devops.dispatch.service.ThirdPartyAgentDockerService
 import com.tencent.devops.dispatch.service.ThirdPartyAgentService
 import com.tencent.devops.environment.api.thirdpartyagent.ServiceThirdPartyAgentResource
+import com.tencent.devops.environment.pojo.AgentDockerConfig
 import com.tencent.devops.environment.pojo.thirdpartyagent.AskHeartbeatResponse
 import com.tencent.devops.environment.pojo.thirdpartyagent.ThirdPartyAgent
 import com.tencent.devops.model.dispatch.tables.records.TDispatchThirdpartyAgentBuildRecord
+import com.tencent.devops.model.dispatch.tables.records.TDispatchThirdpartyAgentDockerDebugRecord
+import io.mockk.Called
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import jakarta.ws.rs.NotFoundException
+import org.jooq.JSON
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -37,10 +46,13 @@ class ThirdPartyAgentClaimBuildTest {
     private val dao = mockk<ThirdPartyAgentBuildDao>()
     private val events = mockk<SampleEventDispatcher>(relaxed = true)
     private val agent = mockk<ThirdPartyAgent>()
+    private val debugDao = mockk<ThirdPartyAgentDockerDebugDao>()
+    private val debug = ThirdPartyAgentDockerService(client, mockk(), redis, debugDao, dao)
     private val service = ThirdPartyAgentService(
-        mockk(), mockk(), client, redis, dao, mockk(), mockk(), mockk(), events
+        mockk(), mockk(), client, redis, dao, debug, mockk(), mockk(), events
     )
     private val ask = ThirdPartyAskInfo(AskEnable("ALL", false, false, false), mockk(), null)
+    private val debugAsk = ask.copy(askEnable = AskEnable("NONE", false, true, false))
 
     @BeforeEach
     fun prepare() {
@@ -60,6 +72,80 @@ class ThirdPartyAgentClaimBuildTest {
     }
 
     @Test
+    fun emptyDebugQueueInAskSkipsAgentConfigAndRedis() {
+        every { debugDao.fetchOneQueueBuild(any(), "a") } returns null
+
+        val response = service.ask("p", "a", "secret", debugAsk)
+        assertEquals(AgentStatus.IMPORT_OK, response.agentStatus)
+        assertNull(response.data?.debug)
+        verify(exactly = 1) { debugDao.fetchOneQueueBuild(any(), "a") }
+        verify(exactly = 0) { environment.getAgentById(any(), any(), any()) }
+        verify(exactly = 0) { debugDao.claimQueueDebug(any(), any(), any()) }
+        verify { redis wasNot Called }
+    }
+
+    @Test
+    fun askClaimsDebugOnlyAfterAuthAndDoesNotReadTheQueueTwice() {
+        every { debugDao.fetchOneQueueBuild(any(), "a") } returns debugRecord()
+        every { agent.dockerConfig } returns AgentDockerConfig(containerRuntime = "podman")
+        every { debugDao.claimQueueDebug(any(), 7L, "a") } returns true
+
+        assertNull(service.ask("p", "a", "revoked", debugAsk).data?.debug)
+        verify(exactly = 0) { debugDao.claimQueueDebug(any(), any(), any()) }
+
+        val task = service.ask("p", "a", "secret", debugAsk).data?.debug
+        assertEquals(7L, task?.debugId)
+        assertEquals("podman", task?.containerRuntime)
+        verify(exactly = 2) { debugDao.fetchOneQueueBuild(any(), "a") }
+        verify(exactly = 1) { debugDao.claimQueueDebug(any(), 7L, "a") }
+        verify { redis wasNot Called }
+    }
+
+    @Test
+    fun lostDebugClaimReturnsEmptyWithoutReadingAnotherTask() {
+        every { debugDao.fetchOneQueueBuild(any(), "a") } returns debugRecord()
+        every { debugDao.claimQueueDebug(any(), 7L, "a") } returns false
+
+        val response = debug.startDockerDebug("p", "a", "secret", lookupBeforeAuth = true)
+        assertEquals(AgentStatus.IMPORT_OK, response.agentStatus)
+        assertNull(response.data)
+        verify(exactly = 1) { debugDao.fetchOneQueueBuild(any(), "a") }
+        verify(exactly = 1) { debugDao.claimQueueDebug(any(), 7L, "a") }
+        verify { redis wasNot Called }
+    }
+
+    @Test
+    fun standaloneDebugChecksAgentFirstAndUsesTheSameClaim() {
+        every { environment.getAgentById("p", "a") } returns AgentResult(AgentStatus.DELETE, null)
+        assertEquals(AgentStatus.DELETE, debug.startDockerDebug("p", "a", "secret").agentStatus)
+        verify(exactly = 0) { debugDao.fetchOneQueueBuild(any(), any()) }
+
+        every { environment.getAgentById("p", "a") } returns AgentResult(AgentStatus.IMPORT_OK, agent)
+        every { agent.dockerConfig } returns null
+        every { debugDao.fetchOneQueueBuild(any(), "a") } returns debugRecord()
+        every { debugDao.claimQueueDebug(any(), 7L, "a") } returns true
+        val task = debug.startDockerDebug("p", "a", "secret").data
+        assertEquals(7L, task?.debugId)
+        assertEquals("docker", task?.containerRuntime)
+        verify(exactly = 1) { debugDao.fetchOneQueueBuild(any(), "a") }
+        verify(exactly = 1) { debugDao.claimQueueDebug(any(), 7L, "a") }
+        verify { redis wasNot Called }
+    }
+
+    private fun debugRecord() = TDispatchThirdpartyAgentDockerDebugRecord().apply {
+        id = 7L
+        projectId = "p"
+        agentId = "a"
+        pipelineId = "pipeline"
+        buildId = "b"
+        vmSeqId = "1"
+        workspace = "/workspace"
+        userId = "u"
+        status = PipelineTaskStatus.QUEUE.status
+        dockerInfo = JSON.valueOf("""{"agentId":"a","secretKey":"secret","image":"image"}""")
+    }
+
+    @Test
     fun claimsWithoutTouchingRedis() {
         every { dao.fetchOneQueueBuild(any(), "a", BuildJobType.ALL) } returns record(1)
         every { dao.claimQueueBuild(any(), 1, "a") } returns true
@@ -67,6 +153,73 @@ class ThirdPartyAgentClaimBuildTest {
         assertEquals("b1", service.startBuild("p", "a", "secret", BuildJobType.ALL).data?.buildId)
         verify(exactly = 1) { environment.agentTaskStarted("p", "pipeline", "b1", "1", "a") }
         verify(exactly = 1) { events.dispatch(*anyVararg()) }
+    }
+
+    @Test
+    fun dockerClaimCanRetryAfterConfigLookupFails() {
+        val build = record(1).apply {
+            dockerInfo = JSON.valueOf("""{"agentId":"a","secretKey":"secret","image":"image"}""")
+        }
+        every { dao.fetchOneQueueBuild(any(), "a", BuildJobType.DOCKER) } returns build
+        every { environment.getAgentById("p", "a") } throws RemoteServiceException("unavailable")
+
+        val failed = service.startBuild("p", "a", "secret", BuildJobType.DOCKER)
+        assertEquals(1, failed.status)
+        verify(exactly = 0) { dao.claimQueueBuild(any(), any(), any()) }
+        verify(exactly = 0) { environment.agentTaskStarted(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { events.dispatch(*anyVararg()) }
+
+        every { environment.getAgentById("p", "a") } returns AgentResult(AgentStatus.IMPORT_OK, agent)
+        every { agent.dockerConfig } returns AgentDockerConfig(containerRuntime = "podman")
+        every { dao.claimQueueBuild(any(), 1, "a") } returns true
+        val retried = service.startBuild("p", "a", "secret", BuildJobType.DOCKER)
+        assertEquals("podman", retried.data?.dockerBuildInfo?.containerRuntime)
+        verify(exactly = 1) { dao.claimQueueBuild(any(), 1, "a") }
+    }
+
+    @Test
+    fun queueBuildUsesEnvDockerConfigReturnedWithTheReusedAgent() {
+        val capturedDocker = slot<ThirdPartyAgentDockerInfoDispatch>()
+        every {
+            dao.add(
+                dslContext = any(), projectId = any(), agentId = any(), pipelineId = any(), buildId = any(),
+                vmSeqId = any(), thirdPartyAgentWorkspace = any(), pipelineName = any(), buildNum = any(),
+                taskName = any(), agentIp = any(), nodeId = any(), dockerInfo = capture(capturedDocker),
+                executeCount = any(), containerHashId = any(), envId = 42L, ignoreEnvAgentIds = any(),
+                jobId = any(), startUser = any(), stageId = any()
+            )
+        } returns 1
+
+        val reuseAgent = ThirdPartyAgent(
+            agentId = "a", projectId = "p", nodeId = com.tencent.devops.common.api.util.HashUtil.encodeLongId(1L),
+            status = AgentStatus.IMPORT_OK,
+            hostname = "h", os = "LINUX", ip = "127.0.0.1", secretKey = "s", createUser = "u",
+            createTime = 0L, parallelTaskCount = 4, dockerParallelTaskCount = 4, masterVersion = null,
+            dockerConfig = AgentDockerConfig(cpus = "2", memory = "1g")
+        )
+        val dispatchType = com.tencent.devops.common.pipeline.type.agent.ThirdPartyAgentIDDispatchType(
+            displayName = "a",
+            workspace = "",
+            agentType = com.tencent.devops.common.pipeline.type.agent.AgentDispatchType.REUSE_JOB_ID,
+            dockerInfo = com.tencent.devops.common.pipeline.type.agent.ThirdPartyAgentDockerInfo(
+                image = "img", credential = null, options = null, imagePullPolicy = null, storeImage = null
+            ),
+            reusedInfo = null
+        )
+        val data = com.tencent.devops.dispatch.pojo.ThirdPartyAgentDispatchData(
+            id = "id", secretKey = "s", projectId = "p", pipelineId = "pipe", buildId = "b1",
+            vmSeqId = "1", pipelineName = "pn", buildNo = 1, taskName = "t", executeCount = 1,
+            containerHashId = "c1", ignoreEnvAgentIds = null, jobId = "j2", userId = "u", stageId = "s1",
+            os = "LINUX", dispatchType = dispatchType, channelCode = "BS", atoms = emptyMap(),
+            queueTimeoutMinutes = 10, jobTimeoutMinutes = 10, allNodeConcurrency = null,
+            singleNodeConcurrency = null, createMode = false
+        )
+
+        service.queueBuild(agent = reuseAgent, dispatchData = data, envId = 42L)
+
+        verify(exactly = 0) { environment.getAgentById(any(), any(), any()) }
+        assertEquals("2", capturedDocker.captured.options?.cpus)
+        assertEquals("1g", capturedDocker.captured.options?.memory)
     }
 
     @Test
@@ -105,7 +258,7 @@ class ThirdPartyAgentClaimBuildTest {
         assertEquals(AgentStatus.IMPORT_OK, result.agentStatus)
         assertNull(result.data?.build)
         verify(exactly = 1) { dao.fetchOneQueueBuild(any(), "a", BuildJobType.ALL) }
-        verify(exactly = 0) { environment.getAgentById(any(), any()) }
+        verify(exactly = 0) { environment.getAgentById(any(), any(), any()) }
     }
 
     @Test

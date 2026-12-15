@@ -22,18 +22,122 @@ class UserEnvironmentNodePermissionResourceTest {
 
     init {
         every {
-            envService.listEnvNodes(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            envService.listEnvNodes(
+                userId = any(),
+                projectId = any(),
+                envHashId = any(),
+                envName = any(),
+                nodeIp = any(),
+                displayName = any(),
+                createdUser = any(),
+                nodeStatus = any(),
+                page = any(),
+                pageSize = any(),
+                nodePermission = any(),
+                agentVersion = any(),
+                osName = any(),
+                keywords = any(),
+                lastModifiedUser = any(),
+                parallelTaskCount = any(),
+                dockerParallelTaskCount = any(),
+                ncpus = any(),
+                memTotal = any(),
+                sortType = any(),
+                collation = any()
+            )
         } returns page
     }
 
     @Test
+    fun `service multi IP filter uses filtered count and preserves original node permission`() {
+        val service = ServiceEnvironmentResourceImpl(envService)
+        val ips = "10.0.0.1,10.0.0.2"
+        listOf(null to AuthPermission.USE, "linux" to AuthPermission.VIEW).forEach { (os, permission) ->
+            service.listNodesNew(
+                userId = "user", projectId = "project", nodeIp = ips, displayName = null,
+                createdUser = null, nodeStatus = null, page = 1, pageSize = 20, envHashId = "env",
+                agentVersion = null, osName = os, keywords = null, lastModifiedUser = null,
+                parallelTaskCount = null, dockerParallelTaskCount = null, ncpus = null,
+                memTotal = null, sortType = null, collation = null
+            )
+            verify(exactly = 1) {
+                envService.listEnvNodes(
+                    userId = "user", projectId = "project", envHashId = "env", envName = null, nodeIp = ips,
+                    displayName = null, createdUser = null, nodeStatus = null, page = 1, pageSize = 20,
+                    nodePermission = permission, osName = os
+                )
+            }
+        }
+    }
+
+    @Test
     fun `list nodes new uses view permission and list use nodes uses use permission`() {
-        resource.listNodesNew("user", "project", "ip", "name", "creator", NodeStatus.NORMAL, 2, 10, "env")
-        resource.listUseNodes("user", "project", "ip", "name", "creator", NodeStatus.NORMAL, 2, 10, "env")
+        resource.listNodesNew(
+            userId = "user",
+            projectId = "project",
+            nodeIp = "ip",
+            displayName = "name",
+            createdUser = "creator",
+            nodeStatus = NodeStatus.NORMAL,
+            page = 2,
+            pageSize = 10,
+            envHashId = "env",
+            agentVersion = "v4.2",
+            osName = "linux",
+            keywords = "kw",
+            lastModifiedUser = "editor",
+            parallelTaskCount = "DEFAULT",
+            dockerParallelTaskCount = "4",
+            ncpus = 8,
+            memTotal = "15.4",
+            sortType = "busyTaskSize",
+            collation = "ASC"
+        )
+        resource.listUseNodes(
+            userId = "user",
+            projectId = "project",
+            nodeIp = "ip",
+            displayName = "name",
+            createdUser = "creator",
+            nodeStatus = NodeStatus.NORMAL,
+            page = 2,
+            pageSize = 10,
+            envHashId = "env",
+            agentVersion = "v4.2",
+            osName = "linux",
+            keywords = "kw",
+            lastModifiedUser = "editor",
+            parallelTaskCount = "DEFAULT",
+            dockerParallelTaskCount = "4",
+            ncpus = 8,
+            memTotal = "15.4",
+            sortType = "busyTaskSize",
+            collation = "ASC"
+        )
         listOf(AuthPermission.VIEW, AuthPermission.USE).forEach { permission ->
             verify(exactly = 1) {
                 envService.listEnvNodes(
-                    "user", "project", "env", null, "ip", "name", "creator", NodeStatus.NORMAL, 2, 10, permission
+                    userId = "user",
+                    projectId = "project",
+                    envHashId = "env",
+                    envName = null,
+                    nodeIp = "ip",
+                    displayName = "name",
+                    createdUser = "creator",
+                    nodeStatus = NodeStatus.NORMAL,
+                    page = 2,
+                    pageSize = 10,
+                    nodePermission = permission,
+                    agentVersion = "v4.2",
+                    osName = "linux",
+                    keywords = "kw",
+                    lastModifiedUser = "editor",
+                    parallelTaskCount = "DEFAULT",
+                    dockerParallelTaskCount = "4",
+                    ncpus = 8,
+                    memTotal = "15.4",
+                    sortType = "busyTaskSize",
+                    collation = "ASC"
                 )
             }
         }
@@ -48,7 +152,17 @@ class UserEnvironmentNodePermissionResourceTest {
         resource.listNodesNewByName("user", "project", 1, 20, "env-name")
         verify(exactly = 1) {
             envService.listEnvNodes(
-                "user", "project", null, "env-name", null, null, null, null, 1, 20, AuthPermission.VIEW
+                userId = "user",
+                projectId = "project",
+                envHashId = null,
+                envName = "env-name",
+                nodeIp = null,
+                displayName = null,
+                createdUser = null,
+                nodeStatus = null,
+                page = 1,
+                pageSize = 20,
+                nodePermission = AuthPermission.VIEW
             )
         }
     }
