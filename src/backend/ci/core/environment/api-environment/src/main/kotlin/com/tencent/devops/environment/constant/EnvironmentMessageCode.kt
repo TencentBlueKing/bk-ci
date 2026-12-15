@@ -132,6 +132,25 @@ object EnvironmentMessageCode {
     const val ERROR_ENV_COPY_TARGET_MISMATCH = "2105080" // 环境管理：目标项目已存在同名环境[{0}]，但环境类型或节点类型不一致
     const val ERROR_ENV_NODE_SOURCE_MISMATCH = "2105081" // 环境管理：节点[{0}]的类型与环境限定的节点类型[{1}]不一致
     const val ERROR_CREATE_ENV_OS_REQUIRED = "2105082" // 环境管理：创作环境必须指定系统
+    const val ERROR_ENV_BATCH_ENABLE_ONLY_BUILD = "2105099" // 环境管理：仅构建环境支持批量启用/停用节点
+    const val ERROR_ENV_ENABLE_NODE_REASON_INVALID = "2105100" // 环境管理：原因不能为空，且不能超过{0}个字
+    const val ERROR_ENV_ENABLE_NODE_UPDATE_FAILED = "2105101" // 环境管理：节点{0}启用状态更新失败
+    const val ERROR_ENV_BATCH_ENABLE_NODE_EMPTY = "2105083" // 环境管理：请选择需要操作的节点
+    const val ERROR_ENV_BATCH_ENABLE_NODE_EXCEEDED = "2105084" // 环境管理：单次最多操作{0}个节点
+    const val ERROR_ENV_RESOURCE_REMAINING_EMPTY = "2105085" // 环境管理：资源剩余至少填写一项
+    const val ERROR_ENV_RESOURCE_REMAINING_INVALID = "2105086" // 环境管理：请输入 1 到 99 的整数
+    const val ERROR_DOCKER_CONFIG_CPU_INVALID = "2105087" // 环境管理：CPU 上限须为大于 0 的数，支持小数
+    const val ERROR_DOCKER_CONFIG_MEMORY_INVALID = "2105088" // 环境管理：内存上限支持 m、g，例如 512m、4g
+    const val ERROR_DOCKER_CONFIG_MEMORY_TOO_SMALL = "2105089" // 环境管理：内存上限不能低于 6m
+    const val ERROR_DOCKER_CONFIG_RUNTIME_INVALID = "2105090" // 环境管理：容器引擎仅支持 docker 或 podman
+    const val ERROR_DOCKER_CONFIG_BATCH_NODE_COUNT = "2105091" // 环境管理：请选择 1 到 {0} 个节点
+    const val ERROR_DOCKER_CONFIG_BATCH_NOTHING_CHANGED = "2105092" // 环境管理：请至少修改一项
+    const val ERROR_DOCKER_CONFIG_BATCH_RUNTIME_UNSUPPORTED = "2105093" // 环境管理：不支持批量修改容器引擎
+    const val ERROR_DOCKER_CONFIG_NO_LINUX_BUILD_NODE = "2105094" // 环境管理：未选择 Linux 构建节点，不支持修改
+    const val ERROR_DOCKER_CONFIG_ENV_ONLY_BUILD = "2105095" // 环境管理：仅构建环境支持设置容器 CPU、内存上限
+    const val ERROR_DOCKER_CONFIG_ENV_RUNTIME_UNSUPPORTED = "2105096" // 环境管理：容器引擎只能在节点上设置
+    const val ERROR_DOCKER_CONFIG_NODE_UNSUPPORTED = "2105097" // 环境管理：仅 Linux 构建节点和创作节点支持容器配置
+    const val ERROR_DOCKER_CONFIG_CREATE_NODE_RUNTIME_ONLY = "2105098" // 环境管理：创作节点仅支持设置容器引擎
 
     const val BK_NORMAL_VERSION = "bkNormalVersion" // 8核16G（普通版）
     const val BK_INTEL_XEON_SKYLAKE_PROCESSOR = "bkIntelXeonSkylakeProcessor" // 2.5GHz 64核 Intel Xeon Skylake 6133处理器
@@ -144,4 +163,18 @@ object EnvironmentMessageCode {
     const val OS_TYPE = "osType" // 操作系统
     const val NODE_USAGE_BUILD = "nodeUsageBuild" // 构建
     const val NODE_USAGE_DEPLOYMENT = "nodeUsageDeployment" // 部署
+
+    // 环境操作日志完整文案
+    const val BK_ENV_OPERATE_ENABLE_NODE = "bkEnvOperateEnableNode" // 启用了节点 {0}，原因：{1}
+    const val BK_ENV_OPERATE_DISABLE_NODE = "bkEnvOperateDisableNode" // 停用了节点 {0}，原因：{1}
+    const val BK_ENV_OPERATE_REMOVE_NODE = "bkEnvOperateRemoveNode" // 移除了节点 {0}
+
+    // 批量启用/停用结果提示
+    const val BK_ENV_BATCH_ENABLE_NODE_ALL_SUCCESS = "bkEnvBatchEnableNodeAllSuccess" // 已启用 {0} 个节点
+    const val BK_ENV_BATCH_DISABLE_NODE_ALL_SUCCESS = "bkEnvBatchDisableNodeAllSuccess" // 已停用 {0} 个节点
+    const val BK_ENV_BATCH_ENABLE_NODE_PARTIAL = "bkEnvBatchEnableNodePartial" // 已启用 {0} 个。以下节点未能启用：{1}
+    const val BK_ENV_BATCH_DISABLE_NODE_PARTIAL = "bkEnvBatchDisableNodePartial" // 已停用 {0} 个。以下节点未能停用：{1}
+    const val BK_ENV_BATCH_ENABLE_NODE_ALL_FAILED = "bkEnvBatchEnableNodeAllFailed" // 启用失败，以下节点未能启用：{0}
+    const val BK_ENV_BATCH_DISABLE_NODE_ALL_FAILED = "bkEnvBatchDisableNodeAllFailed" // 停用失败，以下节点未能停用：{0}
+    const val BK_ENV_NODE_NAME_SEPARATOR = "bkEnvNodeNameSeparator" // 节点名分隔符：、
 }

@@ -211,7 +211,17 @@ class UserEnvironmentResourceImpl @Autowired constructor(
         nodeStatus: NodeStatus?,
         page: Int?,
         pageSize: Int?,
-        envHashId: String
+        envHashId: String,
+        agentVersion: String?,
+        osName: String?,
+        keywords: String?,
+        lastModifiedUser: String?,
+        parallelTaskCount: String?,
+        dockerParallelTaskCount: String?,
+        ncpus: Int?,
+        memTotal: String?,
+        sortType: String?,
+        collation: String?
     ): Result<Page<NodeBaseInfo>> {
         return Result(
             envService.listEnvNodes(
@@ -225,7 +235,17 @@ class UserEnvironmentResourceImpl @Autowired constructor(
                 nodeStatus = nodeStatus,
                 page = page,
                 pageSize = pageSize,
-                nodePermission = AuthPermission.VIEW
+                nodePermission = AuthPermission.VIEW,
+                agentVersion = agentVersion,
+                osName = osName,
+                keywords = keywords,
+                lastModifiedUser = lastModifiedUser,
+                parallelTaskCount = parallelTaskCount,
+                dockerParallelTaskCount = dockerParallelTaskCount,
+                ncpus = ncpus,
+                memTotal = memTotal,
+                sortType = sortType,
+                collation = collation
             )
         )
     }
@@ -240,7 +260,17 @@ class UserEnvironmentResourceImpl @Autowired constructor(
         nodeStatus: NodeStatus?,
         page: Int?,
         pageSize: Int?,
-        envHashId: String
+        envHashId: String,
+        agentVersion: String?,
+        osName: String?,
+        keywords: String?,
+        lastModifiedUser: String?,
+        parallelTaskCount: String?,
+        dockerParallelTaskCount: String?,
+        ncpus: Int?,
+        memTotal: String?,
+        sortType: String?,
+        collation: String?
     ): Result<Page<NodeBaseInfo>> {
         return Result(
             envService.listEnvNodes(
@@ -254,7 +284,17 @@ class UserEnvironmentResourceImpl @Autowired constructor(
                 nodeStatus = nodeStatus,
                 page = page,
                 pageSize = pageSize,
-                nodePermission = AuthPermission.USE
+                nodePermission = AuthPermission.USE,
+                agentVersion = agentVersion,
+                osName = osName,
+                keywords = keywords,
+                lastModifiedUser = lastModifiedUser,
+                parallelTaskCount = parallelTaskCount,
+                dockerParallelTaskCount = dockerParallelTaskCount,
+                ncpus = ncpus,
+                memTotal = memTotal,
+                sortType = sortType,
+                collation = collation
             )
         )
     }

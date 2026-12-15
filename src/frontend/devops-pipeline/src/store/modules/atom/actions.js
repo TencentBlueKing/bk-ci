@@ -26,6 +26,7 @@ import {
 } from '@/store/constants'
 import { CODE_MODE, UI_MODE, VERSION_STATUS_ENUM } from '@/utils/pipelineConst'
 import request from '@/utils/request'
+import { validateDraftDefaults } from '@/utils/startupParamValidation'
 import { areDeeplyEqual, hashID, randomString } from '@/utils/util'
 import { PipelineEditActionCreator, actionCreator } from './atomUtil'
 import {
@@ -1165,9 +1166,11 @@ export default {
         })
     },
     saveDraftPipeline (_, { projectId, ...draftPipeline }) {
+        validateDraftDefaults(draftPipeline)
         return request.post(`/${PROCESS_API_URL_PREFIX}/user/version/projects/${projectId}/saveDraft`, draftPipeline)
     },
     saveDraftTemplate (_, { projectId, templateId, ...draftTemplate }) {
+        validateDraftDefaults(draftTemplate)
         return request.put(`/${PROCESS_API_URL_PREFIX}/user/pipeline/template/v2/${projectId}/saveDraft`, draftTemplate, {
             params: templateId ? { templateId } : {}
         })

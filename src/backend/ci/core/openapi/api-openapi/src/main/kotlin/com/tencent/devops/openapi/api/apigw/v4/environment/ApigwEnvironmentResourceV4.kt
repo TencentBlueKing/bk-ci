@@ -273,7 +273,41 @@ interface ApigwEnvironmentResourceV4 {
         pageSize: Int? = 20,
         @Parameter(description = "环境 hashId", required = true)
         @PathParam("envHashId")
-        envHashId: String
+        envHashId: String,
+        @Parameter(description = "Agent 版本", required = false)
+        @QueryParam("agentVersion")
+        agentVersion: String? = null,
+        @Parameter(description = "操作系统", required = false)
+        @QueryParam("osName")
+        osName: String? = null,
+        @Parameter(description = "关键字", required = false)
+        @QueryParam("keywords")
+        keywords: String? = null,
+        @Parameter(description = "最后修改人", required = false)
+        @QueryParam("lastModifiedUser")
+        lastModifiedUser: String? = null,
+        @Parameter(description = "构建并发上限（整数或 DEFAULT）", required = false)
+        @QueryParam("parallelTaskCount")
+        parallelTaskCount: String? = null,
+        @Parameter(description = "Docker 构建并发上限（整数或 DEFAULT）", required = false)
+        @QueryParam("dockerParallelTaskCount")
+        dockerParallelTaskCount: String? = null,
+        @Parameter(description = "CPU 核数", required = false)
+        @QueryParam("ncpus")
+        ncpus: Int? = null,
+        @Parameter(description = "内存（展示数字精确匹配）", required = false)
+        @QueryParam("memTotal")
+        memTotal: String? = null,
+        @Parameter(
+            description = "排序字段，支持 busyTaskSize(构建并发占用)/dockerBusyTaskSize(Docker并发占用)/" +
+                "ncpus(CPU核数)/memTotal(内存) 等，无值的行始终排在最后",
+            required = false
+        )
+        @QueryParam("sortType")
+        sortType: String? = null,
+        @Parameter(description = "正序ASC/倒序DESC (默认倒序)", required = false)
+        @QueryParam("collation")
+        collation: String? = null
     ): Result<Page<NodeBaseInfo>>
 
     @Operation(
@@ -540,7 +574,11 @@ interface ApigwEnvironmentResourceV4 {
         @Parameter(description = "最近构建执行时间 (结束)", required = false)
         @QueryParam("latestBuildTimeEnd")
         latestBuildTimeEnd: Long?,
-        @Parameter(description = "排序字段", required = false)
+        @Parameter(
+            description = "排序字段，支持 busyTaskSize(构建并发占用)/dockerBusyTaskSize(Docker并发占用)/" +
+                "ncpus(CPU核数)/memTotal(内存)，无值的行始终排在最后",
+            required = false
+        )
         @QueryParam("sortType")
         sortType: String?,
         @Parameter(description = "正序ASC/倒序DESC (默认倒序)", required = false)
@@ -552,7 +590,10 @@ interface ApigwEnvironmentResourceV4 {
         data: NodeFetchReq?
     ): Result<Page<NodeWithPermission>>
 
-    @Operation(summary = "环境中启用/停用节点", tags = ["v4_user_enable_env_node", "v4_app_enable_env_node"])
+    @Operation(
+        summary = "环境中启用/停用节点，请求体带 nodeHashIds/nodeNames 时为批量模式（仅构建环境）",
+        tags = ["v4_user_enable_env_node", "v4_app_enable_env_node"]
+    )
     @PUT
     @Path("/enable_env_node")
     fun enableEnvNode(
@@ -568,15 +609,16 @@ interface ApigwEnvironmentResourceV4 {
         @Parameter(description = "环境名称（与环境 hashId 二选一）", required = true)
         @QueryParam("envName")
         envName: String?,
-        @Parameter(description = "节点 hashId（优先）", required = true)
+        @Parameter(description = "节点 hashId（优先），批量模式下可不传", required = true)
         @QueryParam("nodeHashId")
         nodeHashId: String?,
-        @Parameter(description = "节点名称（与节点 hashId 二选一）", required = true)
+        @Parameter(description = "节点名称（与节点 hashId 二选一），批量模式下可不传", required = true)
         @QueryParam("nodeName")
         nodeName: String?,
         @Parameter(description = "启动true/停用false", required = true)
         @QueryParam("enable")
         enable: Boolean,
+        @Parameter(description = "原因；带节点列表时为批量模式，原因必填且最多200字", required = false)
         data: EnableNodeEnvData?
     ): Result<Boolean>
 }

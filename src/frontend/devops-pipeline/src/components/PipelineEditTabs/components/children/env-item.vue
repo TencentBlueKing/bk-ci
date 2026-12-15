@@ -18,7 +18,7 @@
             </div>
             <div
                 class="var-operate"
-                v-if="editable"
+                v-if="editable || copyable"
             >
                 <i
                     v-bk-tooltips="{
@@ -40,6 +40,10 @@
     import { bkVarWrapper, copyToClipboard } from '@/utils/util'
     export default {
         props: {
+            copyable: {
+                type: Boolean,
+                default: false
+            },
             name: {
                 type: String,
                 default: ''
