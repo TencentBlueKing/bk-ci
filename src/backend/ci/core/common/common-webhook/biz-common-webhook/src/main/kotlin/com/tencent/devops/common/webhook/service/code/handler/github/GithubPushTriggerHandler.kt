@@ -64,6 +64,7 @@ import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
 import com.tencent.devops.common.webhook.service.code.handler.GitHookTriggerHandler
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
 import com.tencent.devops.common.webhook.util.WebhookUtils
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.scm.utils.code.git.GitUtils
 import org.slf4j.LoggerFactory
@@ -131,6 +132,10 @@ class GithubPushTriggerHandler : GitHookTriggerHandler<GithubPushEvent> {
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GithubPushEvent): String? {
+        return getRevision(event)
+    }
+
     override fun getExternalId(event: GithubPushEvent): String {
         return event.repository.id.toString()
     }
@@ -158,11 +163,11 @@ class GithubPushTriggerHandler : GitHookTriggerHandler<GithubPushEvent> {
                 includedUsers = WebhookUtils.convert(includeUsers),
                 excludedUsers = WebhookUtils.convert(excludeUsers),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_NOT_MATCH_V2,
                     params = listOf(userId)
                 ).toJsonStr(),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_IGNORED_V2,
                     params = listOf(userId)
                 ).toJsonStr()
             )
@@ -173,11 +178,11 @@ class GithubPushTriggerHandler : GitHookTriggerHandler<GithubPushEvent> {
                 includedBranches = WebhookUtils.convert(branchName),
                 excludedBranches = WebhookUtils.convert(excludeBranchName),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.TARGET_BRANCH_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_BRANCH_NOT_MATCH_V2,
                     params = listOf(triggerOnBranchName)
                 ).toJsonStr(),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.TARGET_BRANCH_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_BRANCH_IGNORED_V2,
                     params = listOf(triggerOnBranchName)
                 ).toJsonStr()
             )
@@ -213,6 +218,8 @@ class GithubPushTriggerHandler : GitHookTriggerHandler<GithubPushEvent> {
                 }
             )
         )
+        val headCommit = event.headCommit?.takeIf { it.id == event.after }
+        val afterCommit = event.commits.firstOrNull { it.id == event.after }
         // 兼容stream变量
         startParams[PIPELINE_GIT_REPO_URL] = event.repository.getRepoUrl()
         startParams[PIPELINE_GIT_REF] = event.ref
@@ -222,8 +229,7 @@ class GithubPushTriggerHandler : GitHookTriggerHandler<GithubPushEvent> {
         } else {
             GitPushEvent.classType
         }
-        startParams[PIPELINE_GIT_COMMIT_AUTHOR] =
-            event.commits.firstOrNull { it.id == event.after }?.author?.name ?: ""
+        startParams[PIPELINE_GIT_COMMIT_AUTHOR] = headCommit?.author?.name ?: afterCommit?.author?.name ?: ""
         startParams[PIPELINE_GIT_BEFORE_SHA] = event.before
         startParams[PIPELINE_GIT_BEFORE_SHA_SHORT] = GitUtils.getShortSha(event.before)
         startParams[PIPELINE_GIT_ACTION] = when {
@@ -231,8 +237,10 @@ class GithubPushTriggerHandler : GitHookTriggerHandler<GithubPushEvent> {
             event.created -> TGitPushActionType.NEW_BRANCH.value
             else -> TGitPushActionType.PUSH_FILE.value
         }
-        startParams[PIPELINE_GIT_EVENT_URL] = "${event.repository.url}/commit/${event.commits.firstOrNull()?.id}"
-        startParams[PIPELINE_GIT_COMMIT_MESSAGE] = event.commits.firstOrNull()?.message ?: ""
+        val repoUrl = event.repository.htmlUrl?.takeIf { it.isNotBlank() }
+            ?: "${GithubBaseInfo.GITHUB_HOME_PAGE_URL}/${event.repository.fullName}"
+        startParams[PIPELINE_GIT_EVENT_URL] = "${repoUrl.trimEnd('/')}/commit/${event.after}"
+        startParams[PIPELINE_GIT_COMMIT_MESSAGE] = headCommit?.message ?: afterCommit?.message ?: ""
         startParams[PIPELINE_GIT_SHA_SHORT] = GitUtils.getShortSha(event.after)
         return startParams
     }

@@ -33,18 +33,24 @@ class RtxNotifier @Autowired constructor(
             notifyMessageTemplateDao.getRtxNotifyMessageTemplate(
                 dslContext = dslContext,
                 commonTemplateId = commonNotifyMessageTemplateRecord.id
-            )!!
+            ) ?: run {
+                logger.warn("no rtx template found for ${commonNotifyMessageTemplateRecord.id}")
+                return
+            }
+        val markdownBody = if (request.markdownContent == true) {
+            weworkTplRecord.bodyMd?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+        val effectiveRequest = if (request.markdownContent == true && markdownBody == null) {
+            request.copy(markdownContent = false)
+        } else {
+            request
+        }
         // 先对 DB 原始模板做渠道关键字替换（如 CREATIVE_STREAM 渠道将「流水线」替换为「创作流」），再替换占位符
         val language = commonConfig.devopsDefaultLocaleLanguage
         val rawTitle = NotifierUtils.replaceNotifyKeywordByChannel(weworkTplRecord.title, language)
-        val rawBody = NotifierUtils.replaceNotifyKeywordByChannel(
-            if (request.markdownContent == true) {
-                weworkTplRecord.bodyMd ?: weworkTplRecord.body
-            } else {
-                weworkTplRecord.body
-            },
-            language
-        )
+        val rawBody = NotifierUtils.replaceNotifyKeywordByChannel(markdownBody ?: weworkTplRecord.body, language)
         // 替换占位符里的动态参数
         val finalTitle = NotifierUtils.replaceContentParams(request.titleParams, rawTitle)
         val finalBody = NotifierUtils.replaceContentParams(request.bodyParams, rawBody)
@@ -65,6 +71,12 @@ class RtxNotifier @Autowired constructor(
         } else {
             "$finalTitle\n\n$finalBody"
         }
+        // 没有按钮卡片时正文是 markdown。模板表没有 BODY_MD 也不能把标记清掉，否则企微按纯文本发出去。
+        val outboundRequest = if (reviewCard != null && reviewCard.receiverCards.isEmpty()) {
+            request.copy(markdownContent = true)
+        } else {
+            effectiveRequest
+        }
         logger.info(
             "reviewNotifyTrace|hop=notify.rtx|" +
                 "template=${request.templateCode}|hasCard=${reviewCard != null}|" +
@@ -72,7 +84,7 @@ class RtxNotifier @Autowired constructor(
         )
         NotifierUtils.sendWeworkNotifyMessage(
             commonNotifyMessageTemplate = commonNotifyMessageTemplateRecord,
-            sendNotifyMessageTemplateRequest = request,
+            sendNotifyMessageTemplateRequest = outboundRequest,
             body = body,
             sender = weworkTplRecord.sender,
             weworkService = weworkService,

@@ -68,6 +68,7 @@ import com.tencent.devops.common.pipeline.pojo.element.trigger.ManualTriggerElem
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineRunLockType
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSubscriptionType
+import com.tencent.devops.common.pipeline.pojo.setting.RuntimeResource
 import com.tencent.devops.common.pipeline.pojo.setting.Subscription
 import com.tencent.devops.common.pipeline.pojo.transfer.TransferActionType
 import com.tencent.devops.common.pipeline.pojo.transfer.TransferBody
@@ -83,6 +84,7 @@ import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.constant.ProcessMessageCode.BK_FIRST_STAGE_ENV_NOT_EMPTY
 import com.tencent.devops.process.crypto.PipelineCallbackCryptoHelper
 import com.tencent.devops.process.dao.PipelineCallbackDao
+import com.tencent.devops.process.dao.PipelineCallbackSource
 import com.tencent.devops.process.dao.PipelineSettingDao
 import com.tencent.devops.process.dao.PipelineSettingVersionDao
 import com.tencent.devops.process.dao.label.PipelineViewGroupDao
@@ -133,6 +135,7 @@ import com.tencent.devops.process.service.label.PipelineGroupService
 import com.tencent.devops.process.service.pipeline.PipelineSettingVersionService
 import com.tencent.devops.process.service.pipeline.PipelineTransferYamlService
 import com.tencent.devops.process.service.`var`.PublicVarGroupReferManageService
+import com.tencent.devops.process.utils.MatrixConcurrencyUtils
 import com.tencent.devops.process.utils.PIPELINE_MATRIX_CON_RUNNING_SIZE_MAX
 import com.tencent.devops.process.utils.PIPELINE_SETTING_MAX_QUEUE_SIZE_MAX
 import com.tencent.devops.process.utils.PIPELINE_SETTING_MAX_QUEUE_SIZE_MIN
@@ -755,14 +758,24 @@ class PipelineRepositoryService constructor(
 
     private fun matrixYamlCheck(option: MatrixControlOption?) {
         if (option == null) throw DependNotFoundException("matrix option not found")
-        if ((option.maxConcurrency ?: 0) > PIPELINE_MATRIX_CON_RUNNING_SIZE_MAX) {
+        // 使用变量配置最大并发数时，实际值需运行时解析，此处不做数值校验
+        if (!option.maxConcurrencyVar.isNullOrBlank()) {
+            checkMatrixYaml(option)
+            return
+        }
+        // 未配置并发数时取默认值，属于合法配置；已配置则必须与模板实例化时的要求一致，落在1-MAX之间
+        val maxConcurrency = option.maxConcurrency
+        if (maxConcurrency != null && !MatrixConcurrencyUtils.isValid(maxConcurrency)) {
             throw InvalidParamException(
-                "matrix maxConcurrency number(${option.maxConcurrency}) " +
-                    "exceed $PIPELINE_MATRIX_CON_RUNNING_SIZE_MAX /" +
-                    "matrix maxConcurrency(${option.maxConcurrency}) " +
-                    "is larger than $PIPELINE_MATRIX_CON_RUNNING_SIZE_MAX"
+                "matrix maxConcurrency($maxConcurrency) is invalid, " +
+                    "must be an integer between ${MatrixConcurrencyUtils.MIN_MATRIX_CONCURRENCY} " +
+                    "and $PIPELINE_MATRIX_CON_RUNNING_SIZE_MAX"
             )
         }
+        checkMatrixYaml(option)
+    }
+
+    private fun checkMatrixYaml(option: MatrixControlOption) {
         MatrixYamlCheckUtils.checkYaml(
             MatrixPipelineInfo(
                 include = option.includeCaseStr,
@@ -911,7 +924,7 @@ class PipelineRepositoryService constructor(
                             }
                         }
                         // 如果不需要覆盖模板内容，则直接保存传值或默认值
-                        pipelineSettingDao.saveSetting(transactionContext, newSetting)
+                        pipelineSettingDao.insertSetting(transactionContext, newSetting)
                         pipelineSettingVersionDao.saveSetting(
                             dslContext = transactionContext,
                             setting = newSetting,
@@ -1723,9 +1736,11 @@ class PipelineRepositoryService constructor(
                 pipelineId = pipelineId,
                 event = null
             ).let { records ->
+                // 表中无记录时保留 model 中的旧数据；有记录时只回填编排来源，接口注册的回调不进入 model
                 if (records.isNotEmpty) {
-                    // 填充流水线级别回调
-                    resource?.model?.events = records.associate {
+                    resource?.model?.events = records.filter {
+                        it.source == PipelineCallbackSource.MODEL.name
+                    }.associate {
                         it.name to PipelineCallbackEvent(
                             callbackEvent = CallBackEvent.valueOf(it.eventType),
                             callbackUrl = it.url,
@@ -2138,6 +2153,26 @@ class PipelineRepositoryService constructor(
         } ?: pipelineSettingDao.getSetting(dslContext, projectId, pipelineId)
     }
 
+    /**
+     * 取某个流水线版本自己保存的运行资源。
+     * 与 [getSettingByPipelineVersion] 不同，版本没有设置快照时返回 null，不回落到当前设置：
+     * 重跑校验比的就是「原版本 vs 当前」，回落会把两者当成同一个，改绑就被放过去了。
+     */
+    fun getRuntimeResourceByPipelineVersion(
+        projectId: String,
+        pipelineId: String,
+        pipelineVersion: Int?
+    ): RuntimeResource? {
+        val settingVersion = pipelineVersion?.let {
+            pipelineResourceVersionDao.getPipelineVersionSimple(dslContext, projectId, pipelineId, it)
+        }?.settingVersion?.takeIf { it > 0 } ?: return null
+        return pipelineSettingVersionService.getPipelineSettingVersion(
+            projectId = projectId,
+            pipelineId = pipelineId,
+            version = settingVersion
+        )?.runtimeResource()
+    }
+
     fun saveSetting(
         context: DSLContext? = null,
         userId: String,
@@ -2226,6 +2261,7 @@ class PipelineRepositoryService constructor(
                 }
             } ?: ChannelCode.getRequestChannelCode()
             val processedSetting = processMaxPipelineResNumIfNull(setting, channelCode)
+                .withRuntimeResourceOf(old)
             if (!isTemplate && versionStatus.isReleasing()) pipelineInfoDao.update(
                 dslContext = transactionContext,
                 projectId = processedSetting.projectId,
@@ -2266,6 +2302,23 @@ class PipelineRepositoryService constructor(
         }
 
         return PipelineName(name = setting.pipelineName, oldName = oldName)
+    }
+
+    /**
+     * 本次保存没带运行资源时沿用库里已有的值。
+     * 主表在五个字段全空时本就不动；版本表每次新插一行，不补的话这一版快照里运行资源为空，
+     * 和主表对不上，之后按最新版本判断「变更前的运行资源」也会出错。
+     * 原样拷贝存储字段，不经过 [PipelineSetting.applyRuntimeResource]，避免把存量数据补出类型。
+     */
+    private fun PipelineSetting.withRuntimeResourceOf(old: PipelineSetting?): PipelineSetting {
+        if (old == null || runtimeResource() != null || old.runtimeResource() == null) return this
+        return copy(
+            envHashId = old.envHashId,
+            envName = old.envName,
+            runtimeResourceType = old.runtimeResourceType,
+            runtimeResourceId = old.runtimeResourceId,
+            runtimeResourceWorkspace = old.runtimeResourceWorkspace
+        )
     }
 
     fun batchUpdatePipelineModel(
@@ -2657,15 +2710,32 @@ class PipelineRepositoryService constructor(
         projectId: String,
         pipelineId: String,
         locked: Boolean,
-        transactionContext: DSLContext? = null
+        transactionContext: DSLContext? = null,
+        lockReason: String?
     ): Boolean {
-        return pipelineInfoDao.update(
+        return pipelineInfoDao.updateLock(
             dslContext = transactionContext ?: dslContext,
-            userId = userId,
             projectId = projectId,
             pipelineId = pipelineId,
-            locked = locked
+            locked = locked,
+            lockUser = userId,
+            lockReason = lockReason.takeIf { locked }
         )
+    }
+
+    /**
+     * 运行时是否被 YAML 禁用，disable-pipeline 只对开启 PAC 的流水线生效，
+     * 存量数据通过 RUN_LOCK_TYPE = LOCK 表示 YAML 禁用
+     */
+    fun isYamlLockedOnRun(projectId: String, pipelineId: String, setting: PipelineSetting?): Boolean {
+        if (setting == null) {
+            return false
+        }
+        if (setting.runLockType == PipelineRunLockType.LOCK) {
+            return true
+        }
+        return setting.yamlLocked == true &&
+            pipelineYamlInfoDao.get(dslContext = dslContext, projectId = projectId, pipelineId = pipelineId) != null
     }
 
     fun getPipelineOauthUser(projectId: String, pipelineId: String): String? {
@@ -2691,37 +2761,43 @@ class PipelineRepositoryService constructor(
         dslContext: DSLContext,
         userId: String
     ) {
-        val existEventNames = pipelineCallbackDao.list(
+        val existRecords = pipelineCallbackDao.list(
             dslContext = dslContext,
             projectId = projectId,
             pipelineId = pipelineId
-        ).map { it.name }.toSet()
-        // events 为空时新事件集合为空，差集即为全部已存在事件，实现全量清理
-        val newEventKeys = events?.keys ?: emptySet()
-        val needDelNames = existEventNames.subtract(newEventKeys)
+        )
+        // 接口注册的回调不随编排删除或覆盖
+        val apiNames = existRecords.filter { it.source == PipelineCallbackSource.API.name }
+            .map { it.name }.toSet()
+        val modelEvents = events?.filterKeys { it !in apiNames } ?: emptyMap()
+        val needDelNames = existRecords.filter { it.source == PipelineCallbackSource.MODEL.name }
+            .map { it.name }.toSet()
+            .subtract(modelEvents.keys)
         if (needDelNames.isNotEmpty()) {
             pipelineCallbackDao.delete(
                 dslContext = dslContext,
                 projectId = projectId,
                 pipelineId = pipelineId,
-                names = needDelNames
+                names = needDelNames,
+                source = PipelineCallbackSource.MODEL
             )
         }
         // 保存回调事件
-        if (!events.isNullOrEmpty()) {
+        if (modelEvents.isNotEmpty()) {
             pipelineCallbackDao.save(
                 dslContext = dslContext,
                 projectId = projectId,
                 pipelineId = pipelineId,
                 userId = userId,
-                list = events.map { (_, value) ->
+                list = modelEvents.map { (_, value) ->
                     value.copy(
                         secretToken = value.secretToken?.let {
                             pipelineCallbackCryptoHelper.encryptSm4ButAes(it)
                         }
                     )
                 },
-                aesKeySha = pipelineCallbackCryptoHelper.currentKeySha()
+                aesKeySha = pipelineCallbackCryptoHelper.currentKeySha(),
+                source = PipelineCallbackSource.MODEL
             )
         }
     }

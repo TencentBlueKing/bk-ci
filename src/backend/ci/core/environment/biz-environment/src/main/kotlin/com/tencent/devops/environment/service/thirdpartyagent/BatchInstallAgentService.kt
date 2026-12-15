@@ -15,9 +15,7 @@ import com.tencent.devops.environment.model.AgentProps
 import com.tencent.devops.environment.pojo.enums.AgentType
 import com.tencent.devops.environment.pojo.thirdpartyagent.ReInstallResp
 import com.tencent.devops.environment.pojo.thirdpartyagent.TPAInstallType
-import com.tencent.devops.environment.pojo.thirdpartyagent.create.AgentPropsSource
 import com.tencent.devops.environment.service.AgentUrlService
-import com.tencent.devops.environment.service.CreateEnvService
 import com.tencent.devops.environment.service.slave.SlaveGatewayService
 import jakarta.ws.rs.NotFoundException
 import org.jooq.DSLContext
@@ -40,8 +38,7 @@ class BatchInstallAgentService @Autowired constructor(
     private val agentUrlService: AgentUrlService,
     private val slaveGatewayService: SlaveGatewayService,
     private val downloadAgentInstallService: DownloadAgentInstallService,
-    private val simpleRateLimiter: SimpleRateLimiter,
-    private val createEnvService: CreateEnvService
+    private val simpleRateLimiter: SimpleRateLimiter
 ) {
     @Value("\${environment.batch-install.aes-key}")
     private val batchInstallAesKey = ""
@@ -242,24 +239,6 @@ class BatchInstallAgentService @Autowired constructor(
             createWorkspaceName = createWorkspaceName,
             agentProps = agentProps
         )
-    }
-
-    fun genCreateAgentId(
-        userId: String,
-        projectId: String,
-        workspaceName: String,
-        os: OS
-    ): String {
-        val agentId = genNewAgent(
-            projectId = projectId,
-            userId = userId,
-            os = os,
-            zoneName = createEnvService.getWorkspaceZoneName(projectId, workspaceName),
-            agentType = AgentType.CREATE,
-            createWorkspaceName = workspaceName,
-            agentProps = AgentProps.emptyBySource(AgentPropsSource.REMOTEDEV)
-        )
-        return HashUtil.encodeLongId(agentId)
     }
 
     companion object {

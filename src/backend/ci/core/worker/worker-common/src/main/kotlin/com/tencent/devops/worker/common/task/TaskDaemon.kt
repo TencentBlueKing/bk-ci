@@ -41,6 +41,7 @@ import com.tencent.devops.worker.common.heartbeat.Heartbeat
 import com.tencent.devops.worker.common.logger.LoggerService
 import com.tencent.devops.worker.common.service.SensitiveValueService
 import com.tencent.devops.worker.common.utils.BatScriptUtil
+import com.tencent.devops.worker.common.utils.EnvReplaceBatScriptUtil
 import com.tencent.devops.worker.common.utils.TaskUtil
 import java.io.File
 import java.util.concurrent.Callable
@@ -152,13 +153,15 @@ class TaskDaemon(
         }
 
         // 对内置bat脚本执行失败进行监控
-        if (BatScriptUtil.retryTimes() > 0) {
+        val batRetryTimes = maxOf(BatScriptUtil.retryTimes(), EnvReplaceBatScriptUtil.retryTimes())
+        if (batRetryTimes > 0) {
             val extData: MutableMap<String, Any> = getMonitorData()[AtomMonitorData::extData.name]?.let {
                 JsonUtil.toMutableMap(it)
             } ?: mutableMapOf()
-            extData["task-daemon-bat-auto-retry-times"] = BatScriptUtil.retryTimes()
+            extData["task-daemon-bat-auto-retry-times"] = batRetryTimes
             addMonitorData(mapOf(AtomMonitorData::extData.name to extData))
             BatScriptUtil.retryClean()
+            EnvReplaceBatScriptUtil.retryClean()
         }
         return BuildTaskResult(
             taskId = buildTask.taskId!!,

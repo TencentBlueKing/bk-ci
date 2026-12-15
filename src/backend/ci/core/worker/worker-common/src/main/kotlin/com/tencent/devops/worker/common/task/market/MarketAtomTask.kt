@@ -113,13 +113,15 @@ import com.tencent.devops.worker.common.logger.LoggerService
 import com.tencent.devops.worker.common.service.CIKeywordsService
 import com.tencent.devops.worker.common.service.SensitiveValueService
 import com.tencent.devops.worker.common.task.ITask
+import com.tencent.devops.worker.common.task.script.ScriptEnvUtils
 import com.tencent.devops.worker.common.task.TaskFactory
 import com.tencent.devops.worker.common.utils.ArchiveUtils
 import com.tencent.devops.worker.common.utils.BatScriptUtil
 import com.tencent.devops.worker.common.utils.CredentialUtils
 import com.tencent.devops.worker.common.utils.CredentialUtils.parseCredentialValue
+import com.tencent.devops.worker.common.utils.EnvReplaceBatScriptUtil
 import com.tencent.devops.worker.common.utils.FileUtils
-import com.tencent.devops.worker.common.utils.ShellUtil
+import com.tencent.devops.worker.common.utils.ScriptEnvCommand
 import com.tencent.devops.worker.common.utils.TaskUtil
 import com.tencent.devops.worker.common.utils.TemplateAcrossInfoUtil
 import java.io.File
@@ -168,6 +170,7 @@ open class MarketAtomTask : ITask() {
             "${buildTask.buildId}|RUN_ATOM|taskName=$taskName|ver=$atomVersion|code=$atomCode" +
                 "|workspace=$workspacePath"
         )
+        ScriptEnvUtils.deleteEnvDump(buildTask.buildId, buildTask.taskId)
 
         // 获取插件基本信息
         val atomEnvResult = atomApi.getAtomEnv(
@@ -374,7 +377,7 @@ open class MarketAtomTask : ITask() {
                         val script = runCmds.joinToString(
                             separator = "\r\n"
                         ) { "\r\n$it" }
-                        BatScriptUtil.execute(
+                        ScriptEnvCommand.executeBat(
                             buildId = buildVariables.buildId,
                             script = script,
                             runtimeVariables = runtimeVariables,
@@ -391,7 +394,7 @@ open class MarketAtomTask : ITask() {
                         val script = runCmds.joinToString(
                             separator = "\n"
                         ) { "\n$it" }
-                        ShellUtil.execute(
+                        ScriptEnvCommand.executeShell(
                             buildId = buildVariables.buildId,
                             script = script,
                             dir = atomTmpSpace,
@@ -420,6 +423,7 @@ open class MarketAtomTask : ITask() {
             error = TaskExecuteExceptionDecorator.decorate(e)
         } finally {
             output(buildTask, atomTmpSpace, File(bkWorkspacePath), buildVariables, outputTemplate, namespace, atomCode)
+            ScriptEnvUtils.deleteEnvDump(buildTask.buildId, buildTask.taskId)
             atomData.finishKillFlag?.let { addFinishKillFlag(it) }
             if (error != null) {
                 throw if (error is TaskExecuteException) {
@@ -809,13 +813,15 @@ open class MarketAtomTask : ITask() {
             addMonitorData(monitorData)
         }
         // 对windows市场插件bat启动脚本执行失败进行监控
-        if (BatScriptUtil.retryTimes() > 0) {
+        val batRetryTimes = maxOf(BatScriptUtil.retryTimes(), EnvReplaceBatScriptUtil.retryTimes())
+        if (batRetryTimes > 0) {
             val extData: MutableMap<String, Any> = getMonitorData()[AtomMonitorData::extData.name]?.let {
                 JsonUtil.toMutableMap(it)
             } ?: mutableMapOf()
-            extData["market-atom-start-bat-auto-retry-times"] = BatScriptUtil.retryTimes()
+            extData["market-atom-start-bat-auto-retry-times"] = batRetryTimes
             addMonitorData(mapOf(AtomMonitorData::extData.name to extData))
             BatScriptUtil.retryClean()
+            EnvReplaceBatScriptUtil.retryClean()
         }
         // 校验插件对接平台错误码信息失败
         val platformCode = atomResult?.platformCode
@@ -987,6 +993,14 @@ open class MarketAtomTask : ITask() {
 
             // 若插件执行失败返回错误信息
             if (!success) {
+                // RunScript 的 ::set-error 直接作为步骤错误。没打合法命令时仍保留原来的插件结果包装。
+                if (isRunScriptUserError(atomCode, atomResult)) {
+                    throw TaskExecuteException(
+                        errorMsg = atomResult.message ?: "",
+                        errorType = ErrorType.USER,
+                        errorCode = atomResult.errorCode ?: ErrorCode.PLUGIN_DEFAULT_ERROR
+                    )
+                }
                 throw TaskExecuteException(
                     errorMsg = "[Finish task] status: ${atomResult.status}, errorType: ${atomResult.errorType}, " +
                         "errorCode: ${atomResult.errorCode}, message: ${atomResult.message}",
@@ -1000,6 +1014,20 @@ open class MarketAtomTask : ITask() {
                 )
             }
         }
+    }
+
+    /**
+     * RunScript 作者上报的错误码是 8 开头的 6 位数字，且不是插件自己的 800001–800006。
+     * 这类错误的结论和错误列表用上报原文，不再套上 [Finish task]。
+     */
+    private fun isRunScriptUserError(atomCode: String, atomResult: AtomResult): Boolean {
+        if (atomCode != "run") return false
+        val code = atomResult.errorCode ?: return false
+        if (code in RUN_ATOM_OWN_ERROR_CODES) return false
+        val text = code.toString()
+        if (text.length != 6 || !text.startsWith("8")) return false
+        val message = atomResult.message ?: return false
+        return message.isNotBlank() && !message.startsWith("[Finish task]")
     }
 
     private fun deletePluginFile(atomWorkspace: File) {
@@ -1258,5 +1286,6 @@ open class MarketAtomTask : ITask() {
         private const val DEFAULT_PUBLIC_HOST_MAX_ATOM_FILE_CACHE_SIZE = 209715200L
         private const val DEFAULT_THIRD_HOST_MAX_ATOM_FILE_CACHE_SIZE = 2147483648L
         private val logger = LoggerFactory.getLogger(MarketAtomTask::class.java)
+        private val RUN_ATOM_OWN_ERROR_CODES = setOf(800001, 800002, 800003, 800004, 800005, 800006)
     }
 }
