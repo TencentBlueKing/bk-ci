@@ -122,7 +122,7 @@
     "继续关闭": "Close",
     "关闭": "Close",
     "PAC 模式需使用 OAUTH 授权": "PAC mode requires OAUTH authorization",
-    "确定重置授权为 OAUTH，同时开启 PAC 模式吗？": "Reset authorization to OAUTH and enable PAC mode?",
+    "请先重置授权为 OAUTH，再开启 PAC 模式": "Please reset authorization to OAUTH before enabling PAC mode",
     "以下流水线仍在使用此代码库": "The following pipelines are still using this repository",
     "请前往流水线处理后，再删除代码库": "Please go to the pipeline for processing before deleting the repository.",
     "是否删除该代码库？": "Delete this repository?",
