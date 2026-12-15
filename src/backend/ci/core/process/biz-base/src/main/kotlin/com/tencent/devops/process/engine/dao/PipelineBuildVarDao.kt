@@ -27,8 +27,11 @@
 
 package com.tencent.devops.process.engine.dao
 
+import com.tencent.devops.common.pipeline.container.AgentReuseMutex
 import com.tencent.devops.common.pipeline.enums.BuildFormPropertyType
 import com.tencent.devops.common.pipeline.pojo.BuildParameters
+import com.tencent.devops.model.process.Tables.T_PIPELINE_BUILD_HISTORY
+import com.tencent.devops.model.process.Tables.T_PIPELINE_BUILD_HISTORY_DEBUG
 import com.tencent.devops.model.process.Tables.T_PIPELINE_BUILD_VAR
 import org.jooq.DSLContext
 import org.jooq.util.mysql.MySQLDSL
@@ -64,6 +67,42 @@ class PipelineBuildVarDao @Autowired constructor() {
                 .onDuplicateKeyUpdate()
                 .set(PIPELINE_ID, pipelineId)
                 .set(VALUE, value.toString())
+                .execute()
+        }
+    }
+
+    // 由调用方提供事务。内网变量表主键还包含 CREATE_TIME，重试不能依赖重复键更新。
+    fun saveAgentReuseContext(
+        dslContext: DSLContext,
+        projectId: String,
+        pipelineId: String,
+        buildId: String,
+        jobId: String,
+        agentId: String,
+        envId: Long
+    ) {
+        // 首次写入时两个变量都不存在，锁住同一构建的历史记录来串行化并发发布。
+        val build = with(T_PIPELINE_BUILD_HISTORY) {
+            dslContext.select(BUILD_ID).from(this)
+                .where(BUILD_ID.eq(buildId)).and(PROJECT_ID.eq(projectId))
+                .forUpdate().fetchOne()
+        } ?: with(T_PIPELINE_BUILD_HISTORY_DEBUG) {
+            dslContext.select(BUILD_ID).from(this)
+                .where(BUILD_ID.eq(buildId)).and(PROJECT_ID.eq(projectId))
+                .forUpdate().fetchOne()
+        }
+        checkNotNull(build) { "Build $buildId not found in project $projectId" }
+
+        val agentKey = AgentReuseMutex.genAgentContextKey(jobId)
+        val envKey = AgentReuseMutex.genEnvContextKey(jobId)
+        with(T_PIPELINE_BUILD_VAR) {
+            dslContext.deleteFrom(this)
+                .where(BUILD_ID.eq(buildId)).and(PROJECT_ID.eq(projectId))
+                .and(KEY.`in`(agentKey, envKey))
+                .execute()
+            dslContext.insertInto(this, PROJECT_ID, PIPELINE_ID, BUILD_ID, KEY, VALUE, READ_ONLY)
+                .values(projectId, pipelineId, buildId, agentKey, agentId, true)
+                .values(projectId, pipelineId, buildId, envKey, envId.toString(), true)
                 .execute()
         }
     }

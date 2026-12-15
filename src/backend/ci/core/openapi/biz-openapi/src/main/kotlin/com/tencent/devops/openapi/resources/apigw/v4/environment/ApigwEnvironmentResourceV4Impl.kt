@@ -153,7 +153,17 @@ class ApigwEnvironmentResourceV4Impl @Autowired constructor(
         nodeStatus: NodeStatus?,
         page: Int?,
         pageSize: Int?,
-        envHashId: String
+        envHashId: String,
+        agentVersion: String?,
+        osName: String?,
+        keywords: String?,
+        lastModifiedUser: String?,
+        parallelTaskCount: String?,
+        dockerParallelTaskCount: String?,
+        ncpus: Int?,
+        memTotal: String?,
+        sortType: String?,
+        collation: String?
     ): Result<Page<NodeBaseInfo>> {
         logger.info("OPENAPI_ENVIRONMENT_V4|$userId|list nodes new|$projectId|$envHashId|$page|$pageSize")
         return client.get(ServiceEnvironmentResource::class).listNodesNew(
@@ -165,7 +175,17 @@ class ApigwEnvironmentResourceV4Impl @Autowired constructor(
             nodeStatus = nodeStatus,
             page = page,
             pageSize = pageSize,
-            envHashId = envHashId
+            envHashId = envHashId,
+            agentVersion = agentVersion,
+            osName = osName,
+            keywords = keywords,
+            lastModifiedUser = lastModifiedUser,
+            parallelTaskCount = parallelTaskCount,
+            dockerParallelTaskCount = dockerParallelTaskCount,
+            ncpus = ncpus,
+            memTotal = memTotal,
+            sortType = sortType,
+            collation = collation
         )
     }
 
