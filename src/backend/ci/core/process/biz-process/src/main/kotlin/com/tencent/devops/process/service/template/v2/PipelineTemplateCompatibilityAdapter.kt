@@ -59,6 +59,7 @@ import com.tencent.devops.process.pojo.template.TemplateType
 import com.tencent.devops.process.pojo.template.TemplateVersion
 import com.tencent.devops.process.pojo.template.v2.PipelineTemplateCommonCondition
 import com.tencent.devops.process.pojo.template.v2.PipelineTemplateCompatibilityCreateReq
+import com.tencent.devops.process.pojo.template.v2.PipelineTemplateInfoV2
 import com.tencent.devops.process.pojo.template.v2.PipelineTemplateInstanceReleaseInfo
 import com.tencent.devops.process.pojo.template.v2.PipelineTemplateInstancesRequest
 import com.tencent.devops.process.pojo.template.v2.PipelineTemplateReleaseCreateReq
@@ -94,7 +95,8 @@ class PipelineTemplateCompatibilityAdapter(
     private val redisOperation: RedisOperation,
     private val templateCommonService: TemplateCommonService,
     private val stageTagService: StageTagService,
-    private val paramService: ParamFacadeService
+    private val paramService: ParamFacadeService,
+    private val pipelineTemplateSettingService: PipelineTemplateSettingService
 ) {
 
     /**
@@ -329,13 +331,67 @@ class PipelineTemplateCompatibilityAdapter(
 
     /**
      * 更新模板，返回最新版本号。
+     *
+     * @param setting 模板设置。为空时沿用模板当前生效设置，避免只改编排时把
+     * 标签、并发、构建号等基础配置重置为默认值。
      */
     fun updateTemplate(
         userId: String,
         projectId: String,
         templateId: String,
         versionName: String,
-        template: Model
+        template: Model,
+        setting: PipelineSetting? = null
+    ): Long {
+        return doUpdateTemplate(
+            userId = userId,
+            projectId = projectId,
+            templateId = templateId,
+            versionName = versionName,
+            template = template,
+            setting = setting,
+            descOverride = null
+        )
+    }
+
+    /**
+     * 只更新模板设置，编排沿用当前生效版本。
+     *
+     * @return 新生成的模板版本号
+     */
+    fun updateTemplateSetting(
+        userId: String,
+        projectId: String,
+        templateId: String,
+        versionName: String,
+        setting: PipelineSetting
+    ): Long {
+        val latestResource = pipelineTemplateResourceService.getLatestReleasedResource(
+            projectId = projectId,
+            templateId = templateId
+        ) ?: throw ErrorCodeException(errorCode = ProcessMessageCode.ERROR_TEMPLATE_NOT_EXISTS)
+        val model = latestResource.model as? Model
+            ?: throw ErrorCodeException(errorCode = ProcessMessageCode.ERROR_TEMPLATE_TYPE_INVALID)
+        return doUpdateTemplate(
+            userId = userId,
+            projectId = projectId,
+            templateId = templateId,
+            versionName = versionName,
+            template = model,
+            setting = setting,
+            // 只改设置时以传入设置的描述为准，避免编排里的旧描述覆盖新描述
+            descOverride = setting.desc
+        )
+    }
+
+    private fun doUpdateTemplate(
+        userId: String,
+        projectId: String,
+        templateId: String,
+        versionName: String,
+        template: Model,
+        setting: PipelineSetting?,
+        descOverride: String?
     ): Long {
         checkTemplateMigrateStatus(projectId)
         pipelineTemplatePermissionService.checkPipelineTemplatePermissionWithMessage(
@@ -350,14 +406,14 @@ class PipelineTemplateCompatibilityAdapter(
         )
         val request = PipelineTemplateCompatibilityCreateReq(
             model = template,
-            setting = PipelineSetting(
+            setting = resolveUpdateSetting(
+                userId = userId,
                 projectId = projectId,
-                pipelineId = templateId,
-                pipelineName = templateInfo.name,
-                desc = template.desc ?: "",
-                pipelineAsCodeSettings = null,
-                creator = userId,
-                updater = userId
+                templateId = templateId,
+                templateInfo = templateInfo,
+                setting = setting,
+                descOverride = descOverride,
+                templateDesc = template.desc
             ),
             v1VersionName = versionName,
             category = templateInfo.category,
@@ -370,6 +426,81 @@ class PipelineTemplateCompatibilityAdapter(
             request = request
         )
         return result.version
+    }
+
+    /**
+     * 解析更新模板时使用的设置。
+     *
+     * 1. 显式传入 setting：以传入值为准，仅强制回填后端维护字段。
+     * 2. 未传 setting：沿用模板当前生效设置，避免基础配置被重置。
+     * 3. 模板尚无生效设置：退化为默认设置。
+     *
+     * @param descOverride 只更新设置时传入的描述，优先于编排描述
+     * @param templateDesc 编排里的描述
+     */
+    private fun resolveUpdateSetting(
+        userId: String,
+        projectId: String,
+        templateId: String,
+        templateInfo: PipelineTemplateInfoV2,
+        setting: PipelineSetting?,
+        descOverride: String?,
+        templateDesc: String?
+    ): PipelineSetting {
+        val currentSetting = loadCurrentSetting(
+            userId = userId,
+            projectId = projectId,
+            templateId = templateId,
+            settingVersion = templateInfo.releasedSettingVersion
+        )
+        val baseSetting = setting ?: currentSetting ?: templateCommonService.getDefaultSetting(
+            projectId = projectId,
+            templateId = templateId,
+            templateName = templateInfo.name,
+            creator = userId
+        )
+        val desc = descOverride?.takeIf { it.isNotBlank() }
+            ?: templateDesc?.takeIf { it.isNotBlank() }
+            ?: setting?.desc?.takeIf { it.isNotBlank() }
+            ?: currentSetting?.desc
+        return baseSetting.copy(
+            projectId = projectId,
+            pipelineId = templateId,
+            pipelineName = templateInfo.name,
+            desc = desc ?: baseSetting.desc,
+            creator = baseSetting.creator ?: userId,
+            updater = userId
+        )
+    }
+
+    /**
+     * 读取模板当前生效设置。
+     *
+     * info 表与资源表的配置版本号在历史数据中可能不一致，这里按 info -> 资源表顺序兜底，
+     * 都取不到时返回 null，由调用方退化为默认设置。
+     */
+    private fun loadCurrentSetting(
+        userId: String,
+        projectId: String,
+        templateId: String,
+        settingVersion: Int
+    ): PipelineSetting? {
+        pipelineTemplateSettingService.getWithLabelsOrNull(
+            userId = userId,
+            projectId = projectId,
+            templateId = templateId,
+            settingVersion = settingVersion
+        )?.let { return it }
+        val latestSettingVersion = pipelineTemplateResourceService
+            .getLatestReleasedResource(projectId = projectId, templateId = templateId)
+            ?.settingVersion ?: return null
+        if (latestSettingVersion == settingVersion) return null
+        return pipelineTemplateSettingService.getWithLabelsOrNull(
+            userId = userId,
+            projectId = projectId,
+            templateId = templateId,
+            settingVersion = latestSettingVersion
+        )
     }
 
     /**
