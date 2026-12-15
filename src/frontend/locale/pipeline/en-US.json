@@ -308,6 +308,10 @@
     "systemPlugin": "System plugin"
   },
   "settings": {
+    "whenVariableExceedsLength": "When a runtime variable exceeds the system limit",
+    "clearTheValue": "Discard the oversized value and continue",
+    "errorAndHalt": "Fail the plugin",
+    "variableLimitTips": "Startup values and defaults are always limited to 4000 characters. The runtime limit defaults to 256KB (UTF-8), subject to system configuration; it is 4000 characters without bkrepo.",
     "baseInfo": "Basic Information",
     "group": "Group",
     "groupName": "Group",
@@ -420,9 +424,6 @@
     "concurrentTimeout": "Queue Timeout for Exceeding Limit",
     "maxConRunningQueueSizeTips": "The range of maximum concurrency is between 1 and 500",
     "maxConcurrencyPlaceholder": "Default to system settings when not specified",
-    "whenVariableExceedsLength": "When pipeline variable value exceeds length (>4K)",
-    "clearTheValue": "Clear the value and continue running",
-    "errorAndHalt": "Error and terminate running",
     "toConstraintTips": "Follow the template: Upgrade the instance, automatically follow the template notification configuration.",
     "unConstraintTips": "Do not follow the template: Upgrade the instance, do not automatically follow the template notification configuration, and modify it as needed.",
     "constraintConfTips": "This setting is based on the template. If you need to customize it, please ",
@@ -954,6 +955,7 @@
     "noBranchAvailable": "No branch available"
   },
   "details": {
+    "longParamUnavailable": "Historical large-variable content is unavailable",
     "loadDetailFailed": "Failed to load execution details",
     "pipelineVersionDiffTips": "The pipeline config version has changed",
     "executeDetail": "Build Detail",
@@ -1484,6 +1486,8 @@
     "templateBuildParamTips": "Parameters set as input parameters to the template. Their values ​​can be modified during instantiation, and they can also be set as input parameters to the instance."
   },
   "storeMap": {
+    "paramLengthLimitTips": "Variable [{0}] has {1} characters; the limit is {2}. Edit it before submitting.",
+    "paramOverflowReferenceTips": "Parameter [{0}] contains a historical large-variable reference. Enter its value again.",
     "textarea": "Textarea",
     "pauseAtom": "Pause before execution",
     "pauseConfLabel": "Pause configuration",
@@ -1587,8 +1591,7 @@
     "allNodeConcurrency": "Concurrency limit across all nodes",
     "allNodeConcurrencyPlaceholder": "The theoretical concurrency = concurrency per node * number of nodes",
     "minutes": "Minutes",
-    "customConditionExpPlaceholder": "e.g., variables.a == 1 {'||'} jobs.job1.steps.step1.outputs.b == 'api'",
-    "paramLengthLimitTips": "Pipeline variable [{0}] length [{1}] exceeds limit [{2}]"
+    "customConditionExpPlaceholder": "e.g., variables.a == 1 {'||'} jobs.job1.steps.step1.outputs.b == 'api'"
   },
   "主版本": "Major version",
   "特性版本": "Minor version",
