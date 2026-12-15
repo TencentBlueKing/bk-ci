@@ -164,6 +164,10 @@ class EngineVMBuildService @Autowired(required = false) constructor(
     @Value("\${pipeline.vmStarted.terminateOnContainerRestart:false}")
     private val terminateOnContainerRestart: Boolean = false
 
+    // 升级部署保持 false；全新部署建议在配置中设为 true
+    @Value("\${pipeline.script.envReplaceDefaultEnabled:false}")
+    private val envReplaceDefaultEnabled: Boolean = false
+
     companion object {
         private val LOG = LoggerFactory.getLogger(EngineVMBuildService::class.java)
         const val ENV_CONTEXT_KEY_PREFIX = "envs."
@@ -229,6 +233,8 @@ class EngineVMBuildService @Autowired(required = false) constructor(
             projectId = projectId, pipelineId = buildInfo.pipelineId
         )
         val loggingLineLimit = projectCacheService.getLoggingLineLimit(projectId)
+        val enableEnvReplace = projectCacheService.getEnableEnvReplaceOverride(projectId)
+            ?: envReplaceDefaultEnabled
         Preconditions.checkNotNull(model) { NotFoundException("Build Model ($buildId) is not exist") }
 
         model!!.stages.forEachIndexed { index, s ->
@@ -308,7 +314,8 @@ class EngineVMBuildService @Autowired(required = false) constructor(
                         timeoutMills = timeoutMills,
                         containerType = c.getClassType(),
                         pipelineAsCodeSettings = asCodeSettings,
-                        loggingLineLimit = loggingLineLimit
+                        loggingLineLimit = loggingLineLimit,
+                        enableEnvReplace = enableEnvReplace
                     )
                 }
             }
