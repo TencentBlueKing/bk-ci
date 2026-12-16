@@ -1,4 +1,4 @@
-package com.tencent.devops.process.trigger.dao
+package com.tencent.devops.common.api.util
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -7,12 +7,9 @@ import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
 /**
- * 触发事件大字段压缩存储
- *
- * EVENT_BODY 有历史明文, 没有前缀时按原文读取。
- * REQUEST_BODY 和 EVENT_DELTA 是新字段, 只按压缩内容读取。
+ * GZIP 压缩编解码, 压缩内容带 gz: 前缀便于兼容明文历史数据
  */
-object TriggerEventBodyCodec {
+object GzipUtil {
     private const val GZIP_PREFIX = "gz:"
 
     fun encode(content: String): String {
@@ -21,6 +18,9 @@ object TriggerEventBodyCodec {
         return GZIP_PREFIX + Base64.getEncoder().encodeToString(output.toByteArray())
     }
 
+    /**
+     * 有 gz: 前缀时解压, 否则按原文返回
+     */
     fun decode(content: String): String {
         if (!content.startsWith(GZIP_PREFIX)) {
             return content
@@ -28,6 +28,9 @@ object TriggerEventBodyCodec {
         return decodeGzip(content.substring(GZIP_PREFIX.length))
     }
 
+    /**
+     * 始终按压缩内容解压, 有 gz: 前缀时去掉前缀
+     */
     fun decodeCompressed(content: String): String {
         val payload = if (content.startsWith(GZIP_PREFIX)) {
             content.substring(GZIP_PREFIX.length)
