@@ -202,6 +202,13 @@ object TaskUtils {
 
     fun getCancelSignalMember(buildId: String, containerId: String) = "$buildId:$containerId"
 
+    /**
+     * 兜底探测的全集群标记。Key 存在表示最近一个兜底周期内已经有实例读过该 Job 的杀进程队列，
+     * 其它实例（含其它 pod）不应再空 RPOP。TTL 与 fallbackSweepMs 对齐。
+     */
+    fun getCancelSignalSweepKey(buildId: String, containerId: String) =
+        "CANCEL_TASK_IDS:signal:sweep:${buildId}_$containerId"
+
     private fun removeCancelSignals(redisOperation: RedisOperation, members: Collection<String>) {
         if (members.isEmpty()) {
             return
@@ -294,14 +301,16 @@ object TaskUtils {
         redisOperation.delete(
             listOf(
                 getCancelTaskIdRedisKey(buildId, containerId, false),
-                getCancelTaskIdRedisKey(buildId, containerId, true)
+                getCancelTaskIdRedisKey(buildId, containerId, true),
+                getCancelSignalSweepKey(buildId, containerId)
             )
         )
         removeCancelSignals(redisOperation, listOf(getCancelSignalMember(buildId, containerId)))
     }
 
     /**
-     * 同 buildId 重试前，清掉上一轮的取消集合、杀进程队列和取消信号索引，避免新一轮领取或心跳误命中旧数据。
+     * 同 buildId 重试前，清掉上一轮的取消集合、杀进程队列、取消信号索引和兜底标记，
+     * 避免新一轮领取或心跳误命中旧数据。
      */
     fun clearBuildJobCancelFlags(
         redisOperation: RedisOperation,
@@ -316,6 +325,7 @@ object TaskUtils {
         containerIds.forEach { containerId ->
             keys.add(getCancelTaskIdRedisKey(buildId, containerId, false))
             keys.add(getCancelTaskIdRedisKey(buildId, containerId, true))
+            keys.add(getCancelSignalSweepKey(buildId, containerId))
             signalMembers.add(getCancelSignalMember(buildId, containerId))
         }
         redisOperation.delete(keys)

@@ -40,26 +40,42 @@ class CancelTaskSignalServiceTest {
     private val buildId = "b1"
     private val containerId = "1"
     private val queueKey = TaskUtils.getCancelTaskIdRedisKey(buildId, containerId)
+    private val sweepKey = TaskUtils.getCancelSignalSweepKey(buildId, containerId)
     private val member = TaskUtils.getCancelSignalMember(buildId, containerId)
 
     /**
-     * 常态：索引里没有这个 Job，除了首次兜底探测外不应再去读队列。
+     * 常态：索引里没有这个 Job，抢到全集群兜底后读一次队列；本机后续心跳不再 RPOP。
      */
     @Test
     fun skipQueueWhenNoSignal() {
         val redisOperation = redis(emptySet())
+        every { redisOperation.setIfAbsent(sweepKey, "1", any(), any(), any()) } returns true
         val service = CancelTaskSignalService(redisOperation)
 
-        // 首次心跳会做一次兜底探测
         Assertions.assertNull(service.drainCancelTaskIds(buildId, containerId))
-        // 兜底间隔内的后续心跳不再访问队列
         repeat(10) { Assertions.assertNull(service.drainCancelTaskIds(buildId, containerId)) }
 
         verify(exactly = 1) { redisOperation.rightPop(queueKey) }
+        verify(exactly = 1) { redisOperation.setIfAbsent(sweepKey, "1", any(), any(), any()) }
     }
 
     /**
-     * 索引命中时必须把队列读干，取消语义与原实现一致。
+     * 其它实例已经抢过兜底标记时，本实例不应再 RPOP（模拟多 pod 随机分流）。
+     */
+    @Test
+    fun skipQueueWhenAnotherPodAlreadySwept() {
+        val redisOperation = redis(emptySet())
+        every { redisOperation.setIfAbsent(sweepKey, "1", any(), any(), any()) } returns false
+        val service = CancelTaskSignalService(redisOperation)
+
+        Assertions.assertNull(service.drainCancelTaskIds(buildId, containerId))
+        Assertions.assertNull(service.drainCancelTaskIds(buildId, containerId))
+
+        verify(exactly = 0) { redisOperation.rightPop(queueKey) }
+    }
+
+    /**
+     * 索引命中时必须把队列读干，取消语义与原实现一致，且不依赖 sweep 标记。
      */
     @Test
     fun drainQueueWhenSignalHit() {
@@ -68,23 +84,26 @@ class CancelTaskSignalServiceTest {
         val service = CancelTaskSignalService(redisOperation)
 
         Assertions.assertEquals(setOf("t1", "t2"), service.drainCancelTaskIds(buildId, containerId))
+        verify(exactly = 0) { redisOperation.setIfAbsent(any(), any(), any(), any(), any()) }
     }
 
     /**
-     * 同实例写入取消信号后，本次心跳就要能看到，不用等快照过期。
+     * 同实例写入取消信号后，本次心跳就要能看到；并清掉空读留下的 sweep，避免挡住其它 pod。
      */
     @Test
-    fun markSignalVisibleImmediately() {
+    fun markSignalVisibleImmediatelyAndClearSweep() {
         val redisOperation = redis(emptySet())
+        every { redisOperation.setIfAbsent(sweepKey, "1", any(), any(), any()) } returns true
         every { redisOperation.zadd(TaskUtils.CANCEL_SIGNAL_INDEX_KEY, member, any()) } returns true
+        every { redisOperation.delete(sweepKey) } returns true
         every { redisOperation.rightPop(queueKey) } returnsMany listOf(null, "t1", null)
         val service = CancelTaskSignalService(redisOperation)
 
-        // 先跑掉首次兜底探测，确保后面的命中来自索引
         service.drainCancelTaskIds(buildId, containerId)
         service.markCancelSignal(buildId, containerId)
 
         Assertions.assertEquals(setOf("t1"), service.drainCancelTaskIds(buildId, containerId))
+        verify { redisOperation.delete(sweepKey) }
     }
 
     /**
@@ -93,6 +112,7 @@ class CancelTaskSignalServiceTest {
     @Test
     fun refreshReadsBoundedMembers() {
         val redisOperation = redis(emptySet())
+        every { redisOperation.setIfAbsent(any(), any(), any(), any(), any()) } returns true
         val service = CancelTaskSignalService(redisOperation)
 
         service.drainCancelTaskIds(buildId, containerId)
@@ -118,6 +138,22 @@ class CancelTaskSignalServiceTest {
         verify(atLeast = 3) { redisOperation.rightPop(queueKey) }
     }
 
+    /**
+     * 抢兜底标记失败时仍应读队列，不能因为 Redis 写失败漏掉取消。
+     */
+    @Test
+    fun drainWhenSweepMarkFails() {
+        val redisOperation = redis(emptySet())
+        every {
+            redisOperation.setIfAbsent(sweepKey, "1", any(), any(), any())
+        } throws RuntimeException("redis down")
+        every { redisOperation.rightPop(queueKey) } returns null
+        val service = CancelTaskSignalService(redisOperation)
+
+        Assertions.assertNull(service.drainCancelTaskIds(buildId, containerId))
+        verify(exactly = 1) { redisOperation.rightPop(queueKey) }
+    }
+
     private fun redis(members: Set<String>): RedisOperation {
         val redisOperation = mockk<RedisOperation>()
         every { redisOperation.zrevrange(TaskUtils.CANCEL_SIGNAL_INDEX_KEY, any(), any()) } returns members
@@ -125,6 +161,8 @@ class CancelTaskSignalServiceTest {
             redisOperation.zremoveRangeByScore(TaskUtils.CANCEL_SIGNAL_INDEX_KEY, any(), any())
         } returns 0L
         every { redisOperation.rightPop(any()) } returns null
+        every { redisOperation.setIfAbsent(any(), any(), any(), any(), any()) } returns true
+        every { redisOperation.delete(any<String>()) } returns true
         return redisOperation
     }
 }

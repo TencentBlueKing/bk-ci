@@ -62,15 +62,16 @@ import java.util.concurrent.atomic.AtomicReference
  * 1. 快照不可用（还没拉到，或 Redis 异常）→ 退回原来的每次 RPOP，不能因为索引故障漏掉取消
  * 2. 快照里有这个 Job → RPOP 把队列读干。成员会一直留到 Job 结束，所以读干之后的心跳仍会再来一次，
  *    直到弹出空为止；空结果只发生在正在取消的 Job 上
- * 3. 快照里没有这个 Job → 不代表队列一定是空的。1 秒刷新只能看到索引里的成员，
- *    队列有数据但索引里没有这条成员时，刷新多少次也发现不了。这时每个 Job 仍按 [fallbackSweepMs] 读一次队列。
- *    出现这种不一致的情况有三种：
+ * 3. 快照里没有这个 Job → 不代表队列一定是空的。这时走全集群兜底：用 Redis SET NX 抢
+ *    [TaskUtils.getCancelSignalSweepKey]，抢到的实例才 RPOP，Key 的 TTL 为 [fallbackSweepMs]。
+ *    本机 Caffeine 只是减少重复 SET NX，不是兜底真相；多 pod 随机分流时仍保证约每周期一次 RPOP。
+ *    出现「队列有、索引无」的情况有三种：
  *    - 灰度期老进程只 LPUSH 队列，不会登记索引
  *    - 快照只保留最近 [MAX_SNAPSHOT_SIZE] 条，更早的成员不在这次拉取结果里
  *    - 成员的分数是登记时间。Job 取消后超过 1 小时还没结束，过期清理会删掉索引，
  *      杀进程队列里尚未被取走的插件 ID 还在
  *
- * 可见时延：索引里有成员时，最坏约一个心跳周期；上面三种不一致，最坏是一个兜底间隔。取消的状态流转不走这里。
+ * 可见时延：索引里有成员时，最坏约一个心跳周期；兜底路径最坏是一个兜底间隔。取消的状态流转不走这里。
  */
 @Component
 class CancelTaskSignalService @Autowired constructor(
@@ -85,7 +86,7 @@ class CancelTaskSignalService @Autowired constructor(
     private val snapshotCacheMs: Long = DEFAULT_SNAPSHOT_CACHE_MS
 
     /**
-     * 快照里没有这个 Job 时，强制读一次队列的最小间隔。
+     * 快照里没有这个 Job 时，全集群强制读一次队列的最小间隔（也是 sweep Key 的 TTL）。
      * 1 秒刷新解决不了“队列有数据、索引里没有”的情况。灰度期可调小，全量发布后可调大来减少空 RPOP。
      */
     @Value("\${pipeline.cancelTaskSignal.fallbackSweepMs:30000}")
@@ -98,6 +99,10 @@ class CancelTaskSignalService @Autowired constructor(
     @Volatile
     private var lastPruneTime = 0L
 
+    /**
+     * 本机对「已见过全集群兜底结果」的短缓存，避免每个心跳都去 SET NX。
+     * 不能单独当真相：另一个 pod 刚兜底过时，本机第一次仍要通过 Redis 感知。
+     */
     private val sweptJobs: Cache<String, Long> = Caffeine.newBuilder()
         .maximumSize(MAX_SWEEP_CACHE_SIZE)
         .expireAfterWrite(SWEEP_RECORD_KEEP_MINUTES, TimeUnit.MINUTES)
@@ -107,7 +112,8 @@ class CancelTaskSignalService @Autowired constructor(
      * 杀进程队列写入成功后登记这个 Job。
      *
      * 调用方必须先 LPUSH 再调用本方法。索引写失败只记日志，队列里的数据还在，兜底探测会读到。
-     * 同时把成员放进本进程的快照，这样同一个实例上紧接着的心跳不用等快照过期。
+     * 同时把成员放进本进程的快照，并删掉该 Job 的全集群兜底标记：否则前一次空读留下的 sweep Key
+     * 会让其它 pod 在快照刷新前最多再等一个兜底周期才去读队列。
      * 这次本地更新可能被正在进行的刷新覆盖，覆盖后最多再等一个快照周期，下一次刷新会从 Redis 把成员带回来。
      */
     fun markCancelSignal(buildId: String, containerId: String) {
@@ -119,7 +125,14 @@ class CancelTaskSignalService @Autowired constructor(
         } catch (ignored: Throwable) {
             LOG.warn("ENGINE|$buildId|CANCEL_SIGNAL|mark index failed|j($containerId)", ignored)
         }
-        // 写失败也放进本地快照：本实例下一拍会去读队列，其它实例靠兜底探测
+        try {
+            // 清掉空读留下的全局标记，让任意 pod 下一拍都能读到刚入队的取消；与 zadd 分开，避免索引写失败时跳过
+            redisOperation.delete(TaskUtils.getCancelSignalSweepKey(buildId, containerId))
+        } catch (ignored: Throwable) {
+            LOG.warn("ENGINE|$buildId|CANCEL_SIGNAL|clear sweep mark failed|j($containerId)", ignored)
+        }
+        sweptJobs.invalidate(member)
+        // 写失败也放进本地快照：本实例下一拍会去读队列，其它实例靠清掉的 sweep + 兜底/快照
         snapshot.updateAndGet { it.copy(members = it.members + member) }
     }
 
@@ -159,6 +172,12 @@ class CancelTaskSignalService @Autowired constructor(
         return needFallbackSweep(buildId, vmSeqId)
     }
 
+    /**
+     * 全集群约每 [fallbackSweepMs] 只允许一次兜底 RPOP。
+     *
+     * 先看本机缓存；未命中再用 SET NX 抢 Redis 标记。抢到才返回 true 去 RPOP。
+     * Redis 异常时本机仍记一下并返回 true，避免漏取消，也避免本实例每个心跳都重试失败。
+     */
     private fun needFallbackSweep(buildId: String, vmSeqId: String): Boolean {
         val member = TaskUtils.getCancelSignalMember(buildId, vmSeqId)
         val now = System.currentTimeMillis()
@@ -166,8 +185,27 @@ class CancelTaskSignalService @Autowired constructor(
         if (lastSweepTime != null && now - lastSweepTime < fallbackSweepMs) {
             return false
         }
-        sweptJobs.put(member, now)
-        return true
+        val sweepKey = TaskUtils.getCancelSignalSweepKey(buildId, vmSeqId)
+        val ttlSec = fallbackSweepTtlSec()
+        return try {
+            val acquired = redisOperation.setIfAbsent(
+                key = sweepKey,
+                value = "1",
+                expiredInSecond = ttlSec
+            )
+            // 无论是否抢到，本机都记一笔，避免同 pod 下一拍再打 Redis
+            sweptJobs.put(member, now)
+            acquired
+        } catch (ignored: Throwable) {
+            LOG.warn("ENGINE|$buildId|CANCEL_SIGNAL|sweep mark failed|j($vmSeqId)", ignored)
+            sweptJobs.put(member, now)
+            true
+        }
+    }
+
+    private fun fallbackSweepTtlSec(): Long {
+        val sec = TimeUnit.MILLISECONDS.toSeconds(fallbackSweepMs)
+        return if (sec < 1L) 1L else sec
     }
 
     private fun currentSnapshot(): Snapshot {
@@ -224,7 +262,8 @@ class CancelTaskSignalService @Autowired constructor(
     }
 
     private data class Snapshot(
-        /** 这次快照从 Redis 拉下来的时间，毫秒。0 表示还没拉过，下一次心跳会去拉。
+        /**
+         * 这次快照从 Redis 拉下来的时间，毫秒。0 表示还没拉过，下一次心跳会去拉。
          * 未过 [DEFAULT_SNAPSHOT_CACHE_MS] 就直接用这份，不再访问索引。
          */
         val time: Long,
@@ -244,13 +283,13 @@ class CancelTaskSignalService @Autowired constructor(
         private const val DEFAULT_SNAPSHOT_CACHE_MS = 1000L
 
         /**
-         * 快照里没有这个 Job 时，强制读一次杀进程队列的最小间隔。
+         * 快照里没有这个 Job 时，全集群强制读一次杀进程队列的最小间隔（sweep Key TTL）。
          * 用来覆盖「队列有数据、索引里没有」：灰度期老进程只写队列、超出
          * 最近 [MAX_SNAPSHOT_SIZE] 条、登记超过 [INDEX_ENTRY_TTL_MS] 后索引被删掉。
          */
         private const val DEFAULT_FALLBACK_SWEEP_MS = 30000L
 
-        /** 兜底探测记录在本地保留多久。Job 停心跳后，这条记录过期，下次心跳会重新读一次队列。 */
+        /** 本机「已见过全局兜底结果」的记录保留多久。Job 停心跳后过期，下次心跳会重新问 Redis。 */
         private const val SWEEP_RECORD_KEEP_MINUTES = 10L
 
         /**
@@ -259,7 +298,7 @@ class CancelTaskSignalService @Autowired constructor(
          */
         private const val PRUNE_INTERVAL_MS = 60000L
 
-        /** 兜底探测记录的条数上限，大约是同时在心跳的 Job 数。超出后最老的记录被挤掉，只会多读几次队列。 */
+        /** 本机兜底短缓存条数上限，大约是同时在心跳的 Job 数。超出后最老的记录被挤掉，只会多问几次 Redis。 */
         private const val MAX_SWEEP_CACHE_SIZE = 100000L
 
         /** 一次心跳最多从杀进程队列弹出的插件 ID 数。没读完的留在队列里，索引成员还在，下一次心跳继续读。 */
