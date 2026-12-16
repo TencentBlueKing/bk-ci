@@ -32,9 +32,12 @@ import com.tencent.devops.common.web.RestResource
 import com.tencent.devops.repository.api.ServiceRepositoryWebhookResource
 import com.tencent.devops.repository.pojo.RepositoryWebhookRequest
 import com.tencent.devops.repository.pojo.webhook.WebhookData
+import com.tencent.devops.repository.pojo.webhook.WebhookDeltaResult
+import com.tencent.devops.repository.pojo.webhook.WebhookDeltaStatus
 import com.tencent.devops.repository.pojo.webhook.WebhookParseRequest
 import com.tencent.devops.repository.service.RepositoryWebhookService
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
+import com.tencent.devops.scm.api.pojo.webhook.WebhookDeltaRequest
 import org.springframework.beans.factory.annotation.Autowired
 
 @Suppress("ALL")
@@ -73,5 +76,33 @@ class ServiceRepositoryWebhookResourceImpl @Autowired constructor(
 
     override fun getWebhookRequest(requestId: String): Result<RepositoryWebhookRequest?> {
         return Result(repositoryWebhookService.getWebhookRequest(requestId = requestId))
+    }
+
+    override fun webhookDelta(
+        projectId: String,
+        repoHashId: String,
+        request: WebhookDeltaRequest
+    ): Result<WebhookDeltaResult> {
+        return Result(
+            repositoryWebhookService.webhookDelta(
+                projectId = projectId,
+                repoHashId = repoHashId,
+                request = request
+            )
+        )
+    }
+
+    override fun webhookVerify(
+        projectId: String,
+        repoHashId: String,
+        request: WebhookDeltaRequest
+    ): Result<WebhookDeltaStatus> {
+        return Result(
+            repositoryWebhookService.webhookVerify(
+                projectId = projectId,
+                repoHashId = repoHashId,
+                request = request
+            )
+        )
     }
 }
