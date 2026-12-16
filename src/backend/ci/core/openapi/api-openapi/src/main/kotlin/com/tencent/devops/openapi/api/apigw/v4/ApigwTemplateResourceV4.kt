@@ -34,6 +34,7 @@ import com.tencent.devops.common.api.auth.AUTH_HEADER_USER_ID
 import com.tencent.devops.common.api.auth.AUTH_HEADER_USER_ID_DEFAULT_VALUE
 import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.common.pipeline.Model
+import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
 import com.tencent.devops.common.web.annotation.BkField
 import com.tencent.devops.common.web.constant.BkStyleEnum
 import com.tencent.devops.openapi.BkApigwApi
@@ -44,9 +45,11 @@ import com.tencent.devops.process.pojo.template.TemplateId
 import com.tencent.devops.process.pojo.template.TemplateListModel
 import com.tencent.devops.process.pojo.template.TemplateModelDetail
 import com.tencent.devops.process.pojo.template.TemplateType
+import com.tencent.devops.process.pojo.template.v2.PipelineTemplateUpdateReq
 import io.swagger.v3.oas.annotations.tags.Tag
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
+import jakarta.validation.Valid
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.DELETE
 import jakarta.ws.rs.GET
@@ -262,4 +265,64 @@ interface ApigwTemplateResourceV4 {
         @Parameter(description = "模板", required = true)
         template: Model
     ): Result<Boolean>
+
+    @Operation(
+        summary = "更新流水线模板设置",
+        tags = ["v4_user_template_setting_update", "v4_app_template_setting_update"]
+    )
+    @PUT
+    @Path("/setting")
+    fun updateTemplateSetting(
+        @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_DEVOPS_APP_CODE)
+        appCode: String?,
+        @Parameter(description = "apigw Type", required = true)
+        @PathParam("apigwType")
+        apigwType: String?,
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_USER_ID)
+        userId: String,
+        @Parameter(description = "项目ID(项目英文名)", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @Parameter(description = "模板ID", required = true)
+        @QueryParam("templateId")
+        templateId: String,
+        @Parameter(description = "版本名", required = true)
+        @QueryParam("versionName")
+        versionName: String,
+        @Parameter(description = "模板设置", required = true)
+        @Valid
+        setting: PipelineSetting
+    ): Result<Long>
+
+    @Operation(
+        summary = "更新流水线模板编排和设置",
+        tags = ["v4_user_template_update_with_setting", "v4_app_template_update_with_setting"]
+    )
+    @PUT
+    @Path("/with_setting")
+    fun updateTemplateWithSetting(
+        @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_DEVOPS_APP_CODE)
+        appCode: String?,
+        @Parameter(description = "apigw Type", required = true)
+        @PathParam("apigwType")
+        apigwType: String?,
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_USER_ID)
+        userId: String,
+        @Parameter(description = "项目ID(项目英文名)", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @Parameter(description = "模板ID", required = true)
+        @QueryParam("templateId")
+        templateId: String,
+        @Parameter(description = "版本名", required = true)
+        @QueryParam("versionName")
+        versionName: String,
+        @Parameter(description = "模板编排与设置", required = true)
+        @Valid
+        updateReq: PipelineTemplateUpdateReq
+    ): Result<Long>
 }

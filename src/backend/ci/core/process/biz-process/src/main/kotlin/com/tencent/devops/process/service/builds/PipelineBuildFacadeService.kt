@@ -54,6 +54,7 @@ import com.tencent.devops.common.event.enums.ActionType
 import com.tencent.devops.common.log.pojo.message.LogMessage
 import com.tencent.devops.common.log.utils.BuildLogPrinter
 import com.tencent.devops.common.pipeline.Model
+import com.tencent.devops.common.pipeline.enums.BuildEndType
 import com.tencent.devops.common.pipeline.enums.BuildFormPropertyType
 import com.tencent.devops.common.pipeline.enums.BuildPropertyType
 import com.tencent.devops.common.pipeline.enums.BuildStatus
@@ -141,6 +142,8 @@ import com.tencent.devops.process.pojo.BuildManualStartupInfo
 import com.tencent.devops.process.pojo.BuildVersionDiff
 import com.tencent.devops.process.pojo.LightBuildHistory
 import com.tencent.devops.process.pojo.ReviewParam
+import com.tencent.devops.process.pojo.record.LargeVariableRecordQuery
+import com.tencent.devops.process.pojo.record.LargeVariableScope
 import com.tencent.devops.process.pojo.StageQualityRequest
 import com.tencent.devops.process.pojo.VmInfo
 import com.tencent.devops.process.pojo.pipeline.BuildDetailSimple
@@ -446,6 +449,64 @@ class PipelineBuildFacadeService(
                 it.defaultValue = HIDDEN_SYMBOL
             }
         }
+    }
+
+    /**
+     * 按变量名获取构建运行期变量真实值（大变量从制品库按需下载，敏感变量脱敏）。
+     * 供日志「查看完整值」等场景使用。
+     *
+     * 带了 [executeCount] 时，先按 [LargeVariableScope] 取该次执行的引用串。
+     * 插件级取不到直接返回 null（前端提示不可用）：变量表里的同名变量可能是别的插件写的，不能冒充。
+     * Job、Stage、流水线级取不到时用变量表里的当前值：最后一次写入，不区分执行次数；
+     * 都不带组件 id 时，构建结束后从模型记录取这一次的引用串，还没结束时同样退回变量表。
+     */
+    @Suppress("LongParameterList")
+    fun getBuildVariableValue(
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        buildId: String,
+        varName: String,
+        executeCount: Int? = null,
+        taskId: String? = null,
+        containerId: String? = null,
+        stageId: String? = null,
+        archiveFlag: Boolean? = false
+    ): String? {
+        val userPipelinePermissionCheckStrategy =
+            UserPipelinePermissionCheckStrategyFactory.createUserPipelinePermissionCheckStrategy(archiveFlag)
+        UserPipelinePermissionCheckContext(userPipelinePermissionCheckStrategy).checkUserPipelinePermission(
+            userId = userId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            permission = AuthPermission.VIEW
+        )
+        val queryDslContext = CommonUtils.getJooqDslContext(archiveFlag, ARCHIVE_SHARDING_DSL_CONTEXT)
+        val scope = LargeVariableScope.of(taskId, containerId, stageId)
+        // 指定执行次数时，引用串从该次执行的记录里取；null 则下面退回变量表当前值
+        val reference = executeCount?.let {
+            taskBuildRecordService.getLargeVariableReference(
+                query = LargeVariableRecordQuery(
+                    projectId = projectId,
+                    pipelineId = pipelineId,
+                    buildId = buildId,
+                    executeCount = it,
+                    varName = varName,
+                    scope = scope
+                ),
+                queryDslContext = queryDslContext
+            )
+        }
+        if (executeCount != null && scope is LargeVariableScope.Task && reference == null) return null
+        return buildVariableService.getVariableValue(
+            projectId = projectId,
+            pipelineId = pipelineId,
+            buildId = buildId,
+            varName = varName,
+            reference = reference,
+            queryDslContext = queryDslContext,
+            maskSensitive = true
+        )
     }
 
     fun retry(
@@ -2018,19 +2079,26 @@ class PipelineBuildFacadeService(
             )
             buildRecord.cancelBuildPerm = cancelBuildPerm
         }
-        // 运行态与终态卡片互斥。阶段准入挂起时记录表会先变成 STAGE_SUCCESS 并合成「审核中」，
-        // 历史表可能仍短暂停留在 RUNNING；此时再算运行态会把两张卡片叠在一起。
-        if (buildRecord.buildEndInfo == null) {
-            buildRecord.buildRunningInfo = buildRunningInfoResolver.resolve(
-                BuildRunningContext(
-                    buildInfo = buildInfo,
-                    model = buildRecord.model,
-                    executeCount = buildRecord.executeCount,
-                    queueTime = buildRecord.queueTime,
-                    startTime = buildRecord.startTime,
-                    triggerDesc = buildRecord.trigger
-                )
-            )
+        // 运行态卡片与终态卡片互斥。阶段准入挂起时记录表会先变成 STAGE_SUCCESS 并合成「审核中」，
+        // 历史表可能仍短暂停留在 RUNNING；这时再算完整运行态会把两张卡片叠在一起。
+        // 「审核中」时流程并没走完。状态位继续用终态卡片，只补待人工处理入口。
+        // 驳回后以阶段成功结束的构建已经结束，模型里残留的中间态不能再冒出待处理。
+        val runningContext = BuildRunningContext(
+            buildInfo = buildInfo,
+            model = buildRecord.model,
+            executeCount = buildRecord.executeCount,
+            queueTime = buildRecord.queueTime,
+            startTime = buildRecord.startTime,
+            triggerDesc = buildRecord.trigger
+        )
+        buildRecord.buildRunningInfo = if (
+            buildRecord.buildEndInfo?.endType == BuildEndType.SUCCESS_STAGE_REVIEWING
+        ) {
+            buildRunningInfoResolver.resolveStageReviewPending(runningContext)
+        } else if (buildRecord.buildEndInfo == null) {
+            buildRunningInfoResolver.resolve(runningContext)
+        } else {
+            null
         }
         return buildRecord
     }
