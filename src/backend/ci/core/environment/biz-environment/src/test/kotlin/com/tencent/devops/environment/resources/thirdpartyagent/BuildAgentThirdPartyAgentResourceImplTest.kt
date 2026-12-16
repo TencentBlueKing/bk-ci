@@ -25,7 +25,7 @@ class BuildAgentThirdPartyAgentResourceImplTest {
     private val importer: ImportService = mockk()
     private val runtime: AgentInstallSessionRuntimeService = mockk()
     private val resource = BuildAgentThirdPartyAgentResourceImpl(
-        manager, mockk(), importer, runtime, mockk(), mockk()
+        manager, mockk(), importer, runtime, mockk(), mockk(), mockk()
     )
     private val agentId = HashUtil.encodeLongId(1L)
     private val startInfo = ThirdPartyAgentStartInfo("host", "127.0.0.1", "linux", "worker", "master")
@@ -63,7 +63,7 @@ class BuildAgentThirdPartyAgentResourceImplTest {
             mockk(), sessionDao, mockk(), mockk(), mockk(), mockk(), mockk(), mockk()
         )
         val actualResource = BuildAgentThirdPartyAgentResourceImpl(
-            manager, mockk(), importer, sessionRuntime, mockk(), mockk()
+            manager, mockk(), importer, sessionRuntime, mockk(), mockk(), mockk()
         )
 
         val result = actualResource.agentStartup("project", agentId, "secret", startInfo)

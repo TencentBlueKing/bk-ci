@@ -173,6 +173,7 @@ class CreateEnvTypeServiceTest {
         val environmentService = EnvService(
             dslContext = context,
             objectMapper = mockk(),
+            dockerConfigDao = mockk(),
             envDao = envDao,
             nodeDao = nodes,
             envNodeDao = mockk(),
