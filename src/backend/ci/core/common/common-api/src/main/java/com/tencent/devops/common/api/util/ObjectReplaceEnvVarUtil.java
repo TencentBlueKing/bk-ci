@@ -32,6 +32,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 public class ObjectReplaceEnvVarUtil {
 
@@ -41,17 +42,28 @@ public class ObjectReplaceEnvVarUtil {
      * @param envMap 环境变量Map
      * @return 变量替换后的对象
      */
-    @SuppressWarnings("all")
     public static Object replaceEnvVar(Object obj, Map<String, String> envMap) {
+        return replaceEnvVar(obj, envMap, JsonSchemaUtil.INSTANCE::validateJson);
+    }
+
+    /**
+     * 同 {@link #replaceEnvVar(Object, Map)}，但由调用方指定"字符串是否为 JSON"的判定。
+     * 判定为 JSON 的字符串参数按结构替换（变量值由 Jackson 转义），否则按文本替换。
+     *
+     * @param jsonChecker JSON 判定；默认的 {@link JsonSchemaUtil#validateJson} 依赖 Guava，
+     *                    在排除了 Guava 的运行环境里恒为 false
+     */
+    @SuppressWarnings("all")
+    public static Object replaceEnvVar(Object obj, Map<String, String> envMap, Predicate<String> jsonChecker) {
         if (obj instanceof Map) {
             // 递归替换map对象中的变量
             Set<Map.Entry<String, Object>> entrySet = ((Map) obj).entrySet();
             for (Map.Entry entry : entrySet) {
                 Object value = entry.getValue();
                 if (!isNormalReplaceEnvVar(value)) {
-                    entry.setValue(replaceEnvVar(value, envMap));
+                    entry.setValue(replaceEnvVar(value, envMap, jsonChecker));
                 } else {
-                    entry.setValue(handleNormalEnvVar(value, envMap));
+                    entry.setValue(handleNormalEnvVar(value, envMap, jsonChecker));
                 }
             }
         } else if (obj instanceof List) {
@@ -60,9 +72,9 @@ public class ObjectReplaceEnvVarUtil {
             for (int i = 0; i < dataList.size(); i++) {
                 Object value = dataList.get(i);
                 if (!isNormalReplaceEnvVar(value)) {
-                    dataList.set(i, replaceEnvVar(value, envMap));
+                    dataList.set(i, replaceEnvVar(value, envMap, jsonChecker));
                 } else {
-                    dataList.set(i, handleNormalEnvVar(value, envMap));
+                    dataList.set(i, handleNormalEnvVar(value, envMap, jsonChecker));
                 }
             }
         } else if (obj instanceof Set) {
@@ -74,19 +86,19 @@ public class ObjectReplaceEnvVarUtil {
                 Object value = it.next();
                 objSet.remove(value);
                 if (!isNormalReplaceEnvVar(value)) {
-                    objSet.add(replaceEnvVar(value, envMap));
+                    objSet.add(replaceEnvVar(value, envMap, jsonChecker));
                 } else {
-                    objSet.add(handleNormalEnvVar(value, envMap));
+                    objSet.add(handleNormalEnvVar(value, envMap, jsonChecker));
                 }
             }
         } else if (isNormalReplaceEnvVar(obj)) {
             // 替换基本类型对象或字符串对象中的变量
-            obj = handleNormalEnvVar(obj, envMap);
+            obj = handleNormalEnvVar(obj, envMap, jsonChecker);
         } else {
             try {
                 // 把对象转换成map后进行递归替换变量
                 Map<String, Object> dataMap = JsonUtil.INSTANCE.toMap(obj);
-                replaceEnvVar(dataMap, envMap);
+                replaceEnvVar(dataMap, envMap, jsonChecker);
                 obj = JsonUtil.INSTANCE.to(JsonUtil.INSTANCE.toJson(dataMap, true), obj.getClass());
             } catch (Throwable e) {
                 // 转换不了map的对象则进行直接替换
@@ -96,25 +108,25 @@ public class ObjectReplaceEnvVarUtil {
         return obj;
     }
 
-    private static Object handleNormalEnvVar(Object obj, Map<String, String> envMap) {
+    private static Object handleNormalEnvVar(Object obj, Map<String, String> envMap, Predicate<String> jsonChecker) {
         // 只有字符串参数才需要进行变量替换，其它基本类型参数无需进行变量替换
         if (obj instanceof String) {
             String objStr = ((String) obj).trim();
-            if (objStr.startsWith("{") && objStr.endsWith("}") && JsonSchemaUtil.INSTANCE.validateJson(objStr)) {
+            if (objStr.startsWith("{") && objStr.endsWith("}") && jsonChecker.test(objStr)) {
                 try {
                     Object dataObj = JsonUtil.INSTANCE.to((String) obj, Map.class);
                     // string能正常转换成map，则说明是json串，那么把dataObj进行递归替换变量后再转成json串
-                    dataObj = replaceEnvVar(dataObj, envMap);
+                    dataObj = replaceEnvVar(dataObj, envMap, jsonChecker);
                     obj = JsonUtil.INSTANCE.toJson(dataObj, true);
                 } catch (Throwable e) {
                     // 转换不了map的字符串对象则直接替换
                     obj = EnvUtils.INSTANCE.parseEnv(JsonUtil.INSTANCE.toJson(obj, true), envMap, false, false);
                 }
-            } else if (objStr.startsWith("[") && objStr.endsWith("]") && JsonSchemaUtil.INSTANCE.validateJson(objStr)) {
+            } else if (objStr.startsWith("[") && objStr.endsWith("]") && jsonChecker.test(objStr)) {
                 try {
                     Object dataObj = JsonUtil.INSTANCE.to((String) obj, List.class);
                     // string能正常转成list，说明是json串，把dataObj进行递归替换变量后再转成json串
-                    dataObj = replaceEnvVar(dataObj, envMap);
+                    dataObj = replaceEnvVar(dataObj, envMap, jsonChecker);
                     obj = JsonUtil.INSTANCE.toJson(dataObj, true);
                 } catch (Throwable e1) {
                     // 转换不了list的字符串对象则直接替换

@@ -40,6 +40,7 @@ class ThirdPartyAgentDetailEnvTest {
         thirdPartyAgentDao = agents,
         thirdPartyAgentEnableProjectsDao = mockk(),
         nodeDao = nodes,
+        dockerConfigDao = mockk(),
         envDao = envs,
         agentPipelineRefDao = mockk(),
         slaveGatewayService = mockk(),
@@ -57,7 +58,8 @@ class ThirdPartyAgentDetailEnvTest {
         agentShareProjectDao = mockk(),
         thirdPartyAgentActionDao = mockk(),
         thirdPartAgentService = mockk(),
-        envService = mockk()
+        envService = mockk(),
+        nodeSpecService = mockk(relaxed = true)
     )
     private val nodeHashId = HashUtil.encodeLongId(100L)
     private val agent = TEnvironmentThirdpartyAgentRecord().apply {
