@@ -1,11 +1,26 @@
 package com.tencent.devops.process.trigger.scm.handler
 
 import com.tencent.devops.common.api.pojo.I18Variable
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_BASE_REF
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_EVENT
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_EVENT_URL
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_HEAD_REF
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_REPO
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_REPO_GROUP
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_REPO_ID
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_REPO_NAME
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_REPO_URL
 import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.GIT_REVIEW_APPROVED_EVENT_DESC
 import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.GIT_REVIEW_APPROVING_EVENT_DESC
 import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.GIT_REVIEW_CHANGE_DENIED_EVENT_DESC
 import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.GIT_REVIEW_CHANGE_REQUIRED_EVENT_DESC
 import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.GIT_REVIEW_CLOSED_EVENT_DESC
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_REVIEW_ID
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_REVIEW_IID
+import com.tencent.devops.common.webhook.pojo.code.PIPELINE_REPO_NAME
+import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_COMMIT_MESSAGE
+import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_EVENT_TYPE
+import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_REVISION
 import com.tencent.devops.common.webhook.pojo.code.WebHookParams
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilterResponse
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
@@ -45,11 +60,47 @@ class ReviewHookHandler : ScmHookHandler {
         return (webhook as PullRequestReviewHook).review.iid.toString()
     }
 
+    override fun outputs(webhook: Webhook): Map<String, Any> {
+        val outputs = mutableMapOf<String, Any>()
+        with(webhook as PullRequestReviewHook) {
+            outputs[BK_REPO_GIT_WEBHOOK_REVIEW_ID] = review.id.toString()
+            outputs[BK_REPO_GIT_WEBHOOK_REVIEW_IID] = review.iid.toString()
+            outputs[PIPELINE_WEBHOOK_EVENT_TYPE] = eventType
+            outputs[PIPELINE_GIT_EVENT_URL] = review.link
+            outputs[PIPELINE_GIT_REPO_URL] = repo.httpUrl
+            outputs[PIPELINE_GIT_EVENT] = "review"
+            (pullRequest?.title ?: review.title).takeIf { it.isNotBlank() }?.let {
+                outputs[PIPELINE_WEBHOOK_COMMIT_MESSAGE] = it
+            }
+            outputs[PIPELINE_WEBHOOK_REVISION] = ""
+            outputs[PIPELINE_GIT_REPO_ID] = repo.id
+            outputs[PIPELINE_REPO_NAME] = repo.fullName
+            outputs[PIPELINE_GIT_REPO] = repo.fullName
+            outputs[PIPELINE_GIT_REPO_NAME] = repo.name
+            outputs[PIPELINE_GIT_REPO_GROUP] = repo.group
+            pullRequest?.let {
+                outputs.putAll(ScmHookHandlerUtils.pullRequestOutputs(it, null))
+                // 历史遗留问题, Review事件HEAD_REF和BASE_REF分别代表[源分支]和[目标分支]
+                outputs[PIPELINE_GIT_HEAD_REF] = it.sourceRef.name
+                outputs[PIPELINE_GIT_BASE_REF] = it.targetRef.name
+            }
+            outputs.putAll(
+                ScmHookHandlerUtils.defaultBranchOutputs(
+                    defaultBranch = repo.defaultBranch,
+                    commit = defaultBranchCommit,
+                    withCommitMessage = true
+                )
+            )
+        }
+        return outputs
+    }
+
     override fun evaluate(
         projectId: String,
         pipelineId: String,
         webHookParams: WebHookParams,
-        webhook: Webhook
+        webhook: Webhook,
+        eventId: Long?
     ): WebhookMatchResult {
         val factParam = with(webhook as PullRequestReviewHook) {
             WebhookFactParam(

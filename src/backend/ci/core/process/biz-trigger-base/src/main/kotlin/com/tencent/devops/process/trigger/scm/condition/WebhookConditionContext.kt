@@ -42,5 +42,7 @@ data class WebhookConditionContext(
     @get:Schema(title = "webhook触发输入参数")
     val factParam: WebhookFactParam,
     @get:Schema(title = "webhook触发返回结果")
-    val response: WebhookFilterResponse
+    val response: WebhookFilterResponse,
+    @get:Schema(title = "触发事件ID")
+    val eventId: Long? = null
 )
