@@ -29,6 +29,7 @@ package com.tencent.devops.process.trigger.dao
 
 import com.fasterxml.jackson.core.type.TypeReference
 import com.tencent.devops.common.api.pojo.I18Variable
+import com.tencent.devops.common.api.util.GzipUtil
 import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.api.util.timestamp
 import com.tencent.devops.common.api.util.timestampmilli
@@ -185,7 +186,7 @@ class PipelineTriggerEventDao {
                 .and(EVENT_ID.eq(eventId))
                 .fetchAny()
                 ?.value1()
-                ?.let { TriggerEventBodyCodec.decodeCompressed(it) }
+                ?.let { GzipUtil.decodeCompressed(it) }
         }
     }
 
@@ -1073,7 +1074,7 @@ class PipelineTriggerEventDao {
                 createTime = createTime,
                 eventBody = eventBody?.let { convertEventBody(it) },
                 eventSubject = eventSubject,
-                requestBody = requestBody?.let { TriggerEventBodyCodec.decodeCompressed(it) },
+                requestBody = requestBody?.let { GzipUtil.decodeCompressed(it) },
                 eventDelta = eventDelta?.let { convertEventDelta(it) }
             )
         }
@@ -1088,19 +1089,19 @@ class PipelineTriggerEventDao {
     }
 
     private fun encodeContent(content: String): String {
-        return if (compressEnabled) TriggerEventBodyCodec.encode(content) else content
+        return if (compressEnabled) GzipUtil.encode(content) else content
     }
 
     private fun encodeCompressed(content: String): String {
-        return TriggerEventBodyCodec.encode(content)
+        return GzipUtil.encode(content)
     }
 
     private fun convertEventDelta(content: String): TriggerEventDelta {
-        return JsonUtil.to(TriggerEventBodyCodec.decodeCompressed(content), TriggerEventDelta::class.java)
+        return JsonUtil.to(GzipUtil.decodeCompressed(content), TriggerEventDelta::class.java)
     }
 
     private fun convertEventBody(content: String): TriggerEventBody {
-        val eventBody = TriggerEventBodyCodec.decode(content)
+        val eventBody = GzipUtil.decode(content)
         return try {
             JsonUtil.to(eventBody, TriggerEventBody::class.java)
         } catch (ignored: Exception) {
