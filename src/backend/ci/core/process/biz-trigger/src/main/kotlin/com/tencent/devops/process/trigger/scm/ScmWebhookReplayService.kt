@@ -3,7 +3,6 @@ package com.tencent.devops.process.trigger.scm
 import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.webhook.pojo.WebhookRequest
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerEvent
-import com.tencent.devops.process.pojo.trigger.ScmWebhookEventBody
 import com.tencent.devops.process.trigger.dao.PipelineTriggerEventDao
 import com.tencent.devops.process.trigger.event.ReplayWebhookEvent
 import com.tencent.devops.repository.api.ServiceRepositoryWebhookResource
