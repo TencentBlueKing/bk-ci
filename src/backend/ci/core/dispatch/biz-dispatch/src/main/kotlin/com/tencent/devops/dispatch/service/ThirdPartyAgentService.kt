@@ -53,6 +53,7 @@ import com.tencent.devops.common.pipeline.enums.BuildStatus
 import com.tencent.devops.common.pipeline.type.agent.ThirdPartyAgentDockerInfoDispatch
 import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.common.service.utils.HomeHostUtil
+import com.tencent.devops.dispatch.constants.THIRD_PARTY_AGENT_DOCKER_NO_MOUNT_WORKSPACE
 import com.tencent.devops.dispatch.dao.ThirdPartyAgentBuildDao
 import com.tencent.devops.dispatch.exception.DispatchRetryMQException
 import com.tencent.devops.dispatch.exception.ErrorCodeEnum
@@ -69,6 +70,7 @@ import com.tencent.devops.dispatch.utils.TPACommonUtil
 import com.tencent.devops.dispatch.utils.ThirdPartyAgentUtils
 import com.tencent.devops.dispatch.utils.redis.ThirdPartyAgentBuildRedisUtils
 import com.tencent.devops.environment.api.thirdpartyagent.ServiceThirdPartyAgentResource
+import com.tencent.devops.environment.pojo.AgentDockerConfig
 import com.tencent.devops.environment.pojo.DispatchStrategyConfig
 import com.tencent.devops.environment.pojo.EnabledStrategiesWithTags
 import com.tencent.devops.environment.pojo.enums.AgentType
@@ -124,7 +126,11 @@ class ThirdPartyAgentService @Autowired constructor(
                     pipelineId = pipelineId,
                     buildId = buildId,
                     vmSeqId = vmSeqId,
-                    thirdPartyAgentWorkspace = dispatchType.workspace ?: "",
+                    thirdPartyAgentWorkspace = if (dispatchType.dockerInfo?.options?.mountWorkspace == false) {
+                        THIRD_PARTY_AGENT_DOCKER_NO_MOUNT_WORKSPACE
+                    } else {
+                        dispatchType.workspace ?: ""
+                    },
                     pipelineName = pipelineName,
                     buildNum = buildNo,
                     taskName = taskName,
@@ -134,7 +140,9 @@ class ThirdPartyAgentService @Autowired constructor(
                         ThirdPartyAgentDockerInfoDispatch(
                             agentId = id,
                             secretKey = secretKey,
-                            info = it
+                            info = it.copy(
+                                options = ThirdPartyAgentUtils.applyDockerConfig(agent.dockerConfig, it.options)
+                            )
                         )
                     },
                     executeCount = executeCount,
@@ -343,7 +351,10 @@ class ThirdPartyAgentService @Autowired constructor(
                     dockerInfo.credential?.user = userName
                     dockerInfo.credential?.password = password
                 }
-                buildDockerInfo = ThirdPartyBuildDockerInfo(dockerInfo)
+                buildDockerInfo = ThirdPartyBuildDockerInfo(dockerInfo).copy(
+                    containerRuntime = agentResult.data!!.dockerConfig?.containerRuntime
+                        ?: AgentDockerConfig.DEFAULT_CONTAINER_RUNTIME
+                )
                 buildDockerInfo.credential?.errMsg = errMsg
             }
 
@@ -814,7 +825,7 @@ class ThirdPartyAgentService @Autowired constructor(
         val dockerDebugF = if (info.askEnable.dockerDebug) {
             CompletableFuture.supplyAsync({
                 thirdPartyAgentDockerService.startDockerDebug(
-                    projectId = projectId, agentId = agentId, secretKey = secretKey
+                    projectId = projectId, agentId = agentId, secretKey = secretKey, lookupBeforeAuth = true
                 )
             }, askExecutor)
         } else {
