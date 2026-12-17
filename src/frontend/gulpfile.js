@@ -21,8 +21,7 @@ const argv = yargs.alias({
 }).default({
     dist: 'frontend',
     env: 'master',
-    lsVersion: 'dev',
-    effect: false
+    lsVersion: 'dev'
 }).describe({
     dist: 'build output dist directory',
     env: 'environment [dev, test, master, external]',
@@ -185,6 +184,9 @@ task('clean', () => {
     return del(dist)
 })
 
-task('build', series('build-apps', 'bundle-assets', 'inject-asset'))
+// 增量构建只生成部分入口，不能重建全量资源清单。
+task('build', scope || effect
+    ? series('build-apps')
+    : series('build-apps', 'bundle-assets', 'inject-asset'))
 
 exports.default = series('clean', parallel('devops', 'pipeline', 'copy', 'build-apps'), 'bundle-assets', 'inject-asset')
