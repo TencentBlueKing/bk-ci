@@ -98,7 +98,8 @@ task('build', series(cb => {
     const { spawn } = require('node:child_process')
     const spawnCmd = spawn('pnpm', [
         'nx',
-        '--parallel=16',
+        // 限制冷缓存时同时启动的编译进程，避免共享构建机内存峰值过高。
+        '--parallel=8',
         ...cmd.split(' ')
     ], {
         stdio: 'inherit',

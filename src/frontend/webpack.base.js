@@ -14,6 +14,7 @@ module.exports = ({ entry, isConsole, publicPath, dist, port = 8080, argv, env }
     return {
         cache: {
             type: 'filesystem',
+            version: require('./webpackPlugin/cache-version')(__dirname),
             buildDependencies: {
                 config: [__filename]
             }
