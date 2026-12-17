@@ -33,6 +33,7 @@ class NodeWorkspaceAgentServiceTest {
     private val service = NodeService(
         client = mockk(),
         dslContext = context,
+        dockerConfigDao = mockk(),
         nodeDao = nodes,
         envDao = mockk(),
         envNodeDao = mockk(),
@@ -44,7 +45,8 @@ class NodeWorkspaceAgentServiceTest {
         nodeTagDao = mockk(),
         nodeTagService = mockk(),
         authProjectApi = mockk(),
-        pipelineAuthServiceCode = mockk()
+        pipelineAuthServiceCode = mockk(),
+        nodeAgentRuntimeService = mockk()
     )
 
     @ParameterizedTest

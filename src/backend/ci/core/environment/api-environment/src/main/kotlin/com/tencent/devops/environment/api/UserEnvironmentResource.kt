@@ -258,16 +258,16 @@ interface UserEnvironmentResource {
         projectId: String,
         @Parameter(description = "IP", required = false)
         @QueryParam("nodeIp")
-        nodeIp: String?,
+        nodeIp: String? = null,
         @Parameter(description = "别名", required = false)
         @QueryParam("displayName")
-        displayName: String?,
+        displayName: String? = null,
         @Parameter(description = "创建人", required = false)
         @QueryParam("createdUser")
-        createdUser: String?,
+        createdUser: String? = null,
         @Parameter(description = "Agent 状态", required = false)
         @QueryParam("nodeStatus")
-        nodeStatus: NodeStatus?,
+        nodeStatus: NodeStatus? = null,
         @Parameter(description = "第几页", required = false)
         @QueryParam("page")
         page: Int? = 1,
@@ -276,7 +276,50 @@ interface UserEnvironmentResource {
         pageSize: Int? = 20,
         @Parameter(description = "环境 hashId", required = true)
         @PathParam("envHashId")
-        envHashId: String
+        envHashId: String,
+        @Parameter(description = "Agent 版本", required = false)
+        @QueryParam("agentVersion")
+        agentVersion: String? = null,
+        @Parameter(description = "操作系统", required = false)
+        @QueryParam("osName")
+        osName: String? = null,
+        @Parameter(description = "关键字", required = false)
+        @QueryParam("keywords")
+        keywords: String? = null,
+        @Parameter(description = "最后修改人", required = false)
+        @QueryParam("lastModifiedUser")
+        lastModifiedUser: String? = null,
+        @Parameter(
+            description = "构建并发上限：整数只命中明确配置的值（0 为不限）；DEFAULT 只命中未配置（按默认 4 执行）的节点",
+            required = false
+        )
+        @QueryParam("parallelTaskCount")
+        parallelTaskCount: String? = null,
+        @Parameter(
+            description = "Docker 构建并发上限：整数只命中明确配置的值（0 为不限）；DEFAULT 只命中未配置（按默认 4 执行）的节点",
+            required = false
+        )
+        @QueryParam("dockerParallelTaskCount")
+        dockerParallelTaskCount: String? = null,
+        @Parameter(description = "CPU 核数，精确匹配", required = false)
+        @QueryParam("ncpus")
+        ncpus: Int? = null,
+        @Parameter(
+            description = "内存，按展示的数字精确匹配，单位不参与。如 16 命中 16.0 GB，不命中 16.5 GB",
+            required = false
+        )
+        @QueryParam("memTotal")
+        memTotal: String? = null,
+        @Parameter(
+            description = "排序字段，支持 busyTaskSize(构建并发占用)/dockerBusyTaskSize(Docker并发占用)/" +
+                "ncpus(CPU核数)/memTotal(内存) 等，无值的行始终排在最后",
+            required = false
+        )
+        @QueryParam("sortType")
+        sortType: String? = null,
+        @Parameter(description = "正序ASC/倒序DESC (默认倒序)", required = false)
+        @QueryParam("collation")
+        collation: String? = null
     ): Result<Page<NodeBaseInfo>>
 
     @Operation(summary = "获取环境下可使用的节点列表（创作流节点只返回当前用户有 USE 权限的节点）")
@@ -291,16 +334,16 @@ interface UserEnvironmentResource {
         projectId: String,
         @Parameter(description = "IP", required = false)
         @QueryParam("nodeIp")
-        nodeIp: String?,
+        nodeIp: String? = null,
         @Parameter(description = "别名", required = false)
         @QueryParam("displayName")
-        displayName: String?,
+        displayName: String? = null,
         @Parameter(description = "创建人", required = false)
         @QueryParam("createdUser")
-        createdUser: String?,
+        createdUser: String? = null,
         @Parameter(description = "Agent 状态", required = false)
         @QueryParam("nodeStatus")
-        nodeStatus: NodeStatus?,
+        nodeStatus: NodeStatus? = null,
         @Parameter(description = "第几页", required = false)
         @QueryParam("page")
         page: Int? = 1,
@@ -309,7 +352,50 @@ interface UserEnvironmentResource {
         pageSize: Int? = 20,
         @Parameter(description = "环境 hashId", required = true)
         @PathParam("envHashId")
-        envHashId: String
+        envHashId: String,
+        @Parameter(description = "Agent 版本", required = false)
+        @QueryParam("agentVersion")
+        agentVersion: String? = null,
+        @Parameter(description = "操作系统", required = false)
+        @QueryParam("osName")
+        osName: String? = null,
+        @Parameter(description = "关键字", required = false)
+        @QueryParam("keywords")
+        keywords: String? = null,
+        @Parameter(description = "最后修改人", required = false)
+        @QueryParam("lastModifiedUser")
+        lastModifiedUser: String? = null,
+        @Parameter(
+            description = "构建并发上限：整数只命中明确配置的值（0 为不限）；DEFAULT 只命中未配置（按默认 4 执行）的节点",
+            required = false
+        )
+        @QueryParam("parallelTaskCount")
+        parallelTaskCount: String? = null,
+        @Parameter(
+            description = "Docker 构建并发上限：整数只命中明确配置的值（0 为不限）；DEFAULT 只命中未配置（按默认 4 执行）的节点",
+            required = false
+        )
+        @QueryParam("dockerParallelTaskCount")
+        dockerParallelTaskCount: String? = null,
+        @Parameter(description = "CPU 核数，精确匹配", required = false)
+        @QueryParam("ncpus")
+        ncpus: Int? = null,
+        @Parameter(
+            description = "内存，按展示的数字精确匹配，单位不参与。如 16 命中 16.0 GB，不命中 16.5 GB",
+            required = false
+        )
+        @QueryParam("memTotal")
+        memTotal: String? = null,
+        @Parameter(
+            description = "排序字段，支持 busyTaskSize(构建并发占用)/dockerBusyTaskSize(Docker并发占用)/" +
+                "ncpus(CPU核数)/memTotal(内存) 等，无值的行始终排在最后",
+            required = false
+        )
+        @QueryParam("sortType")
+        sortType: String? = null,
+        @Parameter(description = "正序ASC/倒序DESC (默认倒序)", required = false)
+        @QueryParam("collation")
+        collation: String? = null
     ): Result<Page<NodeBaseInfo>>
 
     @Operation(summary = "通过名字获取环境的节点列表")
@@ -496,7 +582,7 @@ interface UserEnvironmentResource {
         sharedProjectId: String
     ): Result<Boolean>
 
-    @Operation(summary = "停用或者启用节点")
+    @Operation(summary = "停用或者启用节点，请求体带 nodeHashIds 时为批量模式（仅构建环境）")
     @PUT
     @Path("/{projectId}/{envHashId}/enableNode/{nodeHashId}")
     fun enableNodeEnv(
@@ -510,7 +596,7 @@ interface UserEnvironmentResource {
         @PathParam("envHashId")
         @BkField(minLength = 3, maxLength = 20, required = true)
         envHashId: String,
-        @Parameter(description = "节点 hashId", required = true)
+        @Parameter(description = "节点 hashId，批量模式下会与请求体中的 nodeHashIds 合并", required = true)
         @PathParam("nodeHashId")
         @BkField(minLength = 3, maxLength = 20, required = true)
         nodeHashId: String,
@@ -519,6 +605,7 @@ interface UserEnvironmentResource {
         @BkField(patternStyle = BkStyleEnum.BOOLEAN_STYLE, required = true)
         enableNode: Boolean,
         // TODO: 兼容发布，前端实现后去掉可空
+        @Parameter(description = "原因；带 nodeHashIds 时为批量模式，原因必填且最多200字", required = false)
         data: EnableNodeEnvData?
     ): Result<Boolean>
 

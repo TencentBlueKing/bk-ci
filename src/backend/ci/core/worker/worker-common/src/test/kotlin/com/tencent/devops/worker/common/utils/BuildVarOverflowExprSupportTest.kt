@@ -27,6 +27,7 @@
 
 package com.tencent.devops.worker.common.utils
 
+import com.github.fge.jackson.JsonLoader
 import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.api.util.ObjectReplaceEnvVarUtil
 import com.tencent.devops.common.pipeline.dialect.PipelineDialectType
@@ -142,6 +143,82 @@ class BuildVarOverflowExprSupportTest {
         val input = JsonUtil.toMutableMap(replacedData)["input"] as Map<*, *>
         Assertions.assertEquals(modelText, input["desc"])
         Assertions.assertEquals("line1\nline2\tend", input["note"])
+    }
+
+    /**
+     * 复现 helm 插件 cmd_flags 场景：插件入参本身是「内容为 JSON 文本的字符串」，变量值带 Helm 转义 `\,` `\=` `\"`。
+     * 替换后 cmd_flags 必须仍是合法 JSON，且解析后得到原始变量值。
+     */
+    @Test
+    fun replaceOnWorkerKeepsJsonTextInputValidWhenValueHasBackslash() {
+        val options = "-Dspring.profiles.active=prod\\,prod-rbac -Dtoken=abc\\=\\=\\\""
+        val cmdFlags = "[{\"id\":\"key-value\",\"values\":[{\"id\":\"key\",\"value\":\"--set\"}," +
+            "{\"id\":\"value\",\"value\":\"java.options=\${JAVA_TOOL_OPTIONS}\"}]}]"
+        val data = JsonUtil.toJson(mapOf("input" to mapOf("cmd_flags" to cmdFlags)), formatted = false)
+
+        val replacedData = BuildVarOverflowExprSupport.replaceClassicTaskParams(
+            buildTask(
+                replaceVarOnWorker = true,
+                params = mapOf("data" to data),
+                variables = mapOf("JAVA_TOOL_OPTIONS" to options)
+            )
+        ).params!!["data"]!!
+
+        val replacedFlags = (JsonUtil.toMap(replacedData)["input"] as Map<*, *>)["cmd_flags"] as String
+        val values = (JsonUtil.to(replacedFlags, List::class.java).first() as Map<*, *>)["values"] as List<*>
+        Assertions.assertEquals("java.options=$options", (values[1] as Map<*, *>)["value"])
+    }
+
+    /** claim 替换的 JSON 判定必须与引擎侧（fge）逐条一致，替换结果才会与引擎替换逐字相同。 */
+    @Test
+    fun engineJsonCheckMatchesFge() {
+        val samples = listOf(
+            "{\"a\":1}",
+            "[{\"id\":\"value\",\"value\":\"java.options=\${JAVA_TOOL_OPTIONS}\"}]",
+            "[ {\r\n  \"a\" : \"b\\\\,c\"\r\n} ]",
+            "{\"a\":\"b\\,c\"}",
+            "{\"a\":\"line1\nline2\"}",
+            "{\"a\":\"tab\tend\"}",
+            "{\"a\":1}{\"b\":2}",
+            "{\"a\":1} x",
+            "{'a':1}",
+            "{a:1}",
+            "{\"a\":1 /* c */}",
+            "{\"a\":NaN}",
+            "{\"a\":1,}",
+            "{\"a\":1,\"a\":2}",
+            "{\"a\":12345678901234567890.123}",
+            "\"text\"",
+            "123",
+            "null",
+            "",
+            "   ",
+            "{",
+            "\${a}"
+        )
+        samples.forEach { json ->
+            val fge = try {
+                JsonLoader.fromString(json)
+                true
+            } catch (ignore: Throwable) {
+                false
+            }
+            Assertions.assertEquals(fge, BuildVarOverflowExprSupport.isEngineJson(json), "json=$json")
+        }
+    }
+
+    /** 判定器为 false 时退化为文本替换（构建机缺 Guava 时默认判定的表现），用于证明 claim 不再依赖默认判定。 */
+    @Test
+    fun jsonCheckerDecidesStructuredOrTextReplace() {
+        val text = "[{\"value\":\"\${v}\"}]"
+        val env = mapOf("v" to "a\\,b")
+        Assertions.assertEquals(
+            "[{\"value\":\"a\\,b\"}]",
+            ObjectReplaceEnvVarUtil.replaceEnvVar(text, env) { false }
+        )
+        val structured = ObjectReplaceEnvVarUtil.replaceEnvVar(text, env) { true } as String
+        Assertions.assertEquals("a\\,b", (JsonUtil.to(structured, List::class.java)[0] as Map<*, *>)["value"])
+        Assertions.assertEquals(structured, ObjectReplaceEnvVarUtil.replaceEnvVar(text, env))
     }
 
     @Test

@@ -169,10 +169,12 @@ CREATE TABLE IF NOT EXISTS `T_PROJECT` (
   `product_id` int(10) DEFAULT NULL comment '运营产品ID',
   `HIDDEN` bit(1) DEFAULT b'0' COMMENT '是否隐藏',
   `project_scope` int(10) NOT NULL DEFAULT '0' COMMENT '项目组织形态：0-团队项目，1-个人项目',
+  `REMOTEDEV_ENABLED` bit(1) DEFAULT NULL COMMENT '是否开启云桌面(1-开启, NULL-未开启)',
   PRIMARY KEY (`id`) USING BTREE,
   UNIQUE KEY `project_name` (`project_name`) USING BTREE,
   UNIQUE KEY `project_id` (`project_id`) USING BTREE,
-  UNIQUE KEY `english_name` (`english_name`) USING BTREE
+  UNIQUE KEY `english_name` (`english_name`) USING BTREE,
+  KEY `IDX_REMOTEDEV_CREATED_AT` (`REMOTEDEV_ENABLED`,`created_at`) USING BTREE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='项目信息表';
 
 -- ----------------------------
