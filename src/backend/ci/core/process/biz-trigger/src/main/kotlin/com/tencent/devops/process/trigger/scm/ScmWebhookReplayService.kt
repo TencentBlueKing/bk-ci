@@ -41,7 +41,10 @@ class ScmWebhookReplayService(
                     repoHashId = it
                 )
             } ?: return
-            if (grayService.isGrayRepo(repository.scmCode, repository.projectName)) {
+            // 与 ScmWebhookRequestService 一致: 灰度仓库走新流程; 仅PAC开启时新流程处理yaml, 旧流程重放传统流水线
+            val grayRepo = grayService.isGrayRepo(repository.scmCode, repository.projectName)
+            val pacRepo = repository.enablePac == true
+            if (grayRepo) {
                 logger.info("The current replay event will execute the new trigger logic")
                 scmWebhookEventDispatcher.handleReplayEvent(
                     replayTriggerEvent = triggerEvent,
@@ -49,6 +52,14 @@ class ScmWebhookReplayService(
                     replayPipelineId = pipelineId
                 )
             } else {
+                if (pacRepo) {
+                    logger.info("The current replay event will execute the pac trigger logic")
+                    scmWebhookEventDispatcher.handleReplayEvent(
+                        replayTriggerEvent = triggerEvent,
+                        repository = repository,
+                        replayPipelineId = pipelineId
+                    )
+                }
                 replayOldRepo(replayEvent = replayEvent, triggerEvent = triggerEvent)
             }
         }
