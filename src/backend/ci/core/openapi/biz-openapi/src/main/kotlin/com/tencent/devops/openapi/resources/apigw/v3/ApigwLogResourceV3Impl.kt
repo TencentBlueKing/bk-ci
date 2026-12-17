@@ -27,31 +27,24 @@
 
 package com.tencent.devops.openapi.resources.apigw.v3
 
-import com.tencent.devops.common.api.auth.AUTH_HEADER_PROJECT_ID
-import com.tencent.devops.common.api.auth.AUTH_HEADER_USER_ID
 import com.tencent.devops.common.api.pojo.Result
-import com.tencent.devops.common.api.util.OkhttpUtils
 import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.log.pojo.QueryLogLineNum
 import com.tencent.devops.common.log.pojo.QueryLogStatus
 import com.tencent.devops.common.log.pojo.QueryLogs
-import com.tencent.devops.common.security.util.EnvironmentUtil
 import com.tencent.devops.common.web.RestResource
 import com.tencent.devops.log.api.ServiceLogResource
 import com.tencent.devops.openapi.api.apigw.v3.ApigwLogResourceV3
-import jakarta.ws.rs.core.MediaType
+import com.tencent.devops.openapi.utils.ApigwLogDownloadUtil
+import com.tencent.devops.openapi.utils.ApigwLogDownloadUtil.LogDownloadRequest
 import jakarta.ws.rs.core.Response
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.beans.factory.annotation.Value
 
 @RestResource
 class ApigwLogResourceV3Impl @Autowired constructor(
     private val client: Client
 ) : ApigwLogResourceV3 {
-
-    @Value("\${devopsGateway.api:#{null}}")
-    private val gatewayUrl: String? = ""
 
     override fun getInitLogs(
         appCode: String?,
@@ -181,32 +174,21 @@ class ApigwLogResourceV3Impl @Autowired constructor(
     ): Response {
         logger.info("OPENAPI_LOG_V3|$userId|download logs|$projectId|$pipelineId|$buildId|" +
             "$tag|$containerHashId|$executeCount")
-        val path = StringBuilder("$gatewayUrl/log/api/service/logs/")
-        path.append(projectId)
-        path.append("/$pipelineId/$buildId/download?executeCount=${executeCount ?: 1}")
-
-        if (!tag.isNullOrBlank()) path.append("&tag=$tag")
-        if (!containerHashId.isNullOrBlank()) path.append("&containerHashId=$containerHashId")
-        if (!jobId.isNullOrBlank()) path.append("&jobId=$jobId")
-        if (!stepId.isNullOrBlank()) path.append("&stepId=$stepId")
-        if (archiveFlag != null) path.append("&archiveFlag=$archiveFlag")
-
-        val headers = mutableMapOf(AUTH_HEADER_USER_ID to userId, AUTH_HEADER_PROJECT_ID to projectId)
-
-        val devopsToken = EnvironmentUtil.gatewayDevopsToken()
-        if (devopsToken != null) {
-            headers["X-DEVOPS-TOKEN"] = devopsToken
-        }
-
-        val response = OkhttpUtils.doLongGet(
-            url = path.toString(),
-            headers = headers
+        return ApigwLogDownloadUtil.downloadLogs(
+            client = client,
+            request = LogDownloadRequest(
+                userId = userId,
+                projectId = projectId,
+                pipelineId = pipelineId,
+                buildId = buildId,
+                tag = tag,
+                containerHashId = containerHashId,
+                executeCount = executeCount,
+                jobId = jobId,
+                stepId = stepId,
+                archiveFlag = archiveFlag
+            )
         )
-        return Response
-            .ok(response.body!!.byteStream(), MediaType.APPLICATION_OCTET_STREAM_TYPE)
-            .header("content-disposition", "attachment; filename = $pipelineId-$buildId-log.txt")
-            .header("Cache-Control", "no-cache")
-            .build()
     }
 
     override fun getLogMode(

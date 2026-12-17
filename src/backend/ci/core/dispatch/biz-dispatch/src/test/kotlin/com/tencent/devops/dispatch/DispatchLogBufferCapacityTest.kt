@@ -265,4 +265,23 @@ class DispatchLogBufferCapacityTest {
         assertEquals((200..404).map { it.toString() } + "other", messages().map { it.message })
         assertFalse(append("outside"))
     }
+
+    @Test
+    fun multilineDebugAndColoredMessagesSplitIntoSeparateEntries() {
+        withBuffer {
+            assertTrue(append("d1\nd2\r\nd3", LogType.DEBUG))
+            assertTrue(append("r1\nr2", red = true))
+        }
+        assertEquals(
+            listOf(
+                "##[debug]d1",
+                "##[debug]d2",
+                "##[debug]d3",
+                Ansi().bold().fgRed().a("r1").reset().toString(),
+                Ansi().bold().fgRed().a("r2").reset().toString()
+            ),
+            messages().map { it.message }
+        )
+        assertTrue(messages().none { it.message.contains("\n") })
+    }
 }
