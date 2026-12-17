@@ -39,6 +39,7 @@ import org.jooq.DSLContext
 import org.jooq.Record1
 import org.jooq.Record2
 import org.jooq.Result
+import org.jooq.impl.DSL
 import org.springframework.stereotype.Repository
 import java.time.LocalDateTime
 
@@ -291,20 +292,13 @@ class StoreProjectRelDao {
             if (!instanceId.isNullOrBlank()) {
                 conditions.add(INSTANCE_ID.eq(instanceId))
             }
-            val records = dslContext.select(STORE_CODE, VERSION)
+            val versionField = DSL.min(VERSION)
+            return dslContext.select(STORE_CODE, versionField)
                 .from(this)
                 .where(conditions)
                 .and(STORE_TYPE.eq(storeType))
-                .orderBy(UPDATE_TIME.desc(), ID.desc())
-                .fetch()
-            val versions = mutableMapOf<String, String?>()
-            records.forEach { record ->
-                val storeCode = record[STORE_CODE]
-                if (!versions.containsKey(storeCode)) {
-                    versions[storeCode] = record[VERSION]
-                }
-            }
-            return versions
+                .groupBy(STORE_CODE)
+                .fetchMap(STORE_CODE, versionField)
         }
     }
 
