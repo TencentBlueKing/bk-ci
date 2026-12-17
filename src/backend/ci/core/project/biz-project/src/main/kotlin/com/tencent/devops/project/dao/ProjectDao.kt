@@ -243,7 +243,7 @@ class ProjectDao {
     }
 
     /**
-     * 巡检游标查询：按主键升序取下一批启用且未下线的项目。
+     * 巡检游标查询：按主键升序取下一批启用、未下线且不命中排除前缀的项目。
      *
      * @param minId 上一批的最大 ID，首次传 0
      * @param limit 本批最大条数
@@ -258,6 +258,7 @@ class ProjectDao {
                 .where(ID.gt(minId))
                 .and(ENABLED.eq(true))
                 .and(IS_OFFLINED.eq(false))
+                .and(DSL.and(PATROL_EXCLUDED_PROJECT_LIKES.map { ENGLISH_NAME.notLike(it) }))
                 .orderBy(ID.asc())
                 .limit(limit)
                 .fetch()
@@ -1237,6 +1238,16 @@ class ProjectDao {
         if (properties?.remotedev == true) true else null
 
     companion object {
+        /**
+         * 巡检排除的项目英文名前缀：以任一前缀开头的项目不参与组织失效巡检。
+         */
+        val PATROL_EXCLUDED_PROJECT_PREFIXES = listOf("CODE_", "CODE1_", "SCAN_")
+
+        // '_' 是 LIKE 通配符，需转义，否则 CODE_% 会同时匹配 CODE1_xxx
+        private val PATROL_EXCLUDED_PROJECT_LIKES = PATROL_EXCLUDED_PROJECT_PREFIXES.map {
+            it.replace("_", "\\_") + "%"
+        }
+
         private val UNSUCCESSFUL_CREATE_STATUS = listOf(
             ProjectApproveStatus.CREATE_PENDING.status,
             ProjectApproveStatus.CREATE_REJECT.status

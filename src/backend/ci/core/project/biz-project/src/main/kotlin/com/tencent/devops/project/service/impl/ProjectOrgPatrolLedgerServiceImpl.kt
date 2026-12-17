@@ -31,10 +31,11 @@ import com.tencent.devops.project.dao.ProjectOrgPatrolRegistryDao
 import com.tencent.devops.project.pojo.orgsync.ProjectOrgPatrolRegistry
 import com.tencent.devops.project.service.ProjectOrgPatrolLedgerService
 import org.jooq.DSLContext
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 
 @Service
-class ProjectOrgPatrolLedgerServiceImpl(
+class ProjectOrgPatrolLedgerServiceImpl @Autowired constructor(
     private val dslContext: DSLContext,
     private val projectOrgPatrolRegistryDao: ProjectOrgPatrolRegistryDao
 ) : ProjectOrgPatrolLedgerService {
@@ -45,6 +46,10 @@ class ProjectOrgPatrolLedgerServiceImpl(
 
     override fun listDue(deadline: Long): List<ProjectOrgPatrolRegistry> {
         return projectOrgPatrolRegistryDao.listDue(dslContext, deadline)
+    }
+
+    override fun listPendingNotify(createdAfter: Long): List<ProjectOrgPatrolRegistry> {
+        return projectOrgPatrolRegistryDao.listPendingNotify(dslContext, createdAfter)
     }
 
     override fun createIfAbsent(registry: ProjectOrgPatrolRegistry): Boolean {

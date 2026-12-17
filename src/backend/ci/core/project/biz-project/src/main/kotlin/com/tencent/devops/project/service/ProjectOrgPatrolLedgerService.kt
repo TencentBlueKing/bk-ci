@@ -31,9 +31,24 @@ import com.tencent.devops.project.pojo.orgsync.ProjectOrgPatrolRegistry
 
 interface ProjectOrgPatrolLedgerService {
 
+    /**
+     * 查询全部登记记录。
+     */
     fun listAll(): List<ProjectOrgPatrolRegistry>
 
+    /**
+     * 查询已投放首次提醒、且到期时间不晚于 [deadline] 的登记记录。
+     *
+     * @param deadline 到期判定上界，毫秒时间戳
+     */
     fun listDue(deadline: Long): List<ProjectOrgPatrolRegistry>
+
+    /**
+     * 查询尚未投放首次提醒、且登记时间不早于 [createdAfter] 的登记记录。
+     *
+     * @param createdAfter 登记时间下界，毫秒时间戳
+     */
+    fun listPendingNotify(createdAfter: Long): List<ProjectOrgPatrolRegistry>
 
     /**
      * @return true 表示本次新建成功；false 表示项目已有登记
@@ -43,9 +58,15 @@ interface ProjectOrgPatrolLedgerService {
     /**
      * 仅当首次提醒时间仍为空时写入。
      *
+     * @param notifiedAt 投放时间，毫秒时间戳
      * @return true 表示本次写入成功
      */
     fun markFirstNotified(englishName: String, notifiedAt: Long): Boolean
 
+    /**
+     * 按项目英文名清除登记。
+     *
+     * @return 删除行数，0 表示该项目无登记
+     */
     fun clearByEnglishName(englishName: String): Int
 }

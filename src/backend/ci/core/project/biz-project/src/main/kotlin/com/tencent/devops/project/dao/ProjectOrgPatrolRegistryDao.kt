@@ -27,114 +27,136 @@
 
 package com.tencent.devops.project.dao
 
+import com.tencent.devops.common.api.util.toLocalDateTimeOrDefault
+import com.tencent.devops.model.project.tables.TProjectOrgPatrolRegistry
+import com.tencent.devops.model.project.tables.records.TProjectOrgPatrolRegistryRecord
 import com.tencent.devops.project.pojo.orgsync.ProjectOrgPatrolRegistry
 import org.jooq.DSLContext
-import org.jooq.Field
-import org.jooq.Record
-import org.jooq.Table
-import org.jooq.impl.DSL
 import org.springframework.stereotype.Repository
 
+/**
+ * 项目组织失效巡检登记表（T_PROJECT_ORG_PATROL_REGISTRY）访问。
+ *
+ * PROJECT_ID 列存的是项目英文名（englishName）。
+ */
 @Repository
 class ProjectOrgPatrolRegistryDao {
 
+    /**
+     * 插入一条登记，项目已存在时忽略。
+     *
+     * @return 1 表示新建成功，0 表示该项目已有登记
+     */
     fun createIfAbsent(
         dslContext: DSLContext,
         projectOrgPatrolRegistry: ProjectOrgPatrolRegistry
     ): Int {
-        return dslContext.insertInto(
-            TABLE,
-            PROJECT_ID,
-            BG_NAME,
-            BUSINESS_LINE_NAME,
-            CENTER_NAME,
-            DEPT_NAME,
-            SUGGESTED_BG_NAME,
-            SUGGESTED_BUSINESS_LINE_NAME,
-            SUGGESTED_CENTER_NAME,
-            SUGGESTED_DEPT_NAME,
-            CREATE_TIME,
-            FIRST_NOTIFIED_AT
-        ).values(
-            projectOrgPatrolRegistry.projectId,
-            projectOrgPatrolRegistry.bgName,
-            projectOrgPatrolRegistry.businessLineName,
-            projectOrgPatrolRegistry.centerName,
-            projectOrgPatrolRegistry.deptName,
-            projectOrgPatrolRegistry.suggestedBgName,
-            projectOrgPatrolRegistry.suggestedBusinessLineName,
-            projectOrgPatrolRegistry.suggestedCenterName,
-            projectOrgPatrolRegistry.suggestedDeptName,
-            projectOrgPatrolRegistry.createTime,
-            projectOrgPatrolRegistry.firstNotifiedAt
-        ).onDuplicateKeyIgnore().execute()
+        with(TProjectOrgPatrolRegistry.T_PROJECT_ORG_PATROL_REGISTRY) {
+            return dslContext.insertInto(
+                this,
+                PROJECT_ID,
+                BG_NAME,
+                BUSINESS_LINE_NAME,
+                CENTER_NAME,
+                DEPT_NAME,
+                CREATE_TIME,
+                FIRST_NOTIFIED_AT
+            ).values(
+                projectOrgPatrolRegistry.projectId,
+                projectOrgPatrolRegistry.bgName,
+                projectOrgPatrolRegistry.businessLineName,
+                projectOrgPatrolRegistry.centerName,
+                projectOrgPatrolRegistry.deptName,
+                projectOrgPatrolRegistry.createTime,
+                projectOrgPatrolRegistry.firstNotifiedAt
+            ).onDuplicateKeyIgnore().execute()
+        }
     }
 
+    /**
+     * 查询全部登记记录。
+     */
     fun listAll(dslContext: DSLContext): List<ProjectOrgPatrolRegistry> {
-        return dslContext.selectFrom(TABLE)
-            .orderBy(ID.asc())
-            .fetch()
-            .map { it.toRegistry() }
+        with(TProjectOrgPatrolRegistry.T_PROJECT_ORG_PATROL_REGISTRY) {
+            return dslContext.selectFrom(this)
+                .orderBy(PROJECT_ID.asc())
+                .fetch()
+                .map { it.toRegistry() }
+        }
     }
 
+    /**
+     * 查询已投放首次提醒、且到期时间不晚于 [deadline] 的登记记录。
+     *
+     * @param deadline 到期判定上界，毫秒时间戳
+     */
     fun listDue(dslContext: DSLContext, deadline: Long): List<ProjectOrgPatrolRegistry> {
-        return dslContext.selectFrom(TABLE)
-            .where(FIRST_NOTIFIED_AT.isNotNull)
-            .and(FIRST_NOTIFIED_AT.lessOrEqual(deadline))
-            .orderBy(ID.asc())
-            .fetch()
-            .map { it.toRegistry() }
+        with(TProjectOrgPatrolRegistry.T_PROJECT_ORG_PATROL_REGISTRY) {
+            return dslContext.selectFrom(this)
+                .where(FIRST_NOTIFIED_AT.isNotNull)
+                .and(FIRST_NOTIFIED_AT.lessOrEqual(deadline.toLocalDateTimeOrDefault()))
+                .orderBy(PROJECT_ID.asc())
+                .fetch()
+                .map { it.toRegistry() }
+        }
     }
 
+    /**
+     * 查询尚未投放首次提醒、且登记时间不早于 [createdAfter] 的登记记录。
+     *
+     * 时间下界用于收敛待提醒队列：长期查不到有效管理员的登记不再每轮重查。
+     *
+     * @param createdAfter 登记时间下界，毫秒时间戳
+     */
+    fun listPendingNotify(dslContext: DSLContext, createdAfter: Long): List<ProjectOrgPatrolRegistry> {
+        with(TProjectOrgPatrolRegistry.T_PROJECT_ORG_PATROL_REGISTRY) {
+            return dslContext.selectFrom(this)
+                .where(FIRST_NOTIFIED_AT.isNull)
+                .and(CREATE_TIME.greaterOrEqual(createdAfter.toLocalDateTimeOrDefault()))
+                .orderBy(PROJECT_ID.asc())
+                .fetch()
+                .map { it.toRegistry() }
+        }
+    }
+
+    /**
+     * 写入首次提醒投放时间，仅当该字段仍为空时生效。
+     *
+     * @param notifiedAt 投放时间，毫秒时间戳
+     * @return 1 表示写入成功，0 表示字段已有值或项目不存在
+     */
     fun markFirstNotified(dslContext: DSLContext, projectId: String, notifiedAt: Long): Int {
-        return dslContext.update(TABLE)
-            .set(FIRST_NOTIFIED_AT, notifiedAt)
-            .where(PROJECT_ID.eq(projectId))
-            .and(FIRST_NOTIFIED_AT.isNull)
-            .execute()
+        with(TProjectOrgPatrolRegistry.T_PROJECT_ORG_PATROL_REGISTRY) {
+            return dslContext.update(this)
+                .set(FIRST_NOTIFIED_AT, notifiedAt.toLocalDateTimeOrDefault())
+                .where(PROJECT_ID.eq(projectId))
+                .and(FIRST_NOTIFIED_AT.isNull)
+                .execute()
+        }
     }
 
+    /**
+     * 按项目英文名删除登记。
+     *
+     * @return 删除行数
+     */
     fun deleteByProjectId(dslContext: DSLContext, projectId: String): Int {
-        return dslContext.deleteFrom(TABLE)
-            .where(PROJECT_ID.eq(projectId))
-            .execute()
+        with(TProjectOrgPatrolRegistry.T_PROJECT_ORG_PATROL_REGISTRY) {
+            return dslContext.deleteFrom(this)
+                .where(PROJECT_ID.eq(projectId))
+                .execute()
+        }
     }
 
-    private fun Record.toRegistry(): ProjectOrgPatrolRegistry {
+    private fun TProjectOrgPatrolRegistryRecord.toRegistry(): ProjectOrgPatrolRegistry {
         return ProjectOrgPatrolRegistry(
-            projectId = get(PROJECT_ID),
-            bgName = get(BG_NAME),
-            businessLineName = get(BUSINESS_LINE_NAME),
-            centerName = get(CENTER_NAME),
-            deptName = get(DEPT_NAME),
-            suggestedBgName = get(SUGGESTED_BG_NAME),
-            suggestedBusinessLineName = get(SUGGESTED_BUSINESS_LINE_NAME),
-            suggestedCenterName = get(SUGGESTED_CENTER_NAME),
-            suggestedDeptName = get(SUGGESTED_DEPT_NAME),
-            createTime = get(CREATE_TIME),
-            firstNotifiedAt = get(FIRST_NOTIFIED_AT)
+            projectId = projectId,
+            bgName = bgName,
+            businessLineName = businessLineName,
+            centerName = centerName,
+            deptName = deptName,
+            createTime = createTime,
+            firstNotifiedAt = firstNotifiedAt
         )
-    }
-
-    companion object {
-        private val TABLE: Table<Record> = DSL.table("T_PROJECT_ORG_PATROL_REGISTRY")
-        private val ID: Field<Long> = DSL.field(DSL.name("ID"), Long::class.java)
-        private val PROJECT_ID: Field<String> = DSL.field(DSL.name("PROJECT_ID"), String::class.java)
-        private val BG_NAME: Field<String> = DSL.field(DSL.name("BG_NAME"), String::class.java)
-        private val BUSINESS_LINE_NAME: Field<String> =
-            DSL.field(DSL.name("BUSINESS_LINE_NAME"), String::class.java)
-        private val CENTER_NAME: Field<String> = DSL.field(DSL.name("CENTER_NAME"), String::class.java)
-        private val DEPT_NAME: Field<String> = DSL.field(DSL.name("DEPT_NAME"), String::class.java)
-        private val SUGGESTED_BG_NAME: Field<String> =
-            DSL.field(DSL.name("SUGGESTED_BG_NAME"), String::class.java)
-        private val SUGGESTED_BUSINESS_LINE_NAME: Field<String> =
-            DSL.field(DSL.name("SUGGESTED_BUSINESS_LINE_NAME"), String::class.java)
-        private val SUGGESTED_CENTER_NAME: Field<String> =
-            DSL.field(DSL.name("SUGGESTED_CENTER_NAME"), String::class.java)
-        private val SUGGESTED_DEPT_NAME: Field<String> =
-            DSL.field(DSL.name("SUGGESTED_DEPT_NAME"), String::class.java)
-        private val CREATE_TIME: Field<Long> = DSL.field(DSL.name("CREATE_TIME"), Long::class.java)
-        private val FIRST_NOTIFIED_AT: Field<Long> =
-            DSL.field(DSL.name("FIRST_NOTIFIED_AT"), Long::class.java)
     }
 }

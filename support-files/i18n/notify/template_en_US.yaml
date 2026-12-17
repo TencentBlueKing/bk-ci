@@ -1243,3 +1243,26 @@
     body: "${publishContent}\n\n[View details](${detailUrl})"
   creator: "system"
   modifior: "system"
+- index: 57
+  id: "ca81c900125747d6aba71507d1c6523f"
+  templateCode: "PROJECT_ORG_PATROL_INVALID_NOTIFY"
+  templateName: "Project organization information invalid notification"
+  notifyTypeScope:
+    - "EMAIL"
+    - "WEWORK"
+  priority: 0
+  source: 0
+  emailTemplate:
+    id: "570a171c00c1415bbef9a31b9b64acdd"
+    title: "Project organization invalid, please update as soon as possible"
+    body: "<div style=\"font-size:14px;line-height:1.7;color:#707070;\"><p style=\"margin:0;\">The organization of the projects you manage is invalid. It will be automatically adjusted to the organization that most individual members of the project [admin] role belong to in 1 week.</p><p style=\"margin:8px 0 0;\">If you do not need the automatic adjustment, please click to modify it yourself.</p>${items}</div>"
+    sender: "DevOps"
+    bodyFormat: 1
+    emailType: 1
+  weworkTemplate:
+    id: "c2cc8013956242c8850c27ee0df0ac91"
+    sender: "DevOps"
+    title: "Project organization invalid, please update as soon as possible"
+    body: "The organization of the projects you manage is invalid. It will be automatically adjusted to the organization that most individual members of the project [admin] role belong to in 1 week.\nIf you do not need the automatic adjustment, please click to modify it yourself.\n\n${items}"
+  creator: "system"
+  modifior: "system"

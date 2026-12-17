@@ -28,6 +28,7 @@
 package com.tencent.devops.project.pojo.orgsync
 
 import io.swagger.v3.oas.annotations.media.Schema
+import java.time.LocalDateTime
 
 @Schema(title = "项目组织失效登记")
 data class ProjectOrgPatrolRegistry(
@@ -41,16 +42,8 @@ data class ProjectOrgPatrolRegistry(
     val centerName: String?,
     @get:Schema(title = "当前组织：部门名")
     val deptName: String?,
-    @get:Schema(title = "建议组织：BG 名")
-    val suggestedBgName: String?,
-    @get:Schema(title = "建议组织：业务线名")
-    val suggestedBusinessLineName: String?,
-    @get:Schema(title = "建议组织：中心名")
-    val suggestedCenterName: String?,
-    @get:Schema(title = "建议组织：部门名")
-    val suggestedDeptName: String?,
-    @get:Schema(title = "登记创建时间，Unix 毫秒时间戳")
-    val createTime: Long,
-    @get:Schema(title = "首次提醒发送成功（通知服务受理）时间，Unix 毫秒时间戳")
-    val firstNotifiedAt: Long?
+    @get:Schema(title = "登记创建时间")
+    val createTime: LocalDateTime,
+    @get:Schema(title = "首次提醒发送成功（通知服务受理）时间，为空表示待提醒")
+    val firstNotifiedAt: LocalDateTime?
 )
