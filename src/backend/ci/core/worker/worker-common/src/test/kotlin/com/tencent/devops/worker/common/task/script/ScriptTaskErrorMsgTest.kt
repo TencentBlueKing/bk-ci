@@ -39,7 +39,9 @@ class ScriptTaskErrorMsgTest {
         val repeatedBody = (1..200).joinToString("\n") { "w: warning line number $it with some compiler output" }
         val tailMarker = "\nBUILD FAILED in 3m 2s\n"
         val cause = header + repeatedBody + tailMarker
-        val failTip = "\u001b[1;31m这个问题也许可以从<a target=\"_blank\" href=\"https://example.com/faq\">BASH_FAQ</a>中找到答案\u001b[m\n" +
+        val failTip = "\u001b[1;31m这个问题也许可以从" +
+            "<a target=\"_blank\" href=\"https://example.com/faq\">BASH_FAQ</a>" +
+            "中找到答案\u001b[m\n" +
             "========问题排查Tips========\n1. 根据错误日志排查"
 
         val result = ScriptTask.buildScriptFailErrorMsg(cause, failTip, maxLength = 4000)
