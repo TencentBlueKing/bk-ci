@@ -67,7 +67,8 @@ class CancelTaskSignalServiceTest {
         val service = CancelTaskSignalService(redisOperation)
 
         Assertions.assertEquals(setOf("t1"), service.drainCancelTaskIds(buildId, containerId))
-        verify(exactly = 1) { redisOperation.rightPop(queueKey) }
+        // 读到 "t1" 后再 RPOP 一次得到 null 才结束，所以是 2 次而不是 1 次
+        verify(exactly = 2) { redisOperation.rightPop(queueKey) }
     }
 
     /**
