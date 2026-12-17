@@ -27,6 +27,7 @@
 
 package com.tencent.devops.process.trigger.event
 
+import com.tencent.devops.common.api.enums.ScmType
 import com.tencent.devops.common.event.annotation.Event
 import com.tencent.devops.common.event.pojo.IEvent
 import com.tencent.devops.common.stream.constants.StreamBinding
@@ -41,6 +42,10 @@ data class ScmWebhookRequestEvent(
     val scmCode: String,
     @get:Schema(title = "scm hook请求体")
     val request: WebhookRequest,
+    @get:Schema(title = "源代码提供者,如github,gitlab, 新hook URL带上后可跳过查scm配置")
+    val providerCode: String? = null,
+    @get:Schema(title = "代码库类型, 新hook URL带上后可跳过查scm配置")
+    val scmType: ScmType? = null,
     @get:Schema(
         title = "事件请求时间," +
                 "说明: T_PIPELINE_TRIGGER_EVENT是分区表,create_time是主键,在webhook灰度阶段,需要保证事件请求时间唯一"

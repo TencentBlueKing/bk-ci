@@ -100,10 +100,27 @@ interface ExternalScmResource {
     @Path("/p4/commit")
     fun webHookCodeP4Commit(body: String): Result<Boolean>
 
-    @Operation(summary = "通用仓库提交")
+    @Operation(summary = "通用仓库提交(旧URL, 仅scmCode, 需查scm配置)")
     @POST
     @Path("/{scmCode}/commit")
+    fun webHookScmCommitOld(
+        @PathParam("scmCode")
+        @Parameter(description = "仓库scmCode")
+        scmCode: String,
+        @Context request: HttpServletRequest,
+        body: String
+    ): Result<Boolean>
+
+    @Operation(summary = "通用仓库提交(带scmType和providerCode, 可跳过查scm配置)")
+    @POST
+    @Path("/{scmType}/{providerCode}/{scmCode}/commit")
     fun webHookScmCommit(
+        @PathParam("scmType")
+        @Parameter(description = "仓库类型,如SCM_GIT")
+        scmType: String,
+        @PathParam("providerCode")
+        @Parameter(description = "源代码提供者,如github,gitlab")
+        providerCode: String,
         @PathParam("scmCode")
         @Parameter(description = "仓库scmCode")
         scmCode: String,
