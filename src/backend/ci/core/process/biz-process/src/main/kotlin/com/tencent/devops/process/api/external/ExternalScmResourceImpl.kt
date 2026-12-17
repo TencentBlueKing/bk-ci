@@ -90,10 +90,14 @@ class ExternalScmResourceImpl @Autowired constructor(
     override fun webHookCodeTGitCommit(
         event: String,
         secret: String?,
+        sourceType: String?,
         traceId: String,
         body: String
     ): Result<Boolean> {
-        logger.info("tgit webhook secret|$secret")
+        // 工蜂的测试请求,应该忽略
+        if (sourceType == "Test") {
+            return Result(true)
+        }
         if (enableTGitWebhookSecret) {
             if (secret.isNullOrBlank()) {
                 logger.warn("the secret of tgit webhook can not be empty")
