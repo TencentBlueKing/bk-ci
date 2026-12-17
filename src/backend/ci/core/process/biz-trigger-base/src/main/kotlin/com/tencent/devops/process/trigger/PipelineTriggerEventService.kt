@@ -110,21 +110,21 @@ class PipelineTriggerEventService @Autowired constructor(
     }
 
     fun getEventId(projectId: String, requestId: String, eventSource: String): Long {
-        return pipelineTriggerEventDao.getEventByRequestId(
+        return pipelineTriggerEventDao.getEventIdByRequestId(
             dslContext = dslContext,
             projectId = projectId,
             requestId = requestId,
             eventSource = eventSource
-        )?.eventId ?: getEventId()
+        ) ?: getEventId()
     }
 
     fun getEventIdOrNull(projectId: String, requestId: String, eventSource: String): Long? {
-        return pipelineTriggerEventDao.getEventByRequestId(
+        return pipelineTriggerEventDao.getEventIdByRequestId(
             dslContext = dslContext,
             projectId = projectId,
             requestId = requestId,
             eventSource = eventSource
-        )?.eventId
+        )
     }
 
     fun saveEvent(
