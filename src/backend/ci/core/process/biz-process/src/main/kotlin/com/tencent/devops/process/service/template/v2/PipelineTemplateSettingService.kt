@@ -59,11 +59,28 @@ class PipelineTemplateSettingService @Autowired constructor(
             templateId = templateId,
             settingVersion = settingVersion
         )
+        return enrichLabels(
+            userId = userId,
+            projectId = projectId,
+            templateId = templateId,
+            setting = templateSetting
+        )
+    }
+
+    /**
+     * labels 为空时回查分组标签，历史 setting 表可能未存 labels。
+     */
+    private fun enrichLabels(
+        userId: String,
+        projectId: String,
+        templateId: String,
+        setting: PipelineSetting
+    ): PipelineSetting {
         // 历史的settingVersion表中labels字段可能为空,需要单独再查询
-        return if (templateSetting.labels.isNotEmpty()) {
-            val labelIds = templateSetting.labels.map { HashUtil.decodeIdToLong(it) }.toSet()
+        return if (setting.labels.isNotEmpty()) {
+            val labelIds = setting.labels.map { HashUtil.decodeIdToLong(it) }.toSet()
             val labelNames = pipelineLabelDao.getByIds(dslContext, projectId, labelIds).map { it.name }
-            templateSetting.copy(labelNames = labelNames)
+            setting.copy(labelNames = labelNames)
         } else {
             // 获取模版labels
             val labels = ArrayList<String>()
@@ -76,7 +93,7 @@ class PipelineTemplateSettingService @Autowired constructor(
                 labels.addAll(it.labels)
                 labelNames.addAll(it.labelNames)
             }
-            templateSetting.copy(labels = labels, labelNames = labelNames)
+            setting.copy(labels = labels, labelNames = labelNames)
         }
     }
 
@@ -92,6 +109,30 @@ class PipelineTemplateSettingService @Autowired constructor(
                 settingVersion = settingVersion
             ),
             dslContext = dslContext
+        )
+    }
+
+    /**
+     * 查询指定版本的模板设置，并在 labels 为空时补齐分组标签。
+     * 设置版本不存在时返回 null，供更新链路沿用当前生效设置使用。
+     */
+    fun getWithLabelsOrNull(
+        userId: String,
+        projectId: String,
+        templateId: String,
+        settingVersion: Int
+    ): PipelineSetting? {
+        if (settingVersion <= 0) return null
+        val templateSetting = getOrNull(
+            projectId = projectId,
+            templateId = templateId,
+            settingVersion = settingVersion
+        ) ?: return null
+        return enrichLabels(
+            userId = userId,
+            projectId = projectId,
+            templateId = templateId,
+            setting = templateSetting
         )
     }
 

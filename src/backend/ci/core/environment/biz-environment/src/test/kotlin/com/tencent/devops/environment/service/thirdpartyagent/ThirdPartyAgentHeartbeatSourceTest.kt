@@ -37,6 +37,7 @@ class ThirdPartyAgentHeartbeatSourceTest {
         thirdPartyAgentDao = agents,
         thirdPartyAgentEnableProjectsDao = mockk(),
         nodeDao = nodes,
+        dockerConfigDao = mockk(),
         envDao = mockk(),
         agentPipelineRefDao = mockk(),
         slaveGatewayService = mockk(),
@@ -54,7 +55,8 @@ class ThirdPartyAgentHeartbeatSourceTest {
         agentShareProjectDao = mockk(),
         thirdPartyAgentActionDao = mockk(),
         thirdPartAgentService = mockk(),
-        envService = mockk()
+        envService = mockk(),
+        nodeSpecService = mockk(relaxed = true)
     )
     private val agent = TEnvironmentThirdpartyAgentRecord().apply {
         id = 200L

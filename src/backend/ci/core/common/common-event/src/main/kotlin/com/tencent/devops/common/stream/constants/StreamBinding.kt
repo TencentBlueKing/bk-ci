@@ -214,6 +214,7 @@ object StreamBinding {
     const val PROJECT_UPDATE_FANOUT = "project.update.exchange.fanout"
     const val PROJECT_UPDATE_LOGO_FANOUT = "project.update.logo.exchange.fanout"
     const val PROJECT_ENABLE_FANOUT = "project.enable.exchange.fanout"
+    const val PROJECT_EXT_INIT = "project.ext.init"
 
     // 蓝盾监控数据上报事件广播
     const val ENGINE_ATOM_MONITOR_DATA_REPORT_FANOUT = "engine.atom.monitor.data.report.fanout"
@@ -276,6 +277,9 @@ object StreamBinding {
 
     // AI智能体运行停止广播exchange ====================================
     const val AI_RUN_STOP_FANOUT = "ai.run.stop.fanout"
+
+    // iMate系统助手开通（聘用分身、开启共享），耗时较长且需跨实例可靠执行
+    const val AI_IMATE_ASSISTANT_PROVISION = "ai.imate.assistant.provision"
 
     // 变量引用事件监听器
     const val MODEL_VAR_REFERENCE_FANOUT = "model.var.reference.fanout"

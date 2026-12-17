@@ -25,35 +25,36 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package com.tencent.devops.auth.service.iam
+package com.tencent.devops.process.dao.record
 
-interface PermissionExtService {
-    @Suppress("LongParameterList")
-    fun resourceCreateRelation(
-        userId: String,
-        projectCode: String,
-        resourceType: String,
-        resourceCode: String,
-        resourceName: String
-    ): Boolean
+/**
+ * 执行记录里 `*_VAR` JSON 列的路径拼装，供 task / container / stage 三张记录表共用。
+ */
+object BuildRecordVarPath {
 
-    fun resourceModifyRelation(
-        projectCode: String,
-        resourceType: String,
-        resourceCode: String,
-        resourceName: String
-    ): Boolean
+    /**
+     * 执行记录 JSON 里大变量引用串的键。插件、Job、Stage、流水线级共用这一个名字。
+     *
+     * 带 `bk` 前缀是因为这些 JSON 列同时承载 `Model` / `Element` 的字段，
+     * 不加前缀的 `largeVariables` 将来可能和某个新增字段撞名。
+     */
+    const val BK_LARGE_VARIABLES = "bkLargeVariables"
 
-    fun resourceDeleteRelation(
-        projectCode: String,
-        resourceType: String,
-        resourceCode: String
-    ): Boolean
-
-    fun resourceCancelRelation(
-        userId: String,
-        projectCode: String,
-        resourceType: String,
-        resourceCode: String
-    ): Boolean
+    /**
+     * 取某个大变量引用串的 MySQL JSON 路径，变量名无法表达成合法路径时返回 null。
+     *
+     * 变量名加引号，`.`、空格才不会被当成路径分隔；`"` 和 `\` 先转义。
+     * 变量名来自接口入参，控制字符在带引号的 JSON 成员名里非法，MySQL 会直接报错而不是返回空，
+     * 所以这里先挡掉——真实变量名不会含控制字符。
+     */
+    fun largeVariable(jsonKey: String, varName: String): String? {
+        if (varName.isEmpty() || varName.any { it.isISOControl() }) return null
+        val escaped = buildString(varName.length) {
+            varName.forEach { ch ->
+                if (ch == '\\' || ch == '"') append('\\')
+                append(ch)
+            }
+        }
+        return "\$.$jsonKey.\"$escaped\""
+    }
 }

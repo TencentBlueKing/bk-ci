@@ -30,7 +30,6 @@ package com.tencent.devops.auth.resources.service
 import com.tencent.devops.auth.api.service.ServicePermissionAuthResource
 import com.tencent.devops.auth.pojo.AuthResourceInfo
 import com.tencent.devops.auth.pojo.dto.PermissionBatchValidateDTO
-import com.tencent.devops.auth.service.iam.PermissionExtService
 import com.tencent.devops.auth.service.iam.PermissionResourceService
 import com.tencent.devops.auth.service.iam.PermissionResourceValidateService
 import com.tencent.devops.auth.service.iam.PermissionService
@@ -45,7 +44,6 @@ import org.springframework.beans.factory.annotation.Autowired
 @RestResource
 class ServicePermissionAuthResourceImpl @Autowired constructor(
     val permissionService: PermissionService,
-    val permissionExtService: PermissionExtService,
     val permissionResourceService: PermissionResourceService,
     val permissionResourceValidateService: PermissionResourceValidateService
 ) : ServicePermissionAuthResource {
@@ -232,7 +230,7 @@ class ServicePermissionAuthResourceImpl @Autowired constructor(
         resourceName: String
     ): Result<Boolean> {
         return Result(
-            permissionExtService.resourceCreateRelation(
+            permissionResourceService.resourceCreateRelation(
                 userId = userId,
                 projectCode = projectCode,
                 resourceType = resourceType,
@@ -252,7 +250,7 @@ class ServicePermissionAuthResourceImpl @Autowired constructor(
         resourceName: String
     ): Result<Boolean> {
         return Result(
-            permissionExtService.resourceModifyRelation(
+            permissionResourceService.resourceModifyRelation(
                 projectCode = projectCode,
                 resourceType = resourceType,
                 resourceCode = resourceCode,
@@ -270,7 +268,7 @@ class ServicePermissionAuthResourceImpl @Autowired constructor(
         resourceCode: String
     ): Result<Boolean> {
         return Result(
-            permissionExtService.resourceDeleteRelation(
+            permissionResourceService.resourceDeleteRelation(
                 projectCode = projectCode,
                 resourceType = resourceType,
                 resourceCode = resourceCode
@@ -288,7 +286,7 @@ class ServicePermissionAuthResourceImpl @Autowired constructor(
         resourceCode: String
     ): Result<Boolean> {
         return Result(
-            permissionExtService.resourceCancelRelation(
+            permissionResourceService.resourceCancelRelation(
                 userId = userId,
                 projectCode = projectCode,
                 resourceType = resourceType,

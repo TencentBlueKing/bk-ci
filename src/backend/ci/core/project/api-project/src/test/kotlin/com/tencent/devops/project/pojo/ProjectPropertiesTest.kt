@@ -84,4 +84,44 @@ class ProjectPropertiesTest {
         val deserialized = JsonUtil.to(json, object : TypeReference<ProjectProperties>() {})
         assertEquals(true, deserialized.enableShareArtifact)
     }
+
+    @Test
+    fun `enableEnvReplace default value should be null`() {
+        val properties = ProjectProperties()
+        assertNull(properties.enableEnvReplace)
+    }
+
+    @Test
+    fun `userCopy should not copy enableEnvReplace`() {
+        val original = ProjectProperties(enableEnvReplace = true)
+        val update = ProjectProperties(enableEnvReplace = false)
+        val result = original.userCopy(update)
+        assertEquals(true, result.enableEnvReplace)
+    }
+
+    @Test
+    fun `enableEnvReplace should serialize and deserialize correctly`() {
+        val properties = ProjectProperties(enableEnvReplace = true)
+        val json = JsonUtil.toJson(properties)
+        val deserialized = JsonUtil.to(json, object : TypeReference<ProjectProperties>() {})
+        assertEquals(true, deserialized.enableEnvReplace)
+    }
+
+    @Test
+    fun `missing enableEnvReplace should deserialize as null`() {
+        val deserialized = JsonUtil.to(
+            """{"pipelineDialect":"CLASSIC"}""",
+            object : TypeReference<ProjectProperties>() {}
+        )
+        assertNull(deserialized.enableEnvReplace)
+    }
+
+    @Test
+    fun `withNewProjectDefaults should enable env replace`() {
+        assertEquals(true, ProjectProperties().withNewProjectDefaults().enableEnvReplace)
+        assertEquals(
+            true,
+            ProjectProperties(enableEnvReplace = false).withNewProjectDefaults().enableEnvReplace
+        )
+    }
 }

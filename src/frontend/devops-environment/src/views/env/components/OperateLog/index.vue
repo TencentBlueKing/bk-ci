@@ -51,10 +51,7 @@
                     :label="$t('environment.operateContent')"
                 >
                     <template slot-scope="{ row }">
-                        {{ $t(`environment.operateNameMap.${row.operateName}`, '') }}
-                        <template v-if="row.operateContent && row.operateContent.content">
-                            {{ nodeStatusField.includes(row.operateName) ? $t('environment.operateReasonPrefix') : $t('environment.operateContentPrefix') }}{{ row.operateContent.content }}
-                        </template>
+                        {{ formatOperateContent(row) }}
                     </template>
                 </bk-table-column>
             </bk-table>
@@ -162,6 +159,21 @@
                 return time.replace('T', ' ').replace(/\.\d+Z$/, '').replace(/Z$/, '')
             }
 
+            const formatOperateContent = (row) => {
+                const message = String(row?.operateMessage || '').trim()
+                if (message) return message
+                const action = proxy.$t(`environment.operateNameMap.${row?.operateName}`, '')
+                const detail = row?.operateContent || {}
+                const name = String(detail.resourceName || '').trim()
+                const content = String(detail.content || '').trim()
+                const nameText = name ? ` ${name}` : ''
+                if (!content) return `${action}${nameText}`
+                const prefix = nodeStatusField.value.includes(row?.operateName)
+                    ? proxy.$t('environment.operateReasonPrefix')
+                    : proxy.$t('environment.operateContentPrefix')
+                return `${action}${nameText}${prefix}${content}`
+            }
+
             /**
              * 处理操作人筛选变化
              */
@@ -211,6 +223,7 @@
                 selectedOperator,
                 nodeStatusField,
                 formatTime,
+                formatOperateContent,
                 handleOperatorChange,
                 handleOperatorClear,
                 handleMemberScrollEnd,

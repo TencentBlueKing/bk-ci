@@ -307,6 +307,10 @@
     "systemPlugin": "システムプラグイン"
   },
   "settings": {
+    "whenVariableExceedsLength": "実行時変数がシステム上限を超えた場合",
+    "clearTheValue": "超過値を破棄して実行を続行",
+    "errorAndHalt": "プラグインを失敗にする",
+    "variableLimitTips": "起動パラメータとデフォルト値は常に4000文字までです。実行時の上限はシステム設定に従い、デフォルトは256KB（UTF-8）、bkrepo以外の環境では4000文字です。",
     "baseInfo": "基本情報",
     "group": "グループ",
     "groupName": "グループ名",
@@ -328,11 +332,15 @@
     "lagestTime": "最大キュー時間",
     "whenSuc": "ビルド成功時",
     "whenFail": "ビルド失敗時",
+    "whenCancel": "ビルドキャンセル時",
+    "whenPublish": "新バージョン公開時",
     "item": "個",
     "minutes": "分",
     "itemPlaceholder": "入力してください",
     "defaultSuc": "【${'{{'}ci.project_name{'}}'}】- 【${'{{'}ci.pipeline_name{'}}'}】#${'{{'}ci.build_num{'}}'} 実行成功、所要時間${'{{'}ci.pipeline_execute_time{'}}'}、トリガー者: ${'{{'}ci.actor{'}}'}。",
     "defaultFail": "【${'{{'}ci.project_name{'}}'}】- 【${'{{'}ci.pipeline_name{'}}'}】#${'{{'}ci.build_num{'}}'} 実行失敗、所要時間${'{{'}ci.pipeline_execute_time{'}}'}、トリガー者: ${'{{'}ci.actor{'}}'}。",
+    "defaultCancel": "【${'{{'}ci.project_name{'}}'}】- 【${'{{'}ci.pipeline_name{'}}'}】#${'{{'}ci.build_num{'}}'} 実行がキャンセルされました！キャンセル者: ${'{{'}ci.operator{'}}'}、理由：${'{{'}ci.fail_reason{'}}'}",
+    "defaultPublish": "【${'{{'}ci.project_name{'}}'}】- 【${'{{'}ci.pipeline_name{'}}'}】バージョン ${'{{'}ci.pipeline_version{'}}'} の公開に成功しました。公開者：${'{{'}ci.pipeline_modifier{'}}'}、バージョン説明：${'{{'}ci.pipeline_desc{'}}'}",
     "runningOption": {
       "multiple": "並行実行可能",
       "lock": "パイプラインを無効にする。どのトリガー方式でも実行できません",
@@ -408,10 +416,7 @@
     "concurrentMaxConcurrency": "最大並行数",
     "concurrentTimeout": "タイムアウト時のキューイング、キューイングタイムアウト時間",
     "maxConRunningQueueSizeTips": "最大並行数の範囲は1～500です",
-    "maxConcurrencyPlaceholder": "デフォルトはシステム設定に従います",
-    "whenVariableExceedsLength": "パイプライン変数の値が長すぎる場合(>4K)",
-    "clearTheValue": "値をクリアし、実行を続行",
-    "errorAndHalt": "エラーを報告し、実行を終了"
+    "maxConcurrencyPlaceholder": "デフォルトはシステム設定に従います"
   },
   "template": {
     "addTemplate": "テンプレートを新規作成",
@@ -944,6 +949,7 @@
     "noBranchAvailable": "選択可能なブランチがありません"
   },
   "details": {
+    "longParamUnavailable": "過去の大きな変数の内容は利用できません",
     "loadDetailFailed": "実行詳細の読み込みに失敗しました",
     "executorInfo": "{0} {1}が{2}にトリガー",
     "pipelineVersionDiffTips": "パイプライン編成バージョン番号が変更されました",
@@ -1232,6 +1238,12 @@
     "workspace": "作業スペースを指定",
     "workspaceTips": "入力しない場合は、デフォルトは [Agentインストールディレクトリ]/workspace/[パイプラインID]/src です",
     "dockerWorkspaceTips": "入力しない場合は、デフォルトは [Agentインストールディレクトリ]/docker_workspace/data/[パイプラインID]/[Job番号] です",
+    "dockerWorkspacePlaceholder": "未入力の場合は、ビルドマシンがこの Job 用に用意したディレクトリをマウントします",
+    "dockerWorkspaceDesc": "このディレクトリはコンテナ内の /data/landun/workspace にマウントされます。未入力でもマウントされ、ビルドマシンがこの Job 用に用意したディレクトリが使われます。",
+    "mountWorkspace": "ワークスペースをマウント",
+    "mountWorkspaceOnTips": "オンのとき：ビルドマシン上のワークスペースはコンテナ内の /data/landun/workspace にマウントされます。このディレクトリに書き込んだファイルはビルドマシンに残り、コンテナ削除時には削除されません。",
+    "mountWorkspaceOffTips": "オフのとき：ビルドマシン上のワークスペースはコンテナに入らず、入力済みの指定ワークスペースも今回は使用されません。コンテナ内 /data/landun/workspace のファイルはコンテナ終了時に削除されます。",
+    "mountWorkspaceDisabledTips": "ワークスペースのマウントがオフのため、このパスは今回コンテナに入りません。このディレクトリが必要な場合は、Volumes または Mounts で /data/landun/workspace にマウントしてください。",
     "envDependency": "nfs方式で依存環境をマウント",
     "envDependencyTips": "推奨されません。マウントされた環境はすべての構築シナリオと互換性があるとは限りません。構築に依存する環境はイメージに入れて使用することを推奨します。上記の依存環境を選択した後、次の操作を実行します",
     "abnormal": "異常",
@@ -1440,10 +1452,11 @@
     "ifNotPresent": "ローカルに存在しない場合にのみプル",
     "enableDockerTips": "この機能を使用する場合は、構築機にDocker実行環境がインストールされていることを確認してください。また、サードパーティ構築機Agentの起動ユーザーにDockerの操作権限があることを確認してください",
     "dockerCpuLimit": "CPU 上限",
-    "dockerCpuLimitDesc": "用途：この Job が使用できる CPU 処理能力を制限し、ビルドマシンの CPU を占有して同じマシン上の他のタスクへ影響することを防ぎます。4 を指定すると、最大 4 CPU コア相当の処理能力を使用でき、小数も指定できます。\n動作：CPU 使用量が上限に達するとコンテナの処理速度が制限されますが、CPU 上限に達したことを理由に終了されることはありません。ビルド時間が長くなる場合があります。",
+    "dockerCpuLimitDesc": "用途：この Job が使用できる CPU 処理能力を制限し、ビルドマシンの CPU を占有して同じマシン上の他のタスクへ影響することを防ぎます。4 を指定すると、最大 4 CPU コア相当の処理能力を使用でき、小数も指定できます。\n動作：CPU 使用量が上限に達するとコンテナの処理速度が制限されますが、CPU 上限に達したことを理由に終了されることはありません。ビルド時間が長くなる場合があります。\n未入力の場合：ビルド環境を選んだときは環境の値、ノードを直接選んだときはノードの値を使います。",
     "dockerMemoryLimit": "メモリ上限",
-    "dockerMemoryLimitDesc": "用途：この Job が使用できるメモリを制限し、ビルドマシンのメモリを占有して同じマシン上の他のタスクへ影響することを防ぎます。m、g 単位を使用でき、例は 512m、4g です。6m 未満は指定できません。\nメモリ不足時：メモリが上限に達して解放できない場合、ビルドマシンの OS がコンテナ内のプロセスを終了することがあります。その結果コンテナが終了した場合、この Job は失敗します。",
+    "dockerMemoryLimitDesc": "用途：この Job が使用できるメモリを制限し、ビルドマシンのメモリを占有して同じマシン上の他のタスクへ影響することを防ぎます。m、g 単位を使用でき、例は 512m、4g です。6m 未満は指定できません。\nメモリ不足時：メモリが上限に達して解放できない場合、ビルドマシンの OS がコンテナ内のプロセスを終了することがあります。その結果コンテナが終了した場合、この Job は失敗します。\n未入力の場合：ビルド環境を選んだときは環境の値、ノードを直接選んだときはノードの値を使います。",
     "dockerResourceUnlimited": "制限なし",
+    "dockerResourceFollow": "ノードまたは環境に従う",
     "dockerCpuLimitInvalid": "0 より大きい整数または小数を入力してください",
     "dockerMemoryLimitInvalid": "小文字の m または g を使用し、6m 以上を入力してください",
     "enabledPrivileged": "特権モードを有効にするかどうか",
@@ -1475,6 +1488,8 @@
     "templateBuildParamTips": "テンプレートへの入力パラメータとして設定されるパラメータ。これらの値はインスタンス化中に変更でき、インスタンスへの入力パラメータとして設定することもできます。"
   },
   "storeMap": {
+    "paramLengthLimitTips": "変数［{0}］は{1}文字で、上限の{2}文字を超えています。修正してください。",
+    "paramOverflowReferenceTips": "パラメータ［{0}］に過去の大きな変数への参照があります。値を入力し直してください。",
     "textarea": "テキストボックス",
     "pauseAtom": "実行前に一時停止",
     "pauseConfLabel": "実行前一時停止設定",
@@ -1578,8 +1593,7 @@
     "allNodeConcurrency": "すべてのノード上の総並行処理",
     "allNodeConcurrencyPlaceholder": "入力しない場合は 総並行処理の理論値=単一ノードの最大並行数*ビルドノード数 です",
     "minutes": "分",
-    "customConditionExpPlaceholder": "例：variables.a == 1 {'||'} jobs.job1.steps.step1.outputs.b == 'api'",
-    "paramLengthLimitTips": "パイプライン変数［{0}］の長さ［{1}］が制限［{2}］を超えています"
+    "customConditionExpPlaceholder": "例：variables.a == 1 {'||'} jobs.job1.steps.step1.outputs.b == 'api'"
   },
   "主版本": "メインバージョン",
   "特性版本": "機能バージョン",
