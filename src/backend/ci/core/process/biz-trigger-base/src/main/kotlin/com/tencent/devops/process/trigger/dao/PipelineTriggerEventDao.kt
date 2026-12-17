@@ -865,22 +865,24 @@ class PipelineTriggerEventDao {
         return record?.let { convertEvent(it) }
     }
 
-    fun getEventByRequestId(
+    /**
+     * 按 requestId + eventSource 查事件ID, 调用方只需要eventId, 不查大字段
+     */
+    fun getEventIdByRequestId(
         dslContext: DSLContext,
         projectId: String,
         requestId: String,
         eventSource: String
-    ): PipelineTriggerEvent? {
-        val record = with(T_PIPELINE_TRIGGER_EVENT) {
-            dslContext.select(eventFieldsWithout(REQUEST_BODY, EVENT_DELTA))
+    ): Long? {
+        return with(T_PIPELINE_TRIGGER_EVENT) {
+            dslContext.select(EVENT_ID)
                 .from(this)
                 .where(PROJECT_ID.eq(projectId))
                 .and(REQUEST_ID.eq(requestId))
                 .and(EVENT_SOURCE.eq(eventSource))
                 .fetchAny()
-                ?.into(this)
+                ?.value1()
         }
-        return record?.let { convertEvent(it) }
     }
 
     private fun eventFieldsWithout(vararg excludeFields: Field<*>): List<Field<*>> {
