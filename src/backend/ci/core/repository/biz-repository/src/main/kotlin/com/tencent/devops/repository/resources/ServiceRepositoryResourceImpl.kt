@@ -52,6 +52,7 @@ import com.tencent.devops.repository.service.CommitService
 import com.tencent.devops.repository.service.RepoPipelineService
 import com.tencent.devops.repository.service.RepositoryService
 import org.springframework.beans.factory.annotation.Autowired
+import java.net.URLDecoder
 
 @RestResource
 @Suppress("ALL")
@@ -101,9 +102,24 @@ class ServiceRepositoryResourceImpl @Autowired constructor(
         return Result(
             repositoryService.serviceGet(
                 projectId,
-                buildConfig(repositoryId, repositoryType)
+                buildConfig(URLDecoder.decode(repositoryId, "UTF-8"), repositoryType)
             )
         )
+    }
+
+    @BkTimed(extraTags = ["operate", "getByType"])
+    override fun getByType(
+        projectId: String,
+        repositoryId: String,
+        repositoryType: RepositoryType?
+    ): Result<Repository> {
+        if (projectId.isBlank()) {
+            throw ParamBlankException("Invalid projectId")
+        }
+        if (repositoryId.isBlank()) {
+            throw ParamBlankException("Invalid repositoryId")
+        }
+        return Result(repositoryService.serviceGet(projectId, buildConfig(repositoryId, repositoryType)))
     }
 
     override fun count(
