@@ -87,7 +87,7 @@ class PipelineBuildTaskService @Autowired constructor(
             redisOperation.leftPush(cancelTaskKey, taskId)
             // 为取消任务设置最大超时时间，防止构建异常产生的脏数据
             redisOperation.expire(cancelTaskKey, TimeUnit.DAYS.toSeconds(Timeout.MAX_JOB_RUN_DAYS))
-            // 入队之后再登记索引，保证索引命中时队列里一定已有数据，心跳才能免掉常态空查
+            // 入队后写索引；各实例靠 ~1s 对账进本地，热路径 miss 不打 Redis
             cancelTaskSignalService.markCancelSignal(buildId = buildId, containerId = containerId)
         }
         // 如果是取消的构建/超时的构建，则会统一取消子流水线的构建

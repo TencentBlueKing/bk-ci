@@ -94,6 +94,7 @@ import com.tencent.devops.process.engine.common.BS_MANUAL_ACTION_PARAMS
 import com.tencent.devops.process.engine.common.BS_MANUAL_ACTION_SUGGEST
 import com.tencent.devops.process.engine.common.BS_MANUAL_ACTION_USERID
 import com.tencent.devops.process.engine.common.Timeout
+import com.tencent.devops.process.engine.control.CancelTaskSignalService
 import com.tencent.devops.process.engine.control.lock.BuildIdLock
 import com.tencent.devops.process.engine.control.lock.PipelineBuildNumAliasLock
 import com.tencent.devops.process.engine.dao.PipelineBuildDao
@@ -212,7 +213,8 @@ class PipelineRuntimeService @Autowired constructor(
     private val repositoryVersionService: PipelineRepositoryVersionService,
     private val pipelineArtifactQualityService: PipelineArtifactQualityService,
     private val client: Client,
-    private val pipelineTriggerResourceService: PipelineTriggerResourceService
+    private val pipelineTriggerResourceService: PipelineTriggerResourceService,
+    private val cancelTaskSignalService: CancelTaskSignalService
 ) {
     companion object {
         private val logger = LoggerFactory.getLogger(PipelineRuntimeService::class.java)
@@ -912,10 +914,15 @@ class PipelineRuntimeService @Autowired constructor(
         val lastTimeBuildStages = pipelineStageService.listStages(context.projectId, context.buildId)
         // 同 buildId 重试时先清掉上一轮取消集合，避免新一轮领取误命中旧 Key。
         if (lastTimeBuildContainers.isNotEmpty()) {
+            val containerIds = lastTimeBuildContainers.map { it.containerId }
             TaskUtils.clearBuildJobCancelFlags(
                 redisOperation = redisOperation,
                 buildId = context.buildId,
-                containerIds = lastTimeBuildContainers.map { it.containerId }
+                containerIds = containerIds
+            )
+            cancelTaskSignalService.clearCancelSignals(
+                buildId = context.buildId,
+                containerIds = containerIds
             )
         }
 
