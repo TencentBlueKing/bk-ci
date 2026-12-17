@@ -711,6 +711,38 @@ test('LogLinesView minimap pan renders the target window before committing scrol
     assert.equal(vm.scrollDelta, 0)
 })
 
+test('fast pointer pans keep a bounded render window without rebuilding the viewport for a scroll echo', () => {
+    const options = loadLogLinesViewOptions()
+    const callbacks = []
+    const logs = Array.from({ length: 100000 }, (_, index) => mkLog(index + 1))
+    const heightIndex = vw.createHeightIndex().rebuild(logs, {})
+    const box = { scrollTop: 0, scrollHeight: heightIndex.total(), clientHeight: 600 }
+    const vm = {
+        ...options.methods,
+        $refs: { box },
+        $nextTick: callback => callbacks.push(callback),
+        $emit: () => {},
+        captureAnchor: () => null,
+        displayLines: logs,
+        heightIndex,
+        useVirtual: true,
+        scrollTop: 0,
+        clientHeight: box.clientHeight
+    }
+
+    for (const ratio of [0.85, 0.1, 0.9]) {
+        vm.onPan(ratio, true)
+        const { start, end, padTop, padBottom } = options.computed.virtualWindow.call(vm)
+        assert.ok(end - start <= 122, 'large jumps only use viewport-based overscan')
+        assert.ok(padTop <= vm.scrollTop)
+        assert.ok(box.scrollHeight - padBottom >= vm.scrollTop + box.clientHeight)
+        callbacks.shift()()
+        const viewport = vm.viewport
+        vm.onScroll()
+        assert.equal(vm.viewport, viewport, 'the native scroll echo does not invalidate the minimap viewport')
+    }
+})
+
 function createTailPanHarness () {
     const options = loadLogLinesViewOptions()
     const callbacks = []

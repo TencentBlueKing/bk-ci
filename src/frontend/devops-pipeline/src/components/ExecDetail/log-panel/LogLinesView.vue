@@ -112,6 +112,7 @@
             :viewport="viewport"
             :height-index="heightIndex"
             :index-version="indexVersion"
+            :pagination-version="paginationVersion"
             :line-origin="minimapLineOrigin"
             :content-height="contentHeight"
             :scroll-metrics="minimapScrollMetrics"
@@ -171,6 +172,7 @@
             wrap: { type: Boolean, default: true },
             highlightedLineNo: { type: [Number, String], default: '' },
             loadingBefore: { type: Boolean, default: false },
+            paginationVersion: { type: Number, default: 0 },
             followBottom: { type: Boolean, default: true }
         },
         data () {
@@ -937,21 +939,16 @@
                 const el = this.$refs.box
                 if (!el) return
                 const totalHeight = el.scrollHeight
+                const clientHeight = el.clientHeight
                 this.contentHeight = totalHeight
                 this.scrollTop = this._pendingWheel ? this._pendingWheel.top : el.scrollTop
-                this.clientHeight = el.clientHeight
-                if (!this.displayLines.length || totalHeight <= el.clientHeight + 1) {
-                    this.viewport = { top: 0, height: 100 }
-                    return
-                }
-                const height = Math.min(100, (el.clientHeight / totalHeight) * 100)
-                const maxTop = Math.max(100 - height, 0)
-                this.viewport = {
-                    top: Math.max(0, Math.min(maxTop, (this.scrollTop / totalHeight) * 100)),
-                    height
-                }
+                this.clientHeight = clientHeight
+                const canScroll = this.displayLines.length && totalHeight > clientHeight + 1
+                const height = canScroll ? (clientHeight / totalHeight) * 100 : 100
+                const top = canScroll ? Math.max(0, Math.min(100 - height, (this.scrollTop / totalHeight) * 100)) : 0
+                if (this.viewport?.top !== top || this.viewport?.height !== height) this.viewport = { top, height }
             },
-            onPan (ratio) {
+            onPan (ratio, fromPointer = false) {
                 this.beginUserInteraction()
                 this.cancelPendingWheel()
                 this.cancelLocateCalibration()
@@ -962,16 +959,19 @@
                 const follow = atBottom && !this.keyword
                 this.followIntent = follow
                 this.$emit('stick-bottom-change', follow)
-                const max = Math.max(el.scrollHeight - el.clientHeight, 0)
-                const nextScrollTop = follow ? max : normalizedRatio * max
-                this.scrollDelta = nextScrollTop - this.scrollTop
+                const clientHeight = el.clientHeight
+                const max = Math.max(el.scrollHeight - clientHeight, 0)
+                const nextScrollTop = normalizedRatio * max
+                // The minimap jumps to a window already rendered before commit; it does not need a velocity buffer.
+                this.scrollDelta = fromPointer ? 0 : nextScrollTop - this.scrollTop
                 this.scrollTop = nextScrollTop
-                this.clientHeight = el.clientHeight
+                this.clientHeight = clientHeight
                 const generation = this._panGeneration = (this._panGeneration || 0) + 1
                 this._pendingPanGeneration = generation
                 this.$nextTick(() => {
                     if (generation !== this._panGeneration || this.$refs.box !== el) return
                     this._pendingPanGeneration = 0
+                    const alreadyAtTop = el.scrollTop === 0
                     el.scrollTop = atBottom
                         ? Math.max(0, el.scrollHeight - el.clientHeight)
                         : nextScrollTop
@@ -985,6 +985,8 @@
                     } else {
                         this._stableAnchor = this.captureAnchor()
                     }
+                    // Staying at zero does not dispatch a native scroll event.
+                    if (normalizedRatio === 0 && alreadyAtTop) this.$emit('reach-top')
                 })
             },
             lineOrigin () {
@@ -1309,7 +1311,7 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    background: #2c2d34;
+    background: var(--lp-content-bg, #2c2d34);
 }
 .lp-lines {
     box-sizing: border-box;

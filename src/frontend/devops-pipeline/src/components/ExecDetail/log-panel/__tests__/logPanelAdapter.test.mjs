@@ -1033,7 +1033,180 @@ test('minimap issue badges are static statistics and cannot filter or scroll the
     assert.doesNotMatch(step, /handleQuickLevelFilter|@filter-level/)
 })
 
+function createMinimapAnimationFrames () {
+    let id = 0
+    const callbacks = new Map()
+    return {
+        callbacks,
+        globals: {
+            requestAnimationFrame (callback) {
+                callbacks.set(id, callback)
+                return id++
+            },
+            cancelAnimationFrame: frame => callbacks.delete(frame)
+        },
+        advance () {
+            for (const [frame, callback] of [...callbacks]) {
+                if (callbacks.delete(frame)) callback()
+            }
+        }
+    }
+}
+
+function createMinimapDragHarness (options = {}) {
+    const frames = createMinimapAnimationFrames()
+    const documentListeners = {}
+    const windowListeners = {}
+    const eventTarget = listeners => ({
+        addEventListener: (name, callback) => { listeners[name] = callback },
+        removeEventListener: name => { delete listeners[name] }
+    })
+    const component = loadComponentOptions('../LogErrorMinimap.vue', adapter, {
+        ...frames.globals,
+        document: eventTarget(documentListeners),
+        window: eventTarget(windowListeners)
+    })
+    const events = []
+    const vm = {
+        $refs: { track: {} },
+        logs: [{ lineNo: 1 }],
+        heightIndex: { keys: [] },
+        coordinates: { interactive: true, dragRange: 400, panRatio: 0.5 },
+        $emit: (name, value) => events.push([name, value]),
+        ...options
+    }
+    Object.entries(component.methods).forEach(([name, method]) => { vm[name] = method.bind(vm) })
+    return { component, vm, frames, documentListeners, windowListeners, events }
+}
+
+test('LogErrorMinimap coalesces fast track and thumb drags to the latest move per frame across 300k rows', () => {
+    const logs = Array.from({ length: 300000 }, (_, index) => ({ lineNo: index + 1, level: index % 37 ? 'INFO' : 'WARN' }))
+    const heightIndex = virtualWindow.createHeightIndex().rebuild(logs, {}, false)
+    const scrollMetrics = { clientHeight: 722, scrollHeight: heightIndex.total() + 16, scrollTop: 0 }
+    const trackHeight = 698
+    const layout = () => adapter.resolveLogMinimapLayout(logs, { heightIndex, lineOrigin: 8, trackHeight, scrollMetrics })
+    const coordinates = () => adapter.resolveLogMinimapCoordinates(layout(), null, trackHeight)
+
+    for (const kind of ['track', 'thumb']) {
+        scrollMetrics.scrollTop = 0
+        const { vm, frames, documentListeners, events } = createMinimapDragHarness({ logs, heightIndex })
+        let currentCoordinates = coordinates()
+        Object.defineProperty(vm, 'coordinates', { get: () => currentCoordinates })
+        const range = currentCoordinates.dragRange
+        if (kind === 'track') vm.onTrackDown({ button: 0, clientY: 0, target: { closest: () => null } })
+        else vm.onThumbDown({ clientY: 0 })
+        for (let frame = 0; frame < 60; frame++) {
+            const ratio = [1, 0, 0.625][frame % 3]
+            for (let sample = 0; sample < 19; sample++) {
+                documentListeners.mousemove({ clientY: range * (0.25 + sample / 100) })
+            }
+            documentListeners.mousemove({ clientY: range * ratio })
+            assert.equal(events.length, frame, `${kind}: no pan before the frame runs`)
+            assert.equal(frames.callbacks.size, 1)
+            frames.advance()
+            assert.equal(events.length, frame + 1)
+            assert.equal(events.at(-1)[0], 'pan')
+            assert.ok(Math.abs(events.at(-1)[1] - ratio) < 1e-12)
+            scrollMetrics.scrollTop = events.at(-1)[1] * (scrollMetrics.scrollHeight - scrollMetrics.clientHeight)
+            const preview = layout()
+            assert.ok(preview.previewRows.length <= 89, 'full-range jumps keep the preview local')
+            if (ratio === 0) assert.equal(preview.previewRows[0].index, 0)
+            if (ratio === 1) assert.equal(preview.previewRows.at(-1).index, logs.length - 1)
+            currentCoordinates = adapter.resolveLogMinimapCoordinates(preview, null, trackHeight)
+        }
+        documentListeners.mouseup({ clientY: range * 0.625 })
+        frames.advance()
+        assert.equal(events.length, 60, 'release does not repeat the committed position')
+        vm.clearDragResetTimer()
+    }
+})
+
+test('LogErrorMinimap flushes the release position before the first frame and keeps clicks and keys immediate', () => {
+    const { vm, frames, documentListeners, events } = createMinimapDragHarness()
+    vm.onTrackDown({ button: 0, clientY: 100, target: { closest: () => null } })
+    documentListeners.mousemove({ clientY: 102 })
+    assert.equal(frames.callbacks.size, 0, 'movement below 3px is still a click')
+    documentListeners.mousemove({ clientY: 103 })
+    documentListeners.mousemove({ clientY: 140 })
+    assert.deepEqual(events, [])
+    documentListeners.mouseup({ clientY: 150 })
+    assert.equal(frames.callbacks.size, 0)
+    frames.advance()
+    vm.onTrackClick({ detail: 1, clientY: 150 })
+    assert.deepEqual(events, [['pan', 0.625]])
+    vm.clearDragResetTimer()
+
+    vm.onViewportKeydown({ key: 'Home', preventDefault () {} })
+    vm.onViewportKeydown({ key: 'End', preventDefault () {} })
+    assert.deepEqual(events.slice(1), [['pan', 0], ['pan', 1]])
+    assert.equal(frames.callbacks.size, 0)
+})
+
+test('LogErrorMinimap reaches the physical bottom after rebasing and does not repeat the same tail pan', () => {
+    for (const kind of ['track', 'thumb']) {
+        const { component, vm, frames, documentListeners, events } = createMinimapDragHarness({
+            $refs: { track: { getBoundingClientRect: () => ({ top: 100, bottom: 700 }) } },
+            coordinates: { interactive: true, dragRange: 400, panRatio: 0.75, viewportTopPx: 300, viewportHeightPx: 200 }
+        })
+        const press = { button: 0, clientY: 440, target: { closest: () => null } }
+        if (kind === 'track') vm.onTrackDown(press)
+        else vm.onThumbDown(press)
+        documentListeners.mousemove({ clientY: 510 })
+        frames.advance()
+        assert.deepEqual(events.at(-1), ['pan', 0.925])
+
+        vm.coordinates.panRatio = 0.45
+        component.watch.indexVersion.call(vm)
+        const endY = kind === 'thumb' ? 540 : 700
+        documentListeners.mousemove({ clientY: endY })
+        frames.advance()
+        assert.deepEqual(events.at(-1), ['pan', 1], kind)
+        vm.coordinates.panRatio = 1
+        documentListeners.mousemove({ clientY: endY + 10 })
+        frames.advance()
+        assert.equal(events.length, 2, 'overshooting the bottom does not restart tail calibration')
+        component.watch.indexVersion.call(vm)
+        documentListeners.mousemove({ clientY: endY - 10 })
+        frames.advance()
+        assert.deepEqual(events.at(-1), ['pan', 0.975], 'reversing from the edge keeps the slider under the pointer')
+        documentListeners.mouseup({ clientY: endY + 20 })
+        assert.deepEqual(events.at(-1), ['pan', 1], 'release commits the final bottom position')
+        vm.clearDragResetTimer()
+    }
+})
+
+test('LogErrorMinimap drops queued frames on Escape, blur, projection replacement, or destroy', () => {
+    for (const reason of ['escape', 'blur', 'logs', 'indexVersion', 'invalid', 'destroy']) {
+        const { component, vm, frames, documentListeners, windowListeners, events } = createMinimapDragHarness()
+        vm.onThumbDown({ clientY: 100 })
+        documentListeners.mousemove({ clientY: 140 })
+        assert.deepEqual(events, [])
+        assert.equal(frames.callbacks.size, 1)
+        if (reason === 'escape') documentListeners.keydown({ key: 'Escape' })
+        if (reason === 'blur') windowListeners.blur()
+        if (reason === 'logs') {
+            vm.logs = [...vm.logs]
+            component.watch.logs.call(vm)
+        }
+        if (reason === 'indexVersion') {
+            vm.heightIndex.keys = []
+            component.watch.indexVersion.call(vm)
+        }
+        if (reason === 'invalid') {
+            vm.coordinates.interactive = false
+            frames.advance()
+        }
+        if (reason === 'destroy') component.beforeDestroy.call(vm)
+        assert.equal(frames.callbacks.size, 0, reason)
+        frames.advance()
+        assert.deepEqual(events, [], reason)
+        assert.deepEqual(documentListeners, {}, reason)
+        assert.deepEqual(windowListeners, {}, reason)
+    }
+})
+
 test('LogErrorMinimap waits for the drag threshold, then maps the full drag range without a second click locate', () => {
+    const frames = createMinimapAnimationFrames()
     const documentListeners = {}
     const windowListeners = {}
     const fakeDocument = {
@@ -1052,7 +1225,7 @@ test('LogErrorMinimap waits for the drag threshold, then maps the full drag rang
             delete windowListeners[name]
         }
     }
-    const component = loadComponentOptions('../LogErrorMinimap.vue', adapter, { document: fakeDocument, window: fakeWindow })
+    const component = loadComponentOptions('../LogErrorMinimap.vue', adapter, { ...frames.globals, document: fakeDocument, window: fakeWindow })
     const track = { getBoundingClientRect: () => ({ top: 100, height: 400 }) }
     const logs = [{ lineNo: 10 }, { lineNo: 20 }, { lineNo: 30 }]
     const events = []
@@ -1210,6 +1383,7 @@ test('LogErrorMinimap suppresses the synthetic pointer click after Escape or ind
 })
 
 test('LogErrorMinimap preserves thumb grab offset and excludes badge presses from track gestures', () => {
+    const frames = createMinimapAnimationFrames()
     const documentListeners = {}
     const fakeDocument = {
         addEventListener: (name, callback) => {
@@ -1220,7 +1394,7 @@ test('LogErrorMinimap preserves thumb grab offset and excludes badge presses fro
         }
     }
     const fakeWindow = { addEventListener: () => {}, removeEventListener: () => {} }
-    const component = loadComponentOptions('../LogErrorMinimap.vue', adapter, { document: fakeDocument, window: fakeWindow })
+    const component = loadComponentOptions('../LogErrorMinimap.vue', adapter, { ...frames.globals, document: fakeDocument, window: fakeWindow })
     const events = []
     const track = { getBoundingClientRect: () => ({ top: 100, height: 100 }) }
     const vm = {
@@ -1241,6 +1415,7 @@ test('LogErrorMinimap preserves thumb grab offset and excludes badge presses fro
     assert.equal(documentListeners.mousemove, undefined, 'filter badge does not start a drag')
     vm.onThumbDown({ clientY: 125 })
     documentListeners.mousemove({ clientY: 145 })
+    frames.advance()
     assert.equal(events.at(-1)[0], 'pan')
     assert.equal(events.at(-1)[1], 0.5, 'thumb keeps the original 5px grab offset')
     documentListeners.mouseup()
@@ -1248,6 +1423,7 @@ test('LogErrorMinimap preserves thumb grab offset and excludes badge presses fro
 })
 
 test('LogErrorMinimap track and thumb continue panning after real row-height measurements rebase the gesture', () => {
+    const frames = createMinimapAnimationFrames()
     const documentListeners = {}
     const windowListeners = {}
     const addCounts = {}
@@ -1295,7 +1471,7 @@ test('LogErrorMinimap track and thumb continue panning after real row-height mea
         $nextTick: () => {},
         updateViewport () {}
     }
-    const component = loadComponentOptions('../LogErrorMinimap.vue', adapter, { document: fakeDocument, window: fakeWindow })
+    const component = loadComponentOptions('../LogErrorMinimap.vue', adapter, { ...frames.globals, document: fakeDocument, window: fakeWindow })
     for (const kind of ['track', 'thumb']) {
         measuredRows[0].offsetHeight = 220
         measuredRows[1].offsetHeight = 40
@@ -1323,6 +1499,10 @@ test('LogErrorMinimap track and thumb continue panning after real row-height mea
         }
         const moveListener = documentListeners.mousemove
         assert.ok(moveListener)
+        moveListener({ clientY: 150 })
+        frames.advance()
+        assert.equal(events.at(-1)[1], 0.25)
+        moveListener({ clientY: 158 })
 
         viewOptions.methods.measureVisibleRows.call(view)
         assert.equal(heightIndex.heights[0], 220, 'the actual LogLinesView measurement updates the long row from 20px to 220px')
@@ -1342,14 +1522,61 @@ test('LogErrorMinimap track and thumb continue panning after real row-height mea
         assert.equal(documentListeners.mousemove, moveListener, 'repeated measurements retain the existing listener')
 
         vm.coordinates = { ...vm.coordinates, panRatio: 0.35, dragRange: 220 }
-        moveListener({ clientY: 162 })
+        moveListener({ clientY: 172 })
+        frames.advance()
         assert.equal(events.at(-1)[0], 'pan')
-        assert.ok(Math.abs(events.at(-1)[1] - 0.45) < 1e-12, `${kind} drag rebases at 140px and maps 22px / 220px to 0.45`)
-        assert.equal(vm._trackGesture.lastY, 162)
+        assert.ok(Math.abs(events.at(-1)[1] - 0.45) < 1e-12, `${kind} drag rebases at the committed 150px and maps 22px / 220px to 0.45`)
+        assert.equal(events.length, 2)
         vm.onTrackUp()
         assert.equal(documentListeners.mousemove, undefined)
         vm.clearDragResetTimer()
     }
+})
+
+test('all log tabs share the same background colors without a per-entry opt-in', () => {
+    const source = name => readFileSync(new URL(name, import.meta.url), 'utf8')
+    const path = '../../detailContainer.vue'
+    const filename = new URL(path, import.meta.url).pathname
+    const container = source(path)
+    const compiler = createRequire(import.meta.url)('vue/compiler-sfc')
+    const template = compiler.parse({ source: container, filename }).template
+    const { code, errors } = compiler.compileTemplate({ source: template.content, filename })
+    assert.deepEqual(errors, [])
+    const renderOptions = new Function(`${code}; return { render, staticRenderFns }`)()
+    const options = loadComponentOptions(path, { angleRightIcon: '/mock-angle-right.svg', statusIcon: {} })
+    const DetailContainer = Vue.extend({ ...options, ...renderOptions })
+    const vm = new DetailContainer({ propsData: { currentTab: 'log' } })
+    vm.$t = key => key
+    const themeClasses = () => vm._render().children.find(node => node.data?.ref === 'logMain').data.class
+    assert.equal(themeClasses()[2]['log-tab'], true)
+    vm.currentTab = 'setting'
+    assert.equal(themeClasses()[0], 'white-theme')
+    assert.equal(themeClasses()[2]['log-tab'], false)
+    vm.currentTab = undefined
+    assert.equal(themeClasses()[2]['log-tab'], false)
+
+    assert.match(container, /&\.log-tab\s*\{\s*--lp-structure-bg:\s*#212631;\s*--lp-content-bg:\s*#20222C;/)
+    assert.match(container, /\.log-head\s*\{[^}]*background-color:\s*var\(--lp-structure-bg,\s*#242a36\)/)
+    assert.match(container, /&\.black-theme\s*\{[^}]*background:\s*var\(--lp-content-bg,\s*#2c2d34\)/)
+    assert.match(container, /&\.white-theme\s*\{\s*background:\s*#fff;/)
+    assert.match(container, /&\.log-tab\s*\{[^}]*\.bk-log\.multiple-log\s*\{\s*background:\s*var\(--lp-content-bg\)/)
+    assert.match(container, /\.bk-log \.scroll-home > \.log-loading\s*\{[^}]*background:\s*var\(--lp-content-bg,\s*#2c2d34\)/)
+    assert.doesNotMatch(container, /newLogTheme/)
+    for (const name of ['job', 'plugin']) {
+        assert.doesNotMatch(source(`../../${name}.vue`), /new-log-theme/)
+    }
+    assert.match(source('../../completeLog.vue'), /<detail-container\b[^>]*\bcurrent-tab="log"/)
+
+    assert.match(source('../LogGroupBar.vue'), /\.log-group-bar\s*\{[^}]*background:\s*var\(--lp-structure-bg,/)
+    const conclusion = source('../LogConclusionBar.vue')
+    assert.match(conclusion, /\.lp-status\s*\{[^}]*background:\s*var\(--lp-structure-bg,/)
+    assert.match(conclusion, /\.lp-subtasks\s*\{[^}]*background:\s*var\(--lp-structure-bg,/)
+    assert.match(conclusion, /\.lp-status\.is-success\s*\{\s*background:\s*#2b3329;/)
+    assert.match(conclusion, /\.lp-status\.is-failed, \.lp-status\.is-danger\s*\{\s*background:\s*#3d2929;/)
+    assert.match(conclusion, /\.lp-status\.is-canceled, \.lp-status\.is-queue, \.lp-status\.is-pause, \.lp-status\.is-waiting\s*\{\s*background:\s*#3b342b;/)
+    assert.match(source('../JobLogPanel.vue'), /\.job-log-directory\s*\{[^}]*background:\s*var\(--lp-content-bg,\s*#2c2d34\);/)
+    assert.match(source('../LogLinesView.vue'), /\.lp-lines-wrap\s*\{[^}]*background:\s*var\(--lp-content-bg,/)
+    assert.match(source('../LogErrorMinimap.vue'), /\.lp-minimap\s*\{[^}]*background:\s*var\(--lp-content-bg,/)
 })
 
 test('empty filtered logs keep the minimap mounted without invalid geometry', () => {
@@ -1993,6 +2220,139 @@ test('StepLogPanel history Before response keeps the user at the tail and restor
     await reading.settle()
     assert.deepEqual(reading.calls.restore, [{ lineNo: '80' }], 'the anchor is captured when the response is applied, not at request start')
     assert.equal(reading.calls.bottom, 0)
+})
+
+test('slow history pages preserve the current reading anchor and an in-flight minimap drag', async () => {
+    const pageRows = start => Array.from({ length: 1000 }, (_, index) => logRow(start + index))
+    const requests = []
+    const panel = createRenderedStepLogPanel({
+        getLogPanelLatest: async () => logPage({
+            logs: pageRows(2001), startLineNo: 2001, hasBefore: true
+        }),
+        getLogPanelBefore: params => new Promise(resolve => requests.push({ params, resolve }))
+    })
+    const { component, vm, frames, documentListeners, events } = createMinimapDragHarness()
+    const index = virtualWindow.createHeightIndex()
+    const press = { button: 0, clientY: 300, target: { closest: () => null } }
+    let anchor = { lineNo: '2001' }
+    const restored = []
+    // Let StepLogPanel use its real response-time anchor and pagination logic.
+    panel.$refs.linesView = {
+        layoutInteractionToken: 0,
+        captureAnchor: () => anchor,
+        getScrollHeight: () => index.total(),
+        getScrollTop: () => vm.coordinates.panRatio * index.total(),
+        hasPendingScrollInput: () => false,
+        restoreAnchor (value) {
+            restored.push(value.lineNo)
+            vm.coordinates.panRatio = (Number(value.lineNo) - panel.logs[0].lineNo) / panel.logs.length
+        }
+    }
+    const applyMinimapProps = () => {
+        const [lines] = findRenderedNodes(panel._render(), node => node.componentOptions?.tag === 'log-lines-view')
+        const { logs, 'pagination-version': paginationVersion } = lines.data.attrs
+        if (vm.logs === logs) return
+        vm.logs = logs
+        vm.paginationVersion = paginationVersion
+        index.rebuild(logs)
+        component.watch.logs.call(vm)
+        component.watch.indexVersion.call(vm)
+    }
+    try {
+        await panel.reload()
+        vm.heightIndex = index
+        applyMinimapProps()
+        assert.deepEqual([vm.logs.length, vm.logs[0].lineNo], [1000, 2001])
+        assert.equal(requests.length, 0)
+
+        vm.onTrackDown(press)
+        const move = documentListeners.mousemove
+        move({ clientY: 50 })
+        frames.advance()
+        assert.deepEqual(events.at(-1), ['pan', 0])
+        vm.coordinates.panRatio = 0
+        panel.onStickBottomChange(false)
+        const before = panel.loadBefore()
+        assert.equal(panel.loadingBefore, true)
+        assert.equal(panel.loadBefore(), undefined, 'reaching the edge again does not duplicate the pending request')
+        assert.deepEqual(requests.map(({ params }) => params.endLineNo), [2001])
+
+        move({ clientY: 220 })
+        frames.advance()
+        assert.deepEqual(events.at(-1), ['pan', 0.3], 'dragging back into the loaded page works during the slow request')
+        vm.coordinates.panRatio = 0.3
+        anchor = { lineNo: '2301' }
+        move({ clientY: 180 })
+
+        requests[0].resolve(logPage({ logs: pageRows(1001), startLineNo: 1001, hasBefore: true }))
+        await before
+        await Vue.nextTick()
+        assert.equal(panel.bottomFollow, false)
+        assert.equal(panel.beforeError, '')
+        assert.equal(panel.logs[0].lineNo, 1001)
+        applyMinimapProps()
+        assert.equal(panel.loadingBefore, false)
+        assert.deepEqual(restored, ['2301'], 'the response preserves the current row, not the row at request start')
+        assert.equal(vm.coordinates.panRatio, 0.65)
+        assert.equal(documentListeners.mousemove, move, 'the same gesture survives the history prepend')
+        assert.deepEqual(requests.map(({ params }) => params.endLineNo), [2001], 'moving away stops further history loading')
+        frames.advance()
+        assert.equal(events.at(-1)[0], 'pan')
+        assert.ok(Math.abs(events.at(-1)[1] - 0.55) < 1e-12, 'pending movement is applied to the rebased viewport')
+
+        move({ clientY: -60 })
+        frames.advance()
+        assert.deepEqual(events.at(-1), ['pan', 0])
+        vm.coordinates.panRatio = 0
+        const nextBefore = panel.loadBefore()
+        assert.deepEqual(requests.map(({ params }) => params.endLineNo), [2001, 1001])
+        move({ clientY: 60 })
+        documentListeners.mouseup({ clientY: 60 })
+        assert.ok(Math.abs(events.at(-1)[1] - 0.25) < 1e-12)
+        vm.coordinates.panRatio = 0.25
+        anchor = { lineNo: '1501' }
+        requests[1].resolve(logPage({ logs: pageRows(1), startLineNo: 1 }))
+        await nextBefore
+        await Vue.nextTick()
+        applyMinimapProps()
+        frames.advance()
+        assert.deepEqual(restored, ['2301', '1501'])
+        assert.equal(vm.coordinates.panRatio, 0.5)
+        assert.equal(events.length, 5, 'a page arriving after mouseup must not replay the drag')
+
+        vm.onTrackDown(press)
+        documentListeners.mousemove({ clientY: 170 })
+        vm.logs = pageRows(4001)
+        index.rebuild(vm.logs)
+        component.watch.logs.call(vm)
+        frames.advance()
+        assert.equal(documentListeners.mousemove, undefined, 'a context replacement still cancels the gesture')
+        assert.equal(events.length, 5, 'no stale movement lands on the replacement')
+    } finally {
+        vm.cancelTrackDrag(false)
+        panel.$destroy()
+    }
+})
+
+test('panning to the loaded top can request history even without a native scroll event', async () => {
+    const options = loadComponentOptions('../LogLinesView.vue', {
+        ...adapter, ...virtualWindow, markRaw, shallowRef, LogErrorMinimap: {}
+    })
+    const Lines = Vue.extend(options)
+    const view = new Lines({ propsData: { followBottom: false } })
+    view.$refs.box = { clientHeight: 400, scrollHeight: 20000, scrollTop: 0 }
+    let requests = 0
+    view.$on('reach-top', () => {
+        requests += 1
+    })
+    try {
+        view.onPan(0)
+        await Vue.nextTick()
+        assert.equal(view.$refs.box.scrollTop, 0)
+        assert.equal(requests, 1)
+    } finally {
+        view.$destroy()
+    }
 })
 
 test('minimap counts use complete filtered issues while visible group headers carry hidden issue marks', () => {
@@ -3523,7 +3883,7 @@ test('Job queue source owns serialized polling and invalidates stale contexts', 
     assert.match(conclusion, /logPanel\.queue\.positionValue/)
     assert.match(conclusion, /logPanel\.queue\.positionTotalValue/)
     assert.match(conclusion, /is-queue-detail/)
-    assert.match(conclusion, /\.lp-status\.is-queue-detail\s*\{\s*background:\s*#242a36;\s*color:\s*#83828c;/)
+    assert.match(conclusion, /\.lp-status\.is-queue-detail\s*\{\s*background:\s*var\(--lp-structure-bg,\s*#242a36\);\s*color:\s*#83828c;/)
     assert.match(conclusion, /\.lp-status\.is-queue-detail \.lp-status-label\s*\{\s*color:\s*#83828c;/)
     assert.match(conclusion, /padding:\s*8px 16px;/)
     assert.match(conclusion, /\$t\(conclusion\.queueDetail \? 'logPanel\.runningNode' : 'logPanel\.statusNode'\)/)
@@ -3687,7 +4047,7 @@ test('header and queue components preserve centered slots and dev-only mock wiri
     assert.doesNotMatch(downloadButton, /aria-pressed/)
     assert.match(toolbar, /:aria-pressed="String\(controls\.showTime\)"[\s\S]*@click="controls\.showTime = !controls\.showTime"/)
     assert.match(toolbar, /\.toolbar-action svg \{ flex: 0 0 16px; \}/)
-    assert.match(jobDirectory, /\.job-log-empty\s*\{[^}]*color:\s*#83828c;[^}]*background:\s*#2c2d34;/)
+    assert.match(jobDirectory, /\.job-log-empty\s*\{[^}]*color:\s*#83828c;[^}]*background:\s*var\(--lp-content-bg,\s*#2c2d34\);/)
     assert.match(logLines, /@supports not selector\(::-webkit-scrollbar\)[\s\S]*scrollbar-width:\s*thin;[\s\S]*scrollbar-color:\s*rgba\(240, 241, 245, \.22\) transparent/)
     assert.match(logLines, /@supports selector\(::-webkit-scrollbar\)[\s\S]*scrollbar-width:\s*auto;[\s\S]*scrollbar-color:\s*auto;[\s\S]*::-webkit-scrollbar-track,[\s\S]*::-webkit-scrollbar-corner[\s\S]*background:\s*transparent;[\s\S]*::-webkit-scrollbar-thumb:hover\s*\{\s*background:\s*rgba\(240, 241, 245, \.36\)/)
     assert.match(groupBar, /class="devops-icon icon-angle-left"/)
@@ -3731,7 +4091,9 @@ test('header and queue components preserve centered slots and dev-only mock wiri
     }
     assert.match(status, /name="circle-2-1"/)
     assert.match(errorSummary, /\.error-log-summary\s*\{[\s\S]*font:\s*12px\/20px "Microsoft YaHei", sans-serif/)
-    assert.match(panel, /\.log-panel-empty, \.log-panel-loading\s*\{[^}]*background:\s*#2c2d34/)
+    for (const selector of ['step-log-panel', 'log-panel-loading', 'log-panel-load-error', 'log-panel-status-empty']) {
+        assert.match(panel, new RegExp(`\\.${selector}\\s*\\{[^}]*background:\\s*var\\(--lp-content-bg,\\s*#2c2d34\\)`))
+    }
     assert.match(panel, /\.log-panel-empty, \.log-panel-loading\s*\{[^}]*font:\s*12px\/20px "Microsoft YaHei", sans-serif/)
     assert.match(panel, /\.log-panel-error\s*\{[^}]*font:\s*12px\/20px "Microsoft YaHei", sans-serif/)
     assert.match(logLines, /\.lp-lines\s*\{[\s\S]*font-family:\s*Menlo, Consolas, monospace;[\s\S]*font-size:\s*12px;[\s\S]*line-height:\s*20px;[\s\S]*color:\s*#f0f1f5;/)
@@ -3964,6 +4326,37 @@ function findRenderedNodes (node, predicate) {
         ...(node.children || []).flatMap(child => findRenderedNodes(child, predicate))
     ]
 }
+
+test('StepLogPanel keeps the replay counter out of business logs and retains folded rows in the loaded set', async () => {
+    const vm = createRenderedStepLogPanel({}, {
+        controls: { levels: ['INFO', 'WARN', 'ERROR', 'DEBUG'], search: '', current: 0, total: 0 }
+    })
+    const counterNodes = () => findRenderedNodes(vm._render(), node => node.data?.staticClass?.includes('loaded-count'))
+    try {
+        vm.loadingInitial = false
+        assert.equal(counterNodes().length, 0)
+        vm.logs = [logRow(101, 101, '##[group]build'), logRow(102), logRow(103, 103, '##[endgroup]'), logRow(104)]
+        vm.finished = true
+        vm.hasBefore = false
+        vm.hasAfter = false
+        vm.beforeCursor = 101
+        vm.matchedTotal = 4
+        vm.collapsedGroupIds = [vm.logStructure.groups[0].id]
+        assert.ok(vm.visibleLogs.length < vm.logs.length)
+        assert.equal(vm.logs.length, 4)
+        vm.applyResult({ logs: [logRow(104), logRow(105)], matchedTotal: 5, finished: true, subTags: [] }, 'after')
+        await Vue.nextTick()
+        assert.equal(vm.logs.length, 5, 'an overlapping live page adds only the new row')
+        assert.throws(() => vm.applyResult({ logs: [logRow(100), logRow(101)], subTags: [] }, 'before'), /Invalid before log cursor/)
+        assert.equal(vm.logs.length, 5, 'a rejected overlapping history page does not change the loaded set')
+        vm.applyResult({ logs: [logRow(100)], hasBefore: false, subTags: [] }, 'before')
+        await Vue.nextTick()
+        assert.equal(vm.logs.length, 6, 'accepted history grows the loaded set')
+        assert.equal(counterNodes().length, 0)
+    } finally {
+        vm.$destroy()
+    }
+})
 
 test('search started before Latest resolves locates a Before hit without restoring tail following', async () => {
     let resolveLatest

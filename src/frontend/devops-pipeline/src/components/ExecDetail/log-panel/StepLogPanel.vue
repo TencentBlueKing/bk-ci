@@ -84,6 +84,7 @@
                     :follow-bottom="bottomFollow"
                     :highlighted-line-no="highlightedLogId"
                     :loading-before="loadingBefore"
+                    :pagination-version="paginationVersion"
                     @reach-top="loadBefore"
                     @stick-bottom-change="onStickBottomChange"
                     @locate="locate"
@@ -200,6 +201,7 @@
                 loadingInitial: true,
                 loadingBefore: false,
                 loadingAfter: false,
+                paginationVersion: 0,
                 permissionDenied: false,
                 cleanStatus: '',
                 serverMessage: '',
@@ -586,6 +588,7 @@
                     this.matchedTotal += addedCount
                 }
                 if (merged !== oldLogs) {
+                    if (direction === 'before' || direction === 'after') this.paginationVersion += 1
                     this.logs = merged
                     if (String(this.taskStatus || '').toUpperCase() === 'SKIP') {
                         const reason = resolveConditionSkipReason(this.logs)
@@ -972,14 +975,14 @@
 </script>
 
 <style lang="scss" scoped>
-    .step-log-panel { position: relative; display: flex; min-height: 0; min-width: 0; flex: 1; background: #2c2d34; color: #c4c6cc; }
+    .step-log-panel { position: relative; display: flex; min-height: 0; min-width: 0; flex: 1; background: var(--lp-content-bg, #2c2d34); color: #c4c6cc; }
     .step-log-body { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
-    .log-panel-empty, .log-panel-loading { display: flex; align-items: center; justify-content: center; flex: 1; color: #979ba5; background: #2c2d34; font: 12px/20px "Microsoft YaHei", sans-serif; }
+    .log-panel-empty, .log-panel-loading { display: flex; align-items: center; justify-content: center; flex: 1; color: #979ba5; background: var(--lp-content-bg, #2c2d34); font: 12px/20px "Microsoft YaHei", sans-serif; }
     .log-panel-empty.is-clean { color: #83828c; }
-    .log-panel-load-error { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #83828c; background: #2c2d34; font: 12px/20px "Microsoft YaHei", sans-serif; }
+    .log-panel-load-error { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #83828c; background: var(--lp-content-bg, #2c2d34); font: 12px/20px "Microsoft YaHei", sans-serif; }
     .log-panel-load-error button { padding: 4px 12px; color: #3a84ff; background: transparent; border: 1px solid #3a84ff; border-radius: 2px; cursor: pointer; }
     .log-panel-load-error button:disabled { opacity: .5; cursor: not-allowed; }
-    .log-panel-status-empty { flex: 1; padding: 8px 24px; font: 12px/20px "Microsoft YaHei", sans-serif; color: #979ba5; background: #2c2d34; }
+    .log-panel-status-empty { flex: 1; padding: 8px 24px; font: 12px/20px "Microsoft YaHei", sans-serif; color: #979ba5; background: var(--lp-content-bg, #2c2d34); }
     .log-panel-status-empty .log-line-number { display: inline-block; min-width: 4ch; margin-right: 17px; text-align: right; color: #979ba5; font-variant-numeric: tabular-nums; user-select: none; }
     .log-panel-error { flex: 0 0 auto; margin: 8px 20px 0; color: #f06e6e; font: 12px/20px "Microsoft YaHei", sans-serif; overflow-wrap: anywhere; }
     .log-panel-error button,

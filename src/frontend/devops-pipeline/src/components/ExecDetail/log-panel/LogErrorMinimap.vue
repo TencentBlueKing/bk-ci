@@ -95,6 +95,7 @@
             viewport: { type: Object, default: null },
             heightIndex: { type: Object, default: null },
             indexVersion: { type: Number, default: 0 },
+            paginationVersion: { type: Number, default: 0 },
             lineOrigin: { type: Number, default: 0 },
             contentHeight: { type: Number, default: 0 },
             scrollMetrics: { type: Object, default: () => ({}) },
@@ -148,20 +149,16 @@
         },
         watch: {
             logs () {
-                this.cancelTrackDrag()
-                this.clearDragResetTimer()
+                const gesture = this._trackGesture
+                if (gesture) this.syncGestureLayout(gesture)
+                else {
+                    this.cancelTrackDrag()
+                    this.clearDragResetTimer()
+                }
             },
             indexVersion () {
                 const gesture = this._trackGesture
-                if (!gesture) return
-                const currentKeys = this.heightIndex?.keys || null
-                if (gesture.logsRef !== this.logs
-                    || gesture.indexRef !== this.heightIndex
-                    || gesture.keysRef !== currentKeys) {
-                    this.cancelTrackDrag()
-                    return
-                }
-                gesture.needsRebase = true
+                if (gesture) this.syncGestureLayout(gesture)
             }
         },
         mounted () {
@@ -287,20 +284,45 @@
             onTrackMove (event) {
                 const gesture = this._trackGesture
                 if (!gesture) return
-                if (!this.prepareGestureMove(gesture)) return
                 if (Math.abs(event.clientY - gesture.downY) >= 3) {
                     this._dragged = true
                     this._suppressTrackClick = true
                 }
-                if (this._dragged) this.panFromTrackPointer(event.clientY, gesture)
-                gesture.lastY = event.clientY
+                if (this._dragged) this.scheduleTrackPan(event.clientY)
             },
-            onTrackUp () {
-                const dragged = this._dragged
+            onTrackUp (event) {
+                if (this._dragged) {
+                    if (Number.isFinite(event?.clientY)) this._pendingPanY = event.clientY
+                    this.flushTrackPan()
+                }
+                if (!this._trackGesture) return
                 this.unbindDrag()
-                window.removeEventListener('blur', this.onDragCancel)
                 this._trackGesture = null
-                if (dragged) this.resetDragClickSuppression()
+                if (this._dragged) this.resetDragClickSuppression()
+            },
+            scheduleTrackPan (clientY) {
+                this._pendingPanY = clientY
+                if (this._panFrame !== undefined) return
+                const gesture = this._trackGesture
+                this._panFrame = requestAnimationFrame(() => {
+                    if (this._trackGesture !== gesture) return
+                    this._panFrame = undefined
+                    this.flushTrackPan()
+                })
+            },
+            flushTrackPan () {
+                const gesture = this._trackGesture
+                const clientY = this._pendingPanY
+                this.cancelScheduledPan()
+                if (!gesture || clientY === undefined || !this.prepareGestureMove(gesture)) return
+                if (clientY === gesture.committedY) return
+                gesture.committedY = clientY
+                this.panFromTrackPointer(clientY, gesture)
+            },
+            cancelScheduledPan () {
+                if (this._panFrame !== undefined) cancelAnimationFrame(this._panFrame)
+                this._panFrame = undefined
+                this._pendingPanY = undefined
             },
             onDragCancel () {
                 this.cancelTrackDrag()
@@ -309,33 +331,63 @@
                 if (event.key === 'Escape') this.cancelTrackDrag()
             },
             startTrackGesture (kind, clientY) {
+                if (this._trackGesture) this.unbindDrag()
+                this.clearDragResetTimer()
+                this.cancelScheduledPan()
                 const heightIndex = this.heightIndex
+                const coordinates = this.coordinates
+                const trackRect = this.$refs.track?.getBoundingClientRect?.()
+                const thumbOffset = kind === 'thumb' && trackRect
+                    ? clientY - trackRect.top - coordinates.viewportTopPx
+                    : 0
+                const topEdge = trackRect && trackRect.top + thumbOffset
                 this._trackGesture = {
-                    kind,
                     downY: clientY,
                     anchorY: clientY,
-                    lastY: clientY,
+                    committedY: clientY,
                     startRatio: this.currentPanRatio(),
-                    dragRange: this.coordinates.dragRange,
+                    dragRange: coordinates.dragRange,
+                    topEdge,
+                    bottomEdge: kind === 'thumb' ? topEdge + coordinates.dragRange : trackRect?.bottom,
                     logsRef: this.logs,
                     indexRef: heightIndex,
                     keysRef: heightIndex?.keys || null,
+                    paginationVersion: this.paginationVersion,
                     needsRebase: false
                 }
             },
+            syncGestureLayout (gesture) {
+                const keys = this.heightIndex?.keys || null
+                // Page responses update the same log stream; a replacement or unrelated rebuild cancels the gesture.
+                const invalidated = gesture.logsRef !== this.logs
+                    ? gesture.paginationVersion === this.paginationVersion
+                    : gesture.keysRef !== keys
+                if (gesture.indexRef !== this.heightIndex || invalidated) {
+                    this.cancelTrackDrag()
+                    return false
+                }
+                gesture.logsRef = this.logs
+                gesture.keysRef = keys
+                gesture.paginationVersion = this.paginationVersion
+                gesture.needsRebase = true
+                return true
+            },
             prepareGestureMove (gesture) {
                 const currentKeys = this.heightIndex?.keys || null
-                if (gesture.logsRef !== this.logs
+                if ((gesture.logsRef !== this.logs
                     || gesture.indexRef !== this.heightIndex
-                    || gesture.keysRef !== currentKeys
-                    || !this.coordinates?.interactive
+                    || gesture.keysRef !== currentKeys) && !this.syncGestureLayout(gesture)) return false
+                if (!this.coordinates?.interactive
                     || !(Number(this.coordinates.dragRange) > 0)) {
                     this.cancelTrackDrag()
                     return false
                 }
                 if (gesture.needsRebase) {
                     gesture.startRatio = this.currentPanRatio()
-                    gesture.anchorY = gesture.lastY
+                    // Pending pointer positions have not affected the viewport yet.
+                    gesture.anchorY = gesture.committedY
+                    if (gesture.startRatio === 1 && gesture.anchorY > gesture.bottomEdge) gesture.anchorY = gesture.bottomEdge
+                    if (gesture.startRatio === 0 && gesture.anchorY < gesture.topEdge) gesture.anchorY = gesture.topEdge
                     gesture.dragRange = this.coordinates.dragRange
                     gesture.needsRebase = false
                 }
@@ -343,14 +395,24 @@
             },
             panFromTrackPointer (clientY, gesture) {
                 if (!gesture.dragRange) return
-                const ratio = resolveLogMinimapPanRatio({
+                let ratio = resolveLogMinimapPanRatio({
                     trackHeight: gesture.dragRange,
                     viewportHeight: 0,
                     currentRatio: gesture.startRatio,
                     deltaY: clientY - gesture.anchorY,
                     tallContent: true
                 })
-                this.emitPanRatio(ratio)
+                // A rebase can shift the relative mapping, but the track edges must stay reachable.
+                if (clientY >= gesture.bottomEdge && ratio < 1) {
+                    ratio = gesture.startRatio = 1
+                    gesture.anchorY = gesture.bottomEdge
+                } else if (clientY <= gesture.topEdge && ratio > 0) {
+                    ratio = gesture.startRatio = 0
+                    gesture.anchorY = gesture.topEdge
+                }
+                if (ratio === 1 && gesture.lastRatio === 1 && this.currentPanRatio() === 1) return
+                gesture.lastRatio = ratio
+                this.$emit('pan', ratio, true)
             },
             resetDragClickSuppression () {
                 this.clearDragResetTimer()
@@ -363,6 +425,7 @@
             cancelTrackDrag (suppressClick = true) {
                 const hasPointerGesture = Boolean(this._trackGesture || this._onMove || this._onUp)
                 const shouldSuppressClick = suppressClick && (hasPointerGesture || this._suppressTrackClick)
+                this.cancelScheduledPan()
                 this.unbindDrag()
                 this.clearDragResetTimer()
                 this._trackGesture = null
@@ -387,12 +450,10 @@
                 window.addEventListener('blur', this.onDragCancel)
             },
             onThumbMove (event) {
-                const gesture = this._trackGesture
-                if (!gesture || !this.prepareGestureMove(gesture)) return
+                if (!this._trackGesture) return
                 this._dragged = true
                 this._suppressTrackClick = true
-                this.panFromTrackPointer(event.clientY, gesture)
-                gesture.lastY = event.clientY
+                this.scheduleTrackPan(event.clientY)
             },
             unbindDrag () {
                 if (this._onMove) document.removeEventListener('mousemove', this._onMove)
@@ -416,7 +477,7 @@
     height: 100%;
     padding: 4px 0;
     border-left: 1px solid #4d4f56;
-    background: #2c2d34;
+    background: var(--lp-content-bg, #2c2d34);
     cursor: pointer;
     overflow: hidden;
 }
