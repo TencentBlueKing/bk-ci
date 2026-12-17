@@ -8,7 +8,10 @@
 
 package com.tencent.devops.common.log.utils
 
+import com.tencent.devops.common.log.pojo.enums.LogType
+import com.tencent.devops.common.log.pojo.message.LogMessage
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.util.concurrent.CopyOnWriteArrayList
@@ -88,4 +91,95 @@ class BuildLogPrinterTest {
             executors.forEach { it.shutdownNow() }
         }
     }
+
+    @Test
+    fun splitLinesHandlesLfCrLfCrAndEmptyLines() {
+        assertEquals(listOf("single line"), BuildLogPrinter.splitLines("single line"))
+        assertEquals(listOf("a", "", "b"), BuildLogPrinter.splitLines("a\n\nb"))
+        assertEquals(listOf("a", "b", "c"), BuildLogPrinter.splitLines("a\r\nb\rc"))
+        assertEquals(listOf(""), BuildLogPrinter.splitLines(""))
+    }
+
+    @Test
+    fun aiErrorMultilineOnlyMarksFirstLineWithAiFlag() {
+        val messages = BuildLogPrinter.buildStyledMessages(
+            message = "Error: exit code 1\nError message tracking:\n\nBUILD FAILED",
+            tag = "e-1",
+            containerHashId = "c-1",
+            logType = LogType.ERROR,
+            executeCount = 1,
+            jobId = "j-1",
+            stepId = "s-1",
+            timestamp = 123456L,
+            lineFormatter = BuildLogPrinter::formatAIErrorLine
+        )
+
+        assertEquals(
+            listOf(
+                "##[error]##[ai]Error: exit code 1",
+                "##[error]Error message tracking:",
+                "##[error]",
+                "##[error]BUILD FAILED"
+            ),
+            messages.map { it.message }
+        )
+        assertTrue(messages.all { it.timestamp == 123456L && it.logType == LogType.ERROR && it.tag == "e-1" })
+        assertTrue(messages.none { it.message.contains("\n") })
+    }
+
+    @Test
+    fun expandMultilineMarkerMessagesKeepsSingleLineAndPlainMultilineUntouched() {
+        val singleBatch = listOf(
+            sampleLogMessage("hello"),
+            sampleLogMessage("##[error]single error", LogType.ERROR)
+        )
+        assertSame(singleBatch, BuildLogPrinter.expandMultilineMarkerMessages(singleBatch))
+
+        val plainMultiline = listOf(sampleLogMessage("line1\nline2\nline3"))
+        assertSame(plainMultiline, BuildLogPrinter.expandMultilineMarkerMessages(plainMultiline))
+    }
+
+    @Test
+    fun expandMultilineMarkerMessagesSplitsLegacyPrefixedLines() {
+        val errorMsg = sampleLogMessage(
+            message = "##[error]##[ai]Error: exit 1\n" +
+                "##[error]Error message tracking:\n" +
+                "##[error]\n" +
+                "##[error]BUILD FAILED",
+            logType = LogType.ERROR
+        )
+        val warnMsg = sampleLogMessage(
+            message = "##[warning]w1\r\n##[warning]w2",
+            logType = LogType.WARN
+        )
+        val expanded = BuildLogPrinter.expandMultilineMarkerMessages(listOf(errorMsg, warnMsg))
+
+        assertEquals(
+            listOf(
+                "##[error]##[ai]Error: exit 1",
+                "##[error]Error message tracking:",
+                "##[error]",
+                "##[error]BUILD FAILED",
+                "##[warning]w1",
+                "##[warning]w2"
+            ),
+            expanded.map { it.message }
+        )
+        assertEquals(List(4) { LogType.ERROR } + List(2) { LogType.WARN }, expanded.map { it.logType })
+        assertEquals(List(6) { "e-1" }, expanded.map { it.tag })
+        assertEquals(List(6) { "sub-1" }, expanded.map { it.subTag })
+        assertEquals(List(6) { 2 }, expanded.map { it.executeCount })
+    }
+
+    private fun sampleLogMessage(message: String, logType: LogType = LogType.LOG) = LogMessage(
+        message = message,
+        timestamp = 1700000000000L,
+        tag = "e-1",
+        subTag = "sub-1",
+        containerHashId = "c-1",
+        logType = logType,
+        executeCount = 2,
+        jobId = "job-1",
+        stepId = "step-1"
+    )
 }
