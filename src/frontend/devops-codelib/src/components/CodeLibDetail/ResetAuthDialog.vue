@@ -425,30 +425,22 @@
         watch: {
             isShow (val) {
                 if (val) {
+                    this.syncFormFromRepo()
                     if (!this.isOAUTH) this.getTickets()
                 }
             },
-            repoInfo: {
+            'repoInfo.repoHashId': {
                 handler (val) {
-                    this.newRepoInfo = {
-                        ...this.newRepoInfo,
-                        ...val
-                    }
-                    this.cacheRepoInfo = cloneDeep(this.newRepoInfo)
+                    if (!val) return
+                    this.syncFormFromRepo()
                 },
-                deep: true,
                 immediate: true
             },
-            curRepo: {
-                handler (val) {
-                    this.newRepoInfo = {
-                        ...this.newRepoInfo,
-                        ...val
-                    }
-                    this.cacheRepoInfo = cloneDeep(this.newRepoInfo)
-                },
-                deep: true,
-                immediate: true
+            'curRepo.repositoryHashId' (val, oldVal) {
+                // 换仓时若弹窗开着则关闭，避免沿用上一仓表单误操作
+                if (this.isShow && val && oldVal && val !== oldVal) {
+                    this.isShow = false
+                }
             },
             'newRepoInfo.authType': {
                 handler (val) {
@@ -585,6 +577,11 @@
                 'refreshGithubOauth',
                 'refreshScmOauth'
             ]),
+            syncFormFromRepo () {
+                if (!this.repoInfo || !Object.keys(this.repoInfo).length) return
+                this.newRepoInfo = cloneDeep(this.repoInfo)
+                this.cacheRepoInfo = cloneDeep(this.newRepoInfo)
+            },
             openValidate () {
                 const { scmType, id, page, limit, searchName } = this.$route.query
                 const { projectId } = this.$route.params
@@ -710,10 +707,7 @@
             },
             handleClose (val) {
                 if (!val) {
-                    this.newRepoInfo = {
-                        ...this.newRepoInfo,
-                        ...this.cacheRepoInfo
-                    }
+                    this.syncFormFromRepo()
                 }
             }
         }
