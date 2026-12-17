@@ -91,7 +91,10 @@ interface ServiceThirdPartyAgentResource {
         projectId: String,
         @Parameter(description = "Agent Hash ID", required = true)
         @PathParam("agentId")
-        agentId: String
+        agentId: String,
+        @Parameter(description = "环境ID（按环境复用或关联环境调度时传入，用于解析环境维度容器配置）", required = false)
+        @QueryParam("envId")
+        envId: Long? = null
     ): AgentResult<ThirdPartyAgent?>
 
     @Operation(summary = "根据ID获取Agent信息,全局")
@@ -116,7 +119,10 @@ interface ServiceThirdPartyAgentResource {
         projectId: String,
         @Parameter(description = "Display Name", required = true)
         @QueryParam("displayName")
-        displayName: String
+        displayName: String,
+        @Parameter(description = "环境ID（关联环境调度时传入，用于解析环境维度容器配置）", required = false)
+        @QueryParam("envId")
+        envId: Long? = null
     ): AgentResult<ThirdPartyAgent?>
 
     @Operation(summary = "根据环境ID获取Agent列表")

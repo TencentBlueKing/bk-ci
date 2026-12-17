@@ -31,17 +31,67 @@ import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.api.util.HashUtil
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_NODE_SOURCE_MISMATCH
 import com.tencent.devops.environment.dao.thirdpartyagent.AgentSourceSql
+import com.tencent.devops.environment.model.EnvNode
 import com.tencent.devops.environment.pojo.enums.CreateEnvType
+import com.tencent.devops.environment.pojo.enums.NodeType
 import com.tencent.devops.model.environment.tables.TEnvNode
 import com.tencent.devops.model.environment.tables.TEnvironmentThirdpartyAgent
+import com.tencent.devops.model.environment.tables.TNode
 import com.tencent.devops.model.environment.tables.records.TEnvNodeRecord
+import com.tencent.devops.model.environment.tables.records.TNodeRecord
 import org.jooq.DSLContext
 import org.jooq.Record2
+import org.jooq.impl.DSL
 import org.jooq.impl.DSL.count
 import org.springframework.stereotype.Repository
 
 @Repository
 class EnvNodeDao {
+    /** 普通静态环境只需校验节点归属和类型，分页前不加载完整节点记录。 */
+    fun listStaticMembers(
+        dslContext: DSLContext,
+        projectId: String,
+        nodeTypesByEnv: Map<Long, NodeType>
+    ): List<EnvNode> {
+        if (nodeTypesByEnv.isEmpty()) return emptyList()
+        val node = TNode.T_NODE
+        with(TEnvNode.T_ENV_NODE) {
+            val typeConditions = nodeTypesByEnv.entries.groupBy({ it.value }, { it.key }).map { (type, envIds) ->
+                ENV_ID.`in`(envIds).and(node.NODE_TYPE.eq(type.name))
+            }
+            return dslContext.select(ENV_ID, NODE_ID, ENABLE_NODE)
+                .from(this)
+                // 从环境成员按主键查节点，避免 MySQL 先合并节点项目和类型索引再排序。
+                .straightJoin(node).on(NODE_ID.eq(node.NODE_ID))
+                .where(PROJECT_ID.eq(projectId))
+                .and(node.PROJECT_ID.eq(projectId))
+                .and(DSL.or(typeConditions))
+                .orderBy(NODE_ID.desc())
+                .fetch { EnvNode(it.value1(), it.value2(), it.value3()) }
+        }
+    }
+
+    fun listNodesForRemoval(
+        dslContext: DSLContext,
+        projectId: String,
+        envId: Long,
+        nodeIds: Collection<Long>
+    ): List<TNodeRecord> {
+        if (nodeIds.isEmpty()) return emptyList()
+        val node = TNode.T_NODE
+        with(TEnvNode.T_ENV_NODE) {
+            return dslContext.select(node.NODE_ID, node.DISPLAY_NAME, node.NODE_IP)
+                .from(this)
+                .join(node).on(NODE_ID.eq(node.NODE_ID))
+                .where(PROJECT_ID.eq(projectId))
+                .and(node.PROJECT_ID.eq(projectId))
+                .and(ENV_ID.eq(envId))
+                .and(NODE_ID.`in`(nodeIds))
+                .orderBy(NODE_ID.desc())
+                .fetchInto(node)
+        }
+    }
+
     fun list(dslContext: DSLContext, projectId: String, envIds: List<Long>): List<TEnvNodeRecord> {
         if (envIds.isEmpty()) {
             return emptyList()
@@ -227,6 +277,51 @@ class EnvNodeDao {
                 .and(NODE_ID.eq(nodeId))
                 .execute() == 1
         }
+
+    /**
+     * 查询单个静态环境下指定节点的关联记录
+     */
+    fun listByEnvAndNodeIds(
+        dslContext: DSLContext,
+        projectId: String,
+        envId: Long,
+        nodeIds: Collection<Long>
+    ): List<TEnvNodeRecord> {
+        if (nodeIds.isEmpty()) {
+            return emptyList()
+        }
+        with(TEnvNode.T_ENV_NODE) {
+            return dslContext.selectFrom(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(ENV_ID.eq(envId))
+                .and(NODE_ID.`in`(nodeIds))
+                .fetch()
+        }
+    }
+
+    /**
+     * 批量启用/停用静态环境下的节点
+     * @return 实际更新行数
+     */
+    fun batchDisableOrEnableNode(
+        dslContext: DSLContext,
+        projectId: String,
+        envId: Long,
+        nodeIds: Collection<Long>,
+        enable: Boolean
+    ): Int {
+        if (nodeIds.isEmpty()) {
+            return 0
+        }
+        return with(TEnvNode.T_ENV_NODE) {
+            dslContext.update(this)
+                .set(ENABLE_NODE, enable)
+                .where(PROJECT_ID.eq(projectId))
+                .and(ENV_ID.eq(envId))
+                .and(NODE_ID.`in`(nodeIds))
+                .execute()
+        }
+    }
 
     fun exists(dslContext: DSLContext, projectId: String, envId: Long, nodeId: Long): Boolean {
         // 参数校验，避免无效查询

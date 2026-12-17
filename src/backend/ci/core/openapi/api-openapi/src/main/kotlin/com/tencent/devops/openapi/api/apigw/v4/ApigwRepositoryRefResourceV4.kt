@@ -22,7 +22,7 @@ import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 
 @Tag(name = "OPEN_API_REPOSITORY_REF_V4", description = "OPEN-API-代码库分支/Tag资源")
-@Path("/{apigwType:apigw-user|apigw-app|apigw}/v4/repositories/ref/projects/{projectId}")
+@Path("/{apigwType:apigw-user|apigw-app|apigw}/v4/repositories/projects/{projectId}")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
 @SuppressWarnings("All")
@@ -34,7 +34,7 @@ interface ApigwRepositoryRefResourceV4 {
         tags = ["v4_app_repository_list_branches", "v4_user_repository_list_branches"]
     )
     @GET
-    @Path("/branches")
+    @Path("/repository/branches")
     fun listBranches(
         @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
         @HeaderParam(AUTH_HEADER_DEVOPS_APP_CODE)
@@ -72,7 +72,7 @@ interface ApigwRepositoryRefResourceV4 {
         tags = ["v4_app_repository_list_tags", "v4_user_repository_list_tags"]
     )
     @GET
-    @Path("/tags")
+    @Path("/repository/tags")
     fun listTags(
         @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
         @HeaderParam(AUTH_HEADER_DEVOPS_APP_CODE)

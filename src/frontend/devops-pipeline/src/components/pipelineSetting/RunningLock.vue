@@ -78,6 +78,7 @@
                                 {{ $t('settings.errorAndHalt') }}
                             </bk-radio>
                         </bk-radio-group>
+                        <p>{{ $t('settings.variableLimitTips') }}</p>
                     </template>
                 </constraint-wraper>
             </bk-form-item>

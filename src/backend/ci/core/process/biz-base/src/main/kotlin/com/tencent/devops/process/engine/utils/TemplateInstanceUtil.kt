@@ -469,6 +469,8 @@ object TemplateInstanceUtil {
             setting.failSubscription = templateSetting.failSubscription
             setting.successSubscriptionList = templateSetting.successSubscriptionList
             setting.failSubscriptionList = templateSetting.failSubscriptionList
+            setting.cancelSubscriptionList = templateSetting.cancelSubscriptionList
+            setting.publishSubscriptionList = templateSetting.publishSubscriptionList
         }
     }
 

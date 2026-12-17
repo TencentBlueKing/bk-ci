@@ -72,7 +72,8 @@ object NodeStringIdUtils {
             agentHashId = null,
             agentId = null,
             createWorkspaceId = null,
-            operatorStatus = NodeOperatorStatus.valOf(nodeRecord.operatorStatus)?.name
+            operatorStatus = NodeOperatorStatus.valOf(nodeRecord.operatorStatus)?.name,
+            agentVersion = nodeRecord.agentVersion
         )
     }
 }

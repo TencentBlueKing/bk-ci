@@ -48,7 +48,9 @@ include_dict = {
     'bkCiConsulDiscoveryTag': '{{ .Release.Namespace }}',
     'bkCiPrivateUrl': '{{ if empty .Values.config.bkCiPrivateUrl }}{{ .Release.Name }}-bk-ci-gateway{{ else }}{{ .Values.config.bkCiPrivateUrl }}{{ end }}',
     'bkRepoPrivateUrl': '{{ if empty .Values.config.bkRepoPrivateUrl }}{{ .Release.Name }}-bk-ci-gateway{{ else }}{{ .Values.config.bkRepoPrivateUrl }}{{ end }}',
-    'bkCiFrontendHost': '{{ printf "%s-frontend" (include "bkci.names.fullname" .) }}'
+    'bkCiFrontendHost': '{{ printf "%s-frontend" (include "bkci.names.fullname" .) }}',
+     # 对应 spring 配置 pipeline.script.envReplaceDefaultEnabled，值写在 values.yaml，不进生成的 config 段。
+    'bkCiEnvReplaceDefaultEnabled': '{{ .Values.pipeline.script.envReplaceDefaultEnabled }}'
 }
 
 # secret 等自定义渲染的配置: templates 中 define "bkci.config.<key>" 的 key, 渲染时 include 该模板
