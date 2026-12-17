@@ -159,6 +159,10 @@ class ContainerBuildRecordService(
      * 前端 StatusIcon 将 QUEUE 与 RUNNING/PREPARE_ENV 同样渲染为“转圈”，
      * 若此处置 QUEUE 会导致子Job/插件在真正被调度运行前就提前出现“运行中”转圈；
      * 置 null 时走 defaultStatus 不转圈，待引擎实际下发后再刷新为运行态。
+     *
+     * [skipTaskIds] 里的插件（本次失败跳过的）原样克隆，保留上一次的状态与耗时；
+     * [containerStatus] 非空且为结束态时，表示子Job本次不再执行，容器记录保留原有起止时间和耗时。
+     * [refreshContainerStart] 子 Job 整体重跑时清掉起始时间；只重跑中间插件时保留上一轮起始时间。
      */
     fun cloneMatrixChildRecordsForRetry(
         transactionContext: DSLContext?,
@@ -170,9 +174,7 @@ class ContainerBuildRecordService(
         newExecuteCount: Int,
         resetTaskIds: Set<String>,
         skipTaskIds: Set<String>,
-        /**
-         * 子 Job 整体重跑时清掉起始时间。只重跑中间插件时保留上一轮起始时间，结束时间置空，本轮结束再写。
-         */
+        containerStatus: BuildStatus? = null,
         refreshContainerStart: Boolean = true
     ) {
         val ctx = transactionContext ?: dslContext
@@ -180,43 +182,55 @@ class ContainerBuildRecordService(
             dslContext = ctx, projectId = projectId, pipelineId = pipelineId,
             buildId = buildId, containerId = childContainerId, executeCount = oldExecuteCount
         ) ?: return
-        // 续上的子 Job 与普通 Job 同一口径：记录表只留本轮起止，上一轮的起始时间转存到变量里给展示用，
-        // 不进耗时计算，否则两轮之间等人重试的空档会被算成本轮的系统耗时
-        val resumed = !refreshContainerStart && newExecuteCount != oldExecuteCount
+        // #13577 单步骤失败跳过时子 Job 已是结束态，保留原有起止时间和耗时。
+        // 普通重试 containerStatus 为空：续上的子 Job 与普通 Job 同一口径，记录表只留本轮起止，
+        // 上一轮的起始时间转存到变量里给展示用，不进耗时计算。
+        val finished = containerStatus?.isFinish() == true
+        val resumed = !finished && !refreshContainerStart && newExecuteCount != oldExecuteCount
         val newContainerVar = oldContainer.containerVar.toMutableMap()
-        newContainerVar.remove(Container::timeCost.name)
-        newContainerVar.remove(Container::startEpoch.name)
-        newContainerVar.remove(Container::startVMStatus.name)
-        // 执行次数变了才动展示起点：续上时保留最早记下的那个，整体重跑则清掉，本轮重新记
-        val inheritedStart = oldContainer.startTime?.timestampmilli()
-        when {
-            newExecuteCount == oldExecuteCount -> Unit
-            resumed && inheritedStart != null ->
-                newContainerVar.putIfAbsent(Container::startTime.name, inheritedStart)
-            !resumed -> newContainerVar.remove(Container::startTime.name)
+        if (!finished) {
+            newContainerVar.remove(Container::timeCost.name)
+            newContainerVar.remove(Container::startEpoch.name)
+            newContainerVar.remove(Container::startVMStatus.name)
+            // 执行次数变了才动展示起点：续上时保留最早记下的那个，整体重跑则清掉，本轮重新记
+            val inheritedStart = oldContainer.startTime?.timestampmilli()
+            when {
+                newExecuteCount == oldExecuteCount -> Unit
+                resumed && inheritedStart != null ->
+                    newContainerVar.putIfAbsent(Container::startTime.name, inheritedStart)
+                !resumed -> newContainerVar.remove(Container::startTime.name)
+            }
         }
+        val now = LocalDateTime.now()
         val newContainer = oldContainer.copy(
-            executeCount = newExecuteCount, status = null,
-            startTime = if (refreshContainerStart || resumed) null else oldContainer.startTime,
-            endTime = null, timestamps = mapOf(), containerVar = newContainerVar
+            executeCount = newExecuteCount,
+            status = containerStatus?.name,
+            startTime = when {
+                finished -> oldContainer.startTime ?: now
+                refreshContainerStart || resumed -> null
+                else -> oldContainer.startTime
+            },
+            endTime = if (finished) oldContainer.endTime ?: now else null,
+            timestamps = mapOf(),
+            containerVar = newContainerVar
         )
         val oldTasks = recordTaskDao.getRecords(
             ctx, projectId, pipelineId, buildId, oldExecuteCount, childContainerId
         )
         val newTasks = oldTasks.map { task ->
-            val skip = skipTaskIds.contains(task.taskId)
-            val reset = skip || resetTaskIds.contains(task.taskId)
+            // #13577 失败跳过的步骤按原样克隆：状态、起止时间、耗时都留着上一次失败的结果，
+            // 看得出它执行过并失败了，同时不参与本次执行。
+            // 这里不能像普通Job那样靠“不写记录、按 executeCount 回落”来实现：矩阵详情走
+            // BuildRecordTaskDao.getLatestMatrixRecords，它按 CONTAINER_ID 取最新执行次数后再整批回表，
+            // 少写一行的结果是这个步骤在详情里直接消失，而不是回落到上一次。
+            val clearRuntime = !skipTaskIds.contains(task.taskId) && resetTaskIds.contains(task.taskId)
             task.copy(
                 executeCount = newExecuteCount,
-                status = when {
-                    skip -> BuildStatus.SKIP.name
-                    reset -> null
-                    else -> task.status
-                },
-                startTime = if (reset) null else task.startTime,
-                endTime = if (reset) null else task.endTime,
-                timestamps = if (reset) mapOf() else task.timestamps,
-                asyncStatus = if (reset) null else task.asyncStatus
+                status = if (clearRuntime) null else task.status,
+                startTime = if (clearRuntime) null else task.startTime,
+                endTime = if (clearRuntime) null else task.endTime,
+                timestamps = if (clearRuntime) mapOf() else task.timestamps,
+                asyncStatus = if (clearRuntime) null else task.asyncStatus
             )
         }
         batchSave(ctx, listOf(newContainer), newTasks)
