@@ -68,6 +68,7 @@ import com.tencent.devops.process.engine.common.BS_MANUAL_ACTION_USERID
 import com.tencent.devops.process.engine.pojo.PipelineBuildTask
 import com.tencent.devops.process.engine.pojo.event.PipelineBuildNotifyEvent
 import com.tencent.devops.process.engine.pojo.event.PipelineBuildReviewReminderEvent
+import com.tencent.devops.process.engine.service.PipelineRuntimeService
 import com.tencent.devops.process.engine.service.record.ContainerBuildRecordService
 import com.tencent.devops.process.engine.service.record.TaskBuildRecordService
 import com.tencent.devops.process.pojo.PipelineNotifyTemplateEnum
@@ -75,6 +76,7 @@ import com.tencent.devops.process.service.BuildVariableService
 import com.tencent.devops.process.service.PipelineContextService
 import com.tencent.devops.process.utils.PIPELINE_BUILD_NUM
 import com.tencent.devops.process.utils.PIPELINE_NAME
+import com.tencent.devops.process.utils.PIPELINE_START_USER_NAME
 import com.tencent.devops.process.utils.PROJECT_NAME_CHINESE
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -94,7 +96,8 @@ class ManualReviewTaskAtom(
     private val taskBuildRecordService: TaskBuildRecordService,
     private val containerBuildRecordService: ContainerBuildRecordService,
     private val pipelineVariableService: BuildVariableService,
-    private val pipelineContextService: PipelineContextService
+    private val pipelineContextService: PipelineContextService,
+    private val pipelineRuntimeService: PipelineRuntimeService
 ) : IAtomTask<ManualReviewUserTaskElement> {
 
     @Value("\${esb.appSecret:#{null}}")
@@ -131,8 +134,14 @@ class ManualReviewTaskAtom(
             logger.warn("[$buildId]|taskId=$taskId|Review user is empty")
             return AtomResponse(BuildStatus.FAILED)
         }
+        // 变量替换后可能引入换行/空格，清洗后再用于通知与 chatid，避免破坏企微 markdown
         val reviewUsersList = reviewUsers.split(",")
-
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (reviewUsersList.isEmpty()) {
+            logger.warn("[$buildId]|taskId=$taskId|Review user is empty after sanitize")
+            return AtomResponse(BuildStatus.FAILED)
+        }
         taskBuildRecordService.updateTaskRecord(
             projectId = projectCode, pipelineId = pipelineId, buildId = buildId,
             taskId = taskId, executeCount = task.executeCount ?: 1, buildStatus = null,
@@ -158,7 +167,7 @@ class ManualReviewTaskAtom(
             jobId = null, stepId = task.stepId
         )
         buildLogPrinter.addLine(
-            buildId = task.buildId, message = "${getI18nByLocal(BK_REVIEWERS)}：$reviewUsers",
+            buildId = task.buildId, message = "${getI18nByLocal(BK_REVIEWERS)}：${reviewUsersList.joinToString(",")}",
             tag = taskId, containerHashId = task.containerHashId, executeCount = task.executeCount ?: 1,
             jobId = null, stepId = task.stepId
         )
@@ -178,6 +187,7 @@ class ManualReviewTaskAtom(
         val pipelineName = runVariables[PIPELINE_NAME] ?: pipelineId
         val projectName = runVariables[PROJECT_NAME_CHINESE] ?: projectCode
         val buildNum = runVariables[PIPELINE_BUILD_NUM] ?: "1"
+        val triggerUser = reviewTriggerUser(projectCode, buildId, runVariables[PIPELINE_START_USER_NAME])
         val notifyType = NotifyUtils.checkNotifyType(param.notifyType)
         // 勾选企业微信群消息时，群通知通过 mentioned_list @审核人（receivers）
         val mentionReceivers = notifyType.contains(NotifyType.WEWORK_GROUP.name)
@@ -205,20 +215,35 @@ class ManualReviewTaskAtom(
                     "pipelineName" to pipelineName,
                     "dataTime" to DateTimeUtil.formatDate(Date(), "yyyy-MM-dd HH:mm:ss"),
                     "reviewDesc" to reviewDesc,
+                    "reviewers" to reviewUsersList.joinToString(","),
                     "manualReviewParam" to JsonUtil.toJson(param.params),
+                    "reviewParams" to JsonUtil.toJson(param.params, false),
                     "checkParams" to param.params.isNotEmpty().toString(),
+                    "hasRequiredParams" to (param.params.any { it.required == true }).toString(),
+                    "suggestRequired" to (param.suggestRequired == true).toString(),
+                    "triggerUser" to triggerUser,
+                    "reviewStage" to "[${task.taskSeq}]${param.name.ifBlank { "人工审核" }}",
                     // 企业微信组
                     NotifyUtils.WEWORK_GROUP_KEY to notifyGroup.joinToString(separator = ",")
-                ),
+                ).apply {
+                    // 只在用户填写了通知标题时下发。留空时 titleParams.content 会被补成默认长标题，
+                    // 卡片不能把那句默认文案当成用户标题。
+                    if (notifyTitle.isNotBlank()) {
+                        this["notifyTitle"] = notifyTitle
+                    }
+                },
                 position = null,
-                stageId = null,
-                taskId = param.id,
+                stageId = task.stageId,
+                taskId = param.id ?: task.taskId,
                 callbackData = mapOf(
+                    "reviewType" to "ATOM",
                     "projectId" to projectCode,
                     "pipelineId" to pipelineId,
                     "buildId" to buildId,
-                    "elementId" to (param.id ?: ""),
-                    "reviewUsers" to reviewUsers,
+                    "elementId" to (param.id ?: task.taskId),
+                    "reviewUsers" to reviewUsersList.joinToString(","),
+                    "hasRequiredParams" to (param.params.any { it.required == true }).toString(),
+                    "suggestRequired" to (param.suggestRequired == true).toString(),
                     "signature" to ShaUtils.sha256(projectCode + buildId + (param.id ?: "") + appSecret)
                 ),
                 markdownContent = param.markdownContent,
@@ -327,7 +352,7 @@ class ManualReviewTaskAtom(
                 notifyTemplateEnum = PipelineNotifyTemplateEnum.PIPELINE_MANUAL_REVIEW_ATOM_NOTIFY_TEMPLATE.name,
                 source = "ManualReviewTaskAtomFinish", projectId = task.projectId, pipelineId = task.pipelineId,
                 userId = task.starter, buildId = buildId,
-                receivers = reviewUsers.split(","),
+                receivers = reviewUsers.split(",").map { it.trim() }.filter { it.isNotEmpty() },
                 notifyType = NotifyUtils.checkNotifyType(param.notifyType),
                 titleParams = mutableMapOf(),
                 bodyParams = mutableMapOf(),
@@ -421,6 +446,21 @@ class ManualReviewTaskAtom(
             tag = task.taskId, containerHashId = task.containerHashId, executeCount = task.executeCount ?: 1,
             jobId = null, stepId = task.stepId
         )
+    }
+
+    /**
+     * 卡片上的触发人。执行时已经带了构建变量，优先用 BK_CI_START_USER_NAME；
+     * 变量缺失时读构建记录上的触发人，避免展示成权限代持人。
+     */
+    private fun reviewTriggerUser(projectId: String, buildId: String, variableUser: String?): String {
+        val fromVariable = variableUser?.takeIf { it.isNotBlank() }
+        if (fromVariable != null) {
+            return fromVariable
+        }
+        return pipelineRuntimeService.getBuildInfo(projectId, buildId)
+            ?.triggerUser
+            ?.takeIf { it.isNotBlank() }
+            .orEmpty()
     }
 
     private fun parseVariable(value: List<String>?, runVariables: Map<String, String>): List<String> {

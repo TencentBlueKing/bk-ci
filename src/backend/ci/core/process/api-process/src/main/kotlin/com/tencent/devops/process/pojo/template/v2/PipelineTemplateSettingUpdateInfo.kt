@@ -56,6 +56,10 @@ data class PipelineTemplateSettingUpdateInfo(
     val successSubscriptionList: List<Subscription>? = null,
     @get:Schema(title = "订阅失败通知组", required = false)
     val failSubscriptionList: List<Subscription>? = null,
+    @get:Schema(title = "订阅取消通知组", required = false)
+    val cancelSubscriptionList: List<Subscription>? = null,
+    @get:Schema(title = "订阅发布新版本通知组", required = false)
+    val publishSubscriptionList: List<Subscription>? = null,
 
     /* 运行控制、流水线禁用相关配置 */
     @get:Schema(title = "Lock 类型", required = false)
@@ -69,6 +73,8 @@ data class PipelineTemplateSettingUpdateInfo(
     val concurrencyGroup: String? = null,
     @get:Schema(title = "并发时,是否相同group取消正在执行的流水线", required = false)
     val concurrencyCancelInProgress: Boolean? = null,
+    @get:Schema(title = "同一批标识", required = false)
+    val concurrencySubGroup: String? = null,
     @get:Schema(title = "并发构建数量限制", required = false)
     val maxConRunningQueueSize: Int? = null, // MULTIPLE类型时，并发构建数量限制
     @get:Schema(title = "是否配置流水线变量值超长时终止执行", required = false)
@@ -94,11 +100,14 @@ data class PipelineTemplateSettingUpdateInfo(
         buildNumRule = pipelineSetting.buildNumRule,
         successSubscriptionList = pipelineSetting.successSubscriptionList,
         failSubscriptionList = pipelineSetting.failSubscriptionList,
+        cancelSubscriptionList = pipelineSetting.cancelSubscriptionList,
+        publishSubscriptionList = pipelineSetting.publishSubscriptionList,
         runLockType = pipelineSetting.runLockType,
         waitQueueTimeMinute = pipelineSetting.waitQueueTimeMinute,
         maxQueueSize = pipelineSetting.maxQueueSize,
         concurrencyGroup = pipelineSetting.concurrencyGroup,
         concurrencyCancelInProgress = pipelineSetting.concurrencyCancelInProgress,
+        concurrencySubGroup = pipelineSetting.concurrencySubGroup,
         maxConRunningQueueSize = pipelineSetting.maxConRunningQueueSize,
         failIfVariableInvalid = pipelineSetting.failIfVariableInvalid,
         buildCancelPolicy = pipelineSetting.buildCancelPolicy,

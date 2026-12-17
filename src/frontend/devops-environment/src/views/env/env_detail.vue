@@ -11,7 +11,31 @@
                 >
                     {{ currentEnv?.name || '--' }}
                 </span>
-                <bk-tag>{{ envNodeTypeDisplayName }}</bk-tag>
+                <bk-popover
+                    v-if="relatedNodesTipList.length"
+                    theme="dark"
+                >
+                    <bk-tag>{{ envNodeTypeDisplayName }}</bk-tag>
+                    <div
+                        slot="content"
+                        class="env-node-tip"
+                    >
+                        <div
+                            v-for="(item, index) in relatedNodesTipList"
+                            :key="index"
+                            class="env-node-tip-item"
+                        >
+                            {{ item }}
+                        </div>
+                    </div>
+                </bk-popover>
+                <bk-tag v-else>{{ envNodeTypeDisplayName }}</bk-tag>
+                <span
+                    v-if="isCreateResType && envSourceDisplayName"
+                    class="env-type-tag"
+                >
+                    {{ envSourceDisplayName }}
+                </span>
                 <bk-tag v-if="currentEnv?.os">{{ osDisplayName }}</bk-tag>
                 <span
                     v-if="!isCreateResType"
@@ -69,6 +93,7 @@
     import useEnvDetail from '@/hooks/useEnvDetail'
     import useCreateEnv from '@/hooks/useCreateEnv'
     import useEnvAside from '@/hooks/useEnvAside'
+    import useResourceType from '@/hooks/useResourceType'
     import Node from './components/Node/index.vue'
     import EnvParam from './components/EnvParam/index.vue'
     import BasicInfo from './components/BasicInfo/index.vue'
@@ -139,9 +164,26 @@
                 }
                 return envNodeTypeMap[currentEnv.value?.envNodeType]
             })
+            // 已关联节点（动态关联以标签规则表示）的 tips 内容，格式为 keyName:valueName
+            const relatedNodesTipList = computed(() => {
+                const tags = currentEnv.value?.tags || []
+                return tags.map(tag => {
+                    const values = (tag.tagValues || [])
+                        .map(v => v.tagValueName)
+                        .filter(Boolean)
+                        .join(', ')
+                    const keyName = tag.tagKeyName || tag.tagKeyId || ''
+                    return values ? `${keyName}: ${values}` : keyName
+                }).filter(Boolean)
+            })
             const osDisplayName = computed(() => {
                 const os = currentEnv.value?.os
                 return os ? (OS_LABEL_MAP[os] || os) : ''
+            })
+            const { getEnvSourceLabelKey } = useResourceType()
+            const envSourceDisplayName = computed(() => {
+                const key = getEnvSourceLabelKey(currentEnv.value)
+                return key ? proxy.$t(key) : ''
             })
             const envTypeDisplayName = computed(() => {
                 const envTypeMap = {
@@ -292,7 +334,9 @@
                 envDetailLoaded,
                 envTypeDisplayName,
                 envNodeTypeDisplayName,
+                relatedNodesTipList,
                 osDisplayName,
+                envSourceDisplayName,
                 isCreateResType,
                 handleCreateEnv
             }
@@ -367,6 +411,14 @@
     }
     .bk-tab-section {
         display: none !important;
+    }
+}
+.env-node-tip {
+    max-width: 320px;
+    text-align: left;
+    line-height: 20px;
+    .env-node-tip-item {
+        white-space: nowrap;
     }
 }
 </style>

@@ -184,16 +184,23 @@ object StreamBinding {
 
     const val CDS_WEBHOOK_TRIGGER_EVENT = "engine.pipeline.cds.webhook.trigger.event"
 
-    const val GENERIC_WEBHOOK_REQUEST_EVENT = "engine.pipeline.generic.webhook.event"
-
     // TAPD webhook 请求事件
     const val TAPD_WEBHOOK_REQUEST_EVENT = "engine.pipeline.tapd.webhook.event"
 
     // TAPD webhook 触发事件（单流水线）
     const val TAPD_WEBHOOK_TRIGGER_EVENT = "engine.pipeline.tapd.webhook.trigger.event"
 
+    // 制品到达 webhook 请求事件
+    const val ARTIFACT_WEBHOOK_REQUEST_EVENT = "engine.pipeline.webhook.artifact.request.event"
+
+    // 制品到达 webhook 触发事件（单流水线）
+    const val ARTIFACT_WEBHOOK_TRIGGER_EVENT = "engine.pipeline.webhook.artifact.trigger.event"
+
     // 流水线构建check-run事件
     const val PIPELINE_BUILD_CHECK_RUN = "engine.pipeline.build.check.run"
+
+    // #8609 子流水线同步模式重试后异步联动父流水线单步重试事件（支持延迟重投避免阻塞锁等待）
+    const val PIPELINE_SUB_PIPELINE_RETRY_SYNC = "engine.pipeline.subpipeline.retry.sync"
 
     // webSocket消息
     const val WEBSOCKET_TMP_FANOUT = "websocket.fanout"
@@ -207,6 +214,7 @@ object StreamBinding {
     const val PROJECT_UPDATE_FANOUT = "project.update.exchange.fanout"
     const val PROJECT_UPDATE_LOGO_FANOUT = "project.update.logo.exchange.fanout"
     const val PROJECT_ENABLE_FANOUT = "project.enable.exchange.fanout"
+    const val PROJECT_EXT_INIT = "project.ext.init"
 
     // 蓝盾监控数据上报事件广播
     const val ENGINE_ATOM_MONITOR_DATA_REPORT_FANOUT = "engine.atom.monitor.data.report.fanout"
@@ -225,9 +233,6 @@ object StreamBinding {
     const val AUTH_MANGER_CHANGE_FANOUT = "auth.manager.change.fanout"
     const val AUTH_MANGER_USER_CHANGE_FANOUT = "auth.manager.user.change.fanout"
     const val AUTH_STRATEGY_UPDATE_FANOUT = "auth.strategy.update.fanout"
-
-    // 流水线webhook commit记录
-    const val PIPELINE_BUILD_COMMIT_FINISH_FANOUT = "engine.pipeline.build.commits.finish.fanout"
 
     // 流水线质量红线人工审核时间广播
     const val PIPELINE_BUILD_QUALITY_REVIEW_FANOUT = "quality.pipeline.build.review.fanout"
@@ -272,6 +277,9 @@ object StreamBinding {
 
     // AI智能体运行停止广播exchange ====================================
     const val AI_RUN_STOP_FANOUT = "ai.run.stop.fanout"
+
+    // iMate系统助手开通（聘用分身、开启共享），耗时较长且需跨实例可靠执行
+    const val AI_IMATE_ASSISTANT_PROVISION = "ai.imate.assistant.provision"
 
     // 变量引用事件监听器
     const val MODEL_VAR_REFERENCE_FANOUT = "model.var.reference.fanout"

@@ -45,7 +45,9 @@ import com.tencent.devops.environment.pojo.thirdpartyagent.ThirdPartyAgentHeartb
 import com.tencent.devops.environment.pojo.thirdpartyagent.ThirdPartyAgentPipeline
 import com.tencent.devops.environment.pojo.thirdpartyagent.ThirdPartyAgentStartInfo
 import com.tencent.devops.environment.pojo.thirdpartyagent.pipeline.PipelineResponse
+import com.tencent.devops.environment.service.thirdpartyagent.AgentInstallSessionRuntimeService
 import com.tencent.devops.environment.service.thirdpartyagent.AgentMetricService
+import com.tencent.devops.environment.service.thirdpartyagent.AgentResourceSnapshotService
 import com.tencent.devops.environment.service.thirdpartyagent.ImportService
 import com.tencent.devops.environment.service.thirdpartyagent.ThirdPartyAgentMgrService
 import com.tencent.devops.environment.service.thirdpartyagent.ThirdPartyAgentPipelineService
@@ -59,8 +61,10 @@ class BuildAgentThirdPartyAgentResourceImpl @Autowired constructor(
     private val thirdPartyAgentService: ThirdPartyAgentMgrService,
     private val thirdPartyAgentPipelineService: ThirdPartyAgentPipelineService,
     private val importService: ImportService,
+    private val agentInstallSessionRuntimeService: AgentInstallSessionRuntimeService,
     private val redisOperation: RedisOperation,
-    private val agentMetricService: AgentMetricService
+    private val agentMetricService: AgentMetricService,
+    private val agentResourceSnapshotService: AgentResourceSnapshotService
 ) : BuildAgentThirdPartyAgentResource {
 
     @AuditEntry(actionId = ActionId.ENV_NODE_CREATE)
@@ -72,14 +76,27 @@ class BuildAgentThirdPartyAgentResourceImpl @Autowired constructor(
     ): Result<AgentStatus> {
         checkParam(projectId, agentId, secretKey)
         val status = thirdPartyAgentService.agentStartup(projectId, agentId, secretKey, startInfo)
+        if (status == AgentStatus.DELETE) return Result(status)
         // #4868 构建机安装完毕启动之后，不需要在web再次点击导入就自动生成节点导入
         if (AgentStatus.UN_IMPORT_OK == status) {
             thirdPartyAgentService.getAgent(projectId, agentId).data?.let {
-                importService.importAgent(
-                    userId = it.createUser, projectId = projectId, agentId = agentId, masterVersion = it.masterVersion
-                )
+                if (!importService.importAgent(
+                        userId = it.createUser,
+                        projectId = projectId,
+                        agentId = agentId,
+                        masterVersion = it.masterVersion
+                    )
+                ) {
+                    return Result(1, "Agent import is busy, retry startup")
+                }
             }
         }
+        // 并发与标签是附加配置，应用失败由会话服务记录，不阻断 Agent 启动。
+        agentInstallSessionRuntimeService.processAgentStartup(
+            projectId = projectId,
+            agentHashId = agentId,
+            startInfo = startInfo
+        )
         return Result(status)
     }
 
@@ -203,6 +220,8 @@ class BuildAgentThirdPartyAgentResourceImpl @Autowired constructor(
         secretKey: String,
         data: String
     ): Result<Boolean> {
+        // 资源剩余快照是附加能力，内部吞掉异常，不改变原有监控上报的校验与返回
+        agentResourceSnapshotService.report(projectId, agentId, secretKey, data)
         return Result(agentMetricService.reportAgentMetrics(data))
     }
 

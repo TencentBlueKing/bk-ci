@@ -35,17 +35,19 @@ import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.api.util.OkhttpUtils
 import com.tencent.devops.common.client.Client
+import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.common.web.utils.CommonServiceUtils
 import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.store.atom.dao.AtomDao
 import com.tencent.devops.store.atom.dao.MarketAtomDao
 import com.tencent.devops.store.atom.dao.MarketAtomEnvInfoDao
-import com.tencent.devops.store.atom.dao.MarketAtomVersionLogDao
 import com.tencent.devops.store.atom.service.MarketAtomArchiveService
 import com.tencent.devops.store.atom.service.MarketAtomCommonService
 import com.tencent.devops.store.common.dao.StoreMemberDao
 import com.tencent.devops.store.common.service.StoreI18nMessageService
+import com.tencent.devops.store.common.utils.AtomPropsCacheManager
 import com.tencent.devops.store.common.utils.StoreUtils
+import com.tencent.devops.store.constant.StoreMessageCode
 import com.tencent.devops.store.constant.StoreMessageCode.GET_INFO_NO_PERMISSION
 import com.tencent.devops.store.pojo.atom.AtomConfigInfo
 import com.tencent.devops.store.pojo.atom.AtomPkgInfoUpdateRequest
@@ -91,9 +93,6 @@ class MarketAtomArchiveServiceImpl : MarketAtomArchiveService {
     lateinit var storeMemberDao: StoreMemberDao
 
     @Autowired
-    lateinit var marketAtomVersionLogDao: MarketAtomVersionLogDao
-
-    @Autowired
     lateinit var marketAtomCommonService: MarketAtomCommonService
 
     @Autowired
@@ -101,6 +100,9 @@ class MarketAtomArchiveServiceImpl : MarketAtomArchiveService {
 
     @Autowired
     lateinit var client: Client
+
+    @Autowired
+    lateinit var redisOperation: RedisOperation
 
     private val logger = LoggerFactory.getLogger(MarketAtomArchiveServiceImpl::class.java)
 
@@ -258,8 +260,17 @@ class MarketAtomArchiveServiceImpl : MarketAtomArchiveService {
         }
         val taskDataMap = getAtomConfResult.taskDataMap
         val atomId = atomInfo.id
-        val atomVersionRecord = marketAtomVersionLogDao.getAtomVersion(dslContext, atomInfo.id)
-        val releaseType = ReleaseTypeEnum.getReleaseTypeObj(atomVersionRecord.releaseType.toInt())!!
+        val atomVersionRecord = marketAtomCommonService.getOrCreateAtomVersionLog(
+            dslContext = dslContext,
+            userId = userId,
+            atomId = atomId,
+            atomCode = atomCode
+        ) ?: throw ErrorCodeException(errorCode = StoreMessageCode.STORE_ATOM_VERSION_LOG_MISSING)
+        val releaseType = ReleaseTypeEnum.getReleaseTypeObj(atomVersionRecord.releaseType.toInt())
+            ?: throw ErrorCodeException(
+                errorCode = CommonMessageCode.PARAMETER_IS_INVALID,
+                params = arrayOf(atomVersionRecord.releaseType.toString())
+            )
         marketAtomCommonService.validateReleaseType(
             atomId = atomId,
             atomCode = atomCode,
@@ -316,6 +327,10 @@ class MarketAtomArchiveServiceImpl : MarketAtomArchiveService {
             marketAtomEnvInfoDao.deleteAtomEnvInfoById(context, atomId)
             marketAtomEnvInfoDao.addMarketAtomEnvInfo(context, atomId, atomPkgInfoUpdateRequest.atomEnvRequests)
         }
+
+        // 插件参数定义变更后，失效参数联动配置缓存。
+        AtomPropsCacheManager.invalidate(redisOperation, atomCode)
+
         return Result(true)
     }
 }

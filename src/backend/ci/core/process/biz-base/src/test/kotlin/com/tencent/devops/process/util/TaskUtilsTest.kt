@@ -28,6 +28,8 @@
 package com.tencent.devops.process.util
 
 import com.tencent.devops.common.pipeline.enums.BuildStatus
+import com.tencent.devops.common.pipeline.pojo.element.ElementPostInfo
+import com.tencent.devops.common.pipeline.pojo.element.RunCondition
 import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.process.TestBase
 import com.tencent.devops.process.engine.common.VMUtils
@@ -123,6 +125,46 @@ class TaskUtilsTest : TestBase() {
     }
 
     @Test
+    fun skipAgentClaimKeepsNormalPluginBlockedAndReleasesPost() {
+        val container = genVmBuildContainer()
+        val normal = genTask(taskId = "e-normal", vmContainer = container)
+            .copy(status = BuildStatus.QUEUE_CACHE, taskAtom = "")
+        val post = genTask(
+            taskId = "e-post",
+            vmContainer = container,
+            elementAdditionalOptions = elementAdditionalOptions(
+                elementPostInfo = ElementPostInfo(
+                    postEntryParam = "",
+                    postCondition = "",
+                    parentElementId = "e-11",
+                    parentElementName = "Checkout Spark",
+                    parentElementJobIndex = 0
+                )
+            )
+        ).copy(status = BuildStatus.QUEUE_CACHE, taskAtom = "")
+        val runningPost = post.copy(status = BuildStatus.RUNNING)
+        val evenCancel = genTask(
+            taskId = "e-even",
+            vmContainer = container,
+            elementAdditionalOptions = elementAdditionalOptions(
+                runCondition = RunCondition.PRE_TASK_FAILED_EVEN_CANCEL
+            )
+        ).copy(status = BuildStatus.RUNNING, taskAtom = "")
+        val shutdown = genTask(taskId = "stopVM-1", vmContainer = container)
+            .copy(status = BuildStatus.QUEUE_CACHE, taskAtom = "dispatchVMShutdownTaskAtom", taskSeq = 1)
+        val endPoint = genTask(taskId = VMUtils.genEndPointTaskId(1), vmContainer = container)
+            .copy(status = BuildStatus.QUEUE_CACHE, taskAtom = "", taskSeq = 1)
+
+        Assertions.assertFalse(TaskUtils.shouldSkipAgentClaimWhenJobCanceling(normal, jobCanceling = false))
+        Assertions.assertTrue(TaskUtils.shouldSkipAgentClaimWhenJobCanceling(normal, jobCanceling = true))
+        Assertions.assertFalse(TaskUtils.shouldSkipAgentClaimWhenJobCanceling(post, jobCanceling = true))
+        Assertions.assertTrue(TaskUtils.shouldSkipAgentClaimWhenJobCanceling(runningPost, jobCanceling = true))
+        Assertions.assertFalse(TaskUtils.shouldSkipAgentClaimWhenJobCanceling(evenCancel, jobCanceling = true))
+        Assertions.assertFalse(TaskUtils.shouldSkipAgentClaimWhenJobCanceling(shutdown, jobCanceling = true))
+        Assertions.assertFalse(TaskUtils.shouldSkipAgentClaimWhenJobCanceling(endPoint, jobCanceling = true))
+    }
+
+    @Test
     fun isJobCancelFlagWhenKeyMissing() {
         val redisOperation = mockk<RedisOperation>()
         every { redisOperation.hasKey(any()) } returns false
@@ -133,6 +175,7 @@ class TaskUtilsTest : TestBase() {
     fun clearBuildJobCancelFlagsDeletesOriginalKeys() {
         val redisOperation = mockk<RedisOperation>()
         every { redisOperation.delete(any<Collection<String>>(), any()) } just runs
+        every { redisOperation.zremove(any(), *anyVararg(), any()) } returns 1L
 
         TaskUtils.clearBuildJobCancelFlags(redisOperation, "b1", listOf("c1"))
 
@@ -143,6 +186,13 @@ class TaskUtilsTest : TestBase() {
                         keys.contains(TaskUtils.getCancelTaskIdRedisKey("b1", "c1", true))
                 },
                 any()
+            )
+        }
+        // 重试前还要清掉取消信号索引，否则新一轮心跳会误命中上一轮的取消
+        verify {
+            redisOperation.zremove(
+                TaskUtils.CANCEL_SIGNAL_INDEX_KEY,
+                TaskUtils.getCancelSignalMember("b1", "c1")
             )
         }
     }

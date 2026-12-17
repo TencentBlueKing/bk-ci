@@ -262,6 +262,21 @@ interface ServiceEnvironmentResource {
         envHashIds: List<String>
     ): Result<Page<NodeBaseInfo>>
 
+    @Operation(summary = "获取环境下可用的一台构建机，没有可用构建机时返回空")
+    @GET
+    @Path("/projects/{projectId}/envs/{envHashId}/fetchFirstAgentHashId")
+    fun fetchEnvFirstAgentHashId(
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_USER_ID)
+        userId: String,
+        @Parameter(description = "项目ID", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @Parameter(description = "环境 hashId", required = true)
+        @PathParam("envHashId")
+        envHashId: String
+    ): Result<String?>
+
     @Operation(summary = "获取环境的节点列表")
     @GET
     @Path("/projects/{projectId}/envs/{envHashId}/listNodesNew")
@@ -292,7 +307,37 @@ interface ServiceEnvironmentResource {
         pageSize: Int? = 20,
         @Parameter(description = "环境 hashId", required = true)
         @PathParam("envHashId")
-        envHashId: String
+        envHashId: String,
+        @Parameter(description = "Agent 版本", required = false)
+        @QueryParam("agentVersion")
+        agentVersion: String? = null,
+        @Parameter(description = "操作系统", required = false)
+        @QueryParam("osName")
+        osName: String? = null,
+        @Parameter(description = "关键字", required = false)
+        @QueryParam("keywords")
+        keywords: String? = null,
+        @Parameter(description = "最后修改人", required = false)
+        @QueryParam("lastModifiedUser")
+        lastModifiedUser: String? = null,
+        @Parameter(description = "构建并发上限（整数或 DEFAULT）", required = false)
+        @QueryParam("parallelTaskCount")
+        parallelTaskCount: String? = null,
+        @Parameter(description = "Docker 构建并发上限（整数或 DEFAULT）", required = false)
+        @QueryParam("dockerParallelTaskCount")
+        dockerParallelTaskCount: String? = null,
+        @Parameter(description = "CPU 核数", required = false)
+        @QueryParam("ncpus")
+        ncpus: Int? = null,
+        @Parameter(description = "内存（展示数字精确匹配）", required = false)
+        @QueryParam("memTotal")
+        memTotal: String? = null,
+        @Parameter(description = "排序字段", required = false)
+        @QueryParam("sortType")
+        sortType: String? = null,
+        @Parameter(description = "正序ASC/倒序DESC (默认倒序)", required = false)
+        @QueryParam("collation")
+        collation: String? = null
     ): Result<Page<NodeBaseInfo>>
 
     @Operation(summary = "获取用户有权限使用的环境列表")
@@ -367,7 +412,7 @@ interface ServiceEnvironmentResource {
         sharedProjects: SharedProjectInfoWrap
     ): Result<Boolean>
 
-    @Operation(summary = "停用或者启用节点")
+    @Operation(summary = "停用或者启用节点，请求体带 nodeHashIds/nodeNames 时为批量模式（仅构建环境）")
     @PUT
     @Path("/{projectId}/enable_node")
     fun enableNodeEnv(
@@ -380,13 +425,13 @@ interface ServiceEnvironmentResource {
         @Parameter(description = "环境 hashId", required = true)
         @QueryParam("envHashId")
         envHashId: String?,
-        @Parameter(description = "节点 hashId", required = true)
+        @Parameter(description = "节点 hashId，批量模式下可不传，传了会与请求体中的节点合并", required = true)
         @QueryParam("nodeHashId")
         nodeHashId: String?,
         @Parameter(description = "环境名称", required = true)
         @QueryParam("envName")
         envName: String?,
-        @Parameter(description = "节点名称", required = true)
+        @Parameter(description = "节点名称，批量模式下可不传，传了会与请求体中的节点合并", required = true)
         @QueryParam("nodeName")
         nodeName: String?,
         @Parameter(description = "启动或者停用", required = true)

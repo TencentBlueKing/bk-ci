@@ -25,7 +25,22 @@
         "items" : {
           "type" : "object",
           "minProperties" : 1,
-          "additionalProperties" : false,
+          "additionalProperties" : {
+            "type" : "object",
+            "minProperties" : 1,
+            "properties" : {
+              "id" : {
+                "type" : "string"
+              },
+              "name" : {
+                "type" : "string"
+              },
+              "enable" : {
+                "type" : "boolean"
+              }
+            },
+            "additionalProperties" : true
+          },
           "properties" : {
             "push" : {
               "oneOf" : [ {
@@ -261,6 +276,9 @@
                   "report-commit-check" : {
                     "type" : "boolean"
                   },
+                  "report-quality-results" : {
+                    "type" : "boolean"
+                  },
                   "block-mr" : {
                     "type" : "boolean"
                   },
@@ -373,6 +391,9 @@
                   "report-commit-check" : {
                     "type" : "boolean"
                   },
+                  "report-quality-results" : {
+                    "type" : "boolean"
+                  },
                   "webhook-queue" : {
                     "type" : "boolean"
                   },
@@ -466,6 +487,9 @@
                         "type" : "string"
                       }
                     },
+                    "yaml-branch" : {
+                      "type" : "string"
+                    },
                     "nodes" : {
                       "oneOf" : [ {
                         "enum" : [ "all" ]
@@ -540,6 +564,9 @@
                     "items" : {
                       "type" : "string"
                     }
+                  },
+                  "yaml-branch" : {
+                    "type" : "string"
                   },
                   "nodes" : {
                     "oneOf" : [ {
@@ -751,12 +778,7 @@
               "type" : "string"
             },
             "type" : {
-              "type" : "string",
-              "uniqueItems" : true,
-              "items" : {
-                "enum" : [ "git", "tgit", "github", "svn", "p4", "gitlab", "scm_git", "scm_svn" ]
-              },
-              "additionalItems" : false
+              "type" : "string"
             },
             "change-commit" : {
               "oneOf" : [ {
@@ -997,6 +1019,18 @@
                   "items" : {
                     "type" : "string"
                   }
+                },
+                "states" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
+                "states-ignore" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
                 }
               }
             },
@@ -1063,6 +1097,18 @@
                   "items" : {
                     "type" : "string"
                   }
+                },
+                "states" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                },
+                "states-ignore" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
                 }
               }
             }
@@ -1071,7 +1117,22 @@
       }, {
         "type" : "object",
         "minProperties" : 1,
-        "additionalProperties" : false,
+        "additionalProperties" : {
+          "type" : "object",
+          "minProperties" : 1,
+          "properties" : {
+            "id" : {
+              "type" : "string"
+            },
+            "name" : {
+              "type" : "string"
+            },
+            "enable" : {
+              "type" : "boolean"
+            }
+          },
+          "additionalProperties" : true
+        },
         "properties" : {
           "push" : {
             "oneOf" : [ {
@@ -1307,6 +1368,9 @@
                 "report-commit-check" : {
                   "type" : "boolean"
                 },
+                "report-quality-results" : {
+                  "type" : "boolean"
+                },
                 "block-mr" : {
                   "type" : "boolean"
                 },
@@ -1419,6 +1483,9 @@
                 "report-commit-check" : {
                   "type" : "boolean"
                 },
+                "report-quality-results" : {
+                  "type" : "boolean"
+                },
                 "webhook-queue" : {
                   "type" : "boolean"
                 },
@@ -1512,6 +1579,9 @@
                       "type" : "string"
                     }
                   },
+                  "yaml-branch" : {
+                    "type" : "string"
+                  },
                   "nodes" : {
                     "oneOf" : [ {
                       "enum" : [ "all" ]
@@ -1586,6 +1656,9 @@
                   "items" : {
                     "type" : "string"
                   }
+                },
+                "yaml-branch" : {
+                  "type" : "string"
                 },
                 "nodes" : {
                   "oneOf" : [ {
@@ -1797,12 +1870,7 @@
             "type" : "string"
           },
           "type" : {
-            "type" : "string",
-            "uniqueItems" : true,
-            "items" : {
-              "enum" : [ "git", "tgit", "github", "svn", "p4", "gitlab", "scm_git", "scm_svn" ]
-            },
-            "additionalItems" : false
+            "type" : "string"
           },
           "change-commit" : {
             "oneOf" : [ {
@@ -2043,6 +2111,18 @@
                 "items" : {
                   "type" : "string"
                 }
+              },
+              "states" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
+              },
+              "states-ignore" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
               }
             }
           },
@@ -2105,6 +2185,18 @@
                 }
               },
               "labels-ignore" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
+              },
+              "states" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
+              },
+              "states-ignore" : {
                 "type" : "array",
                 "items" : {
                   "type" : "string"
@@ -3064,6 +3156,9 @@
                           },
                           "memory" : {
                             "type" : "string"
+                          },
+                          "mount-workspace" : {
+                            "type" : "boolean"
                           }
                         }
                       },
@@ -3084,6 +3179,18 @@
                   },
                   "xcode" : {
                     "type" : "string"
+                  },
+                  "docker-build" : {
+                    "type" : "object",
+                    "additionalProperties" : false,
+                    "properties" : {
+                      "enabled" : {
+                        "type" : "boolean"
+                      },
+                      "version" : {
+                        "type" : "string"
+                      }
+                    }
                   }
                 }
               } ]
@@ -3189,7 +3296,7 @@
             "type" : "boolean"
           },
           "if" : {
-            "enum" : [ "FAILURE", "SUCCESS" ]
+            "enum" : [ "FAILURE", "SUCCESS", "CANCELED", "CANCELLED", "ALWAYS", "RELEASED" ]
           }
         }
       }
@@ -3199,6 +3306,9 @@
       "additionalProperties" : false,
       "properties" : {
         "group" : {
+          "type" : "string"
+        },
+        "sub-group" : {
           "type" : "string"
         },
         "cancel-in-progress" : {
@@ -3217,7 +3327,7 @@
         "max-parallel" : {
           "type" : "integer",
           "minimum" : 1,
-          "maximum" : 200
+          "maximum" : 500
         }
       }
     },
@@ -3280,10 +3390,19 @@
         "type" : "object",
         "additionalProperties" : false,
         "properties" : {
+          "avatar-id" : {
+            "type" : "string"
+          },
+          "desktop-id" : {
+            "type" : "string"
+          },
           "pool-name" : {
             "type" : "string"
           },
           "pool-id" : {
+            "type" : "string"
+          },
+          "workspace" : {
             "type" : "string"
           }
         }
@@ -3551,6 +3670,9 @@
                           },
                           "memory" : {
                             "type" : "string"
+                          },
+                          "mount-workspace" : {
+                            "type" : "boolean"
                           }
                         }
                       },
@@ -3571,6 +3693,18 @@
                   },
                   "xcode" : {
                     "type" : "string"
+                  },
+                  "docker-build" : {
+                    "type" : "object",
+                    "additionalProperties" : false,
+                    "properties" : {
+                      "enabled" : {
+                        "type" : "boolean"
+                      },
+                      "version" : {
+                        "type" : "string"
+                      }
+                    }
                   }
                 }
               } ]
@@ -3684,10 +3818,22 @@
                 "fast-kill" : {
                   "type" : "boolean"
                 },
-                "max-parallel" : {
-                  "type" : "integer",
-                  "minimum" : 0,
-                  "maximum" : 50
+                "max-parallel": {
+                  "description": "允许的最大并发数，不超过 50，支持变量表达式（变量须含 ${} 或 ${{}} 占位符）；留空表示使用默认值 5",
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 50
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\s*$|\\$(?:\\{\\{.*?\\}\\}|\\{[^{}]+\\})"
+                    }
+                  ]
                 }
               }
             },

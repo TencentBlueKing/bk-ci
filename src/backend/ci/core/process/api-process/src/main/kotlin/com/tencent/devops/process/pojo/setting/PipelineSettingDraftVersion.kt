@@ -30,6 +30,10 @@ data class PipelineSettingDraftVersion(
     val successSubscriptionList: List<Subscription>?,
     @get:Schema(title = "订阅失败通知组", required = false)
     val failSubscriptionList: List<Subscription>?,
+    @get:Schema(title = "订阅取消通知组", required = false)
+    val cancelSubscriptionList: List<Subscription>?,
+    @get:Schema(title = "订阅发布新版本通知组", required = false)
+    val publishSubscriptionList: List<Subscription>?,
     @get:Schema(title = "Lock 类型", required = false)
     val runLockType: PipelineRunLockType?,
     @get:Schema(title = "最大排队时长", required = false)
@@ -40,6 +44,8 @@ data class PipelineSettingDraftVersion(
     val concurrencyGroup: String?,
     @get:Schema(title = "并发时,是否相同group取消正在执行的流水线", required = false)
     val concurrencyCancelInProgress: Boolean?,
+    @get:Schema(title = "同一批标识", required = false)
+    val concurrencySubGroup: String? = null,
     @get:Schema(title = "YAML流水线特殊配置", required = false)
     val pipelineAsCodeSettings: PipelineAsCodeSettings?,
     @get:Schema(title = "并发构建数量限制", required = false)
@@ -47,7 +53,9 @@ data class PipelineSettingDraftVersion(
     @get:Schema(title = "是否配置流水线变量值超长时终止执行", required = false)
     val failIfVariableInvalid: Boolean?,
     @get:Schema(title = "构建取消权限策略", required = false)
-    val buildCancelPolicy: BuildCancelPolicy?
+    val buildCancelPolicy: BuildCancelPolicy?,
+    @get:Schema(title = "YAML是否禁用", required = false)
+    val yamlLocked: Boolean? = null
 ) {
     companion object {
         fun convertFromDraftVersion(draft: PipelineSettingDraftVersion): PipelineSettingVersion {
@@ -61,15 +69,19 @@ data class PipelineSettingDraftVersion(
                 buildNumRule = draft.buildNumRule,
                 successSubscriptionList = draft.successSubscriptionList,
                 failSubscriptionList = draft.failSubscriptionList,
+                cancelSubscriptionList = draft.cancelSubscriptionList,
+                publishSubscriptionList = draft.publishSubscriptionList,
                 runLockType = draft.runLockType,
                 waitQueueTimeMinute = draft.waitQueueTimeSecond,
                 maxQueueSize = draft.maxQueueSize,
                 concurrencyGroup = draft.concurrencyGroup,
                 concurrencyCancelInProgress = draft.concurrencyCancelInProgress,
+                concurrencySubGroup = draft.concurrencySubGroup,
                 maxConRunningQueueSize = draft.maxConRunningQueueSize,
                 pipelineAsCodeSettings = draft.pipelineAsCodeSettings,
                 failIfVariableInvalid = draft.failIfVariableInvalid,
-                buildCancelPolicy = draft.buildCancelPolicy
+                buildCancelPolicy = draft.buildCancelPolicy,
+                yamlLocked = draft.yamlLocked
             )
         }
     }

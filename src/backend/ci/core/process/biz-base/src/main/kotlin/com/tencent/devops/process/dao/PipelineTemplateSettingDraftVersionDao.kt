@@ -30,6 +30,8 @@ class PipelineTemplateSettingDraftVersionDao {
     ) {
         val successSubscriptionList = setting.successSubscriptionList ?: emptyList()
         val failSubscriptionList = setting.failSubscriptionList ?: emptyList()
+        val cancelSubscriptionList = setting.cancelSubscriptionList ?: emptyList()
+        val publishSubscriptionList = setting.publishSubscriptionList ?: emptyList()
         val now = LocalDateTime.now()
         with(T_PIPELINE_TEMPLATE_SETTING_DRAFT_VERSION) {
             dslContext.insertInto(
@@ -48,12 +50,16 @@ class PipelineTemplateSettingDraftVersionDao {
                 BUILD_NUM_RULE,
                 CONCURRENCY_GROUP,
                 CONCURRENCY_CANCEL_IN_PROGRESS,
+                CONCURRENCY_SUB_GROUP,
                 SUCCESS_SUBSCRIPTION,
                 FAILURE_SUBSCRIPTION,
+                CANCEL_SUBSCRIPTION,
+                PUBLISH_SUBSCRIPTION,
                 PIPELINE_AS_CODE_SETTINGS,
                 MAX_CON_RUNNING_QUEUE_SIZE,
                 FAIL_IF_VARIABLE_INVALID,
                 BUILD_CANCEL_POLICY,
+                YAML_LOCKED,
                 CREATOR,
                 UPDATER,
                 CREATED_TIME,
@@ -73,12 +79,16 @@ class PipelineTemplateSettingDraftVersionDao {
                 setting.buildNumRule,
                 setting.concurrencyGroup,
                 setting.concurrencyCancelInProgress,
+                setting.concurrencySubGroup,
                 JsonUtil.toJson(successSubscriptionList, false),
                 JsonUtil.toJson(failSubscriptionList, false),
+                JsonUtil.toJson(cancelSubscriptionList, false),
+                JsonUtil.toJson(publishSubscriptionList, false),
                 setting.pipelineAsCodeSettings?.let { JsonUtil.toJson(it, false) },
                 setting.maxConRunningQueueSize,
                 setting.failIfVariableInvalid,
                 setting.buildCancelPolicy.value,
+                setting.yamlLocked ?: false,
                 userId,
                 userId,
                 now,
@@ -114,9 +124,11 @@ class PipelineTemplateSettingDraftVersionDao {
     ) {
         val successSubscriptionList = setting.successSubscriptionList ?: emptyList()
         val failSubscriptionList = setting.failSubscriptionList ?: emptyList()
+        val cancelSubscriptionList = setting.cancelSubscriptionList ?: emptyList()
+        val publishSubscriptionList = setting.publishSubscriptionList ?: emptyList()
         val now = LocalDateTime.now()
         with(T_PIPELINE_TEMPLATE_SETTING_DRAFT_VERSION) {
-            dslContext.update(this)
+            val updateStep = dslContext.update(this)
                 .set(NAME, setting.pipelineName)
                 .set(DESC, setting.desc)
                 .set(LABELS, setting.labels.let { JsonUtil.toJson(it, false) })
@@ -126,15 +138,21 @@ class PipelineTemplateSettingDraftVersionDao {
                 .set(BUILD_NUM_RULE, setting.buildNumRule)
                 .set(CONCURRENCY_GROUP, setting.concurrencyGroup)
                 .set(CONCURRENCY_CANCEL_IN_PROGRESS, setting.concurrencyCancelInProgress)
+                .set(CONCURRENCY_SUB_GROUP, setting.concurrencySubGroup)
                 .set(SUCCESS_SUBSCRIPTION, JsonUtil.toJson(successSubscriptionList, false))
                 .set(FAILURE_SUBSCRIPTION, JsonUtil.toJson(failSubscriptionList, false))
+                .set(CANCEL_SUBSCRIPTION, JsonUtil.toJson(cancelSubscriptionList, false))
+                .set(PUBLISH_SUBSCRIPTION, JsonUtil.toJson(publishSubscriptionList, false))
                 .set(PIPELINE_AS_CODE_SETTINGS, setting.pipelineAsCodeSettings?.let { JsonUtil.toJson(it, false) })
                 .set(MAX_CON_RUNNING_QUEUE_SIZE, setting.maxConRunningQueueSize)
                 .set(FAIL_IF_VARIABLE_INVALID, setting.failIfVariableInvalid)
                 .set(BUILD_CANCEL_POLICY, setting.buildCancelPolicy.value)
                 .set(UPDATER, userId)
                 .set(UPDATE_TIME, now)
-                .where(PROJECT_ID.eq(setting.projectId))
+            setting.yamlLocked?.let { yamlLocked ->
+                updateStep.set(YAML_LOCKED, yamlLocked)
+            }
+            updateStep.where(PROJECT_ID.eq(setting.projectId))
                 .and(TEMPLATE_ID.eq(templateId))
                 .and(VERSION.eq(version))
                 .and(DRAFT_VERSION.eq(draftVersion))
@@ -179,17 +197,21 @@ class PipelineTemplateSettingDraftVersionDao {
                         JsonUtil.to(it, object : TypeReference<List<Subscription>>() {})
                             .map { s -> s.fixWeworkGroupType() }
                     },
+                    cancelSubscriptionList = parseSubscriptionColumn(r.cancelSubscription),
+                    publishSubscriptionList = parseSubscriptionColumn(r.publishSubscription),
                     runLockType = r.runLockType?.let { PipelineRunLockType.valueOf(it) },
                     waitQueueTimeSecond = DateTimeUtil.secondToMinute(r.waitQueueTimeSecond ?: 600000),
                     maxQueueSize = r.maxQueueSize,
                     concurrencyGroup = r.concurrencyGroup,
                     concurrencyCancelInProgress = r.concurrencyCancelInProgress,
+                    concurrencySubGroup = r.concurrencySubGroup,
                     pipelineAsCodeSettings = r.pipelineAsCodeSettings?.let {
                         JsonUtil.to(it, PipelineAsCodeSettings::class.java)
                     },
                     maxConRunningQueueSize = r.maxConRunningQueueSize,
                     failIfVariableInvalid = r.failIfVariableInvalid,
-                    buildCancelPolicy = BuildCancelPolicy.parse(r.buildCancelPolicy)
+                    buildCancelPolicy = BuildCancelPolicy.parse(r.buildCancelPolicy),
+                    yamlLocked = r.yamlLocked
                 )
             }
         }

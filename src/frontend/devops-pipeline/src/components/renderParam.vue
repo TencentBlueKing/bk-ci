@@ -26,7 +26,7 @@
                     :random-sub-path="param.latestRandomStringInPath"
                     :enable-version-control="param.enableVersionControl"
                     :is-diff-param="highlightChangedParam && param.isChanged"
-                    v-validate="{ required: param.required, objectRequired: isObject(param.value) }"
+                    v-validate="Object.assign({ required: param.required, objectRequired: isObject(param.value) }, typeof param.value === 'string' ? { max: VAR_MAX_LENGTH } : {})"
                     :class="{
                         'is-diff-param': (highlightChangedParam && param.isChanged) || param.affectedChanged,
                         'is-change-param': param.isChange,
@@ -66,6 +66,7 @@
     import VuexInput from '@/components/atomFormField/VuexInput'
     import VuexTextarea from '@/components/atomFormField/VuexTextarea'
     import FormField from '@/components/AtomPropertyPanel/FormField'
+    import { VAR_MAX_LENGTH } from '@/store/constants'
     import metadataList from '@/components/common/metadata-list'
     import { COMMON_PARAM_PREFIX, isObject } from '@/utils/util'
     export default {
@@ -118,6 +119,9 @@
                 type: Boolean,
                 default: false
             }
+        },
+        data () {
+            return { VAR_MAX_LENGTH }
         },
         methods: {
             isObject,

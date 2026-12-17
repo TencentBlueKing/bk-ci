@@ -57,12 +57,26 @@ import com.tencent.devops.common.auth.api.ResourceTypeId
 import com.tencent.devops.common.auth.code.PipelineAuthServiceCode
 import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.web.utils.I18nUtil
-import com.tencent.devops.environment.constant.EnvironmentMessageCode
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.BK_ENV_BATCH_DISABLE_NODE_ALL_FAILED
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.BK_ENV_BATCH_DISABLE_NODE_ALL_SUCCESS
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.BK_ENV_BATCH_DISABLE_NODE_PARTIAL
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.BK_ENV_BATCH_ENABLE_NODE_ALL_FAILED
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.BK_ENV_BATCH_ENABLE_NODE_ALL_SUCCESS
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.BK_ENV_BATCH_ENABLE_NODE_PARTIAL
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.BK_ENV_NODE_NAME_SEPARATOR
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_ADD_NODE_OS_ERROR
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_BATCH_ENABLE_NODE_EMPTY
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_BATCH_ENABLE_NODE_EXCEEDED
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_BATCH_ENABLE_ONLY_BUILD
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_ENABLE_NODE_REASON_INVALID
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_ENABLE_NODE_UPDATE_FAILED
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_BUILD_2_DEPLOY_DENY
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_BUILD_CAN_NOT_ADD_SVR
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_DEPLOY_2_BUILD_DENY
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_DEPLOY_CAN_NOT_ADD_AGENT
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_COPY_TARGET_MISMATCH
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_ID_NULL
+import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_NODE_SOURCE_ONLY_CREATE
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_NOT_EXISTS
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_NO_CREATE_PERMISSSION
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_ENV_NO_DEL_PERMISSSION
@@ -74,20 +88,21 @@ import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_NODE
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_NODE_NO_USE_PERMISSSION
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_NODE_NO_VIEW_PERMISSSION
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_NODE_SHARE_PROJECT_TYPE_ERROR
-import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_NODE_TAG_NO_EDIT_PERMISSSION
 import com.tencent.devops.environment.constant.EnvironmentMessageCode.ERROR_QUOTA_LIMIT
+import com.tencent.devops.environment.dao.DockerConfigDao
 import com.tencent.devops.environment.dao.EnvDao
 import com.tencent.devops.environment.dao.EnvNodeDao
 import com.tencent.devops.environment.dao.EnvShareProjectDao
 import com.tencent.devops.environment.dao.EnvTagDao
 import com.tencent.devops.environment.dao.EnvTagNodeEnableDao
 import com.tencent.devops.environment.dao.NodeDao
-import com.tencent.devops.environment.dao.NodeTagKeyDao
 import com.tencent.devops.environment.dao.thirdpartyagent.ThirdPartyAgentDao
+import com.tencent.devops.environment.model.AgentProps
 import com.tencent.devops.environment.model.EnvNode
 import com.tencent.devops.environment.permission.EnvironmentPermissionService
 import com.tencent.devops.environment.pojo.AddSharedProjectInfo
 import com.tencent.devops.environment.pojo.AllCreateNodeEnv
+import com.tencent.devops.environment.pojo.AllCreateNodeEnvInfo
 import com.tencent.devops.environment.pojo.EnvAddNodesData
 import com.tencent.devops.environment.pojo.EnvCreateInfo
 import com.tencent.devops.environment.pojo.EnvData
@@ -98,10 +113,12 @@ import com.tencent.devops.environment.pojo.EnvWithNodeCount
 import com.tencent.devops.environment.pojo.EnvWithPermission
 import com.tencent.devops.environment.pojo.EnvironmentId
 import com.tencent.devops.environment.pojo.NodeBaseInfo
+import com.tencent.devops.environment.pojo.NodeTag
 import com.tencent.devops.environment.pojo.NodeTagAndEnvItem
 import com.tencent.devops.environment.pojo.NodeWithPermission
 import com.tencent.devops.environment.pojo.SharedProjectInfo
 import com.tencent.devops.environment.pojo.enums.AgentType
+import com.tencent.devops.environment.pojo.enums.CreateEnvType
 import com.tencent.devops.environment.pojo.enums.EnvNodeType
 import com.tencent.devops.environment.pojo.enums.EnvType
 import com.tencent.devops.environment.pojo.enums.NodeStatus
@@ -116,6 +133,8 @@ import com.tencent.devops.environment.service.slave.SlaveGatewayService
 import com.tencent.devops.environment.utils.AgentStatusUtils.getAgentStatus
 import com.tencent.devops.environment.utils.NodeStringIdUtils
 import com.tencent.devops.model.environment.tables.records.TEnvRecord
+import com.tencent.devops.model.environment.tables.records.TNodeRecord
+import com.tencent.devops.model.environment.tables.records.TEnvironmentThirdpartyAgentRecord
 import com.tencent.devops.project.api.service.ServiceProjectResource
 import jakarta.ws.rs.NotFoundException
 import org.jooq.DSLContext
@@ -133,11 +152,12 @@ import kotlin.collections.Map
 class EnvService @Autowired constructor(
     private val dslContext: DSLContext,
     private val objectMapper: ObjectMapper,
+    private val dockerConfigDao: DockerConfigDao,
     private val envDao: EnvDao,
     private val nodeDao: NodeDao,
     private val envNodeDao: EnvNodeDao,
     private val envTagDao: EnvTagDao,
-    private val nodeTagKeyDao: NodeTagKeyDao,
+    private val envTagService: EnvTagService,
     private val thirdPartyAgentDao: ThirdPartyAgentDao,
     private val slaveGatewayService: SlaveGatewayService,
     private val environmentPermissionService: EnvironmentPermissionService,
@@ -148,7 +168,8 @@ class EnvService @Autowired constructor(
     private val authProjectApi: AuthProjectApi,
     private val pipelineAuthServiceCode: PipelineAuthServiceCode,
     private val createEnvService: CreateEnvService,
-    private val envOperateLogService: EnvOperateLogService
+    private val envOperateLogService: EnvOperateLogService,
+    private val nodeAgentRuntimeService: NodeAgentRuntimeService? = null
 ) : IEnvService {
 
     override fun checkName(projectId: String, envId: Long?, envName: String) {
@@ -176,6 +197,10 @@ class EnvService @Autowired constructor(
             )
         }
 
+        // 只有创作流环境可以限定节点类型，且只能是数字同事(IEG_IMATE，含 REMOTEDEV)或云桌面(CLOUD_DESKTOP_NODE)
+        if (envCreateInfo.nodeSource != null && envCreateInfo.envType != EnvType.CREATE) {
+            throw ErrorCodeException(errorCode = ERROR_ENV_NODE_SOURCE_ONLY_CREATE)
+        }
         checkName(projectId, null, envCreateInfo.name)
 
         val envCreator = EnvCreatorFactory.load(envCreateInfo.source.name)
@@ -290,15 +315,17 @@ class EnvService @Autowired constructor(
         envName: String?,
         envType: EnvType?,
         nodeHashId: String?,
-        createMode: Boolean?
+        createMode: Boolean?,
+        nodeSource: CreateEnvType?
     ): List<EnvWithPermission> {
-        if (createMode == true || envType == EnvType.CREATE) {
+        if (createMode == true || envType == EnvType.CREATE || nodeSource != null) {
             return listEnvironmentCreate(
                 userId = userId,
                 projectId = projectId,
                 envName = envName,
                 envType = envType,
-                nodeHashId = nodeHashId
+                nodeHashId = nodeHashId,
+                nodeSource = nodeSource
             )
         }
         val envIds = nodeHashId?.let {
@@ -365,74 +392,26 @@ class EnvService @Autowired constructor(
             )
         }
         val tagEnvs = envRecordList.filter { it.envNodeType == EnvNodeType.TAG.name }
-        val tagNodeCount = getTagNodeCount(projectId, tagEnvs)
+        val tagNodeCount = envTagService.getTagNodeCount(projectId, tagEnvs)
         val nodeCountMap = envNodeDao.batchCount(
             dslContext = dslContext,
             projectId = projectId,
             envIds = envRecordList.filter { it.envNodeType == EnvNodeType.NODE.name }.map { it.envId }.toList()
         ).associateBy({ it.value1() }, { it.value2() })
         val resEnvList = envListResult.map {
-            EnvWithPermission(
-                envHashId = HashUtil.encodeLongId(it.envId),
-                name = it.envName,
-                desc = it.envDesc,
-                envType = if (it.envType == EnvType.TEST.name) EnvType.DEV.name else it.envType, // 兼容性代码
-                envNodeType = it.envNodeType,
-                os = OS.parse(it.os),
+            it.toEnvWithPermission(
                 nodeCount = if (it.envNodeType == EnvNodeType.TAG.name) {
                     tagNodeCount[it.envId] ?: 0
                 } else {
                     nodeCountMap[it.envId] ?: 0
                 },
-                tags = null,
-                envVars = jacksonObjectMapper().readValue(it.envVars),
-                createdUser = it.createdUser,
-                createdTime = it.createdTime.timestamp(),
-                updatedUser = it.updatedUser,
-                updatedTime = it.updatedTime.timestamp(),
                 canEdit = canEditEnvIds.contains(it.envId),
                 canDelete = canDeleteEnvIds.contains(it.envId),
-                canUse = canUseEnvIds.contains(it.envId),
-                projectName = null
+                canUse = canUseEnvIds.contains(it.envId)
             )
         }
         result.addAll(resEnvList)
         return result
-    }
-
-    /**
-     * 统计 TAG 类型环境命中的节点数量（非创作流）。
-     * 标签匹配规则：同一 tagKey 内的值为 OR，不同 tagKey 之间为 AND；并按每个 env 自身的节点类型过滤。
-     */
-    private fun getTagNodeCount(
-        projectId: String,
-        tagEnvs: List<TEnvRecord>
-    ): Map<Long, Int> {
-        if (tagEnvs.isEmpty()) {
-            return emptyMap()
-        }
-        val envNodeTypeMap = tagEnvs.associate { it.envId to getEnvNodeType(it.envType) }
-        val envTagKeyValues = envTagDao.fetchEnvTagKeyValues(dslContext, projectId, envNodeTypeMap.keys)
-        if (envTagKeyValues.isEmpty()) {
-            return emptyMap()
-        }
-        val allTagValueIds = envTagKeyValues.values
-            .flatMapTo(mutableSetOf()) { keyValues -> keyValues.values.flatten() }
-        val nodeTagValues = envTagDao.fetchNodeTagValues(dslContext, projectId, allTagValueIds)
-        if (nodeTagValues.isEmpty()) {
-            return emptyMap()
-        }
-        val nodeTypeMap = nodeDao.fetchNodeWithType(dslContext, projectId, nodeTagValues.keys)
-        val tagNodeCount = mutableMapOf<Long, Int>()
-        envTagKeyValues.forEach { (envId, keyValues) ->
-            val envNodeType = envNodeTypeMap[envId]
-            tagNodeCount[envId] = nodeTagValues.count { (nodeId, values) ->
-                if (!nodeMatchEnvTags(values, keyValues)) return@count false
-                val nodeType = nodeTypeMap[nodeId] ?: return@count false
-                NodeType.get(nodeType) == envNodeType
-            }
-        }
-        return tagNodeCount
     }
 
     fun listEnvironmentCreate(
@@ -440,7 +419,8 @@ class EnvService @Autowired constructor(
         projectId: String,
         envName: String?,
         envType: EnvType?,
-        nodeHashId: String?
+        nodeHashId: String?,
+        nodeSource: CreateEnvType? = null
     ): List<EnvWithPermission> {
         val envIds = nodeHashId?.let {
             envNodeDao.listNodeIds(
@@ -449,33 +429,33 @@ class EnvService @Autowired constructor(
                 listOf(HashUtil.decodeIdToLong(nodeHashId))
             ).map { it.envId }.toSet()
         }
-        var envRecordList = envDao.list(
+        val envRecordList = envDao.list(
             dslContext = dslContext,
             projectId = projectId,
             envName = envName,
             envTypeList = listOf(EnvType.CREATE.name),
+            nodeSource = nodeSource,
             noEnvTypeList = null,
             envIds = envIds
         )
-        // 这里修复下历史数据做一次创作环境系统参数的刷历史数据
-        repairCreateEnvOs(projectId, envRecordList.filter { it.os == null }.map { it.envId })
-        envRecordList.filter { it.envType == EnvType.CREATE.name && it.os == null }.let { noOsEnv ->
-            // 这里修复下历史数据做一次创作环境系统参数的刷历史数据
-            repairCreateEnvOs(projectId, noOsEnv.map { it.envId })
-            envRecordList = envDao.list(
-                dslContext = dslContext,
-                projectId = projectId,
-                envName = envName,
-                envTypeList = listOf(EnvType.CREATE.name),
-                noEnvTypeList = null,
-                envIds = envIds
-            )
-        }
 
         val result = mutableListOf<EnvWithPermission>()
-        val createNodes = thirdPartyAgentDao.fetchCreateAgent(dslContext, projectId, null)
-        if (authProjectApi.checkProjectManager(userId, pipelineAuthServiceCode, projectId)) {
-            AllCreateNodeEnv.list().forEach { ace ->
+        // 预置环境与普通环境的节点数量都按 VIEW 口径统计，惰性计算保证一次请求最多算一遍，用不到时不算
+        val viewNodes by lazy { listCreateNodeByPermission(userId, projectId, AuthPermission.VIEW) }
+        // 按 OS 聚合的数字分身预置环境：不限类型或筛选数字分身时展示，仍仅管理员可见，并按环境名称过滤。
+        if ((nodeSource == null || nodeSource == CreateEnvType.IEG_IMATE) &&
+            authProjectApi.checkProjectManager(userId, pipelineAuthServiceCode, projectId)
+        ) {
+            // 展示数量只统计当前用户有 VIEW 权限的节点，与普通创作环境的数量口径一致
+            val createNodes = thirdPartyAgentDao.fetchCreateAgent(
+                dslContext = dslContext,
+                projectId = projectId,
+                os = null,
+                sources = CreateEnvType.IEG_IMATE.toAgentSources()
+            ).filter { it.nodeId in viewNodes }
+            AllCreateNodeEnv.list().filter {
+                envName.isNullOrBlank() || it.name.contains(envName, ignoreCase = true)
+            }.forEach { ace ->
                 result.add(
                     EnvWithPermission(
                         envHashId = ace.hashId,
@@ -533,98 +513,31 @@ class EnvService @Autowired constructor(
                 envRecordList = envRecordList
             )
         }
-        val permissionNodes = environmentPermissionService.listNodeByPermission(
-            userId = userId,
-            projectId = projectId,
-            permission = AuthPermission.VIEW,
-            resourceType = AuthResourceType.CREATIVE_STREAM_NODE
-        )
         val tagEnvs = envRecordList.filter { it.envNodeType == EnvNodeType.TAG.name }
-        val tagNodeCount = getCreateTagNodeCount(projectId, tagEnvs, permissionNodes)
+        val tagNodeCount = envTagService.getCreateTagNodeCount(projectId, tagEnvs, viewNodes)
         val nodeCountMap = mutableMapOf<Long, Int>()
         envNodeDao.list(
             dslContext = dslContext,
             projectId = projectId,
             envIds = envRecordList.filter { it.envNodeType == EnvNodeType.NODE.name }.map { it.envId }.toList()
-        ).filter { it.nodeId in permissionNodes }.forEach {
+        ).filter { it.nodeId in viewNodes }.forEach {
             val old = nodeCountMap[it.envId] ?: 0
             nodeCountMap[it.envId] = old + 1
         }
         val resEnvList = envListResult.map {
-            EnvWithPermission(
-                envHashId = HashUtil.encodeLongId(it.envId),
-                name = it.envName,
-                desc = it.envDesc,
-                envType = if (it.envType == EnvType.TEST.name) EnvType.DEV.name else it.envType, // 兼容性代码
-                envNodeType = it.envNodeType,
-                os = OS.parse(it.os),
+            it.toEnvWithPermission(
                 nodeCount = if (it.envNodeType == EnvNodeType.TAG.name) {
                     tagNodeCount[it.envId] ?: 0
                 } else {
                     nodeCountMap[it.envId] ?: 0
                 },
-                tags = null,
-                envVars = jacksonObjectMapper().readValue(it.envVars),
-                createdUser = it.createdUser,
-                createdTime = it.createdTime.timestamp(),
-                updatedUser = it.updatedUser,
-                updatedTime = it.updatedTime.timestamp(),
                 canEdit = canEditEnvIds.contains(it.envId),
                 canDelete = canDeleteEnvIds.contains(it.envId),
-                canUse = canUseEnvIds.contains(it.envId),
-                projectName = null
+                canUse = canUseEnvIds.contains(it.envId)
             )
         }
         result.addAll(resEnvList)
         return result
-    }
-
-    /**
-     * 统计 TAG 类型创作流环境命中的节点数量。
-     * 标签匹配规则：同一 tagKey 内的值为 OR，不同 tagKey 之间为 AND；
-     * 并按创作流节点权限过滤、按环境系统(OS)匹配。
-     */
-    private fun getCreateTagNodeCount(
-        projectId: String,
-        tagEnvs: List<TEnvRecord>,
-        permissionNodes: Set<Long>
-    ): Map<Long, Int> {
-        if (tagEnvs.isEmpty()) {
-            return emptyMap()
-        }
-        var envs = tagEnvs
-        tagEnvs.filter { it.envType == EnvType.CREATE.name && it.os == null }.let { noOsEnv ->
-            // 这里修复下历史数据做一次创作环境系统参数的刷历史数据
-            repairCreateEnvOs(projectId, noOsEnv.map { it.envId })
-            envs = envDao.list(dslContext, projectId, envIds = tagEnvs.map { it.envId })
-        }
-        val envOsMap = envs.associate { it.envId to it.os }
-        val envTagKeyValues = envTagDao.fetchEnvTagKeyValues(dslContext, projectId, envOsMap.keys)
-        if (envTagKeyValues.isEmpty()) {
-            return emptyMap()
-        }
-        val allTagValueIds = envTagKeyValues.values
-            .flatMapTo(mutableSetOf()) { keyValues -> keyValues.values.flatten() }
-        val nodeTagValues = envTagDao.fetchNodeTagValues(dslContext, projectId, allTagValueIds)
-        if (nodeTagValues.isEmpty()) {
-            return emptyMap()
-        }
-        val candidateNodeIds = nodeTagValues.keys.filterTo(mutableSetOf()) { it in permissionNodes }
-        if (candidateNodeIds.isEmpty()) {
-            return emptyMap()
-        }
-        val nodeOsMap = thirdPartyAgentDao.getCreateAgentsByNodeIdsWithOs(dslContext, projectId, candidateNodeIds)
-        val tagNodeCount = mutableMapOf<Long, Int>()
-        envTagKeyValues.forEach { (envId, keyValues) ->
-            val envOs = envOsMap[envId]
-            tagNodeCount[envId] = nodeTagValues.count { (nodeId, values) ->
-                if (nodeId !in permissionNodes) return@count false
-                if (!nodeMatchEnvTags(values, keyValues)) return@count false
-                val nodeOs = nodeOsMap[nodeId] ?: return@count false
-                nodeOs == envOs
-            }
-        }
-        return tagNodeCount
     }
 
     override fun listUsableServerEnvs(userId: String, projectId: String): List<EnvWithPermission> {
@@ -640,7 +553,7 @@ class EnvService @Autowired constructor(
             return listOf()
         }
 
-        val tagNodeCount = batchEnvTagNodeCount(
+        val tagNodeCount = envTagService.batchEnvTagNodeCount(
             envIds = envRecordList.filter { it.envNodeType == EnvNodeType.TAG.name }.map { it.envId }.toSet(),
             projectId = projectId,
             nodeType = setOf(NodeType.CMDB.name)
@@ -651,28 +564,12 @@ class EnvService @Autowired constructor(
             envIds = envRecordList.filter { it.envNodeType == EnvNodeType.NODE.name }.map { it.envId }.toList()
         ).associateBy({ it.value1() }, { it.value2() })
         return validRecordList.map {
-            EnvWithPermission(
-                envHashId = HashUtil.encodeLongId(it.envId),
-                name = it.envName,
-                desc = it.envDesc,
-                envType = if (it.envType == EnvType.TEST.name) EnvType.DEV.name else it.envType, // 兼容性代码
-                envNodeType = it.envNodeType,
-                OS.parse(it.os),
+            it.toEnvWithPermission(
                 nodeCount = if (it.envNodeType == EnvNodeType.TAG.name) {
                     tagNodeCount[it.envId] ?: 0
                 } else {
                     nodeCountMap[it.envId] ?: 0
-                },
-                tags = null,
-                envVars = jacksonObjectMapper().readValue(it.envVars),
-                createdUser = it.createdUser,
-                createdTime = it.createdTime.timestamp(),
-                updatedUser = it.updatedUser,
-                updatedTime = it.updatedTime.timestamp(),
-                canEdit = null,
-                canDelete = null,
-                canUse = null,
-                projectName = null
+                }
             )
         }
     }
@@ -864,20 +761,8 @@ class EnvService @Autowired constructor(
             .setInstanceId(envId.toString())
             .setInstanceName(env.envName)
         val tags = envTagDao.fetchEnvTag(dslContext, projectId, envId)
-        return EnvWithPermission(
-            envHashId = HashUtil.encodeLongId(env.envId),
-            name = env.envName,
-            desc = env.envDesc,
-            envType = if (env.envType == EnvType.TEST.name) EnvType.DEV.name else env.envType, // 兼容性代码
-            envNodeType = env.envNodeType,
-            os = OS.parse(env.os),
-            nodeCount = null,
+        return env.toEnvWithPermission(
             tags = tags,
-            envVars = jacksonObjectMapper().readValue(env.envVars),
-            createdUser = env.createdUser,
-            createdTime = env.createdTime.timestamp(),
-            updatedUser = env.updatedUser,
-            updatedTime = env.updatedTime.timestamp(),
             canEdit = environmentPermissionService.checkEnvPermission(userId, projectId, envId, AuthPermission.EDIT),
             canDelete = environmentPermissionService.checkEnvPermission(
                 userId,
@@ -885,7 +770,6 @@ class EnvService @Autowired constructor(
                 envId,
                 AuthPermission.DELETE
             ),
-            canUse = null,
             projectName = client.get(ServiceProjectResource::class).get(env.projectId).data?.projectName
         )
     }
@@ -952,27 +836,7 @@ class EnvService @Autowired constructor(
         val envRecords = envDao.listServerEnvByEnvNames(dslContext, projectId, envNames)
         val canUseEnvIds = environmentPermissionService.listEnvByPermission(userId, projectId, AuthPermission.USE)
 
-        return envRecords.map {
-            EnvWithPermission(
-                envHashId = HashUtil.encodeLongId(it.envId),
-                name = it.envName,
-                desc = it.envDesc,
-                envType = if (it.envType == EnvType.TEST.name) EnvType.DEV.name else it.envType, // 兼容性代码
-                envNodeType = it.envNodeType,
-                os = OS.parse(it.os),
-                nodeCount = null,
-                tags = null,
-                envVars = jacksonObjectMapper().readValue(it.envVars),
-                createdUser = it.createdUser,
-                createdTime = it.createdTime.timestamp(),
-                updatedUser = it.updatedUser,
-                updatedTime = it.updatedTime.timestamp(),
-                canEdit = null,
-                canDelete = null,
-                canUse = canUseEnvIds.contains(it.envId),
-                projectName = null
-            )
-        }
+        return envRecords.map { it.toEnvWithPermission(canUse = canUseEnvIds.contains(it.envId)) }
     }
 
     @ActionAuditRecord(
@@ -998,6 +862,7 @@ class EnvService @Autowired constructor(
         dslContext.transaction { configuration ->
             val context = DSL.using(configuration)
             envDao.deleteEnv(context, envId)
+            dockerConfigDao.deleteEnvConfig(context, projectId, envId)
             environmentPermissionService.deleteEnv(projectId, envId)
             // 删除环境时需要同时删除EnvTag,EnvNode和EnvShareProject相关数据
             envTagDao.deleteByEnvId(dslContext, envId)
@@ -1066,11 +931,9 @@ class EnvService @Autowired constructor(
             thirdPartyAgentDao.getAgentsByNodeIds(dslContext, nodeIdMaps.keys, projectId).associateBy { it.nodeId }
         return nodeList.map {
             val thirdPartyAgent = thirdPartyAgentMap[it.nodeId]
-            val gatewayShowName = if (thirdPartyAgent != null) {
-                slaveGatewayService.getShowName(thirdPartyAgent.gateway)
-            } else {
-                ""
-            }
+            val gatewayShowName = thirdPartyAgent?.gateway?.let { gw ->
+                slaveGatewayService.getShowName(gw)
+            } ?: ""
             val nodeType = I18nUtil.getCodeLanMessage("ENV_NODE_TYPE_${it.nodeType}")
             val nodeStatus = I18nUtil.getCodeLanMessage("envNodeStatus.${it.nodeStatus}")
             val nodeStringId = NodeStringIdUtils.getNodeStringId(it)
@@ -1095,7 +958,8 @@ class EnvService @Autowired constructor(
                     HashUtil.encodeLongId(thirdPartyAgent.id)
                 },
                 agentId = thirdPartyAgent?.id,
-                createWorkspaceId = thirdPartyAgent?.createWorkspaceName
+                createWorkspaceId = thirdPartyAgent?.createWorkspaceName,
+                agentVersion = it.agentVersion
             )
         }
     }
@@ -1121,45 +985,7 @@ class EnvService @Autowired constructor(
         } else {
             emptyList()
         }
-        // 先校验环境是否存在
-        val existEnvIds = envDao.list(
-            dslContext = dslContext,
-            projectId = projectId,
-            envName = null,
-            envTypeList = null,
-            noEnvTypeList = null,
-            envIds = envIds.filter { !AllCreateNodeEnv.hasId(it) }
-        ).map { it.envId }
-        val notExistEnvs = envIds.filterNot { existEnvIds.contains(it) }.toMutableList()
-        notExistEnvs.removeAll(AllCreateNodeEnv.idList())
-        if (notExistEnvs.isNotEmpty()) {
-            throw ErrorCodeException(
-                errorCode = ERROR_ENV_NOT_EXISTS,
-                params = arrayOf(notExistEnvs.joinToString(","))
-            )
-        }
-        val canViewEnvIdList = environmentPermissionService.listEnvByViewPermission(userId, projectId)
-        val invalidEnvIds = envIds.filterNot { canViewEnvIdList.contains(it) }.toMutableList()
-        // 去掉内置环境
-        invalidEnvIds.removeAll(AllCreateNodeEnv.idList())
-        if (invalidEnvIds.isNotEmpty()) {
-            throw ErrorCodeException(
-                errorCode = ERROR_ENV_NO_VIEW_PERMISSSION,
-                params = arrayOf(invalidEnvIds.joinToString(","))
-            )
-        }
-        // 校验全部创作节点环境
-        if (AllCreateNodeEnv.idList().any { it in envIds.toSet() } && !authProjectApi.checkProjectManager(
-                userId,
-                pipelineAuthServiceCode,
-                projectId
-            )
-        ) {
-            throw ErrorCodeException(
-                errorCode = ERROR_ENV_NO_VIEW_PERMISSSION,
-                params = arrayOf(invalidEnvIds.joinToString(","))
-            )
-        }
+        checkEnvNodesViewPermission(userId, projectId, envIds)
         val nodeIdMaps = fetchEnvNodes(projectId, envIds, userId).associate { it.nodeId to it.enableNode }
         val nodeList = if (-1 != page) {
             val sqlLimit = PageUtil.convertPageSizeToSQLLimit(page ?: 1, pageSize ?: 20)
@@ -1188,19 +1014,249 @@ class EnvService @Autowired constructor(
         if (nodeList.isEmpty()) {
             return Page(0, 0, 0, emptyList())
         }
-        val thirdPartyAgentMap =
-            thirdPartyAgentDao.getAgentsByNodeIds(dslContext, nodeIdMaps.keys, projectId).associateBy { it.nodeId }
-        val nodeRecList = nodeList.map {
-            val thirdPartyAgent = thirdPartyAgentMap[it.nodeId]
-            val gatewayShowName = if (thirdPartyAgent != null) {
-                slaveGatewayService.getShowName(thirdPartyAgent.gateway)
+        val nodeRecList = toEnvNodeBaseInfos(
+            projectId = projectId,
+            nodeList = nodeList,
+            nodeIdMaps = nodeIdMaps,
+            includeRuntime = page != -1
+        )
+        val count = nodeDao.countByNodeIdList(dslContext, projectId, nodeIdMaps.keys).toLong()
+        return Page(
+            page = page ?: 1,
+            pageSize = pageSize ?: 20,
+            count = count,
+            records = nodeRecList
+        )
+    }
+
+    /**
+     * 分页查询单个环境下的节点，envHashId 与 envName 二选一，同时传入时以 envHashId 为准。
+     * 创作流节点按 nodePermission 过滤：展示传 VIEW，使用传 USE；环境本身要求 VIEW 权限，预置环境要求项目管理员。
+     * 总数与筛选条件一致，节点权限过滤发生在分页之前。
+     */
+    fun listEnvNodes(
+        userId: String,
+        projectId: String,
+        envHashId: String?,
+        envName: String?,
+        nodeIp: String?,
+        displayName: String?,
+        createdUser: String?,
+        nodeStatus: NodeStatus?,
+        page: Int?,
+        pageSize: Int?,
+        nodePermission: AuthPermission,
+        agentVersion: String? = null,
+        osName: String? = null,
+        keywords: String? = null,
+        lastModifiedUser: String? = null,
+        parallelTaskCount: String? = null,
+        dockerParallelTaskCount: String? = null,
+        ncpus: Int? = null,
+        memTotal: String? = null,
+        sortType: String? = null,
+        collation: String? = null
+    ): Page<NodeBaseInfo> {
+        val resolvedEnv = resolveSingleEnv(projectId, envHashId, envName)
+        val envId = resolvedEnv.id
+        val canView = if (AllCreateNodeEnv.hasId(envId)) {
+            authProjectApi.checkProjectManager(userId, pipelineAuthServiceCode, projectId)
+        } else {
+            environmentPermissionService.checkEnvPermission(userId, projectId, envId, AuthPermission.VIEW)
+        }
+        if (!canView) {
+            throw ErrorCodeException(
+                errorCode = ERROR_ENV_NO_VIEW_PERMISSSION,
+                params = arrayOf(envHashId ?: envName ?: "")
+            )
+        }
+        val realPage = page ?: 1
+        val realPageSize = pageSize ?: 20
+        // 复用解析时已查询的环境记录；预置环境已通过上方管理员校验，无需再次鉴权。
+        val envNodes = resolvedEnv.record?.let {
+            fetchNormalEnvNodes(userId, projectId, listOf(it), nodePermission)
+        } ?: fetchAuthorizedCreateEnvNodes(
+            userId, projectId, AllCreateNodeEnv.list().filter { it.id == envId }, nodePermission
+        )
+        val nodeIdMaps = envNodes.associate { it.nodeId to it.enableNode }
+        if (nodeIdMaps.isEmpty()) {
+            return Page(realPage, realPageSize, 0, emptyList())
+        }
+        val parallelFilter = parallelTaskCount?.trim()?.takeIf { it.isNotEmpty() }
+        val dockerParallelFilter = dockerParallelTaskCount?.trim()?.takeIf { it.isNotEmpty() }
+        val memTotalFilter = memTotal?.trim()?.takeIf { it.isNotEmpty() }
+        val sqlSortType = sortType?.trim()?.takeIf { it.isNotEmpty() }
+        val hasExtendedQuery = !keywords.isNullOrBlank() ||
+            !lastModifiedUser.isNullOrBlank() ||
+            !agentVersion.isNullOrBlank() ||
+            !osName.isNullOrBlank() ||
+            parallelFilter != null ||
+            dockerParallelFilter != null ||
+            ncpus != null ||
+            memTotalFilter != null ||
+            sqlSortType != null ||
+            nodeIp?.contains(",") == true
+        val sqlLimit = if (page == -1) null else PageUtil.convertPageSizeToSQLLimit(realPage, realPageSize)
+        // 全量查询或首屏不足一页时，返回条数就是过滤后的总数。后续空页仍需查询总数。
+        fun knownTotal(size: Int): Long? =
+            if (sqlLimit == null || (sqlLimit.offset == 0 && size < sqlLimit.limit)) size.toLong() else null
+
+        val (nodeList, count) = if (hasExtendedQuery) {
+            val candidateIds = nodeIdMaps.keys.toList()
+            val list = nodeDao.listNodesWithPageLimitAndSearchCondition(
+                dslContext = dslContext,
+                projectId = projectId,
+                limit = sqlLimit?.limit,
+                offset = sqlLimit?.offset,
+                nodeIp = nodeIp,
+                displayName = displayName,
+                createdUser = createdUser,
+                lastModifiedUser = lastModifiedUser,
+                keywords = keywords,
+                nodeType = null,
+                nodeStatus = nodeStatus,
+                agentVersion = agentVersion,
+                osName = osName,
+                latestBuildPipelineId = null,
+                latestBuildTimeStart = null,
+                latestBuildTimeEnd = null,
+                sortType = sqlSortType,
+                collation = collation,
+                tagValueIds = null,
+                nodeIds = candidateIds,
+                parallelTaskCount = parallelFilter,
+                dockerParallelTaskCount = dockerParallelFilter,
+                ncpus = ncpus,
+                memTotal = memTotalFilter,
+                includeAllNodeTypes = true,
+                defaultOrderByNodeIdDesc = true
+            )
+            val total = knownTotal(list.size) ?: nodeDao.countForAuthWithSearchCondition(
+                dslContext = dslContext,
+                projectId = projectId,
+                nodeIp = nodeIp,
+                displayName = displayName,
+                createdUser = createdUser,
+                lastModifiedUser = lastModifiedUser,
+                keywords = keywords,
+                nodeType = null,
+                nodeStatus = nodeStatus,
+                agentVersion = agentVersion,
+                osName = osName,
+                latestBuildPipelineId = null,
+                latestBuildTimeStart = null,
+                latestBuildTimeEnd = null,
+                sortType = sqlSortType,
+                collation = collation,
+                tagValueIds = null,
+                nodeIds = candidateIds,
+                parallelTaskCount = parallelFilter,
+                dockerParallelTaskCount = dockerParallelFilter,
+                ncpus = ncpus,
+                memTotal = memTotalFilter,
+                includeAllNodeTypes = true
+            ).toLong()
+            list to total
+        } else {
+            val list = if (sqlLimit == null) {
+                nodeDao.listByIds(
+                    dslContext = dslContext,
+                    projectId = projectId,
+                    nodeIds = nodeIdMaps.keys,
+                    nodeIp = nodeIp,
+                    displayName = displayName,
+                    createdUser = createdUser,
+                    nodeStatus = nodeStatus
+                )
             } else {
-                ""
+                nodeDao.listNodesByIdListWithPageLimit(
+                    dslContext = dslContext,
+                    projectId = projectId,
+                    nodeIp = nodeIp,
+                    displayName = displayName,
+                    createdUser = createdUser,
+                    nodeStatus = nodeStatus,
+                    limit = sqlLimit.limit,
+                    offset = sqlLimit.offset,
+                    nodeIds = nodeIdMaps.keys
+                )
             }
+            val total = knownTotal(list.size) ?: nodeDao.countNodesByIdList(
+                dslContext = dslContext,
+                projectId = projectId,
+                nodeIds = nodeIdMaps.keys,
+                nodeIp = nodeIp,
+                displayName = displayName,
+                createdUser = createdUser,
+                nodeStatus = nodeStatus
+            )
+            list to total
+        }
+        return Page(
+            page = realPage,
+            pageSize = realPageSize,
+            count = count,
+            records = toEnvNodeBaseInfos(
+                projectId = projectId,
+                nodeList = nodeList,
+                nodeIdMaps = nodeIdMaps,
+                includeRuntime = page != -1
+            )
+        )
+    }
+
+    /** 解析单个环境并保留查询结果供成员查询复用；优先 envHashId，其次 envName。 */
+    private fun resolveSingleEnv(projectId: String, envHashId: String?, envName: String?): ResolvedEnv {
+        val hashId = envHashId?.trim()?.takeIf { it.isNotEmpty() }
+        if (hashId != null) {
+            if (AllCreateNodeEnv.hasHashId(hashId)) {
+                return ResolvedEnv(AllCreateNodeEnv.hashIdToId(hashId)!!, null)
+            }
+            val envId = HashUtil.decodeIdToLong(hashId)
+            val record = envDao.getOrNull(dslContext, projectId, envId)
+                ?: throw ErrorCodeException(errorCode = ERROR_ENV_NOT_EXISTS, params = arrayOf(hashId))
+            return ResolvedEnv(envId, record)
+        }
+        val name = envName?.takeIf { it.isNotBlank() } ?: throw ErrorCodeException(errorCode = ERROR_ENV_ID_NULL)
+        AllCreateNodeEnv.nameToId(name)?.let { return ResolvedEnv(it, null) }
+        val record = envDao.getByEnvName(dslContext, projectId, name)
+            ?: throw ErrorCodeException(errorCode = ERROR_ENV_NOT_EXISTS, params = arrayOf(name))
+        return ResolvedEnv(record.envId, record)
+    }
+
+    /** 预置环境仅有固定 ID，record 为空；真实环境必须携带已查询的记录。 */
+    private data class ResolvedEnv(val id: Long, val record: TEnvRecord?)
+
+    /** 节点记录转换为环境节点列表项，Agent 信息与运行规格只按当前页节点查询。 */
+    private fun toEnvNodeBaseInfos(
+        projectId: String,
+        nodeList: List<TNodeRecord>,
+        nodeIdMaps: Map<Long, Boolean>,
+        includeRuntime: Boolean = false
+    ): List<NodeBaseInfo> {
+        if (nodeList.isEmpty()) {
+            return emptyList()
+        }
+        val thirdPartyAgentMap = thirdPartyAgentDao.loadLatestAgentsByNode(
+            dslContext, projectId, nodeList.map { it.nodeId }
+        )
+        val runtimeMap = if (includeRuntime && nodeAgentRuntimeService != null) {
+            nodeAgentRuntimeService.load(
+                projectId = projectId,
+                nodeRecords = nodeList,
+                preloadedAgents = thirdPartyAgentMap
+            )
+        } else {
+            emptyMap()
+        }
+        return nodeList.map {
+            val thirdPartyAgent = thirdPartyAgentMap[it.nodeId]
+            val gatewayShowName = thirdPartyAgent?.gateway?.let { gw ->
+                slaveGatewayService.getShowName(gw)
+            } ?: ""
             val nodeType = I18nUtil.getCodeLanMessage("ENV_NODE_TYPE_${it.nodeType}")
-            val nodeStatus = I18nUtil.getCodeLanMessage("envNodeStatus.${it.nodeStatus}")
             val nodeStringId = NodeStringIdUtils.getNodeStringId(it)
-            NodeBaseInfo(
+            val baseInfo = NodeBaseInfo(
                 nodeHashId = HashUtil.encodeLongId(it.nodeId),
                 nodeId = nodeStringId,
                 name = it.nodeName,
@@ -1216,23 +1272,109 @@ class EnvService @Autowired constructor(
                 displayName = NodeStringIdUtils.getRefineDisplayName(nodeStringId, it.displayName),
                 envEnableNode = nodeIdMaps[it.nodeId] ?: true,
                 size = it.size,
-                agentHashId = if (thirdPartyAgent == null) {
-                    null
-                } else {
-                    HashUtil.encodeLongId(thirdPartyAgent.id)
-                },
+                agentHashId = thirdPartyAgent?.let { agent -> HashUtil.encodeLongId(agent.id) },
                 agentId = thirdPartyAgent?.id,
                 lastModifyTime = it.lastModifyTime?.timestamp(),
-                createWorkspaceId = thirdPartyAgent?.createWorkspaceName
+                createWorkspaceId = thirdPartyAgent?.createWorkspaceName,
+                agentVersion = it.agentVersion
+            )
+            val runtime = runtimeMap[it.nodeId]
+            if (runtime != null && nodeAgentRuntimeService != null) {
+                nodeAgentRuntimeService.fillRuntime(baseInfo, runtime)
+            } else {
+                baseInfo
+            }
+        }
+    }
+
+    /**
+     * 取环境下可执行构建的一台构建机，供「只需要一台」的场景使用。
+     *
+     * 判定口径与 [listAllEnvNodesNew] 的全量结果一致：同一套查看权限校验、同一份 [fetchEnvNodes] 节点，
+     * 只认节点表里还在的记录，按 NODE_ID 倒序取第一台装了构建机的节点。
+     * 按这个顺序逐页找，找到即返回。创作流环境的节点本身就有构建机，第一页就能命中，
+     * 不会把环境下的全部构建机再查出来。
+     */
+    override fun fetchEnvFirstAgentHashId(userId: String, projectId: String, envHashId: String): String? {
+        val envId = AllCreateNodeEnv.hashIdToId(envHashId.trim())
+            ?: throw ErrorCodeException(errorCode = ERROR_ENV_NOT_EXISTS, params = arrayOf(envHashId))
+        val envIds = listOf(envId)
+        checkEnvNodesViewPermission(userId, projectId, envIds)
+        val nodeIds = fetchEnvNodes(projectId, envIds, userId).map { it.nodeId }.distinct()
+        if (nodeIds.isEmpty()) {
+            return null
+        }
+        var offset = 0
+        while (true) {
+            val nodes = nodeDao.listNodesByIdListWithPageLimit(
+                dslContext = dslContext,
+                projectId = projectId,
+                nodeIp = null,
+                displayName = null,
+                createdUser = null,
+                nodeStatus = null,
+                limit = FIRST_AGENT_SCAN_PAGE_SIZE,
+                offset = offset,
+                nodeIds = nodeIds
+            )
+            if (nodes.isEmpty()) {
+                return null
+            }
+            val agentByNode = thirdPartyAgentDao.getAgentsByNodeIds(
+                dslContext, nodes.map { it.nodeId }, projectId
+            ).associateBy { it.nodeId }
+            nodes.firstNotNullOfOrNull { agentByNode[it.nodeId] }?.let {
+                return HashUtil.encodeLongId(it.id)
+            }
+            if (nodes.size < FIRST_AGENT_SCAN_PAGE_SIZE) {
+                return null
+            }
+            offset += nodes.size
+        }
+    }
+
+    /** 环境节点查询的统一准入：环境要存在、要有查看权限，预置「全部创作节点」环境还要求项目管理员。 */
+    private fun checkEnvNodesViewPermission(userId: String, projectId: String, envIds: List<Long>) {
+        // 先校验环境是否存在
+        val existEnvIds = envDao.list(
+            dslContext = dslContext,
+            projectId = projectId,
+            envName = null,
+            envTypeList = null,
+            noEnvTypeList = null,
+            envIds = envIds.filter { !AllCreateNodeEnv.hasId(it) }
+        ).map { it.envId }
+        val notExistEnvs = envIds.filterNot { existEnvIds.contains(it) }.toMutableList()
+        notExistEnvs.removeAll(AllCreateNodeEnv.idList())
+        if (notExistEnvs.isNotEmpty()) {
+            throw ErrorCodeException(
+                errorCode = ERROR_ENV_NOT_EXISTS,
+                params = arrayOf(notExistEnvs.joinToString(","))
             )
         }
-        val count = nodeDao.countByNodeIdList(dslContext, projectId, nodeIdMaps.keys).toLong()
-        return Page(
-            page = page ?: 1,
-            pageSize = pageSize ?: 20,
-            count = count,
-            records = nodeRecList
-        )
+        val canViewEnvIdList = environmentPermissionService.listEnvByViewPermission(userId, projectId)
+        val invalidEnvIds = envIds.filterNot { canViewEnvIdList.contains(it) }.toMutableList()
+        // 去掉内置环境
+        invalidEnvIds.removeAll(AllCreateNodeEnv.idList())
+        if (invalidEnvIds.isNotEmpty()) {
+            throw ErrorCodeException(
+                errorCode = ERROR_ENV_NO_VIEW_PERMISSSION,
+                params = arrayOf(invalidEnvIds.joinToString(","))
+            )
+        }
+        // 校验全部创作节点环境
+        val builtinEnvIds = envIds.filter { AllCreateNodeEnv.hasId(it) }
+        if (builtinEnvIds.isNotEmpty() && !authProjectApi.checkProjectManager(
+                userId,
+                pipelineAuthServiceCode,
+                projectId
+            )
+        ) {
+            throw ErrorCodeException(
+                errorCode = ERROR_ENV_NO_VIEW_PERMISSSION,
+                params = arrayOf(builtinEnvIds.joinToString(","))
+            )
+        }
     }
 
     @ActionAuditRecord(
@@ -1314,7 +1456,7 @@ class EnvService @Autowired constructor(
             }
         }
 
-        envNodeDao.batchStoreEnvNode(dslContext, toAddNodeIds.toList(), envId, projectId)
+        envNodeDao.batchStoreEnvNode(dslContext, toAddNodeIds.toList(), envId, projectId, env.nodeSource)
     }
 
     @ActionAuditRecord(
@@ -1345,74 +1487,14 @@ class EnvService @Autowired constructor(
         // 添加标签
         val tags = data.tags
         if (tags != null) {
-            if (!authProjectApi.checkProjectManager(userId, pipelineAuthServiceCode, projectId)) {
-                throw PermissionForbiddenException(
-                    message = I18nUtil.getCodeLanMessage(
-                        ERROR_NODE_TAG_NO_EDIT_PERMISSSION,
-                        language = I18nUtil.getLanguage(userId)
-                    )
-                )
-            }
-            ActionAuditContext.current()
-                .addInstanceInfo(envHashId, JsonUtil.toJson(tags), null, null)
-            // 清空
-            if (tags.isEmpty()) {
-                dslContext.transaction { config ->
-                    val ctx = DSL.using(config)
-                    // 类型转换需要清空之前类型的记录
-                    if (envRecord.envNodeType == EnvNodeType.NODE.name) {
-                        envNodeDao.deleteByEnvId(ctx, envId)
-                        envDao.updateEnvNodeType(ctx, envId, EnvNodeType.TAG)
-                    }
-                    envTagDao.deleteByEnvId(ctx, envId)
-                }
-                return
-            }
-
-            val tagKeys = nodeTagKeyDao.fetchNodeKeyByIds(
-                dslContext = dslContext,
+            envTagService.updateEnvTags(
+                userId = userId,
                 projectId = projectId,
-                keyIds = tags.map { it.tagKeyId }.toSet()
-            ).associate { it.id to Pair((it.allowMulValues ?: false), it.keyName) }
-            val tagsMap = mutableMapOf<Long, MutableSet<Long>>()
-            tags.forEach { tag ->
-                tagsMap.putIfAbsent(tag.tagKeyId, mutableSetOf(tag.tagValueId))?.add(tag.tagValueId)
-            }
-            tags.forEach { tag ->
-                if (tagKeys[tag.tagKeyId]?.first == false && (tagsMap[tag.tagKeyId]?.size ?: 0) > 1) {
-                    throw ErrorCodeException(
-                        errorCode = EnvironmentMessageCode.ERROR_NODE_TAG_NO_ALLOW_VALUES,
-                        params = arrayOf(tagKeys[tag.tagKeyId]?.second ?: "")
-                    )
-                }
-            }
-            dslContext.transaction { config ->
-                val ctx = DSL.using(config)
-                // 类型转换需要清空之前类型的记录
-                if (envRecord.envNodeType == EnvNodeType.NODE.name) {
-                    envNodeDao.deleteByEnvId(ctx, envId)
-                    envDao.updateEnvNodeType(ctx, envId, EnvNodeType.TAG)
-                }
-                envTagDao.deleteByEnvId(ctx, envId)
-                envTagDao.batchAddEnvTags(
-                    dslContext = ctx,
-                    projectId = projectId,
-                    envAndValueAndKeyIds = mapOf(envId to tags.associate { it.tagValueId to it.tagKeyId })
-                )
-            }
-
-            envOperateLogService.addOperateLog(
-                projectId = projectId,
-                envId = envId,
-                operateOrigin = envOperateOrigin,
-                operateName = EnvOperateName.UPDATE_ENV_LINK_TAG,
-                operateContent = EnvOperateContent(
-                    content = null,
-                    resourceCount = tags.size
-                ),
-                operator = userId
+                envHashId = envHashId,
+                envRecord = envRecord,
+                tags = tags,
+                envOperateOrigin = envOperateOrigin
             )
-
             return
         }
 
@@ -1503,10 +1585,11 @@ class EnvService @Autowired constructor(
         // 验证环境系统
         if (envRecord.envType == EnvType.CREATE.name && envRecord.os != null && toAddNodeIds.isNotEmpty()) {
             val createNodes = thirdPartyAgentDao.getAgentsByNodeIds(dslContext, toAddNodeIds, projectId)
-            if (createNodes.any { it.os != envRecord.os }) {
+            val mismatchedNodes = createNodes.filter { it.os != envRecord.os }
+            if (mismatchedNodes.isNotEmpty()) {
                 throw ErrorCodeException(
                     errorCode = ERROR_ENV_ADD_NODE_OS_ERROR,
-                    params = createNodes.map { it.ip }.toTypedArray()
+                    params = arrayOf(envRecord.envName, envRecord.os, mismatchedNodes.joinToString(",") { it.ip })
                 )
             }
         }
@@ -1524,7 +1607,7 @@ class EnvService @Autowired constructor(
             val existRecord = envNodeDao.list(ctx, projectId, listOf(envId)).associate { it.nodeId to it.enableNode }
             val nodeEnableMap = existNodeIds.associateWith { (existRecord[it] ?: true) }
             envNodeDao.deleteByEnvId(ctx, envId)
-            envNodeDao.batchStoreEnvNode(ctx, nodeEnableMap, envId, projectId)
+            envNodeDao.batchStoreEnvNode(ctx, nodeEnableMap, envId, projectId, envRecord.nodeSource)
         }
 
         envOperateLogService.addOperateLog(
@@ -1568,21 +1651,25 @@ class EnvService @Autowired constructor(
             .setInstanceId(envId.toString())
             .setInstanceName(envInfo.envName)
             .addExtendData("deleteNodeIds", nodeLongIds.toString())
+        // 只为仍在本项目的成员记录名称，删除时仍清理已失效的关联。
+        val removedNodes = envNodeDao.listNodesForRemoval(dslContext, projectId, envId, nodeLongIds)
         envNodeDao.batchDeleteEnvNode(
             dslContext = dslContext,
             projectId = projectId,
             envId = envId,
             nodeIds = nodeLongIds
         )
-        envOperateLogService.addOperateLog(
+        if (removedNodes.isEmpty()) {
+            return
+        }
+        envOperateLogService.batchAddOperateLog(
             projectId = projectId,
             envId = envId,
             operateOrigin = envOperateOrigin,
             operateName = EnvOperateName.REMOVE_NODE,
-            operateContent = EnvOperateContent(
-                content = null,
-                resourceCount = nodeLongIds.size
-            ),
+            operateContents = removedNodes.map {
+                EnvOperateContent(content = null, resourceCount = 1, resourceName = nodeShowName(it))
+            },
             operator = userId
         )
     }
@@ -1645,7 +1732,10 @@ class EnvService @Autowired constructor(
 
         dslContext.transaction { configuration ->
             val context = DSL.using(configuration)
-            envNodeDao.batchStoreEnvNode(context, needRelateNodeIds, targetEnvId, targetProjectId)
+            // 创作环境的类型和来源已在 getOrCreateTargetEnv 中校验一致，普通环境沿用历史关联规则。
+            envNodeDao.batchStoreEnvNode(
+                context, needRelateNodeIds, targetEnvId, targetProjectId, sourceEnv.nodeSource
+            )
             envNodeDao.batchDeleteEnvNode(context, sourceProjectId, sourceEnvId, sourceNodeIds)
         }
 
@@ -1719,7 +1809,9 @@ class EnvService @Autowired constructor(
         if (needRelateNodeIds.isNotEmpty()) {
             dslContext.transaction { configuration ->
                 val context = DSL.using(configuration)
-                envNodeDao.batchStoreEnvNode(context, needRelateNodeIds, targetEnvId, targetProjectId)
+                envNodeDao.batchStoreEnvNode(
+                    context, needRelateNodeIds, targetEnvId, targetProjectId, sourceEnv.nodeSource
+                )
             }
         }
 
@@ -1732,6 +1824,11 @@ class EnvService @Autowired constructor(
         sourceEnv: TEnvRecord
     ): Long {
         envDao.getByEnvName(dslContext, targetProjectId, sourceEnv.envName)?.let {
+            // 仅涉及创作环境时校验类型和来源，普通环境保留跨用途复用同名环境的历史行为。
+            val involvesCreateEnv = sourceEnv.envType == EnvType.CREATE.name || it.envType == EnvType.CREATE.name
+            if (involvesCreateEnv && (it.envType != sourceEnv.envType || it.nodeSource != sourceEnv.nodeSource)) {
+                throw ErrorCodeException(errorCode = ERROR_ENV_COPY_TARGET_MISMATCH, params = arrayOf(it.envName))
+            }
             return it.envId
         }
         var newEnvId = 0L
@@ -1746,7 +1843,8 @@ class EnvService @Autowired constructor(
                 envType = sourceEnv.envType,
                 envNodeType = EnvNodeType.valueOf(sourceEnv.envNodeType),
                 envVars = sourceEnv.envVars,
-                os = sourceEnv.os?.let { OS.parse(it) }
+                os = sourceEnv.os?.let { OS.parse(it) },
+                nodeSource = CreateEnvType.parse(sourceEnv.nodeSource)
             )
             environmentPermissionService.createEnv(userId, targetProjectId, newEnvId, sourceEnv.envName)
         }
@@ -1757,27 +1855,7 @@ class EnvService @Autowired constructor(
         val envList = mutableListOf<EnvWithPermission>()
         val envRecords = envDao.listPage(dslContext, offset!!, limit!!, projectId)
         envRecords.map {
-            envList.add(
-                EnvWithPermission(
-                    envHashId = HashUtil.encodeLongId(it.envId),
-                    name = it.envName,
-                    desc = it.envDesc,
-                    envType = if (it.envType == EnvType.TEST.name) EnvType.DEV.name else it.envType, // 兼容性代码
-                    envNodeType = it.envNodeType,
-                    os = OS.parse(it.os),
-                    nodeCount = null,
-                    tags = null,
-                    envVars = jacksonObjectMapper().readValue(it.envVars),
-                    createdUser = it.createdUser,
-                    createdTime = it.createdTime.timestamp(),
-                    updatedUser = it.updatedUser,
-                    updatedTime = it.updatedTime.timestamp(),
-                    canEdit = null,
-                    canDelete = null,
-                    canUse = null,
-                    projectName = null
-                )
-            )
+            envList.add(it.toEnvWithPermission())
         }
         val count = envDao.countByProject(dslContext, projectId)
         return Page(
@@ -1798,27 +1876,7 @@ class EnvService @Autowired constructor(
             envName = envName
         )
         envRecords.map {
-            envList.add(
-                EnvWithPermission(
-                    envHashId = HashUtil.encodeLongId(it.envId),
-                    name = it.envName,
-                    desc = it.envDesc,
-                    envType = if (it.envType == EnvType.TEST.name) EnvType.DEV.name else it.envType, // 兼容性代码
-                    envNodeType = it.envNodeType,
-                    os = null,
-                    nodeCount = null,
-                    tags = null,
-                    envVars = jacksonObjectMapper().readValue(it.envVars),
-                    createdUser = it.createdUser,
-                    createdTime = it.createdTime.timestamp(),
-                    updatedUser = it.updatedUser,
-                    updatedTime = it.updatedTime.timestamp(),
-                    canEdit = null,
-                    canDelete = null,
-                    canUse = null,
-                    projectName = null
-                )
-            )
+            envList.add(it.toEnvWithPermission(withOs = false))
         }
         val count = envDao.countByName(dslContext, projectId, envName)
         return Page(
@@ -1830,51 +1888,11 @@ class EnvService @Autowired constructor(
     }
 
     fun getByName(projectId: String, envName: String): EnvWithPermission? {
-        return envDao.getByEnvName(dslContext, projectId, envName)?.let {
-            EnvWithPermission(
-                envHashId = HashUtil.encodeLongId(it.envId),
-                name = it.envName,
-                desc = it.envDesc,
-                envType = if (it.envType == EnvType.TEST.name) EnvType.DEV.name else it.envType, // 兼容性代码
-                envNodeType = it.envNodeType,
-                os = null,
-                nodeCount = null,
-                tags = null,
-                envVars = jacksonObjectMapper().readValue(it.envVars),
-                createdUser = it.createdUser,
-                createdTime = it.createdTime.timestamp(),
-                updatedUser = it.updatedUser,
-                updatedTime = it.updatedTime.timestamp(),
-                canEdit = null,
-                canDelete = null,
-                canUse = null,
-                projectName = null
-            )
-        }
+        return envDao.getByEnvName(dslContext, projectId, envName)?.toEnvWithPermission(withOs = false)
     }
 
     private fun format(records: List<TEnvRecord>): List<EnvWithPermission> {
-        return records.map {
-            EnvWithPermission(
-                envHashId = HashUtil.encodeLongId(it.envId),
-                name = it.envName,
-                desc = it.envDesc,
-                envType = if (it.envType == EnvType.TEST.name) EnvType.DEV.name else it.envType, // 兼容性代码
-                envNodeType = it.envNodeType,
-                os = null,
-                nodeCount = null,
-                tags = null,
-                envVars = jacksonObjectMapper().readValue(it.envVars),
-                createdUser = it.createdUser,
-                createdTime = it.createdTime.timestamp(),
-                updatedUser = it.updatedUser,
-                updatedTime = it.updatedTime.timestamp(),
-                canEdit = null,
-                canDelete = null,
-                canUse = null,
-                projectName = null
-            )
-        }
+        return records.map { it.toEnvWithPermission(withOs = false) }
     }
 
     @ActionAuditRecord(
@@ -2122,37 +2140,23 @@ class EnvService @Autowired constructor(
         data: EnableNodeEnvData?,
         operateOrigin: EnvOperateOrigin
     ): Result<Boolean> {
-        val env = if (envHashId != null) {
-            envDao.get(dslContext, projectId, envId = HashUtil.decodeIdToLong(envHashId))
-        } else if (envName != null) {
-            envDao.getByEnvName(dslContext, projectId, envName)
-        } else {
-            throw NotFoundException(
-                I18nUtil.getCodeLanMessage(
-                    messageCode = CommonMessageCode.ERROR_NEED_PARAM_, params = arrayOf("envHashId/envName")
-                )
-            )
-        }
-        if (env == null) {
-            throw NotFoundException(
-                I18nUtil.getCodeLanMessage(
-                    messageCode = ERROR_ENV_NOT_EXISTS, params = arrayOf(envHashId ?: envName!!)
-                )
-            )
-        }
-
-        val envId = env.envId
-        if (!environmentPermissionService.checkEnvPermission(
-                userId = userId,
+        // 请求体带了节点列表即为批量模式，否则保持原单节点逻辑不变
+        if (data != null && isBatchEnableRequest(data)) {
+            return batchEnableNodeEnv(
                 projectId = projectId,
-                envId = envId,
-                permission = AuthPermission.EDIT
-            )
-        ) {
-            throw PermissionForbiddenException(
-                message = I18nUtil.getCodeLanMessage(ERROR_ENV_NO_EDIT_PERMISSSION)
+                userId = userId,
+                envHashId = envHashId,
+                envName = envName,
+                nodeHashId = nodeHashId,
+                nodeName = nodeName,
+                enableNode = enableNode,
+                data = data,
+                operateOrigin = operateOrigin
             )
         }
+        val env = getEnvForEnableNode(projectId, envHashId, envName)
+        val envId = env.envId
+        checkEnvEditPermission(userId, projectId, envId)
 
         val node = if (nodeHashId != null) {
             nodeDao.get(dslContext, projectId, nodeId = HashUtil.decodeIdToLong(nodeHashId))
@@ -2185,72 +2189,339 @@ class EnvService @Autowired constructor(
         } else {
             ActionAuditContext.current().addAttribute(PROJECT_ENABLE_OR_DISABLE_TEMPLATE, "disable")
         }
-        // 动态
-        val result = if (env.envNodeType == EnvNodeType.TAG.name) {
-            envTagNodeEnableDao.disableOrEnableNode(
-                dslContext = dslContext,
-                projectId = projectId,
-                envId = envId,
-                nodeId = nodeId,
-                enable = enableNode
-            )
-        } else {
-            // 静态
-            if (!envNodeDao.exists(dslContext, projectId, envId, nodeId)) {
-                return Result(
-                    data = false,
-                    status = 400,
-                    message = I18nUtil.getCodeLanMessage(
-                        messageCode = ERROR_NODE_NOT_EXISTS,
-                        params = arrayOf(node.displayName)
-                    )
+        // 动态/静态环境统一走批量核心逻辑：已是目标状态的不更新、不记日志
+        val outcome = doEnableNodes(
+            projectId = projectId,
+            userId = userId,
+            env = env,
+            nodes = listOf(node),
+            enableNode = enableNode,
+            reason = data?.reason ?: "",
+            operateOrigin = operateOrigin
+        )
+        if (outcome.notInEnv.isNotEmpty()) {
+            // 兼容老逻辑：节点不在环境中时返回 400
+            return Result(
+                data = false,
+                status = 400,
+                message = I18nUtil.getCodeLanMessage(
+                    messageCode = ERROR_NODE_NOT_EXISTS,
+                    params = arrayOf(node.displayName)
                 )
-            }
-            envNodeDao.disableOrEnableNode(
-                dslContext = dslContext,
-                projectId = projectId,
-                envId = envId,
-                nodeId = nodeId,
-                enable = enableNode
             )
         }
-        envOperateLogService.addOperateLog(
+        if (outcome.failed.isNotEmpty()) {
+            throw ErrorCodeException(
+                errorCode = ERROR_ENV_ENABLE_NODE_UPDATE_FAILED,
+                params = arrayOf(nodeShowName(node))
+            )
+        }
+        return Result(true)
+    }
+
+    private fun isBatchEnableRequest(data: EnableNodeEnvData): Boolean {
+        return !data.nodeHashIds.isNullOrEmpty() || !data.nodeNames.isNullOrEmpty()
+    }
+
+    /**
+     * 批量启用/停用环境节点（仅构建环境），由 enableNodeEnv 在请求体带节点列表时进入
+     * 1. 已经是目标状态的节点保持不变，不记操作日志
+     * 2. 部分失败时，已经成功的不回滚
+     * 3. 每台真正发生变更的节点各记一条操作日志
+     * 4. 返回 data 为是否全部成功，message 为按当前语言渲染的结果提示
+     */
+    private fun batchEnableNodeEnv(
+        projectId: String,
+        userId: String,
+        envHashId: String?,
+        envName: String?,
+        nodeHashId: String?,
+        nodeName: String?,
+        enableNode: Boolean,
+        data: EnableNodeEnvData,
+        operateOrigin: EnvOperateOrigin
+    ): Result<Boolean> {
+        val reason = data.reason.trim()
+        if (reason.isEmpty() || reason.length > EnableNodeEnvData.MAX_REASON_LENGTH) {
+            throw ErrorCodeException(
+                errorCode = ERROR_ENV_ENABLE_NODE_REASON_INVALID,
+                params = arrayOf(EnableNodeEnvData.MAX_REASON_LENGTH.toString())
+            )
+        }
+        // 路径/查询参数中的节点与请求体中的节点合并去重。
+        // 与单节点模式（hashId 优先、忽略 nodeName）不同，批量模式会把 hashId 和 nodeName 都解析，
+        // 同时传入时同一节点会被匹配两次，最终只会多一次去重动作，不会重复操作节点，属可接受的冗余。
+        val nodeHashIds = (listOfNotNull(nodeHashId) + data.nodeHashIds.orEmpty())
+            .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val nodeNames = (listOfNotNull(nodeName) + data.nodeNames.orEmpty())
+            .map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+        if (nodeHashIds.isEmpty() && nodeNames.isEmpty()) {
+            throw ErrorCodeException(errorCode = ERROR_ENV_BATCH_ENABLE_NODE_EMPTY)
+        }
+        if (nodeHashIds.size + nodeNames.size > EnableNodeEnvData.MAX_NODE_COUNT) {
+            throw ErrorCodeException(
+                errorCode = ERROR_ENV_BATCH_ENABLE_NODE_EXCEEDED,
+                params = arrayOf(EnableNodeEnvData.MAX_NODE_COUNT.toString())
+            )
+        }
+
+        val env = getEnvForEnableNode(projectId, envHashId, envName)
+        val envId = env.envId
+        if (env.envType != EnvType.BUILD.name) {
+            throw ErrorCodeException(errorCode = ERROR_ENV_BATCH_ENABLE_ONLY_BUILD)
+        }
+        checkEnvEditPermission(userId, projectId, envId)
+
+        // 批量解析节点，找不到的直接记为失败（只需展示名用于结果提示）
+        val failedNames = mutableListOf<String>()
+        val nodes = LinkedHashMap<Long, TNodeRecord>()
+        if (nodeHashIds.isNotEmpty()) {
+            val hashToId = nodeHashIds.associateWith { runCatching { HashUtil.decodeIdToLong(it) }.getOrNull() }
+            val found = nodeDao.listAllByIds(dslContext, projectId, hashToId.values.filterNotNull().toSet())
+                .associateBy { it.nodeId }
+            nodeHashIds.forEach { hashId ->
+                val record = hashToId[hashId]?.let { found[it] }
+                if (record == null) {
+                    failedNames.add(hashId)
+                } else {
+                    nodes.putIfAbsent(record.nodeId, record)
+                }
+            }
+        }
+        if (nodeNames.isNotEmpty()) {
+            val found = nodeDao.listByDisplayNames(
+                dslContext = dslContext,
+                projectId = projectId,
+                displayNames = nodeNames,
+                nodeType = listOf(NodeType.THIRDPARTY.name)
+            ).groupBy { it.displayName?.lowercase() }
+            nodeNames.forEach { name ->
+                val record = found[name.lowercase()]?.firstOrNull()
+                if (record == null) {
+                    failedNames.add(name)
+                } else {
+                    nodes.putIfAbsent(record.nodeId, record)
+                }
+            }
+        }
+
+        ActionAuditContext.current()
+            .setInstanceId(nodes.keys.joinToString(","))
+            .setInstanceName(envId.toString())
+            .addAttribute(PROJECT_ENABLE_OR_DISABLE_TEMPLATE, if (enableNode) "enable" else "disable")
+
+        val outcome = doEnableNodes(
             projectId = projectId,
-            envId = envId,
-            operateOrigin = operateOrigin,
-            operateName = if (enableNode) {
-                EnvOperateName.ENABLE_NODE
-            } else {
-                EnvOperateName.DISABLE_NODE
-            },
-            operateContent = EnvOperateContent(content = data?.reason ?: "", resourceCount = 1),
-            operator = userId
+            userId = userId,
+            env = env,
+            nodes = nodes.values.toList(),
+            enableNode = enableNode,
+            reason = reason,
+            operateOrigin = operateOrigin
         )
-        return Result(result)
+        outcome.notInEnv.forEach { failedNames.add(nodeShowName(it)) }
+        outcome.failed.forEach { (record, _) -> failedNames.add(nodeShowName(record)) }
+
+        // 已知偏差，本次不改：successCount 包含本身已是目标状态（未做任何变更）的节点，
+        // 与需求里"已是目标状态的不做处理"的表述略有出入，提示语里的数量会包含这部分节点。
+        val successCount = outcome.changed.size + outcome.unchanged.size
+        val joinedFailedNames = failedNames.joinToString(
+            separator = I18nUtil.getCodeLanMessage(messageCode = BK_ENV_NODE_NAME_SEPARATOR, defaultMessage = "、")
+        )
+        val message = when {
+            failedNames.isEmpty() -> I18nUtil.getCodeLanMessage(
+                messageCode = if (enableNode) {
+                    BK_ENV_BATCH_ENABLE_NODE_ALL_SUCCESS
+                } else {
+                    BK_ENV_BATCH_DISABLE_NODE_ALL_SUCCESS
+                },
+                params = arrayOf(successCount.toString())
+            )
+
+            successCount == 0 -> I18nUtil.getCodeLanMessage(
+                messageCode = if (enableNode) {
+                    BK_ENV_BATCH_ENABLE_NODE_ALL_FAILED
+                } else {
+                    BK_ENV_BATCH_DISABLE_NODE_ALL_FAILED
+                },
+                params = arrayOf(joinedFailedNames)
+            )
+
+            else -> I18nUtil.getCodeLanMessage(
+                messageCode = if (enableNode) BK_ENV_BATCH_ENABLE_NODE_PARTIAL else BK_ENV_BATCH_DISABLE_NODE_PARTIAL,
+                params = arrayOf(successCount.toString(), joinedFailedNames)
+            )
+        }
+        return Result(status = 0, message = message, data = failedNames.isEmpty())
+    }
+
+    private data class EnableNodesOutcome(
+        val changed: List<TNodeRecord>,
+        val unchanged: List<TNodeRecord>,
+        val notInEnv: List<TNodeRecord>,
+        val failed: List<Pair<TNodeRecord, String>>
+    )
+
+    /**
+     * 启停核心逻辑（批量），单个启停与批量启停共用
+     * 1. 一次查出节点在环境中的成员关系与当前启停状态
+     * 2. 过滤掉已是目标状态的节点
+     * 3. 分块批量更新，单块失败不影响其他块，已成功的不回滚
+     * 4. 对真正变更的节点逐台批量写入操作日志
+     */
+    private fun doEnableNodes(
+        projectId: String,
+        userId: String,
+        env: TEnvRecord,
+        nodes: List<TNodeRecord>,
+        enableNode: Boolean,
+        reason: String,
+        operateOrigin: EnvOperateOrigin
+    ): EnableNodesOutcome {
+        if (nodes.isEmpty()) {
+            return EnableNodesOutcome(emptyList(), emptyList(), emptyList(), emptyList())
+        }
+        val envId = env.envId
+        val isTagEnv = env.envNodeType == EnvNodeType.TAG.name
+        val nodeIds = nodes.map { it.nodeId }.toSet()
+        // <nodeId, 当前是否启用>，key 集合即为节点在环境中的成员
+        val currentEnable: Map<Long, Boolean> = if (isTagEnv) {
+            val members = envTagService.batchEnvTagNode(projectId, setOf(envId), nodeIds)[envId] ?: emptySet()
+            val enableRecords = envTagNodeEnableDao.listEnvNodeEnableByNodeIds(dslContext, projectId, envId, members)
+            // 动态环境没有记录时默认为启用
+            members.associateWith { enableRecords[it] ?: true }
+        } else {
+            envNodeDao.listByEnvAndNodeIds(dslContext, projectId, envId, nodeIds)
+                .associate { it.nodeId to (it.enableNode != false) }
+        }
+
+        val notInEnv = mutableListOf<TNodeRecord>()
+        val unchanged = mutableListOf<TNodeRecord>()
+        val toChange = mutableListOf<TNodeRecord>()
+        nodes.forEach { node ->
+            when (currentEnable[node.nodeId]) {
+                null -> notInEnv.add(node)
+                enableNode -> unchanged.add(node)
+                else -> toChange.add(node)
+            }
+        }
+
+        val changed = mutableListOf<TNodeRecord>()
+        val failed = mutableListOf<Pair<TNodeRecord, String>>()
+        toChange.sortedBy { it.nodeId }.chunked(ENABLE_NODE_UPDATE_CHUNK_SIZE).forEach { chunk ->
+            val chunkIds = chunk.map { it.nodeId }
+            try {
+                if (isTagEnv) {
+                    envTagNodeEnableDao.batchDisableOrEnableNode(dslContext, projectId, envId, chunkIds, enableNode)
+                } else {
+                    envNodeDao.batchDisableOrEnableNode(dslContext, projectId, envId, chunkIds, enableNode)
+                }
+                // 按预查时的成员统计；若静态环境节点在更新前被移出，仍会计入成功并记录启停日志。
+                changed.addAll(chunk)
+            } catch (ignore: Exception) {
+                logger.warn("$projectId|$envId|$chunkIds|enable=$enableNode|update node enable failed", ignore)
+                chunk.forEach {
+                    failed.add(
+                        it to I18nUtil.getCodeLanMessage(
+                            messageCode = ERROR_ENV_ENABLE_NODE_UPDATE_FAILED,
+                            params = arrayOf(nodeShowName(it))
+                        )
+                    )
+                }
+            }
+        }
+
+        if (changed.isNotEmpty()) {
+            try {
+                envOperateLogService.batchAddOperateLog(
+                    projectId = projectId,
+                    envId = envId,
+                    operateOrigin = operateOrigin,
+                    operateName = if (enableNode) EnvOperateName.ENABLE_NODE else EnvOperateName.DISABLE_NODE,
+                    operateContents = changed.map {
+                        EnvOperateContent(content = reason, resourceCount = 1, resourceName = nodeShowName(it))
+                    },
+                    operator = userId
+                )
+            } catch (ignore: Exception) {
+                // 操作日志写入失败不影响启停结果
+                logger.warn("$projectId|$envId|add enable node operate log failed", ignore)
+            }
+        }
+        return EnableNodesOutcome(changed = changed, unchanged = unchanged, notInEnv = notInEnv, failed = failed)
+    }
+
+    private fun getEnvForEnableNode(projectId: String, envHashId: String?, envName: String?): TEnvRecord {
+        val env = if (!envHashId.isNullOrBlank()) {
+            envDao.get(dslContext, projectId, envId = HashUtil.decodeIdToLong(envHashId))
+        } else if (!envName.isNullOrBlank()) {
+            envDao.getByEnvName(dslContext, projectId, envName)
+        } else {
+            throw NotFoundException(
+                I18nUtil.getCodeLanMessage(
+                    messageCode = CommonMessageCode.ERROR_NEED_PARAM_, params = arrayOf("envHashId/envName")
+                )
+            )
+        }
+        return env ?: throw NotFoundException(
+            I18nUtil.getCodeLanMessage(
+                messageCode = ERROR_ENV_NOT_EXISTS, params = arrayOf(envHashId ?: envName!!)
+            )
+        )
+    }
+
+    private fun checkEnvEditPermission(userId: String, projectId: String, envId: Long) {
+        if (!environmentPermissionService.checkEnvPermission(
+                userId = userId,
+                projectId = projectId,
+                envId = envId,
+                permission = AuthPermission.EDIT
+            )
+        ) {
+            throw PermissionForbiddenException(
+                message = I18nUtil.getCodeLanMessage(ERROR_ENV_NO_EDIT_PERMISSSION)
+            )
+        }
+    }
+
+    /**
+     * 操作日志/提示中展示的节点名：优先别名，没有别名时用 IP
+     */
+    private fun nodeShowName(node: TNodeRecord): String {
+        return node.displayName?.takeIf { it.isNotBlank() } ?: node.nodeIp ?: ""
     }
 
     /**
      * 单独查询
      * 统一获取环境所拥有的节点的接口，动态环境和静态环境都从这里拿
+     * @param nodePermission 创作流节点按该权限过滤，展示用 VIEW，使用用 USE（默认）
      * @return <nodeId, enableNode>
      */
     fun fetchEnvNodes(
         projectId: String,
         envId: Long,
-        userId: String?
+        userId: String?,
+        nodePermission: AuthPermission = AuthPermission.USE
     ): List<EnvNode> {
-        return fetchEnvNodes(projectId = projectId, envIds = listOf(envId), userId = userId)
+        return fetchEnvNodes(
+            projectId = projectId,
+            envIds = listOf(envId),
+            userId = userId,
+            nodePermission = nodePermission
+        )
     }
 
     /**
      * 批量查询
      * 统一获取环境所拥有的节点的接口，动态环境和静态环境都从这里拿
+     * @param nodePermission 创作流节点按该权限过滤，展示用 VIEW，使用用 USE（默认）
      * @return <nodeId, enableNode>
      */
     fun fetchEnvNodes(
         projectId: String,
         envIds: List<Long>,
-        userId: String?
+        userId: String?,
+        nodePermission: AuthPermission = AuthPermission.USE
     ): List<EnvNode> {
         val realEnvIds = envIds.distinct().toMutableList()
         if (realEnvIds.isEmpty()) {
@@ -2258,46 +2529,144 @@ class EnvService @Autowired constructor(
         }
 
         val result = mutableListOf<EnvNode>()
-        result.addAll(fetchAllCreateEnvNodes(userId = userId, projectId = projectId, envIds = realEnvIds))
+        result.addAll(
+            fetchAllCreateEnvNodes(
+                userId = userId,
+                projectId = projectId,
+                envIds = realEnvIds,
+                nodePermission = nodePermission
+            )
+        )
         if (realEnvIds.isEmpty()) {
             return result
         }
 
-        var envs = envDao.list(dslContext, projectId, envIds = realEnvIds)
-        envs.filter { it.envType == EnvType.CREATE.name && it.os == null }.let { noOsEnv ->
-            // 这里修复下历史数据做一次创作环境系统参数的刷历史数据
-            repairCreateEnvOs(projectId, noOsEnv.map { it.envId })
-            envs = envDao.list(dslContext, projectId, envIds = realEnvIds)
-        }
-        result.addAll(fetchNormalEnvNodes(userId = userId, projectId = projectId, envs = envs))
+        val envs = envDao.list(dslContext, projectId, envIds = realEnvIds)
+        result.addAll(
+            fetchNormalEnvNodes(userId = userId, projectId = projectId, envs = envs, nodePermission = nodePermission)
+        )
         return result
     }
 
-    private fun fetchAllCreateEnvNodes(userId: String?, projectId: String, envIds: MutableList<Long>): List<EnvNode> {
+    /**
+     * 列出环境下全部构建机的 agentHashId，不按节点使用权限过滤。
+     *
+     * 用于判断某台机器是不是还属于这个环境：归属是客观事实，与查询人有没有这台机器的使用权无关。
+     * 带权限过滤的 [listAllEnvNodesNew] 会把无权限的节点一并滤掉，用它反推归属会把「没权限」误判成「已被移出环境」。
+     * 环境不存在时抛 [ERROR_ENV_NOT_EXISTS]，由调用方区分「环境没了」和「这次没问到」。
+     */
+    fun listRawEnvAgentHashIds(projectId: String, envHashId: String): List<String> {
+        // 内置「全部创作节点」环境的 hashId 以 "-" 开头，不能直接 decodeIdToLong，否则会解成 0，
+        // 被当成环境不存在，把绑了这个环境的创作流全部拦成「节点已不在环境内」
+        val envId = AllCreateNodeEnv.hashIdToId(envHashId)
+            ?: throw ErrorCodeException(errorCode = ERROR_ENV_NOT_EXISTS, params = arrayOf(envHashId))
+        if (AllCreateNodeEnv.hasId(envId)) {
+            val os = OS.entries.find { AllCreateNodeEnv.hashId(it) == envHashId }
+                ?: throw ErrorCodeException(errorCode = ERROR_ENV_NOT_EXISTS, params = arrayOf(envHashId))
+            // 预置环境只接纳数字分身，口径与 fetchCreateAgent 一致，不看节点权限
+            return thirdPartyAgentDao.fetchCreateAgent(
+                dslContext = dslContext,
+                projectId = projectId,
+                os = os,
+                sources = CreateEnvType.IEG_IMATE.toAgentSources()
+            ).filter { it.nodeId != null }.map { HashUtil.encodeLongId(it.id) }
+        }
+        val envs = envDao.list(dslContext, projectId, envIds = listOf(envId))
+        if (envs.isEmpty()) {
+            throw ErrorCodeException(errorCode = ERROR_ENV_NOT_EXISTS, params = arrayOf(envHashId))
+        }
+        val nodeIds = fetchNormalEnvNodes(
+            userId = null,
+            projectId = projectId,
+            envs = envs,
+            nodePermission = AuthPermission.USE,
+            checkNodePermission = false
+        ).map { it.nodeId }.toSet()
+        if (nodeIds.isEmpty()) {
+            return emptyList()
+        }
+        return thirdPartyAgentDao.getAgentsByNodeIds(dslContext, nodeIds, projectId)
+            .map { HashUtil.encodeLongId(it.id) }
+    }
+
+    /**
+     * 判断某台构建机是否仍属于这个环境，口径与 [listRawEnvAgentHashIds] 一致：不按节点使用权限过滤。
+     *
+     * 只判断一台机器的归属，不拉取环境下的全部节点。定时触发会按勾选的节点逐台启动，
+     * 每台都拉一遍全量列表的话，环境规模一大就会给环境服务带来明显压力；
+     * 这里由 agent 反查它所属的环境，代价与环境规模无关。
+     * 环境不存在时抛 [ERROR_ENV_NOT_EXISTS]，由调用方区分「环境没了」和「这次没问到」。
+     */
+    fun checkEnvAgentExists(projectId: String, envHashId: String, agentHashId: String): Boolean {
+        val envId = AllCreateNodeEnv.hashIdToId(envHashId)
+            ?: throw ErrorCodeException(errorCode = ERROR_ENV_NOT_EXISTS, params = arrayOf(envHashId))
+        val builtinEnvOs = OS.entries.find { AllCreateNodeEnv.hashId(it) == envHashId }
+        val agent = thirdPartyAgentDao.getAgentByProject(
+            dslContext = dslContext,
+            id = HashUtil.decodeIdToLong(agentHashId),
+            projectId = projectId
+        ) ?: return false
+        // 内置「全部创作节点」环境不维护节点关联。预置环境只接纳数字分身，
+        // 判定条件与 fetchCreateAgent 一致，云桌面节点不算在内
+        if (builtinEnvOs != null) {
+            return agent.agentType == AgentType.CREATE.name &&
+                agent.os == builtinEnvOs.name &&
+                agent.status in CREATE_ENV_AGENT_STATUS &&
+                CreateEnvType.IEG_IMATE.matches(AgentProps.getSourceFromRecord(agent.agentProps))
+        }
+        if (envDao.list(dslContext, projectId, envIds = listOf(envId)).isEmpty()) {
+            throw ErrorCodeException(errorCode = ERROR_ENV_NOT_EXISTS, params = arrayOf(envHashId))
+        }
+        val nodeId = agent.nodeId ?: return false
+        val node = nodeDao.listByIds(dslContext, projectId, setOf(nodeId)).firstOrNull() ?: return false
+        val nodeType = NodeType.values().firstOrNull { it.name == node.nodeType } ?: return false
+        // 与节点详情的环境归属同一条 SQL：静态、动态、系统、节点来源都在这里，不看节点权限
+        return envDao.fetchEnvMembershipsByNode(
+            dslContext = dslContext,
+            projectId = projectId,
+            nodeId = nodeId,
+            nodeType = nodeType,
+            os = agent.os,
+            nodeSource = AgentProps.getSourceFromRecord(agent.agentProps)
+        ).contains(envId)
+    }
+
+    private fun fetchAllCreateEnvNodes(
+        userId: String?,
+        projectId: String,
+        envIds: MutableList<Long>,
+        nodePermission: AuthPermission
+    ): List<EnvNode> {
         val createEnvs = AllCreateNodeEnv.list().filter { it.id in envIds }
         if (createEnvs.isEmpty()) {
             return emptyList()
         }
-        // 所有创作环境需要校验管理员权限
-        val checkRes = userId?.let {
-            try {
-                authProjectApi.checkProjectManager(userId, pipelineAuthServiceCode, projectId)
-            } catch (e: Exception) {
-                false
-            }
-        } ?: true
-        if (!checkRes) {
+        envIds.removeAll(createEnvs.map { it.id }.toSet())
+        // 与普通创作环境一致：未传用户时不返回任何节点，宁可不可用也不能越权；预置环境还需项目管理员
+        if (userId == null || !isProjectManagerQuietly(userId, projectId)) {
             return emptyList()
         }
-        envIds.removeAll(createEnvs.map { it.id }.toSet())
-        if (createEnvs.size == 1) {
-            val createEnv = createEnvs.first()
-            return thirdPartyAgentDao.fetchCreateAgent(dslContext, projectId, createEnv.os).map {
-                EnvNode(createEnv.id, it.nodeId, true)
-            }
-        }
+        return fetchAuthorizedCreateEnvNodes(userId, projectId, createEnvs, nodePermission)
+    }
 
-        val createNodes = thirdPartyAgentDao.fetchCreateAgent(dslContext, projectId, null)
+    /** 仅供已通过项目管理员校验的私有调用路径复用，节点权限仍按本次请求过滤。 */
+    private fun fetchAuthorizedCreateEnvNodes(
+        userId: String,
+        projectId: String,
+        createEnvs: List<AllCreateNodeEnvInfo>,
+        nodePermission: AuthPermission
+    ): List<EnvNode> {
+        val permissionNodes = listCreateNodeByPermission(userId, projectId, nodePermission)
+        if (permissionNodes.isEmpty()) {
+            return emptyList()
+        }
+        // 只查一个系统时直接按系统过滤，数字分身来源在 SQL 中过滤
+        val createNodes = thirdPartyAgentDao.fetchCreateAgent(
+            dslContext = dslContext,
+            projectId = projectId,
+            os = createEnvs.singleOrNull()?.os,
+            sources = CreateEnvType.IEG_IMATE.toAgentSources()
+        ).filter { it.nodeId in permissionNodes }
         return createEnvs.flatMap { createEnv ->
             createNodes.filter { it.os == createEnv.os.name }.map {
                 EnvNode(createEnv.id, it.nodeId, true)
@@ -2305,22 +2674,67 @@ class EnvService @Autowired constructor(
         }
     }
 
-    private fun fetchNormalEnvNodes(userId: String?, projectId: String, envs: List<TEnvRecord>): List<EnvNode> {
+    private fun isProjectManagerQuietly(userId: String, projectId: String): Boolean {
+        return try {
+            authProjectApi.checkProjectManager(userId, pipelineAuthServiceCode, projectId)
+        } catch (ignored: Exception) {
+            logger.warn("check project manager failed|$projectId|$userId", ignored)
+            false
+        }
+    }
+
+    /** 预置环境只接纳数字分身，计数、成员和反向归属查询统一沿用历史来源解析规则。 */
+    private fun isDigitalTwinAgent(agent: TEnvironmentThirdpartyAgentRecord): Boolean {
+        return agent.agentType == AgentType.CREATE.name && CreateEnvType.IEG_IMATE.matches(
+            AgentProps.getSourceFromRecord(agent.agentProps)
+        )
+    }
+
+    /** 查询用户在创作流节点上的指定权限，数字分身与云桌面节点由创作流节点权限统一分流处理。 */
+    private fun listCreateNodeByPermission(userId: String, projectId: String, permission: AuthPermission): Set<Long> {
+        return environmentPermissionService.listNodeByPermission(
+            userId = userId,
+            projectId = projectId,
+            permission = permission,
+            resourceType = AuthResourceType.CREATIVE_STREAM_NODE
+        )
+    }
+
+    private fun fetchNormalEnvNodes(
+        userId: String?,
+        projectId: String,
+        envs: List<TEnvRecord>,
+        nodePermission: AuthPermission,
+        // 归属判断不看节点权限：查询人没有使用权，不代表这台机器已经离开环境
+        checkNodePermission: Boolean = true
+    ): List<EnvNode> {
         if (envs.isEmpty()) {
             return emptyList()
+        }
+
+        // 标签环境需动态匹配，创作流还需校验权限、系统和来源。
+        if (envs.all { it.envNodeType == EnvNodeType.NODE.name && it.envType != EnvType.CREATE.name }) {
+            val nodeTypesByEnv = envs.mapNotNull { env ->
+                EnvType.toNodeType(env.envType)?.let { env.envId to it }
+            }.toMap()
+            return envNodeDao.listStaticMembers(dslContext, projectId, nodeTypesByEnv)
         }
 
         val envMap = envs.associateBy { it.envId }
         val candidates = mutableListOf<EnvNodeCandidate>()
         // 动态
         val tagEnvIds = envs.filter { it.envNodeType == EnvNodeType.TAG.name }.map { it.envId }.toSet()
-        val enableTagNodes = envTagNodeEnableDao.listEnvNodeEnable(dslContext, projectId, tagEnvIds)
-            .groupBy { it.envId }.mapValues { (_, items) -> items.associate { it.nodeId to it.enableNode } }
-        batchEnvTagNode(
+        val enableTagNodes = if (tagEnvIds.isEmpty()) {
+            emptyMap()
+        } else {
+            envTagNodeEnableDao.listEnvNodeEnable(dslContext, projectId, tagEnvIds)
+                .groupBy { it.envId }.mapValues { (_, items) -> items.associate { it.nodeId to it.enableNode } }
+        }
+        envTagService.batchEnvTagNode(
             projectId = projectId,
             envIds = tagEnvIds
         ).forEach { (envId, nodeIds) ->
-            val nodeType = getEnvNodeType(envMap[envId]?.envType)
+            val nodeType = EnvType.toNodeType(envMap[envId]?.envType)
             nodeIds.forEach { nodeId ->
                 candidates.add(
                     EnvNodeCandidate(
@@ -2329,6 +2743,7 @@ class EnvService @Autowired constructor(
                         enableNode = enableTagNodes[envId]?.get(nodeId) ?: true,
                         nodeType = nodeType,
                         os = envMap[envId]?.os,
+                        nodeSource = envMap[envId]?.nodeSource,
                         envType = envMap[envId]?.envType
                     )
                 )
@@ -2346,20 +2761,29 @@ class EnvService @Autowired constructor(
                     envId = it.envId,
                     nodeId = it.nodeId,
                     enableNode = it.enableNode,
-                    nodeType = getEnvNodeType(envMap[it.envId]?.envType),
+                    nodeType = EnvType.toNodeType(envMap[it.envId]?.envType),
                     os = envMap[it.envId]?.os,
+                    nodeSource = envMap[it.envId]?.nodeSource,
                     envType = envMap[it.envId]?.envType
                 )
             )
         }
 
-        return filterExistingEnvNodes(userId = userId, projectId = projectId, candidates = candidates)
+        return filterExistingEnvNodes(
+            userId = userId,
+            projectId = projectId,
+            candidates = candidates,
+            nodePermission = nodePermission,
+            checkNodePermission = checkNodePermission
+        )
     }
 
     private fun filterExistingEnvNodes(
         userId: String?,
         projectId: String,
-        candidates: List<EnvNodeCandidate>
+        candidates: List<EnvNodeCandidate>,
+        nodePermission: AuthPermission,
+        checkNodePermission: Boolean = true
     ): List<EnvNode> {
         val uniqueCandidates = candidates.distinctBy { it.envId to it.nodeId }
         if (uniqueCandidates.isEmpty()) {
@@ -2373,20 +2797,17 @@ class EnvService @Autowired constructor(
         val createNodeMap = if (createCandidates.isEmpty()) {
             emptyMap()
         } else {
-            val permissionNodes = userId?.let {
-                environmentPermissionService.listNodeByPermission(
-                    userId = userId,
-                    projectId = projectId,
-                    permission = AuthPermission.USE,
-                    resourceType = AuthResourceType.CREATIVE_STREAM_NODE
-                )
-            } ?: emptySet()
-            createCandidates = createCandidates.filter { it.nodeId in permissionNodes }
-            thirdPartyAgentDao.getAgentsByNodeIds(
+            if (checkNodePermission) {
+                val permissionNodes = userId?.let {
+                    listCreateNodeByPermission(it, projectId, nodePermission)
+                } ?: emptySet()
+                createCandidates = createCandidates.filter { it.nodeId in permissionNodes }
+            }
+            thirdPartyAgentDao.getAgentsByNodeIdsOrEmpty(
                 dslContext = dslContext,
                 nodeIds = createCandidates.map { it.nodeId },
                 projectId = projectId
-            ).associate { it.nodeId to it.os }
+            ).associateBy { it.nodeId }
         }
 
         val nodeMap = nodeDao.listByIds(
@@ -2398,114 +2819,17 @@ class EnvService @Autowired constructor(
         return uniqueCandidates.filter {
             val node = nodeMap[it.nodeId] ?: return@filter false
             node.nodeType == it.nodeType?.name && if (it.envType == EnvType.CREATE.name) {
-                createNodeMap[it.nodeId] == it.os
+                val agent = createNodeMap[it.nodeId] ?: return@filter false
+                // 创作流按环境系统过滤（未设置系统的环境不匹配任何节点）；环境限定了节点类型时，节点归类也要一致
+                agent.os == it.os && CreateEnvType.accepts(
+                    it.nodeSource,
+                    AgentProps.getSourceFromRecord(agent.agentProps)
+                )
             } else {
                 true
             }
         }.map {
             EnvNode(envId = it.envId, nodeId = it.nodeId, enableNode = it.enableNode)
-        }
-    }
-
-    /**
-     * 批量查询 TAG 类型环境命中的节点。
-     * 标签匹配规则：同一 tagKey 内的多个值为 OR，不同 tagKey 之间为 AND，
-     * 即节点对环境选中的每一个 tagKey，都至少命中该 key 下的一个标签值。
-     * @return <envId, List<nodeId>>
-     */
-    private fun batchEnvTagNode(
-        projectId: String,
-        envIds: Set<Long>
-    ): Map<Long, MutableList<Long>> {
-        val resultMap = mutableMapOf<Long, MutableList<Long>>()
-        if (envIds.isEmpty()) {
-            return resultMap
-        }
-        // 1. 查询每个 env 拥有的标签（按 tagKey 分组）
-        val envTagKeyValues = envTagDao.fetchEnvTagKeyValues(dslContext, projectId, envIds)
-        if (envTagKeyValues.isEmpty()) {
-            return resultMap
-        }
-        // 2. 查询这些标签值下每个节点拥有的标签值集合
-        val allTagValueIds = envTagKeyValues.values
-            .flatMapTo(mutableSetOf()) { keyValues -> keyValues.values.flatten() }
-        val nodeTagValues = envTagDao.fetchNodeTagValues(dslContext, projectId, allTagValueIds)
-        if (nodeTagValues.isEmpty()) {
-            return resultMap
-        }
-        // 3. 内存匹配：同一 tagKey 内的值 OR，不同 tagKey 之间 AND
-        envTagKeyValues.forEach { (envId, keyValues) ->
-            nodeTagValues.forEach { (nodeId, nodeValues) ->
-                if (nodeMatchEnvTags(nodeValues, keyValues)) {
-                    resultMap.getOrPut(envId) { mutableListOf() }.add(nodeId)
-                }
-            }
-        }
-        return resultMap
-    }
-
-    /**
-     * 批量统计 TAG 类型环境命中的节点数量，匹配规则同 [batchEnvTagNode]，并按节点类型过滤。
-     * @return <envId, nodeCount>
-     */
-    private fun batchEnvTagNodeCount(
-        projectId: String,
-        envIds: Set<Long>,
-        nodeType: Set<String>
-    ): Map<Long, Int> {
-        val resultMap = mutableMapOf<Long, Int>()
-        if (envIds.isEmpty()) {
-            return resultMap
-        }
-        // 1. 查询每个 env 拥有的标签（按 tagKey 分组）
-        val envTagKeyValues = envTagDao.fetchEnvTagKeyValues(dslContext, projectId, envIds)
-        if (envTagKeyValues.isEmpty()) {
-            return resultMap
-        }
-        // 2. 查询这些标签值下每个节点拥有的标签值集合
-        val allTagValueIds = envTagKeyValues.values
-            .flatMapTo(mutableSetOf()) { keyValues -> keyValues.values.flatten() }
-        val nodeTagValues = envTagDao.fetchNodeTagValues(dslContext, projectId, allTagValueIds)
-        if (nodeTagValues.isEmpty()) {
-            return resultMap
-        }
-        // 3. 按节点类型过滤出有效节点
-        val validNodeIds = nodeDao.listNodeIdsByType(dslContext, projectId, nodeTagValues.keys, nodeType)
-        if (validNodeIds.isEmpty()) {
-            return resultMap
-        }
-        // 4. 内存匹配：同一 tagKey 内的值 OR，不同 tagKey 之间 AND
-        envTagKeyValues.forEach { (envId, keyValues) ->
-            var count = 0
-            validNodeIds.forEach { nodeId ->
-                if (nodeMatchEnvTags(nodeTagValues[nodeId], keyValues)) {
-                    count++
-                }
-            }
-            if (count > 0) {
-                resultMap[envId] = count
-            }
-        }
-        return resultMap
-    }
-
-    /**
-     * 判断节点是否匹配 env 的标签条件：同一 tagKey 内的值为 OR，不同 tagKey 之间为 AND。
-     */
-    private fun nodeMatchEnvTags(nodeValues: Set<Long>?, envKeyValues: Map<Long, Set<Long>>): Boolean {
-        if (nodeValues.isNullOrEmpty()) {
-            return false
-        }
-        return envKeyValues.values.all { valuesOfKey -> valuesOfKey.any { it in nodeValues } }
-    }
-
-    private fun getEnvNodeType(envType: String?): NodeType? {
-        return when (envType) {
-            EnvType.DEV.name, EnvType.TEST.name, EnvType.PROD.name -> NodeType.CMDB
-            EnvType.BUILD.name -> NodeType.THIRDPARTY
-            EnvType.CREATE.name -> NodeType.CREATE
-            EnvType.DEVX.name -> NodeType.DEVX
-            else -> null
         }
     }
 
@@ -2515,7 +2839,9 @@ class EnvService @Autowired constructor(
         val enableNode: Boolean,
         val nodeType: NodeType?,
         val os: String?,
-        val envType: String?
+        val envType: String?,
+        // 创作流环境限定的节点类型，为空表示不限制
+        val nodeSource: String?
     )
 
     fun fetchAllNodeEnvList(
@@ -2537,11 +2863,20 @@ class EnvService @Autowired constructor(
         }
         val realProjectId = projectId ?: agent.projectId
         val agentHashId = HashUtil.encodeLongId(agent.id)
-        val envNodeList = envNodeDao.listNodeIds(dslContext, realProjectId, listOf(agent.nodeId)).map { it.envId }
-        val tagEnvList = envTagDao.fetchTagEnvByNodeId(dslContext, realProjectId, agent.nodeId)
+        // 与节点详情的环境归属同一规则：静态和动态环境都按系统、节点类型匹配，动态环境同键 OR、不同键 AND
+        val memberEnvIds = envDao.fetchEnvMembershipsByNode(
+            dslContext = dslContext,
+            projectId = realProjectId,
+            nodeId = agent.nodeId,
+            nodeType = NodeType.CREATE,
+            os = agent.os,
+            nodeSource = AgentProps.getSourceFromRecord(agent.agentProps)
+        )
         val result = mutableListOf<EnvData>()
-        // 校验管理员权限看能否用所有构建节点
-        if (authProjectApi.checkProjectManager(userId, pipelineAuthServiceCode, realProjectId)) {
+        // 仅数字分身节点归属该系统的预置环境，管理员权限校验保持不变。
+        if (isDigitalTwinAgent(agent) &&
+            authProjectApi.checkProjectManager(userId, pipelineAuthServiceCode, realProjectId)
+        ) {
             val os = OS.parse(agent.os)
             if (os != null) {
                 result.add(
@@ -2554,7 +2889,7 @@ class EnvService @Autowired constructor(
                 )
             }
         }
-        if (envNodeList.isEmpty() && tagEnvList.isEmpty()) {
+        if (memberEnvIds.isEmpty()) {
             return result
         }
         var permissionEnvList: List<Long>? = null
@@ -2569,15 +2904,7 @@ class EnvService @Autowired constructor(
                 return result
             }
         }
-        val envIds = mutableListOf<Long>().let {
-            it.addAll(envNodeList)
-            it.addAll(tagEnvList)
-            if (!noCheckPerm) {
-                it.filter { e -> permissionEnvList!!.contains(e) }
-            } else {
-                it
-            }
-        }
+        val envIds = if (noCheckPerm) memberEnvIds else memberEnvIds.filter { it in permissionEnvList!! }
         logger.debug("fetchAllNodeEnvList $realProjectId|$workspaceName can use $envIds")
         result.addAll(
             envDao.list(
@@ -2619,16 +2946,25 @@ class EnvService @Autowired constructor(
         }
     }
 
+    /**
+     * 获取项目下环境数量。
+     * 创作模式下 CREATE 为创作环境总数（保持兼容），另按 [CreateEnvType] 返回数字分身、云桌面环境数量，
+     * 子类口径与环境列表按 nodeSource 筛选一致；NODE_SOURCE 为空的存量环境只计入 CREATE 总数。
+     */
     fun getEnvCount(projectId: String, createEnv: Boolean?): Map<String, Int> {
-        val isCreateMode = createEnv ?: false
-        val res = envDao.fetchEnvTypeCount(dslContext, projectId, isCreateMode)
-        return res.filter {
-            if (isCreateMode) {
-                it.key in listOf(EnvType.CREATE.name)
-            } else {
-                it.key !in listOf(EnvType.CREATE.name)
-            }
+        if (createEnv != true) {
+            return envDao.fetchEnvTypeCount(dslContext, projectId, false).filterKeys { it != EnvType.CREATE.name }
         }
+        val sourceCount = envDao.fetchCreateEnvSourceCount(dslContext, projectId)
+        val result = LinkedHashMap<String, Int>()
+        val total = sourceCount.values.sum()
+        // 与原逻辑一致：没有创作环境时不返回 CREATE 键
+        if (total > 0) {
+            result[EnvType.CREATE.name] = total
+        }
+        // 子类数量始终返回，便于前端直接展示 0
+        CreateEnvType.values().forEach { result[it.name] = sourceCount[it.name] ?: 0 }
+        return result
     }
 
     fun checkEnvPermission(
@@ -2640,32 +2976,48 @@ class EnvService @Autowired constructor(
         return environmentPermissionService.checkEnvPermission(userId, projectId, envId, permission)
     }
 
-    // 这里修复下历史数据做一次创作环境系统参数的刷历史数据
-    // 个人项目修复为 windows环境
-    // 团队项目修复为 linux环境
-    private fun repairCreateEnvOs(projectId: String, envIds: List<Long>?) {
-        if (envIds.isNullOrEmpty()) {
-            return
-        }
-        val scope = client.get(ServiceProjectResource::class).get(projectId).data?.projectScope ?: return
-        if (scope == 0) {
-            envDao.batchUpdateOs(
-                dslContext = dslContext,
-                projectId = projectId,
-                envIdList = envIds,
-                os = OS.LINUX
-            )
-        } else if (scope == 1) {
-            envDao.batchUpdateOs(
-                dslContext = dslContext,
-                projectId = projectId,
-                envIdList = envIds,
-                os = OS.WINDOWS
-            )
-        }
-    }
+    /**
+     * 环境记录转换为 EnvWithPermission，统一处理 TEST 类型兼容和节点类型解析。
+     * @param withOs 按名称搜索、按名称查询和 format 系列接口历史上不返回系统，传 false 保持原有返回
+     */
+    private fun TEnvRecord.toEnvWithPermission(
+        withOs: Boolean = true,
+        nodeCount: Int? = null,
+        tags: List<NodeTag>? = null,
+        canEdit: Boolean? = null,
+        canDelete: Boolean? = null,
+        canUse: Boolean? = null,
+        projectName: String? = null
+    ) = EnvWithPermission(
+        envHashId = HashUtil.encodeLongId(envId),
+        name = envName,
+        desc = envDesc,
+        envType = if (envType == EnvType.TEST.name) EnvType.DEV.name else envType, // 兼容性代码
+        nodeSource = CreateEnvType.parse(nodeSource),
+        envNodeType = envNodeType,
+        os = if (withOs) OS.parse(os) else null,
+        nodeCount = nodeCount,
+        tags = tags,
+        envVars = jacksonObjectMapper().readValue(envVars),
+        createdUser = createdUser,
+        createdTime = createdTime.timestamp(),
+        updatedUser = updatedUser,
+        updatedTime = updatedTime.timestamp(),
+        canEdit = canEdit,
+        canDelete = canDelete,
+        canUse = canUse,
+        projectName = projectName
+    )
 
     companion object {
         private val logger = LoggerFactory.getLogger(EnvService::class.java)
+        private const val ENABLE_NODE_UPDATE_CHUNK_SIZE = 200
+
+        /** 创作节点可被环境选用的 Agent 状态，与 ThirdPartyAgentDao.fetchCreateAgent 的筛选保持一致 */
+        private val CREATE_ENV_AGENT_STATUS =
+            setOf(AgentStatus.IMPORT_OK.status, AgentStatus.IMPORT_EXCEPTION.status)
+
+        /** [fetchEnvFirstAgentHashId] 顺着节点表往下找第一台构建机时，每页扫描的节点数 */
+        private const val FIRST_AGENT_SCAN_PAGE_SIZE = 20
     }
 }

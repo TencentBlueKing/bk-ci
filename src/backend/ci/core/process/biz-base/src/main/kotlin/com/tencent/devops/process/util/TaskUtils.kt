@@ -194,6 +194,21 @@ object TaskUtils {
         }
     }
 
+    /**
+     * 取消信号索引：记录"杀进程队列里确实有数据"的 Job，供心跳用极低成本判断是否需要读队列。
+     * 成员很少（只有正在取消的 Job），由 Job 结束清理 + 按分数过期兜底。
+     */
+    const val CANCEL_SIGNAL_INDEX_KEY = "CANCEL_TASK_IDS:signal:index"
+
+    fun getCancelSignalMember(buildId: String, containerId: String) = "$buildId:$containerId"
+
+    private fun removeCancelSignals(redisOperation: RedisOperation, members: Collection<String>) {
+        if (members.isEmpty()) {
+            return
+        }
+        redisOperation.zremove(CANCEL_SIGNAL_INDEX_KEY, *members.toTypedArray())
+    }
+
     private fun jobCancelTtlSec(): Long = TimeUnit.DAYS.toSeconds(Timeout.MAX_JOB_RUN_DAYS)
 
     /**
@@ -221,6 +236,37 @@ object TaskUtils {
     }
 
     /**
+     * Job 取消过程中，构建机是否应放弃认领 [task]。
+     *
+     * 普通插件必须放弃：插件很快结束时，构建机会立刻来领下一条，取消标记若挡不住，Job 会继续跑完。
+     * 以下仍要认领，否则队头停住，后面的关机插件无法调度：
+     * 即使取消也执行的插件、引擎已经选出且尚未开始的 post、引擎侧任务（关机等）、结束节点。
+     * 已经在跑的 post 不再下发，避免完成上报和认领交叉时把同一个 post 执行两遍。
+     */
+    fun shouldSkipAgentClaimWhenJobCanceling(
+        task: PipelineBuildTask,
+        jobCanceling: Boolean
+    ): Boolean {
+        if (!jobCanceling) {
+            return false
+        }
+        val options = task.additionalOptions
+        if (options?.runCondition == RunCondition.PRE_TASK_FAILED_EVEN_CANCEL) {
+            return false
+        }
+        if (options?.elementPostInfo != null && !task.status.isRunning()) {
+            return false
+        }
+        if (task.taskAtom.isNotBlank()) {
+            return false
+        }
+        if (task.taskId == VMUtils.genEndPointTaskId(task.taskSeq)) {
+            return false
+        }
+        return true
+    }
+
+    /**
      * 把正在运行的插件 ID 记入取消集合，供完成上报识别。
      */
     fun recordCancelTaskId(
@@ -238,7 +284,7 @@ object TaskUtils {
     }
 
     /**
-     * 清理指定 Job 的取消集合和杀进程队列。
+     * 清理指定 Job 的取消集合、杀进程队列和取消信号索引。
      */
     fun clearJobCancelFlag(
         redisOperation: RedisOperation,
@@ -251,10 +297,11 @@ object TaskUtils {
                 getCancelTaskIdRedisKey(buildId, containerId, true)
             )
         )
+        removeCancelSignals(redisOperation, listOf(getCancelSignalMember(buildId, containerId)))
     }
 
     /**
-     * 同 buildId 重试前，清掉上一轮取消残留，避免新一轮领取误命中旧集合。
+     * 同 buildId 重试前，清掉上一轮的取消集合、杀进程队列和取消信号索引，避免新一轮领取或心跳误命中旧数据。
      */
     fun clearBuildJobCancelFlags(
         redisOperation: RedisOperation,
@@ -265,11 +312,14 @@ object TaskUtils {
             return
         }
         val keys = mutableListOf<String>()
+        val signalMembers = mutableListOf<String>()
         containerIds.forEach { containerId ->
             keys.add(getCancelTaskIdRedisKey(buildId, containerId, false))
             keys.add(getCancelTaskIdRedisKey(buildId, containerId, true))
+            signalMembers.add(getCancelSignalMember(buildId, containerId))
         }
         redisOperation.delete(keys)
+        removeCancelSignals(redisOperation, signalMembers)
     }
 
     /**

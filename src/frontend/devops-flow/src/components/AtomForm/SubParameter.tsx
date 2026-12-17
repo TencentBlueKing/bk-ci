@@ -137,10 +137,10 @@ export default defineComponent({
       
       if (!param?.url) return ''
       const urlQueryParams = {
-        ...props.atomValue,
         projectId: route.params.projectId,
         pipelineId: route.params.flowId,
         buildId: route.params.buildNo,
+        ...props.atomValue,
       }
       const [url] = generateReqUrl(param.url, urlQueryParams)
       if (!url) return ''
@@ -289,7 +289,7 @@ export default defineComponent({
           {!props.disabled && (
             <span class={styles.addBtn} onClick={handleAddParam}>
               <SvgIcon name="close-circle" class={styles.addIcon} />
-              {t('common.addParam', 'Add Parameter')}
+              {t('flow.triggerPanel.addStartParam', 'Add Parameter')}
             </span>
           )}
         </label>

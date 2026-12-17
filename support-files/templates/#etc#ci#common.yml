@@ -327,6 +327,12 @@ spring:
       - index: 88
         name: T_RESOURCE_PUBLIC_VAR_GROUP_RELEASE_RECORD
         databaseShardingStrategy: SHARDING
+      - index: 89
+        name: T_PIPELINE_EVENT_REGISTER
+        databaseShardingStrategy: SHARDING
+      - index: 90
+        name: T_PIPELINE_YAML_VERSION_FAILURE
+        databaseShardingStrategy: SHARDING
 
 endpoints:
   metrics:
@@ -465,7 +471,7 @@ sharding:
   migration:
     timeout: 2 # 迁移项目超时时间，单位：小时
     maxProjectCount: 5 # 同时迁移项目最大数量
-    processDbMicroServices: "process,engine,misc,lambda" #使用process数据库的微服务
+    processDbMicroServices: "process,engine,trigger,misc,lambda" #使用process数据库的微服务
     sourceDbDataDeleteFlag: false # 迁移成功后是否删除原库数据
   tableShardingStrategy:
     defaultShardingNum: 1 # 默认分表数量
@@ -480,6 +486,10 @@ bkrepo:
   staticUserName: __BK_REPO_USERNAME__
   staticPassword: __BK_REPO_PASSWORD__
 
+# 制品库类型，所有微服务共用（process 据此判断超过 4K 的流水线变量能否存入蓝鲸制品库）
+artifactory:
+  realm: __BK_CI_ARTIFACTORY_REALM__  # 如果使用蓝鲸制品库，则该值要修改为 bkrepo
+
 # 企业微信api配置
 wechatWork:
   corpId: __BK_CI_WECHATWORK_CORPID__
@@ -493,6 +503,25 @@ wechatWork:
 sm4:
   enabled: __BK_CI_SM4_ENABLED__
   key: "__BK_CI_SM4_KEY__"
+
+aes:
+  # 升级 aesKey 并开启密钥刷新前，请先备份以下会被刷新任务改写的表：
+  # - process: T_PROJECT_PIPELINE_CALLBACK, T_PIPELINE_CALLBACK
+  # - repository: T_REPOSITORY_GIT_TOKEN, T_REPOSITORY_TGIT_TOKEN, T_REPOSITORY_GITHUB_TOKEN, T_REPOSITORY_SCM_TOKEN
+  # - store: T_STORE_SENSITIVE_CONF, T_STORE_ENV_VAR
+  # - ticket: T_CERT, T_CERT_ENTERPRISE, T_CERT_TLS, T_CREDENTIAL
+  # - auth: T_AUTH_OAUTH2_ACCESS_TOKEN
+  # - ai: T_AI_USER_LLM_CONFIG
+  refresh:
+    # 是否开启密钥刷新，默认关闭
+    enabled: __BK_CI_AES_REFRESH_ENABLED__
+    # 服务启动后首次触发前的延迟毫秒数，默认 10000ms
+    initialDelayMs: 10000
+    # 每批处理的最大行数
+    batchSize: 500
+    # 每批处理完成后等待的毫秒数，用于限速
+    sleepMsBetweenBatch: 0
+
 # 是否开启审计
 audit:
   enabled: __BK_CI_AUDIT_ENABLED__

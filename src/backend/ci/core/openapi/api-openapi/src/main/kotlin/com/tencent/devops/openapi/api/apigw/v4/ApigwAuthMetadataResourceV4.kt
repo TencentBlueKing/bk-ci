@@ -32,7 +32,11 @@ interface ApigwAuthMetadataResourceV4 {
     @Path("/list_resource_types")
     @Operation(
         summary = "获取资源类型列表",
-        tags = ["v4_app_list_auth_resource_types", "v4_user_list_auth_resource_types"]
+        tags = [
+            "v4_app_list_auth_resource_types",
+            "v4_user_list_auth_resource_types",
+            "ai_user_list_auth_resource_types"
+        ]
     )
     fun listResourceTypes(
         @Parameter(description = "应用Code(OpenAPI调用方标识)", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -50,7 +54,7 @@ interface ApigwAuthMetadataResourceV4 {
     @Path("/list_actions")
     @Operation(
         summary = "获取资源类型对应的操作列表",
-        tags = ["v4_app_list_auth_actions", "v4_user_list_auth_actions"]
+        tags = ["v4_app_list_auth_actions", "v4_user_list_auth_actions", "ai_user_list_auth_actions"]
     )
     fun listActions(
         @Parameter(description = "应用Code(OpenAPI调用方标识)", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -71,7 +75,11 @@ interface ApigwAuthMetadataResourceV4 {
     @Path("/projects/{projectId}/search_resource")
     @Operation(
         summary = "根据资源名称或 Code 搜索资源",
-        tags = ["v4_app_search_auth_resource", "v4_user_search_auth_resource"]
+        tags = [
+            "v4_app_search_auth_resource",
+            "v4_user_search_auth_resource",
+            "ai_user_search_auth_resource"
+        ]
     )
     fun searchResource(
         @Parameter(description = "应用Code(OpenAPI调用方标识)", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -98,7 +106,11 @@ interface ApigwAuthMetadataResourceV4 {
     @Path("/projects/{projectId}/get_resource_by_name")
     @Operation(
         summary = "根据名称查询资源",
-        tags = ["v4_app_get_auth_resource_by_name", "v4_user_get_auth_resource_by_name"]
+        tags = [
+            "v4_app_get_auth_resource_by_name",
+            "v4_user_get_auth_resource_by_name",
+            "ai_user_get_auth_resource_by_name"
+        ]
     )
     fun getResourceByName(
         @Parameter(description = "应用Code(OpenAPI调用方标识)", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
@@ -125,7 +137,11 @@ interface ApigwAuthMetadataResourceV4 {
     @Path("/projects/{projectId}/get_resource_by_code")
     @Operation(
         summary = "根据 Code 查询资源",
-        tags = ["v4_app_get_auth_resource_by_code", "v4_user_get_auth_resource_by_code"]
+        tags = [
+            "v4_app_get_auth_resource_by_code",
+            "v4_user_get_auth_resource_by_code",
+            "ai_user_get_auth_resource_by_code"
+        ]
     )
     fun getResourceByCode(
         @Parameter(description = "应用Code(OpenAPI调用方标识)", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)

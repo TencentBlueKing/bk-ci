@@ -28,6 +28,7 @@
 package com.tencent.devops.common.archive.client
 
 import com.fasterxml.jackson.core.JacksonException
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonTypeRef
 import com.fasterxml.jackson.module.kotlin.readValue
@@ -47,6 +48,7 @@ import com.tencent.bkrepo.generic.pojo.FileInfo
 import com.tencent.bkrepo.generic.pojo.TemporaryAccessToken
 import com.tencent.bkrepo.generic.pojo.TemporaryAccessUrl
 import com.tencent.bkrepo.generic.pojo.TemporaryUrlCreateRequest
+import com.tencent.bkrepo.repository.pojo.metadata.MetadataModel
 import com.tencent.bkrepo.repository.pojo.metadata.UserMetadataSaveRequest
 import com.tencent.bkrepo.repository.pojo.metadata.label.MetadataLabelDetail
 import com.tencent.bkrepo.repository.pojo.metadata.label.UserLabelCreateRequest
@@ -73,6 +75,7 @@ import com.tencent.devops.common.archive.constant.REPO_CUSTOM
 import com.tencent.devops.common.archive.constant.REPO_LOG
 import com.tencent.devops.common.archive.constant.REPO_PIPELINE
 import com.tencent.devops.common.archive.constant.REPO_REPORT
+import com.tencent.devops.common.archive.constant.REPO_VARIABLE
 import com.tencent.devops.common.archive.pojo.ArtifactorySearchParam
 import com.tencent.devops.common.archive.pojo.BKRepoProjectUpdateRequest
 import com.tencent.devops.common.archive.pojo.BkRepoFile
@@ -81,6 +84,10 @@ import com.tencent.devops.common.archive.pojo.ProjectMetadata
 import com.tencent.devops.common.archive.pojo.QueryData
 import com.tencent.devops.common.archive.pojo.QueryNodeInfo
 import com.tencent.devops.common.archive.pojo.RepoCreateRequest
+import com.tencent.devops.common.archive.pojo.webhook.BkRepoWebhook
+import com.tencent.devops.common.archive.pojo.webhook.BkRepoAssociationType
+import com.tencent.devops.common.archive.pojo.webhook.BkRepoWebhookCreateRequest
+import com.tencent.devops.common.archive.pojo.webhook.BkRepoWebhookUpdateRequest
 import com.tencent.devops.common.archive.pojo.defender.ApkDefenderRequest
 import com.tencent.devops.common.archive.pojo.defender.ApkDefenderTasks
 import com.tencent.devops.common.archive.pojo.defender.ScanTask
@@ -107,10 +114,12 @@ import java.net.URLEncoder
 import java.nio.file.FileSystems
 import java.nio.file.Paths
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import okhttp3.Credentials
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -147,6 +156,7 @@ class BkRepoClient constructor(
             createGenericRepo(userId, projectId, REPO_CUSTOM)
             createGenericRepo(userId, projectId, REPO_REPORT, display = false)
             createGenericRepo(userId, projectId, REPO_LOG, logRepoCredentialsKey, display = false)
+            createGenericRepo(userId, projectId, REPO_VARIABLE, display = false)
             true
         } catch (e: Exception) {
             logger.error("BKSystemErrorMonitor|BK_REPO|create repo resource error", e)
@@ -222,6 +232,33 @@ class BkRepoClient constructor(
         doRequest(request).resolveResponse<Response<Void>>(ERROR_REPO_EXISTED)
     }
 
+    /**
+     * 确认大变量仓库存在。创建成功时报文是 code=0、data=null，不能用 data 判断结果。
+     * 仓库重名返回 [ERROR_REPO_EXISTED]，同样视为已存在。其它失败抛出，由调用方决定是否重试。
+     */
+    fun ensureVariableRepo(userId: String, projectId: String) {
+        try {
+            createGenericRepo(userId = userId, projectId = projectId, repoName = REPO_VARIABLE, display = false)
+        } catch (ignored: RemoteServiceException) {
+            if (ignored.errorCode == ERROR_REPO_EXISTED) {
+                return
+            }
+            throw ignored
+        }
+    }
+
+    private fun businessCode(content: String): Int? {
+        val codeNode = runCatching { objectMapper.readTree(content).get("code") }.getOrNull() ?: return null
+        return businessCodeOf(codeNode)
+    }
+
+    private fun businessCodeOf(codeNode: JsonNode): Int? {
+        if (!codeNode.isNumber && !codeNode.isTextual) {
+            return null
+        }
+        return codeNode.asText().toIntOrNull()
+    }
+
     fun getFileSize(userId: String, projectId: String, repoName: String, path: String): NodeSizeInfo {
         logger.info("getFileSize, userId: $userId, projectId: $projectId, repoName: $repoName, path: $path")
         val url = "${getGatewayUrl()}/bkrepo/api/service/repository/api/node/size/$projectId/$repoName/$path"
@@ -236,11 +273,13 @@ class BkRepoClient constructor(
     fun setMetadata(userId: String, projectId: String, repoName: String, path: String, metadata: Map<String, String>) {
         logger.info(
             "setMetadata, userId: $userId, projectId: $projectId, repoName: $repoName, path: $path," +
-                " metadata: $metadata"
+                    " metadata: $metadata"
         )
         val url = "${getGatewayUrl()}/bkrepo/api/service/repository/api/metadata/$projectId/$repoName/$path"
+        // nodeMetadata 是当前字段（报告归档走它）；metadata 保留给仍认旧字段的制品库
         val requestData = UserMetadataSaveRequest(
-            metadata = metadata
+            metadata = metadata,
+            nodeMetadata = metadata.map { (key, value) -> MetadataModel(key, value) }
         )
         val request = Request.Builder()
             .url(url)
@@ -272,10 +311,10 @@ class BkRepoClient constructor(
     ): List<FileInfo> {
         logger.info(
             "listFile, userId: $userId, projectId: $projectId, repoName: $repoName, path: $path," +
-                " includeFolders: $includeFolders, deep: $deep"
+                    " includeFolders: $includeFolders, deep: $deep"
         )
         val url = "${getGatewayUrl()}/bkrepo/api/service/generic/list/$projectId/$repoName/$path" +
-            "?deep=$deep&includeFolder=$includeFolders"
+                "?deep=$deep&includeFolder=$includeFolders"
         val request = Request.Builder()
             .url(url)
             .headers(getCommonHeaders(userId, projectId).toHeaders())
@@ -297,12 +336,12 @@ class BkRepoClient constructor(
     ): Page<NodeInfo> {
         logger.info(
             "listFilePage, userId: $userId, projectId: $projectId, repoName: $repoName, path: $path," +
-                " includeFolders: $includeFolders, deep: $deep, page: $page, pageSize: $pageSize"
+                    " includeFolders: $includeFolders, deep: $deep, page: $page, pageSize: $pageSize"
         )
         val direction = if (modifiedTimeDesc) Direction.DESC.name else Direction.ASC.name
         val url = "${getGatewayUrl()}/bkrepo/api/service/repository/api/node/page/$projectId/$repoName/$path" +
-            "?deep=$deep&includeFolder=$includeFolders&includeMetadata=true&pageNumber=$page&pageSize=$pageSize" +
-            "&sortProperty=lastModifiedDate&direction=$direction"
+                "?deep=$deep&includeFolder=$includeFolders&includeMetadata=true&pageNumber=$page&pageSize=$pageSize" +
+                "&sortProperty=lastModifiedDate&direction=$direction"
         val request = Request.Builder()
             .url(url)
             .headers(getCommonHeaders(userId, projectId).toHeaders())
@@ -323,7 +362,7 @@ class BkRepoClient constructor(
     ) {
         logger.info(
             "uploadFile, userId: $userId, projectId: $projectId, repoName: $repoName, path: $path," +
-                " fileSizeLimitInMB: $fileSizeLimitInMB"
+                    " fileSizeLimitInMB: $fileSizeLimitInMB"
         )
         if (PathUtil.isFolder(path)) {
             throw ErrorCodeException(errorCode = INVALID_CUSTOM_ARTIFACTORY_PATH)
@@ -376,7 +415,7 @@ class BkRepoClient constructor(
     fun uploadLocalFile(userId: String, projectId: String, repoName: String, path: String, file: File) {
         logger.info(
             "uploadLocalFile, userId: $userId, projectId: $projectId, repoName: $repoName, path: $path," +
-                " localFile: ${file.canonicalPath}"
+                    " localFile: ${file.canonicalPath}"
         )
         uploadLocalFile(
             userId = userId,
@@ -403,7 +442,7 @@ class BkRepoClient constructor(
     ) {
         logger.info(
             "uploadLocalFile, projectId: $projectId, repoName: $repoName, path: $path," +
-                " localFile: ${file.canonicalPath}"
+                    " localFile: ${file.canonicalPath}"
         )
         val gateway = gatewayUrl ?: getGatewayUrl()
         val repoUrlPrefix = if (gatewayFlag) "$gateway/bkrepo/api/service/generic" else bkrepoApiUrl
@@ -461,7 +500,7 @@ class BkRepoClient constructor(
     fun move(userId: String, projectId: String, repoName: String, fromPath: String, toPath: String) {
         logger.info(
             "move, userId: $userId, projectId: $projectId, repoName: $repoName, fromPath: $fromPath," +
-                " toPath: $toPath"
+                    " toPath: $toPath"
         )
         val url = "${getGatewayUrl()}/bkrepo/api/service/repository/api/node/move"
         val requestData = UserNodeMoveCopyRequest(
@@ -493,7 +532,7 @@ class BkRepoClient constructor(
     ) {
         logger.info(
             "copy, userId: $userId, fromProject: $fromProject, fromRepo: $fromRepo, fromPath: $fromPath," +
-                " toProject: $toProject, toRepo: $toRepo, toPath: $toPath"
+                    " toProject: $toProject, toRepo: $toRepo, toPath: $toPath"
         )
         val url = "${getGatewayUrl()}/bkrepo/api/service/repository/api/node/copy"
         val requestData = UserNodeMoveCopyRequest(
@@ -515,7 +554,7 @@ class BkRepoClient constructor(
     fun rename(userId: String, projectId: String, repoName: String, fromPath: String, toPath: String) {
         logger.info(
             "rename, userId: $userId, projectId: $projectId, repoName: $repoName, fromPath: $fromPath," +
-                " toPath: $toPath"
+                    " toPath: $toPath"
         )
         val url = "${getGatewayUrl()}/bkrepo/api/service/repository/api/node/rename"
         val requestData = UserNodeRenameRequest(projectId, repoName, fromPath, toPath)
@@ -565,7 +604,7 @@ class BkRepoClient constructor(
     ): List<BkRepoFile> {
         logger.info(
             "matchBkRepoFile, userId: $userId, srcPath: $srcPath, projectId: $projectId," +
-                " pipelineId: $pipelineId, buildId: $buildId, isCustom: $isCustom"
+                    " pipelineId: $pipelineId, buildId: $buildId, isCustom: $isCustom"
         )
         val repoName: String
         val filePath: String
@@ -631,14 +670,21 @@ class BkRepoClient constructor(
         projectId: String,
         repoName: String,
         fullPath: String,
-        outputStream: OutputStream
+        outputStream: OutputStream,
+        connectTimeoutSeconds: Long? = null,
+        readTimeoutSeconds: Long? = null
     ) {
         val url = "${getGatewayUrl()}/bkrepo/api/service/generic/$projectId/$repoName/${fullPath.removePrefix("/")}"
         val request = Request.Builder().url(url)
             .headers(getCommonHeaders(userId, projectId).toHeaders())
             .get()
             .build()
-        OkhttpUtils.doHttp(request).use { response ->
+        val call = if (connectTimeoutSeconds == null || readTimeoutSeconds == null) {
+            OkhttpUtils.doHttp(request)
+        } else {
+            timeoutClient(connectTimeoutSeconds, readTimeoutSeconds).newCall(request).execute()
+        }
+        call.use { response ->
             if (response.code == 404) {
                 logger.warn("file($url) not found")
                 throw NotFoundException("File is not exist!")
@@ -662,7 +708,7 @@ class BkRepoClient constructor(
     ): List<FileInfo> {
         logger.info(
             "listFileByPattern, userId: $userId, projectId: $projectId, pipelineId: $pipelineId," +
-                " buildId: $buildId, repoName: $repoName, pathPattern: $pathPattern"
+                    " buildId: $buildId, repoName: $repoName, pathPattern: $pathPattern"
         )
         return if (pathPattern.endsWith("/")) {
             val path = if (repoName == "pipeline") {
@@ -705,7 +751,7 @@ class BkRepoClient constructor(
     ): List<File> {
         logger.info(
             "downloadFileByPattern, userId: $userId, projectId: $projectId, pipelineId: $pipelineId," +
-                " buildId: $buildId, repoName: $repoName, pathPattern: $pathPattern, destPath: $destPath"
+                    " buildId: $buildId, repoName: $repoName, pathPattern: $pathPattern, destPath: $destPath"
         )
         val fileList = listFileByPattern(
             userId,
@@ -741,8 +787,8 @@ class BkRepoClient constructor(
     ): String {
         logger.info(
             "createShareUri, creatorId: $creatorId, projectId: $projectId, repoName: $repoName, " +
-                "fullPath: $fullPath, downloadUsers: $downloadUsers, downloadIps: $downloadIps, " +
-                "timeoutInSeconds: $timeoutInSeconds"
+                    "fullPath: $fullPath, downloadUsers: $downloadUsers, downloadIps: $downloadIps, " +
+                    "timeoutInSeconds: $timeoutInSeconds"
         )
         val repoUrlPrefix = if (bkrepoPrefixUrl.isNullOrBlank()) {
             "${getGatewayUrl()}/bkrepo/api/service"
@@ -801,7 +847,7 @@ class BkRepoClient constructor(
     ): ApkDefenderTasks {
         logger.info(
             "apkDefender , projectId: $projectId , repoName: $repoName , fullPath: $fullPath , " +
-                "userIds: $userIds, batchSize: $batchSize"
+                    "userIds: $userIds, batchSize: $batchSize"
         )
         val url = "${getGatewayUrl()}/bkrepo/api/external/analyst/api/ext/apk/defender"
         val apkDefenderRequest = ApkDefenderRequest(
@@ -867,8 +913,8 @@ class BkRepoClient constructor(
     ): List<String> {
         logger.info(
             "createTemporaryAccessUrl, userId: $userId, projectId: $projectId, repoName: $repoName, " +
-                "fullPathSet: $fullPathSet, downloadUsersSet: $downloadUsersSet, downloadIps: $downloadIpsSet," +
-                " timeoutInSeconds: $timeoutInSeconds"
+                    "fullPathSet: $fullPathSet, downloadUsersSet: $downloadUsersSet, downloadIps: $downloadIpsSet," +
+                    " timeoutInSeconds: $timeoutInSeconds"
         )
         val url = "${getGatewayUrl()}/bkrepo/api/service/generic/temporary/url/create"
         val requestData = TemporaryTokenCreateRequest(
@@ -902,7 +948,7 @@ class BkRepoClient constructor(
     ): QueryData {
         logger.info(
             "queryByRepoAndMetadata, userId: $userId, projectId: $projectId, repoNames: $repoNames," +
-                " fileNames: $fileNames, metadata: $metadata, page: $page, pageSize: $pageSize"
+                    " fileNames: $fileNames, metadata: $metadata, page: $page, pageSize: $pageSize"
         )
         val projectRule = Rule.QueryRule("projectId", projectId, OperationType.EQ)
         val ruleList = mutableListOf<Rule>(projectRule, Rule.QueryRule("folder", false, OperationType.EQ))
@@ -930,7 +976,15 @@ class BkRepoClient constructor(
         }
         val rule = Rule.NestedRule(ruleList, Rule.NestedRule.RelationType.AND)
 
-        return query(userId, projectId, rule, page, pageSize)
+        return query(
+            userId = userId,
+            projectId = projectId,
+            rule = rule,
+            page = page,
+            pageSize = pageSize,
+            sortBy = "lastModifiedDate",
+            direction = Sort.Direction.DESC
+        )
     }
 
     fun queryByPathEqOrNameMatchOrMetadataEqAnd(
@@ -941,12 +995,14 @@ class BkRepoClient constructor(
         fileNames: List<String>, // match or
         metadata: Map<String, String>, // eq and
         page: Int,
-        pageSize: Int
+        pageSize: Int,
+        sortBy: String? = null,
+        direction: Sort.Direction? = null
     ): QueryData {
         logger.info(
             "queryByPathEqOrNameMatchOrMetadataEqAnd, userId: $userId, projectId: $projectId," +
-                " repoNames: $repoNames, filePaths: $filePaths, fileNames: $fileNames, metadata: $metadata," +
-                " page: $page, pageSize: $pageSize"
+                    " repoNames: $repoNames, filePaths: $filePaths, fileNames: $fileNames, metadata: $metadata," +
+                    " page: $page, pageSize: $pageSize"
         )
         val projectRule = Rule.QueryRule("projectId", projectId, OperationType.EQ)
         val repoRule = Rule.QueryRule("repoName", repoNames, OperationType.IN)
@@ -971,7 +1027,7 @@ class BkRepoClient constructor(
         }
         val rule = Rule.NestedRule(ruleList, Rule.NestedRule.RelationType.AND)
 
-        return query(userId, projectId, rule, page, pageSize)
+        return query(userId, projectId, rule, page, pageSize, sortBy, direction)
     }
 
     private fun getPathNameAndRule(path: String, name: String): Rule.NestedRule {
@@ -993,8 +1049,8 @@ class BkRepoClient constructor(
     ): QueryData {
         logger.info(
             "queryByPathNamePairOrMetadataEqAnd, userId: $userId, projectId: $projectId," +
-                " repoNames: $repoNames, pathNamePairs: $pathNamePairs, metadata: $metadata," +
-                " page: $page, pageSize: $pageSize"
+                    " repoNames: $repoNames, pathNamePairs: $pathNamePairs, metadata: $metadata," +
+                    " page: $page, pageSize: $pageSize"
         )
         val projectRule = Rule.QueryRule("projectId", projectId, OperationType.EQ)
         val repoRule = Rule.QueryRule("repoName", repoNames, OperationType.IN)
@@ -1030,7 +1086,7 @@ class BkRepoClient constructor(
     ): QueryData {
         logger.info(
             "queryByPattern, userId: $userId, projectId: $projectId, repoNames: $repoNames," +
-                " fullPathPatterns: $fullPathPatterns, metadata: $metadata"
+                    " fullPathPatterns: $fullPathPatterns, metadata: $metadata"
         )
         val projectRule = Rule.QueryRule("projectId", projectId, OperationType.EQ)
         val repoRule = Rule.QueryRule("repoName", repoNames, OperationType.IN)
@@ -1063,7 +1119,7 @@ class BkRepoClient constructor(
     ): QueryData {
         logger.info(
             "listFileByQuery, userId: $userId, projectId: $projectId, repoName: $repoName," +
-                " path: $path, includeFolders: $includeFolders"
+                    " path: $path, includeFolders: $includeFolders"
         )
         val projectRule = Rule.QueryRule("projectId", projectId, OperationType.EQ)
         val repoRule = Rule.QueryRule("repoName", repoName, OperationType.EQ)
@@ -1103,6 +1159,37 @@ class BkRepoClient constructor(
         doRequest(request)
     }
 
+    @SuppressWarnings("ReturnCount")
+    fun allowDownload(
+        userId: String,
+        projectId: String,
+        repoName: String,
+        path: String,
+        ip: String
+    ): Pair<Boolean/*是否可以下载*/, String/*错误信息*/> {
+        logger.info("allowDownload, userId: $userId, projectId: $projectId, repoName: $repoName, path: $path, ip: $ip")
+        val url = "${getGatewayUrl()}/bkrepo/api/service/generic/allow/download/" +
+                "$projectId/$repoName/$path?ip=$ip&fromApp=true"
+        val request = Request.Builder()
+            .url(url)
+            .headers(getCommonHeaders(userId, projectId).toHeaders())
+            .get()
+            .build()
+
+        try {
+            return doRequest(request).resolveResponse<Response<Any>>()?.let {
+                return if (it.isOk()) {
+                    Pair(true, "")
+                } else {
+                    Pair(false, it.message ?: "Unknown Error")
+                }
+            } ?: Pair(false, "Unknown Error")
+        } catch (e: Exception) {
+            logger.warn("allowDownload error: ${e.message}")
+            return Pair(false, e.message ?: "Unknown Error")
+        }
+    }
+
     fun getPackageVersionInfo(
         userId: String,
         projectId: String,
@@ -1112,7 +1199,7 @@ class BkRepoClient constructor(
         metadata: Map<String, String>? = null
     ): PackageVersionInfo {
         val url = "${getGatewayUrl()}/bkrepo/api/service/docker/ext/version/detail/$projectId/$repoName" +
-            "?packageKey=$packageKey&version=$version"
+                "?packageKey=$packageKey&version=$version"
         val request = Request.Builder().url(url).headers(getCommonHeaders(userId, projectId).toHeaders()).get().build()
         return doRequest(request).resolveResponse<Response<PackageVersionInfo>>()!!.data!!
     }
@@ -1292,6 +1379,81 @@ class BkRepoClient constructor(
         doRequest(request).resolveResponse<Response<Void>>()
     }
 
+    /**
+     * 查询关联对象下的 webhook 列表
+     *
+     * associationId 规则：
+     * - PROJECT: associationId = {projectId}
+     * - REPO: associationId = {projectId}:{repoName}
+     * - PATH: associationId = {projectId}:{repoName}:{path}
+     */
+    fun listWebhooks(
+        userId: String,
+        projectId: String,
+        associationType: BkRepoAssociationType,
+        associationId: String
+    ): List<BkRepoWebhook> {
+        val url = "${getGatewayUrl()}/bkrepo/api/service/webhook/api/webhook/list" +
+                "?associationType=${associationType.name}&associationId=$associationId"
+        val request = Request.Builder()
+            .url(url)
+            .headers(getCommonHeaders(userId, projectId).toHeaders())
+            .get()
+            .build()
+        return doRequest(request).resolveResponse<Response<List<BkRepoWebhook>>>()?.data ?: emptyList()
+    }
+
+    /**
+     * 创建 webhook
+     */
+    fun createWebhook(
+        userId: String,
+        projectId: String,
+        createRequest: BkRepoWebhookCreateRequest
+    ) {
+        val url = "${getGatewayUrl()}/bkrepo/api/service/webhook/api/webhook/create"
+        val request = Request.Builder()
+            .url(url)
+            .headers(getCommonHeaders(userId, projectId).toHeaders())
+            .post(objectMapper.writeValueAsString(createRequest).toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        doRequest(request).resolveResponse<Response<Void>>()
+    }
+
+    /**
+     * 更新 webhook
+     */
+    fun updateWebhook(
+        userId: String,
+        projectId: String,
+        updateRequest: BkRepoWebhookUpdateRequest
+    ) {
+        val url = "${getGatewayUrl()}/bkrepo/api/service/webhook/api/webhook/update"
+        val request = Request.Builder()
+            .url(url)
+            .headers(getCommonHeaders(userId, projectId).toHeaders())
+            .put(objectMapper.writeValueAsString(updateRequest).toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        doRequest(request).resolveResponse<Response<Void>>()
+    }
+
+    /**
+     * 删除 webhook
+     */
+    fun deleteWebhook(
+        userId: String,
+        projectId: String,
+        webhookId: String
+    ) {
+        val url = "${getGatewayUrl()}/bkrepo/api/service/webhook/api/webhook/delete/$webhookId"
+        val request = Request.Builder()
+            .url(url)
+            .headers(getCommonHeaders(userId, projectId).toHeaders())
+            .delete()
+            .build()
+        doRequest(request).resolveResponse<Response<Void>>()
+    }
+
     private fun getCommonHeaders(userId: String, projectId: String): MutableMap<String, String> {
         val headers = mutableMapOf<String, String>()
         headers[BK_REPO_UID] = userId
@@ -1335,6 +1497,11 @@ class BkRepoClient constructor(
     private inline fun <reified T> okhttp3.Response.resolveResponse(allowCode: Int? = null): T? {
         this.use {
             val responseContent = this.body!!.string()
+            // 业务码在响应体里。HTTP 200 和非 2xx 都可能带上可忽略的码，例如创建仓库重名 251007。
+            if (allowCode != null && businessCode(responseContent) == allowCode) {
+                logger.info("request bkrepo api failed but it can be allowed: $responseContent")
+                return null
+            }
             if (this.isSuccessful) {
                 return objectMapper.readValue(responseContent, jacksonTypeRef<T>())
             }
@@ -1344,11 +1511,12 @@ class BkRepoClient constructor(
             } catch (e: JacksonException) {
                 throw RemoteServiceException(responseContent, this.code)
             }
-            if (allowCode == responseData.code) {
-                logger.info("request bkrepo api failed but it can be allowed: ${responseData.message}")
-                return null
-            }
-            throw RemoteServiceException(responseData.message ?: responseData.code.toString(), this.code)
+            throw RemoteServiceException(
+                errorMessage = responseData.message ?: responseData.code.toString(),
+                httpStatus = this.code,
+                responseContent = responseContent,
+                errorCode = responseData.code
+            )
         }
     }
 
@@ -1389,5 +1557,17 @@ class BkRepoClient constructor(
         private const val BKREPO_REALM = "bkrepo"
         const val FILE_SIZE_EXCEEDS_LIMIT = "2102003" // 文件大小不能超过{0}
         const val INVALID_CUSTOM_ARTIFACTORY_PATH = "2102004" // 非法自定义仓库路径
+
+        /** 按 (连接超时, 读超时) 复用 client，避免每次请求新建连接池。 */
+        private val timeoutClients = ConcurrentHashMap<Pair<Long, Long>, OkHttpClient>()
+
+        private fun timeoutClient(connectTimeoutSeconds: Long, readTimeoutSeconds: Long): OkHttpClient =
+            timeoutClients.computeIfAbsent(connectTimeoutSeconds to readTimeoutSeconds) { (connect, read) ->
+                OkhttpUtils.getOkHttpClientWithCustomTimeout(
+                    connectTimeout = connect,
+                    readTimeout = read,
+                    writeTimeout = read
+                )
+            }
     }
 }

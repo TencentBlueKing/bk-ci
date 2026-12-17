@@ -6,6 +6,7 @@ import com.tencent.bk.audit.annotations.ActionAuditRecord
 import com.tencent.bk.audit.annotations.AuditAttribute
 import com.tencent.bk.audit.annotations.AuditInstanceRecord
 import com.tencent.bk.audit.context.ActionAuditContext
+import com.tencent.devops.common.api.constant.CommonMessageCode
 import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.api.exception.ParamBlankException
 import com.tencent.devops.common.api.exception.PermissionForbiddenException
@@ -31,8 +32,10 @@ import com.tencent.devops.environment.dao.NodeTagKeyDao
 import com.tencent.devops.environment.dao.NodeTagValueDao
 import com.tencent.devops.environment.dao.thirdpartyagent.ThirdPartyAgentDao
 import com.tencent.devops.environment.model.AgentProps
+import com.tencent.devops.environment.model.NodeTags
 import com.tencent.devops.environment.permission.EnvironmentPermissionService
 import com.tencent.devops.environment.pojo.NodeTag
+import com.tencent.devops.environment.pojo.NodeTagAddOrDeleteTagItem
 import com.tencent.devops.environment.pojo.NodeTagCanUpdateType
 import com.tencent.devops.environment.pojo.NodeTagUpdateReq
 import com.tencent.devops.environment.pojo.UpdateNodeTag
@@ -120,9 +123,16 @@ class NodeTagService @Autowired constructor(
         )
     }
 
+    /**
+     * 查询标签及每个标签值关联的节点数。
+     * 创作流模式且传入 userId 时，展示数量只统计用户有 LIST 权限的创作流节点，与 nodesCount、fetchNodes 口径一致；
+     * 标签是否可修改/删除（canUpdate）仍按全部节点判断，避免用户看不到的节点仍在使用时被误删标签。
+     * userId 为空（内部调用）时不做权限过滤，行为与历史一致。
+     */
     fun fetchTagAndNodeCount(
         projectId: String,
-        createMod: Boolean?
+        createMod: Boolean?,
+        userId: String? = null
     ): List<NodeTag> {
         val tags = mutableListOf<NodeTag>().apply {
             addAll(nodeTagDao.fetchTagAndNode(dslContext, projectId))
@@ -135,23 +145,27 @@ class NodeTagService @Autowired constructor(
                 NodeType.coreTypesName()
             }
         )
-        val nodeTagsCountMap = mutableMapOf<Long, MutableMap<Long, Int>>()
-        nodeTags.forEach {
-            val m = nodeTagsCountMap.putIfAbsent(it.tagKeyId, mutableMapOf(it.tagValueId to 1)) ?: return@forEach
-            if (m.contains(it.tagValueId)) {
-                m[it.tagValueId] = m[it.tagValueId]!! + 1
-            } else {
-                m[it.tagValueId] = 1
-            }
+        val totalCountMap = countNodeTags(nodeTags)
+        // TODO：普通节点模式同样未按 ENVIRONMENT_ENV_NODE 的 LIST 权限过滤，历史行为暂不调整
+        val visibleCountMap = if (createMod == true && userId != null) {
+            val visibleNodeIds = environmentPermissionService.listNodeByPermission(
+                userId = userId,
+                projectId = projectId,
+                permission = AuthPermission.LIST,
+                resourceType = AuthResourceType.CREATIVE_STREAM_NODE
+            )
+            countNodeTags(nodeTags.filter { it.nodeId in visibleNodeIds })
+        } else {
+            totalCountMap
         }
         tags.forEach { k ->
             var countFlag = true
             k.tagValues.forEach value@{ v ->
-                v.nodeCount = nodeTagsCountMap[k.tagKeyId]?.get(v.tagValueId) ?: 0
+                v.nodeCount = visibleCountMap[k.tagKeyId]?.get(v.tagValueId) ?: 0
                 if (v.canUpdate != null) {
                     return@value
                 }
-                v.canUpdate = if ((v.nodeCount ?: 0) == 0) {
+                v.canUpdate = if ((totalCountMap[k.tagKeyId]?.get(v.tagValueId) ?: 0) == 0) {
                     NodeTagCanUpdateType.TRUE
                 } else {
                     countFlag = false
@@ -168,6 +182,13 @@ class NodeTagService @Autowired constructor(
             }
         }
         return tags
+    }
+
+    /** 按 <标签名ID, <标签值ID, 节点数>> 统计节点标签关联数量 */
+    private fun countNodeTags(nodeTags: List<NodeTags>): Map<Long, Map<Long, Int>> {
+        return nodeTags.groupBy { it.tagKeyId }.mapValues { (_, items) ->
+            items.groupingBy { it.tagValueId }.eachCount()
+        }
     }
 
     // 更新节点标签，先删后添加
@@ -503,6 +524,58 @@ class NodeTagService @Autowired constructor(
         )
         if (!records.isNullOrEmpty()) {
             throw ErrorCodeException(errorCode = EnvironmentMessageCode.ERROR_NODE_TAG_HAS_NODE)
+        }
+    }
+
+    /**
+     * 安装会话在节点导入或重装成功后替换用户标签，保留 os、arch 等内置标签。
+     * 写操作使用传入的 [transactionContext]，调用方可将其与其他写入放在同一事务中。
+     */
+    fun replaceUserTags(
+        projectId: String,
+        nodeId: Long,
+        tags: List<NodeTagAddOrDeleteTagItem>,
+        transactionContext: DSLContext? = null
+    ) {
+        val keyIds = tags.map { it.tagKeyId }.toSet()
+        val tagKeys = nodeTagKeyDao.fetchNodeKeyByIds(
+            dslContext = dslContext,
+            projectId = projectId,
+            keyIds = keyIds
+        ).associateBy { it.id }
+        if (tagKeys.size != keyIds.size) {
+            throw ErrorCodeException(errorCode = CommonMessageCode.ERROR_INVALID_PARAM_, params = arrayOf("tags"))
+        }
+        tags.groupBy { it.tagKeyId }.forEach { (keyId, values) ->
+            if (tagKeys[keyId]?.allowMulValues == false && values.map { it.tagValueId }.distinct().size > 1) {
+                throw ErrorCodeException(
+                    errorCode = EnvironmentMessageCode.ERROR_NODE_TAG_NO_ALLOW_VALUES,
+                    params = arrayOf(tagKeys[keyId]?.keyName ?: "")
+                )
+            }
+        }
+        if (transactionContext != null) {
+            writeUserTags(transactionContext, projectId, nodeId, tags)
+            return
+        }
+        dslContext.transaction { config ->
+            writeUserTags(DSL.using(config), projectId, nodeId, tags)
+        }
+    }
+
+    private fun writeUserTags(
+        ctx: DSLContext,
+        projectId: String,
+        nodeId: Long,
+        tags: List<NodeTagAddOrDeleteTagItem>
+    ) {
+        nodeTagDao.deleteNodesUserTags(ctx, projectId, setOf(nodeId))
+        if (tags.isNotEmpty()) {
+            nodeTagDao.batchAddNodeTags(
+                dslContext = ctx,
+                projectId = projectId,
+                nodeAndValueAndKeyIds = mapOf(nodeId to tags.associate { it.tagValueId to it.tagKeyId })
+            )
         }
     }
 

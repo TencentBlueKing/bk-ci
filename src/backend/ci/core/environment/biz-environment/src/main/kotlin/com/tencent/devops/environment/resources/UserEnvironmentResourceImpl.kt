@@ -49,8 +49,11 @@ import com.tencent.devops.environment.pojo.EnvWithNodeCount
 import com.tencent.devops.environment.pojo.EnvWithPermission
 import com.tencent.devops.environment.pojo.EnvironmentId
 import com.tencent.devops.environment.pojo.NodeBaseInfo
+import com.tencent.devops.environment.pojo.NodeTagAddOrDeleteTagItem
+import com.tencent.devops.environment.pojo.NodeWithPermission
 import com.tencent.devops.environment.pojo.SharedProjectInfo
 import com.tencent.devops.environment.pojo.SharedProjectInfoWrap
+import com.tencent.devops.environment.pojo.enums.CreateEnvType
 import com.tencent.devops.environment.pojo.enums.EnvType
 import com.tencent.devops.environment.pojo.enums.NodeStatus
 import com.tencent.devops.environment.pojo.envOperate.EnableNodeEnvData
@@ -58,12 +61,14 @@ import com.tencent.devops.environment.pojo.envOperate.EnvOperateLog
 import com.tencent.devops.environment.pojo.envOperate.EnvOperateOrigin
 import com.tencent.devops.environment.service.EnvOperateLogService
 import com.tencent.devops.environment.service.EnvService
+import com.tencent.devops.environment.service.EnvTagService
 import org.springframework.beans.factory.annotation.Autowired
 
 @Suppress("ALL")
 @RestResource
 class UserEnvironmentResourceImpl @Autowired constructor(
     private val envService: EnvService,
+    private val envTagService: EnvTagService,
     private val environmentPermissionService: EnvironmentPermissionService,
     private val envOperateLogService: EnvOperateLogService
 ) : UserEnvironmentResource {
@@ -119,7 +124,8 @@ class UserEnvironmentResourceImpl @Autowired constructor(
         envName: String?,
         envType: EnvType?,
         nodeHashId: String?,
-        createMode: Boolean?
+        createMode: Boolean?,
+        nodeSource: CreateEnvType?
     ): Result<List<EnvWithPermission>> {
         return Result(
             envService.listEnvironment(
@@ -128,7 +134,8 @@ class UserEnvironmentResourceImpl @Autowired constructor(
                 envName = envName,
                 envType = envType,
                 nodeHashId = nodeHashId,
-                createMode = createMode
+                createMode = createMode,
+                nodeSource = nodeSource
             )
         )
     }
@@ -204,23 +211,90 @@ class UserEnvironmentResourceImpl @Autowired constructor(
         nodeStatus: NodeStatus?,
         page: Int?,
         pageSize: Int?,
-        envHashId: String
+        envHashId: String,
+        agentVersion: String?,
+        osName: String?,
+        keywords: String?,
+        lastModifiedUser: String?,
+        parallelTaskCount: String?,
+        dockerParallelTaskCount: String?,
+        ncpus: Int?,
+        memTotal: String?,
+        sortType: String?,
+        collation: String?
     ): Result<Page<NodeBaseInfo>> {
-        if (envHashId.isBlank()) {
-            throw ErrorCodeException(errorCode = EnvironmentMessageCode.ERROR_ENV_ID_NULL)
-        }
         return Result(
-            envService.listAllEnvNodesNew(
+            envService.listEnvNodes(
                 userId = userId,
                 projectId = projectId,
-                page = page,
-                pageSize = pageSize,
-                envHashIds = listOf(envHashId),
+                envHashId = envHashId,
                 envName = null,
                 nodeIp = nodeIp,
                 displayName = displayName,
                 createdUser = createdUser,
-                nodeStatus = nodeStatus
+                nodeStatus = nodeStatus,
+                page = page,
+                pageSize = pageSize,
+                nodePermission = AuthPermission.VIEW,
+                agentVersion = agentVersion,
+                osName = osName,
+                keywords = keywords,
+                lastModifiedUser = lastModifiedUser,
+                parallelTaskCount = parallelTaskCount,
+                dockerParallelTaskCount = dockerParallelTaskCount,
+                ncpus = ncpus,
+                memTotal = memTotal,
+                sortType = sortType,
+                collation = collation
+            )
+        )
+    }
+
+    @BkTimed(extraTags = ["operate", "getEnv"])
+    override fun listUseNodes(
+        userId: String,
+        projectId: String,
+        nodeIp: String?,
+        displayName: String?,
+        createdUser: String?,
+        nodeStatus: NodeStatus?,
+        page: Int?,
+        pageSize: Int?,
+        envHashId: String,
+        agentVersion: String?,
+        osName: String?,
+        keywords: String?,
+        lastModifiedUser: String?,
+        parallelTaskCount: String?,
+        dockerParallelTaskCount: String?,
+        ncpus: Int?,
+        memTotal: String?,
+        sortType: String?,
+        collation: String?
+    ): Result<Page<NodeBaseInfo>> {
+        return Result(
+            envService.listEnvNodes(
+                userId = userId,
+                projectId = projectId,
+                envHashId = envHashId,
+                envName = null,
+                nodeIp = nodeIp,
+                displayName = displayName,
+                createdUser = createdUser,
+                nodeStatus = nodeStatus,
+                page = page,
+                pageSize = pageSize,
+                nodePermission = AuthPermission.USE,
+                agentVersion = agentVersion,
+                osName = osName,
+                keywords = keywords,
+                lastModifiedUser = lastModifiedUser,
+                parallelTaskCount = parallelTaskCount,
+                dockerParallelTaskCount = dockerParallelTaskCount,
+                ncpus = ncpus,
+                memTotal = memTotal,
+                sortType = sortType,
+                collation = collation
             )
         )
     }
@@ -232,21 +306,19 @@ class UserEnvironmentResourceImpl @Autowired constructor(
         pageSize: Int?,
         envName: String
     ): Result<Page<NodeBaseInfo>> {
-        if (envName.isBlank()) {
-            throw ErrorCodeException(errorCode = EnvironmentMessageCode.ERROR_ENV_ID_NULL)
-        }
         return Result(
-            envService.listAllEnvNodesNew(
+            envService.listEnvNodes(
                 userId = userId,
                 projectId = projectId,
-                page = page,
-                pageSize = pageSize,
-                envHashIds = null,
+                envHashId = null,
                 envName = envName,
                 nodeIp = null,
                 displayName = null,
                 createdUser = null,
-                nodeStatus = null
+                nodeStatus = null,
+                page = page,
+                pageSize = pageSize,
+                nodePermission = AuthPermission.VIEW
             )
         )
     }
@@ -431,6 +503,34 @@ class UserEnvironmentResourceImpl @Autowired constructor(
                 operator = operator,
                 page = page ?: 1,
                 pageSize = pageSize ?: 10
+            )
+        )
+    }
+
+    @BkTimed(extraTags = ["operate", "getEnv"])
+    override fun previewTagEnvNodes(
+        userId: String,
+        projectId: String,
+        page: Int?,
+        pageSize: Int?,
+        createMode: Boolean?,
+        nodeSource: CreateEnvType?,
+        os: OS?,
+        tags: List<NodeTagAddOrDeleteTagItem>
+    ): Result<Page<NodeWithPermission>> {
+        if (projectId.isBlank()) {
+            throw ErrorCodeException(errorCode = EnvironmentMessageCode.ERROR_NODE_SHARE_PROJECT_EMPTY)
+        }
+        return Result(
+            envTagService.previewTagEnvNodes(
+                userId = userId,
+                projectId = projectId,
+                page = page,
+                pageSize = pageSize,
+                createMode = createMode,
+                nodeSource = nodeSource,
+                os = os,
+                tags = tags
             )
         )
     }

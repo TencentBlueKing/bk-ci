@@ -44,9 +44,9 @@ import com.tencent.devops.common.web.constant.BkStyleEnum
 import com.tencent.devops.process.enums.HistorySearchType
 import com.tencent.devops.process.pojo.BuildHistory
 import com.tencent.devops.process.pojo.BuildHistoryRemark
+import com.tencent.devops.process.pojo.ConcurrencyQueueView
 import com.tencent.devops.process.pojo.BuildId
 import com.tencent.devops.process.pojo.BuildManualStartupInfo
-import com.tencent.devops.process.pojo.BuildReplayResult
 import com.tencent.devops.process.pojo.BuildStageProgressInfo
 import com.tencent.devops.process.pojo.BuildTaskProgressInfo
 import com.tencent.devops.process.pojo.BuildVersionDiff
@@ -121,6 +121,54 @@ interface UserBuildResource {
         @QueryParam("archiveFlag")
         archiveFlag: Boolean? = false
     ): Result<List<BuildParameters>>
+
+    @Operation(summary = "按变量名获取构建运行期变量真实值（大变量按需加载，供日志点击查询等）")
+    @GET
+    @Path("/projects/{projectId}/pipelines/{pipelineId}/builds/{buildId}/variables/value")
+    fun getBuildVariableValue(
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_USER_ID)
+        userId: String,
+        @Parameter(description = "项目ID", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @Parameter(description = "流水线ID", required = true)
+        @PathParam("pipelineId")
+        pipelineId: String,
+        @Parameter(description = "构建ID", required = true)
+        @PathParam("buildId")
+        buildId: String,
+        @Parameter(description = "变量名", required = true)
+        @QueryParam("key")
+        varName: String,
+        @Parameter(
+            description = "执行次数。和下面的组件 id 一起用来回看该组件这一次执行时的内容；不传则取变量表中该变量的当前值",
+            required = false
+        )
+        @QueryParam("executeCount")
+        executeCount: Int? = null,
+        @Parameter(
+            description = "插件 id。同名变量在不同插件上各自保留，查看某个插件的输出时传入",
+            required = false
+        )
+        @QueryParam("taskId")
+        taskId: String? = null,
+        @Parameter(
+            description = "Job id（containerId）。查看某个 Job 上的同名变量时传入；同时传了 taskId 时以插件为准",
+            required = false
+        )
+        @QueryParam("containerId")
+        containerId: String? = null,
+        @Parameter(
+            description = "Stage id。查看某个 Stage 上的同名变量时传入；同时传了 taskId 或 containerId 时以更细的组件为准",
+            required = false
+        )
+        @QueryParam("stageId")
+        stageId: String? = null,
+        @Parameter(description = "是否查询归档数据", required = false)
+        @QueryParam("archiveFlag")
+        archiveFlag: Boolean? = false
+    ): Result<String?>
 
     @Operation(summary = "手动启动流水线")
     @POST
@@ -263,6 +311,24 @@ interface UserBuildResource {
         @PathParam("buildId")
         buildId: String
     ): Result<ModelDetail>
+
+    @Operation(summary = "获取当前构建的互斥组排队情况")
+    @GET
+    @Path("/{projectId}/{pipelineId}/{buildId}/concurrencyQueue")
+    fun getConcurrencyQueue(
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_USER_ID)
+        userId: String,
+        @Parameter(description = "项目ID", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @Parameter(description = "流水线ID", required = true)
+        @PathParam("pipelineId")
+        pipelineId: String,
+        @Parameter(description = "构建ID", required = true)
+        @PathParam("buildId")
+        buildId: String
+    ): Result<ConcurrencyQueueView>
 
     @Operation(summary = "根据执行次数获取构建详情")
     @GET
@@ -798,7 +864,7 @@ interface UserBuildResource {
         @Parameter(description = "强制触发", required = false)
         @QueryParam("forceTrigger")
         forceTrigger: Boolean? = false
-    ): Result<BuildReplayResult>
+    ): Result<BuildId>
 
     @Operation(summary = "获取构建版本差异")
     @POST
@@ -818,10 +884,10 @@ interface UserBuildResource {
         buildId: String
     ): Result<BuildVersionDiff?>
 
-    @Operation(summary = "指定构建任务的回放状态")
+    @Operation(summary = "指定构建任务是否可以回放")
     @GET
-    @Path("/{projectId}/{pipelineId}/{buildId}/replay/status")
-    fun replayStatus(
+    @Path("/{projectId}/{pipelineId}/{buildId}/replay/check")
+    fun canReplay(
         @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
         @HeaderParam(AUTH_HEADER_USER_ID)
         userId: String,
@@ -834,7 +900,7 @@ interface UserBuildResource {
         @Parameter(description = "构建ID", required = true)
         @PathParam("buildId")
         buildId: String
-    ): Result<BuildReplayResult>
+    ): Result<Boolean>
 
     @Deprecated("新接口放到了dispatch，等正式上线看看日志，没人用就删掉")
     @Operation(summary = "获取指定流水线和job的构建历史")

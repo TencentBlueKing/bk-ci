@@ -28,16 +28,12 @@
 package com.tencent.devops.process.api.template
 
 import com.tencent.bk.audit.annotations.AuditEntry
-import com.tencent.devops.common.api.exception.InvalidParamException
 import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.common.auth.api.ActionId
 import com.tencent.devops.common.auth.api.AuthPermission
 import com.tencent.devops.common.pipeline.Model
-import com.tencent.devops.common.pipeline.pojo.setting.PipelineRunLockType
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
 import com.tencent.devops.common.web.RestResource
-import com.tencent.devops.common.web.utils.I18nUtil
-import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.pojo.PTemplateOrderByType
 import com.tencent.devops.process.pojo.PTemplateSortType
 import com.tencent.devops.process.pojo.template.CopyTemplateReq
@@ -49,15 +45,12 @@ import com.tencent.devops.process.pojo.template.TemplateListModel
 import com.tencent.devops.process.pojo.template.TemplateModelDetail
 import com.tencent.devops.process.pojo.template.TemplatePreviewDetail
 import com.tencent.devops.process.pojo.template.TemplateType
+import com.tencent.devops.process.pojo.template.v2.PipelineTemplateUpdateReq
 import com.tencent.devops.process.service.template.TemplateCommonService
 import com.tencent.devops.process.service.template.TemplateFacadeService
 import com.tencent.devops.process.service.template.TemplatePACService
 import com.tencent.devops.process.service.template.TemplateSettingService
 import com.tencent.devops.process.service.template.v2.PipelineTemplateCompatibilityAdapter
-import com.tencent.devops.process.utils.PIPELINE_SETTING_MAX_QUEUE_SIZE_MAX
-import com.tencent.devops.process.utils.PIPELINE_SETTING_MAX_QUEUE_SIZE_MIN
-import com.tencent.devops.process.utils.PIPELINE_SETTING_WAIT_QUEUE_TIME_MINUTE_MAX
-import com.tencent.devops.process.utils.PIPELINE_SETTING_WAIT_QUEUE_TIME_MINUTE_MIN
 import org.springframework.beans.factory.annotation.Autowired
 
 /**
@@ -145,6 +138,45 @@ class UserPTemplateResourceImpl @Autowired constructor(
         )
     }
 
+    @AuditEntry(actionId = ActionId.PIPELINE_TEMPLATE_EDIT)
+    override fun updateTemplateSettingWithVersion(
+        userId: String,
+        projectId: String,
+        templateId: String,
+        versionName: String,
+        setting: PipelineSetting
+    ): Result<Long> {
+        return Result(
+            pipelineTemplateCompatibilityAdapter.updateTemplateSetting(
+                userId = userId,
+                projectId = projectId,
+                templateId = templateId,
+                versionName = versionName,
+                setting = setting
+            )
+        )
+    }
+
+    @AuditEntry(actionId = ActionId.PIPELINE_TEMPLATE_EDIT)
+    override fun updateTemplateWithSetting(
+        userId: String,
+        projectId: String,
+        templateId: String,
+        versionName: String,
+        updateReq: PipelineTemplateUpdateReq
+    ): Result<Long> {
+        return Result(
+            pipelineTemplateCompatibilityAdapter.updateTemplate(
+                userId = userId,
+                projectId = projectId,
+                templateId = templateId,
+                versionName = versionName,
+                template = updateReq.template,
+                setting = updateReq.setting
+            )
+        )
+    }
+
     override fun listTemplate(
         userId: String,
         projectId: String,
@@ -196,24 +228,6 @@ class UserPTemplateResourceImpl @Autowired constructor(
         templateId: String,
         setting: PipelineSetting
     ): Result<Boolean> {
-        if (setting.runLockType == PipelineRunLockType.SINGLE ||
-            setting.runLockType == PipelineRunLockType.SINGLE_LOCK ||
-            setting.runLockType == PipelineRunLockType.GROUP_LOCK ||
-            setting.runLockType == PipelineRunLockType.MULTIPLE
-        ) {
-            if (setting.waitQueueTimeMinute < PIPELINE_SETTING_WAIT_QUEUE_TIME_MINUTE_MIN ||
-                setting.waitQueueTimeMinute > PIPELINE_SETTING_WAIT_QUEUE_TIME_MINUTE_MAX
-            ) {
-                throw InvalidParamException(I18nUtil.getCodeLanMessage(ProcessMessageCode.MAXIMUM_QUEUE_LENGTH_ILLEGAL))
-            }
-            if (setting.maxQueueSize < PIPELINE_SETTING_MAX_QUEUE_SIZE_MIN ||
-                setting.maxQueueSize > PIPELINE_SETTING_MAX_QUEUE_SIZE_MAX
-            ) {
-                throw InvalidParamException(
-                    I18nUtil.getCodeLanMessage(ProcessMessageCode.MAXIMUM_NUMBER_QUEUES_ILLEGAL)
-                )
-            }
-        }
         return Result(templateSettingService.updateTemplateSetting(projectId, userId, templateId, setting))
     }
 

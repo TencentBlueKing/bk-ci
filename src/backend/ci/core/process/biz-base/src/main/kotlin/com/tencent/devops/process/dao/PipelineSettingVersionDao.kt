@@ -27,7 +27,6 @@
 
 package com.tencent.devops.process.dao
 
-import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.tencent.devops.common.api.pojo.PipelineAsCodeSettings
 import com.tencent.devops.common.api.util.DateTimeUtil
@@ -35,6 +34,7 @@ import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.pipeline.pojo.setting.BuildCancelPolicy
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineRunLockType
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
+import com.tencent.devops.common.pipeline.pojo.setting.RuntimeResourceType
 import com.tencent.devops.common.pipeline.pojo.setting.Subscription
 import com.tencent.devops.model.process.tables.TPipelineSettingVersion
 import com.tencent.devops.model.process.tables.records.TPipelineSettingVersionRecord
@@ -56,6 +56,8 @@ class PipelineSettingVersionDao {
     ): Int {
         val successSubscriptionList = setting.successSubscriptionList ?: emptyList()
         val failSubscriptionList = setting.failSubscriptionList ?: emptyList()
+        val cancelSubscriptionList = setting.cancelSubscriptionList ?: emptyList()
+        val publishSubscriptionList = setting.publishSubscriptionList ?: emptyList()
         with(TPipelineSettingVersion.T_PIPELINE_SETTING_VERSION) {
             val insert = dslContext.insertInto(
                 this,
@@ -72,15 +74,22 @@ class PipelineSettingVersionDao {
                 BUILD_NUM_RULE,
                 CONCURRENCY_GROUP,
                 CONCURRENCY_CANCEL_IN_PROGRESS,
+                CONCURRENCY_SUB_GROUP,
                 SUCCESS_SUBSCRIPTION,
                 FAILURE_SUBSCRIPTION,
+                CANCEL_SUBSCRIPTION,
+                PUBLISH_SUBSCRIPTION,
                 PIPELINE_AS_CODE_SETTINGS,
                 VERSION,
                 MAX_CON_RUNNING_QUEUE_SIZE,
                 FAIL_IF_VARIABLE_INVALID,
                 BUILD_CANCEL_POLICY,
                 ENV_HASH_ID,
-                ENV_NAME
+                ENV_NAME,
+                RUNTIME_RESOURCE_TYPE,
+                RUNTIME_RESOURCE_ID,
+                RUNTIME_RESOURCE_WORKSPACE,
+                YAML_LOCKED
             ).values(
                 id,
                 setting.projectId,
@@ -97,8 +106,11 @@ class PipelineSettingVersionDao {
                 setting.buildNumRule,
                 setting.concurrencyGroup,
                 setting.concurrencyCancelInProgress,
+                setting.concurrencySubGroup,
                 JsonUtil.toJson(successSubscriptionList, false),
                 JsonUtil.toJson(failSubscriptionList, false),
+                JsonUtil.toJson(cancelSubscriptionList, false),
+                JsonUtil.toJson(publishSubscriptionList, false),
                 setting.pipelineAsCodeSettings?.let { self ->
                     JsonUtil.toJson(self, false)
                 },
@@ -107,7 +119,11 @@ class PipelineSettingVersionDao {
                 setting.failIfVariableInvalid,
                 setting.buildCancelPolicy.value,
                 setting.envHashId,
-                setting.envName
+                setting.envName,
+                setting.runtimeResourceType?.code,
+                setting.runtimeResourceId,
+                setting.runtimeResourceWorkspace,
+                setting.yamlLocked ?: false
             ).onDuplicateKeyUpdate()
                 .set(NAME, setting.pipelineName)
                 .set(DESC, setting.desc)
@@ -118,8 +134,11 @@ class PipelineSettingVersionDao {
                 .set(BUILD_NUM_RULE, setting.buildNumRule)
                 .set(CONCURRENCY_GROUP, setting.concurrencyGroup)
                 .set(CONCURRENCY_CANCEL_IN_PROGRESS, setting.concurrencyCancelInProgress)
+                .set(CONCURRENCY_SUB_GROUP, setting.concurrencySubGroup)
                 .set(SUCCESS_SUBSCRIPTION, JsonUtil.toJson(successSubscriptionList, false))
                 .set(FAILURE_SUBSCRIPTION, JsonUtil.toJson(failSubscriptionList, false))
+                .set(CANCEL_SUBSCRIPTION, JsonUtil.toJson(cancelSubscriptionList, false))
+                .set(PUBLISH_SUBSCRIPTION, JsonUtil.toJson(publishSubscriptionList, false))
                 .set(MAX_CON_RUNNING_QUEUE_SIZE, setting.maxConRunningQueueSize ?: -1)
                 .set(PIPELINE_AS_CODE_SETTINGS, setting.pipelineAsCodeSettings?.let { self ->
                     JsonUtil.toJson(self, false)
@@ -127,11 +146,16 @@ class PipelineSettingVersionDao {
                 .set(FAIL_IF_VARIABLE_INVALID, setting.failIfVariableInvalid)
                 .set(BUILD_CANCEL_POLICY, setting.buildCancelPolicy.value)
 
-            setting.envHashId?.let { envHashId ->
-                insert.set(ENV_HASH_ID, envHashId)
+            // 类型为空也要整组覆盖，五个字段都空时才不动
+            if (setting.runtimeResource() != null) {
+                insert.set(RUNTIME_RESOURCE_TYPE, setting.runtimeResourceType?.code)
+                    .set(RUNTIME_RESOURCE_ID, setting.runtimeResourceId)
+                    .set(ENV_HASH_ID, setting.envHashId)
+                    .set(ENV_NAME, setting.envName)
+                    .set(RUNTIME_RESOURCE_WORKSPACE, setting.runtimeResourceWorkspace)
             }
-            setting.envName?.let { envName ->
-                insert.set(ENV_NAME, envName)
+            setting.yamlLocked?.let { yamlLocked ->
+                insert.set(YAML_LOCKED, yamlLocked)
             }
             return insert.execute()
         }
@@ -143,6 +167,8 @@ class PipelineSettingVersionDao {
     ) {
         val successSubscriptionList = setting.successSubscriptionList ?: emptyList()
         val failSubscriptionList = setting.failSubscriptionList ?: emptyList()
+        val cancelSubscriptionList = setting.cancelSubscriptionList ?: emptyList()
+        val publishSubscriptionList = setting.publishSubscriptionList ?: emptyList()
         with(TPipelineSettingVersion.T_PIPELINE_SETTING_VERSION) {
             val updateStep = dslContext.update(this)
                 .set(NAME, setting.pipelineName)
@@ -154,18 +180,26 @@ class PipelineSettingVersionDao {
                 .set(BUILD_NUM_RULE, setting.buildNumRule)
                 .set(CONCURRENCY_GROUP, setting.concurrencyGroup)
                 .set(CONCURRENCY_CANCEL_IN_PROGRESS, setting.concurrencyCancelInProgress)
+                .set(CONCURRENCY_SUB_GROUP, setting.concurrencySubGroup)
                 .set(SUCCESS_SUBSCRIPTION, JsonUtil.toJson(successSubscriptionList, false))
                 .set(FAILURE_SUBSCRIPTION, JsonUtil.toJson(failSubscriptionList, false))
+                .set(CANCEL_SUBSCRIPTION, JsonUtil.toJson(cancelSubscriptionList, false))
+                .set(PUBLISH_SUBSCRIPTION, JsonUtil.toJson(publishSubscriptionList, false))
                 .set(MAX_CON_RUNNING_QUEUE_SIZE, setting.maxConRunningQueueSize ?: -1)
                 .set(PIPELINE_AS_CODE_SETTINGS, setting.pipelineAsCodeSettings?.let { self ->
                     JsonUtil.toJson(self, false)
                 })
                 .set(FAIL_IF_VARIABLE_INVALID, setting.failIfVariableInvalid)
-            setting.envHashId?.let { envHashId ->
-                updateStep.set(ENV_HASH_ID, envHashId)
+            // 类型为空也要整组覆盖，五个字段都空时才不动
+            if (setting.runtimeResource() != null) {
+                updateStep.set(RUNTIME_RESOURCE_TYPE, setting.runtimeResourceType?.code)
+                    .set(RUNTIME_RESOURCE_ID, setting.runtimeResourceId)
+                    .set(ENV_HASH_ID, setting.envHashId)
+                    .set(ENV_NAME, setting.envName)
+                    .set(RUNTIME_RESOURCE_WORKSPACE, setting.runtimeResourceWorkspace)
             }
-            setting.envName?.let { envName ->
-                updateStep.set(ENV_NAME, envName)
+            setting.yamlLocked?.let { yamlLocked ->
+                updateStep.set(YAML_LOCKED, yamlLocked)
             }
             updateStep.where(PROJECT_ID.eq(setting.projectId))
                 .and(PIPELINE_ID.eq(setting.pipelineId))
@@ -270,14 +304,10 @@ class PipelineSettingVersionDao {
                     pipelineName = t.name,
                     desc = t.desc,
                     runLockType = t.runLockType?.let { PipelineRunLockType.valueOf(it) },
-                    successSubscriptionList = t.successSubscription?.let {
-                        JsonUtil.to(it, object : TypeReference<List<Subscription>>() {})
-                            .map { s -> s.fixWeworkGroupType() }
-                    },
-                    failSubscriptionList = t.failureSubscription?.let {
-                        JsonUtil.to(it, object : TypeReference<List<Subscription>>() {})
-                            .map { s -> s.fixWeworkGroupType() }
-                    },
+                    successSubscriptionList = t.successSubscription?.toSubscriptionList(),
+                    failSubscriptionList = t.failureSubscription?.toSubscriptionList(),
+                    cancelSubscriptionList = t.cancelSubscription?.toSubscriptionList(),
+                    publishSubscriptionList = t.publishSubscription?.toSubscriptionList(),
                     version = t.version,
                     labels = t.labels?.let { self ->
                         JsonUtil.getObjectMapper().readValue(self) as List<String>
@@ -286,6 +316,7 @@ class PipelineSettingVersionDao {
                     maxQueueSize = t.maxQueueSize,
                     buildNumRule = t.buildNumRule,
                     concurrencyCancelInProgress = t.concurrencyCancelInProgress,
+                    concurrencySubGroup = t.concurrencySubGroup,
                     concurrencyGroup = t.concurrencyGroup,
                     maxConRunningQueueSize = t.maxConRunningQueueSize,
                     pipelineAsCodeSettings = t.pipelineAsCodeSettings?.let { self ->
@@ -294,10 +325,19 @@ class PipelineSettingVersionDao {
                     failIfVariableInvalid = t.failIfVariableInvalid,
                     buildCancelPolicy = BuildCancelPolicy.parse(t.buildCancelPolicy),
                     envHashId = t.envHashId,
-                    envName = t.envName
+                    envName = t.envName,
+                    runtimeResourceType = RuntimeResourceType.parse(t.runtimeResourceType),
+                    runtimeResourceId = t.runtimeResourceId,
+                    runtimeResourceWorkspace = t.runtimeResourceWorkspace,
+                    yamlLocked = t.yamlLocked
                 )
             }
         }
+
+        /**
+         * 订阅列表列反序列化：列值为空或解析失败时返回 null，不兜底为空列表（调用方据 null 判定该版本无此字段）。
+         */
+        private fun String?.toSubscriptionList(): List<Subscription>? = parseSubscriptionColumn(this)
     }
 
     companion object {

@@ -132,7 +132,8 @@ class PipelineContainerService @Autowired constructor(
         buildId: String,
         stageId: String? = null,
         containsMatrix: Boolean? = true,
-        statusSet: Set<BuildStatus>? = null
+        statusSet: Set<BuildStatus>? = null,
+        executeCount: Int? = null
     ): List<PipelineBuildContainer> {
         return pipelineBuildContainerDao.listByBuildId(
             dslContext = dslContext,
@@ -140,7 +141,8 @@ class PipelineContainerService @Autowired constructor(
             buildId = buildId,
             stageId = stageId,
             containsMatrix = containsMatrix,
-            statusSet = statusSet
+            statusSet = statusSet,
+            executeCount = executeCount
         )
     }
 
@@ -192,6 +194,24 @@ class PipelineContainerService @Autowired constructor(
     fun batchUpdate(transactionContext: DSLContext?, containerList: List<PipelineBuildContainer>) {
         JooqUtils.retryWhenDeadLock {
             pipelineBuildContainerDao.batchUpdate(transactionContext ?: dslContext, containerList)
+        }
+    }
+
+    fun batchUpdateControlOption(containerList: List<PipelineBuildContainer>) {
+        if (containerList.isEmpty()) {
+            return
+        }
+        JooqUtils.retryWhenDeadLock {
+            containerList.forEach { container ->
+                pipelineBuildContainerDao.updateControlOption(
+                    dslContext = dslContext,
+                    projectId = container.projectId,
+                    buildId = container.buildId,
+                    stageId = container.stageId,
+                    containerId = container.containerId,
+                    controlOption = container.controlOption
+                )
+            }
         }
     }
 
@@ -363,9 +383,12 @@ class PipelineContainerService @Autowired constructor(
                 if (updateTasks.isNotEmpty()) {
                     pipelineTaskService.batchUpdate(transactionContext, updateTasks)
                 }
+                // 子 Job 整体重跑才清起始时间；只重跑中间插件时保留，结束时间留到本轮结束再写。
+                // closeChild 时子 Job 直接成功，起止时间与详情记录口径对齐，不走重排队清空。
+                val refreshChildStart = !closeChild && skipTaskIds.isEmpty() &&
+                    resetTaskIds.containsAll(childTasks.map { it.taskId })
                 if (closeChild) {
                     // 子 Job 记为成功后，矩阵调度不会再把它放进待运行列表。开始时间保留，避免耗时被清空。
-                    // 起止时间的补齐口径要和 cloneMatrixChildRecordsForRetry 的记录行保持一致。
                     val now = LocalDateTime.now()
                     child.status = BuildStatus.SUCCEED
                     if (child.startTime == null) {
@@ -376,7 +399,9 @@ class PipelineContainerService @Autowired constructor(
                     }
                 } else {
                     child.status = BuildStatus.QUEUE
-                    child.startTime = null
+                    if (refreshChildStart) {
+                        child.startTime = null
+                    }
                     child.endTime = null
                 }
                 child.executeCount = context.executeCount
@@ -393,7 +418,8 @@ class PipelineContainerService @Autowired constructor(
                     newExecuteCount = context.executeCount,
                     resetTaskIds = tasksToReset,
                     skipTaskIds = tasksToSkip,
-                    containerStatus = if (closeChild) BuildStatus.SUCCEED else null
+                    containerStatus = if (closeChild) BuildStatus.SUCCEED else null,
+                    refreshContainerStart = refreshChildStart
                 )
             }
         }
@@ -579,6 +605,8 @@ class PipelineContainerService @Autowired constructor(
         var startVMTaskSeq = -1 // 启动构建机位置，解决如果在执行人工审核插件时，无编译环境不需要提前无意义的启动
         var needStartVM = false // 是否需要启动构建
         var needUpdateContainer = false
+        // 矩阵局部重试保留了子容器：父容器是续上，不刷新起始时间
+        var matrixKeptPartial = false
         var taskSeq = 0
         val containerElements = container.elements
         val newBuildFlag = lastTimeBuildTasks.isEmpty()
@@ -607,10 +635,20 @@ class PipelineContainerService @Autowired constructor(
         } else {
             emptySet()
         }
+        // 本 Job 历史任务按 taskId 索引一次，收口判定复用，避免每个步骤都全量扫一遍。
+        val containerTaskById = if (skippingStepIds.isNotEmpty()) {
+            lastTimeBuildTasks.asSequence()
+                .filter { it.containerId == container.id }
+                .associateBy { it.taskId }
+        } else {
+            emptyMap()
+        }
         val closeWithoutStart = skippingStepIds.isNotEmpty() &&
             !tiedToAgentReuse(context, container) &&
-            userSteps.none { userStepWillRun(context, stage, container, it, lastTimeBuildTasks) } &&
-            noBrokenTaskLeft(container, lastTimeBuildTasks, skippingStepIds)
+            // 被跳过的步骤都要有历史行，准备循环才开得了 needUpdateContainer；缺行时退回原流程。
+            skippingStepIds.all { containerTaskById.containsKey(it) } &&
+            userSteps.none { userStepWillRun(context, stage, container, it, containerTaskById) } &&
+            noBrokenTaskLeft(containerTaskById.values, skippingStepIds)
 
         containerElements.forEach nextElement@{ atomElement ->
             modelCheckPlugin.checkElementTimeoutVar(container, atomElement, contextMap = context.variables)
@@ -793,6 +831,7 @@ class PipelineContainerService @Autowired constructor(
                 prepareMatrixGroupRetry(context = context, matrixContainer = container)
             if (partialRetried) {
                 // 让父矩阵容器重新进入排队（走下方 needUpdateContainer 分支重置状态），并保留 groupContainers
+                matrixKeptPartial = true
                 needUpdateContainer = true
             } else {
                 container.retryFreshMatrixOption()
@@ -859,7 +898,15 @@ class PipelineContainerService @Autowired constructor(
                                     }
                                 } else {
                                     status = BuildStatus.QUEUE
-                                    startTime = null
+                                    // 矩阵父容器在局部重试里只是续上。其余按 Stage/Job 是否整体重跑决定
+                                    val refreshStart = if (matrixKeptPartial) {
+                                        false
+                                    } else {
+                                        context.refreshContainerRuntime(stage, container)
+                                    }
+                                    if (refreshStart) {
+                                        startTime = null
+                                    }
                                     endTime = null
                                 }
                                 executeCount = context.executeCount
@@ -1137,7 +1184,7 @@ class PipelineContainerService @Autowired constructor(
         stage: Stage,
         container: Container,
         element: Element,
-        lastTimeBuildTasks: Collection<PipelineBuildTask>
+        containerTaskById: Map<String, PipelineBuildTask>
     ): Boolean {
         if (context.inSkipStage(stage, element)) {
             return false
@@ -1151,11 +1198,7 @@ class PipelineContainerService @Autowired constructor(
         if (!context.needSkipTaskWhenRetry(stage, container, element.id)) {
             return true
         }
-        val target = findLastTimeBuildTask(
-            lastTimeBuildTasks = lastTimeBuildTasks,
-            container = container,
-            retryStartTaskId = element.id
-        )
+        val target = element.id?.let { containerTaskById[it] }
         return try {
             !(target == null || target.status.isSuccess() || target.status.isFailure())
         } catch (ignored: Exception) { // 状态值异常时准备循环也会跳过它
@@ -1170,14 +1213,11 @@ class PipelineContainerService @Autowired constructor(
      * 把 Job 记成成功就会把这些失败藏掉，因此不能收口。未执行不算问题：本来就没跑过。
      */
     private fun noBrokenTaskLeft(
-        container: Container,
-        lastTimeBuildTasks: Collection<PipelineBuildTask>,
+        containerTasks: Collection<PipelineBuildTask>,
         skippingTaskIds: Set<String>
     ): Boolean {
-        return lastTimeBuildTasks.none { task ->
-            task.containerId == container.id &&
-                !skippingTaskIds.contains(task.taskId) &&
-                taskBrokenForClose(task)
+        return containerTasks.none { task ->
+            !skippingTaskIds.contains(task.taskId) && taskBrokenForClose(task)
         }
     }
 
@@ -1406,7 +1446,9 @@ class PipelineContainerService @Autowired constructor(
                     containerHashId = container.id,
                     executeCount = context.executeCount,
                     jobId = container.jobId,
-                    stepId = atomElement.stepId
+                    stepId = atomElement.stepId,
+                    projectId = context.projectId,
+                    pipelineId = context.pipelineId
                 )
                 return
             }

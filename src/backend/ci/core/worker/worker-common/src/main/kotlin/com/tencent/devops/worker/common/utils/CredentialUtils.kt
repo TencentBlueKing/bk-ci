@@ -40,6 +40,8 @@ import com.tencent.devops.common.expression.context.DictionaryContextData
 import com.tencent.devops.common.expression.context.PipelineContextData
 import com.tencent.devops.common.expression.context.RuntimeNamedValue
 import com.tencent.devops.common.expression.context.StringContextData
+import com.tencent.devops.common.pipeline.EnvReplacementParser
+import com.tencent.devops.common.pipeline.dialect.IPipelineDialect
 import com.tencent.devops.ticket.pojo.CredentialInfo
 import com.tencent.devops.ticket.pojo.enums.CredentialType
 import com.tencent.devops.worker.common.CI_TOKEN_CONTEXT
@@ -47,6 +49,7 @@ import com.tencent.devops.worker.common.api.ApiFactory
 import com.tencent.devops.worker.common.api.ticket.CredentialSDKApi
 import com.tencent.devops.worker.common.constants.WorkerMessageCode
 import com.tencent.devops.worker.common.env.AgentEnv
+import com.tencent.devops.worker.common.expression.SpecialFunctions
 import com.tencent.devops.worker.common.logger.LoggerService
 import com.tencent.devops.worker.common.service.CIKeywordsService
 import com.tencent.devops.worker.common.service.SensitiveValueService
@@ -60,7 +63,8 @@ import java.util.Base64
 @Suppress("ALL")
 object CredentialUtils {
 
-    private val sdkApi = ApiFactory.create(CredentialSDKApi::class)
+    private val sdkApi by lazy { ApiFactory.create(CredentialSDKApi::class) }
+    private val settingsExprRegex = Regex("""\$\{\{(.*?)}}""", RegexOption.DOT_MATCHES_ALL)
     var signToken = ""
 
     fun getCredential(
@@ -117,12 +121,80 @@ object CredentialUtils {
         context
     )
 
+    fun parseCredentialVariables(
+        variables: Map<String, String>,
+        context: Map<String, String>? = null,
+        acrossProjectId: String? = null,
+        dialect: IPipelineDialect? = null
+    ): Map<String, String> {
+        val supportExpression = dialect?.supportUseExpression() == true
+        val expressionContextPair by lazy {
+            EnvReplacementParser.getCustomExecutionContextByMap(
+                variables = variables,
+                extendNamedValueMap = listOf(
+                    CredentialRuntimeNamedValue(targetProjectId = acrossProjectId),
+                    CIKeywordsService.CIKeywordsRuntimeNamedValue()
+                )
+            )
+        }
+        return variables.mapValues { (_, rawValue) ->
+            // 无嵌套替换上下文且不含凭据/ci.token 关键词时直接跳过，避免无谓解析及副作用
+            if (context.isNullOrEmpty() && !mayContainCredential(rawValue, supportExpression)) {
+                return@mapValues rawValue
+            }
+            val parsed = rawValue.parseCredentialValue(
+                context = context,
+                acrossProjectId = acrossProjectId
+            )
+            // 表达式方言下，对 parseCredentialValue 未覆盖的复杂 settings 表达式（如下标、函数）做兜底解析
+            if (supportExpression && hasUnresolvedSettingsExpression(parsed)) {
+                EnvReplacementParser.parse(
+                    value = parsed,
+                    contextMap = variables,
+                    dialect = dialect,
+                    contextPair = expressionContextPair,
+                    functions = SpecialFunctions.functions,
+                    output = SpecialFunctions.output
+                )
+            } else {
+                parsed
+            }
+        }
+    }
+
+    private fun mayContainCredential(value: String, supportExpression: Boolean): Boolean {
+        if (value.contains("settings.") || value.contains(CI_TOKEN_CONTEXT)) {
+            return true
+        }
+        return supportExpression &&
+            value.contains("\${{") &&
+            value.contains("settings", ignoreCase = true)
+    }
+
+    private fun hasUnresolvedSettingsExpression(value: String): Boolean {
+        if (!value.contains("\${{") || !value.contains("settings", ignoreCase = true)) {
+            return false
+        }
+        return settingsExprRegex.findAll(value).any { match ->
+            val expr = match.groupValues[1].trim()
+            val mentionsSettings = expr.contains("settings.", ignoreCase = true) ||
+                expr.contains("settings[", ignoreCase = true)
+            // 排除已由 parseCredentialValue 尝试过的简单 settings.<id>.<field>，避免不存在凭据重复请求
+            mentionsSettings && getCredentialKey(expr) == expr
+        }
+    }
+
     class CredentialRuntimeNamedValue(
         override val key: String = "settings",
         private val targetProjectId: String? = null
     ) : RuntimeNamedValue {
+        private val cache = mutableMapOf<String, PipelineContextData?>()
+
         override fun getValue(key: String): PipelineContextData? {
-            return DictionaryContextData().apply {
+            if (cache.containsKey(key)) {
+                return cache[key]
+            }
+            val result = DictionaryContextData().apply {
                 try {
                     val pair = DHUtil.initKey()
                     val credentialInfo = requestCredential(key, pair, targetProjectId).data!!
@@ -134,9 +206,12 @@ object CredentialUtils {
                     }
                 } catch (ignore: Throwable) {
                     logger.warn("[$key]|Expression get credential value: ", ignore)
+                    cache[key] = null
                     return null
                 }
             }
+            cache[key] = result
+            return result
         }
     }
 
@@ -216,6 +291,7 @@ object CredentialUtils {
         return if (key.startsWith("settings.") && (
             key.endsWith(".password") ||
                 key.endsWith(".access_token") ||
+                key.endsWith(".oauth_token") ||
                 key.endsWith(".username") ||
                 key.endsWith(".secretKey") ||
                 key.endsWith(".appId") ||
@@ -246,6 +322,11 @@ object CredentialUtils {
             }
             CredentialType.ACCESSTOKEN -> {
                 if (key.endsWith(".access_token")) {
+                    return valueList[0]
+                }
+            }
+            CredentialType.OAUTHTOKEN -> {
+                if (key.endsWith(".oauth_token")) {
                     return valueList[0]
                 }
             }

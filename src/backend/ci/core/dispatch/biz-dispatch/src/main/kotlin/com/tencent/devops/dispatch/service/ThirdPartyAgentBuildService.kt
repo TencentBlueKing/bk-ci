@@ -13,6 +13,7 @@ import com.tencent.devops.dispatch.pojo.thirdpartyagent.PipelineIdAndName
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.TPAPipelineBuildCountResp
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.TPAPipelineBuildHistory
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.TPAPipelineBuildView
+import com.tencent.devops.dispatch.pojo.thirdpartyagent.TPAPipelineQuery
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.TPAPipelineReq
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.TPAPipelineSearchReq
 import com.tencent.devops.environment.api.thirdpartyagent.ServiceThirdPartyAgentResource
@@ -37,9 +38,10 @@ class ThirdPartyAgentBuildService @Autowired constructor(
     private val client: Client,
     private val thirdPartyAgentBuildDao: ThirdPartyAgentBuildDao
 ) {
-    // 支持跨项目引用环境和节点的查询，不用projectId
+    // 普通环境和节点支持跨项目查询，所有创作环境按 projectId 隔离
     fun fetchBuildPipelineView(
         userId: String,
+        projectId: String,
         envId: Long?,
         data: TPAPipelineReq
     ): TPAPipelineBuildCountResp {
@@ -56,21 +58,27 @@ class ThirdPartyAgentBuildService @Autowired constructor(
         val offset = sqlLimit?.offset ?: 0
         val limit = sqlLimit?.limit ?: 100
         val jobId = if (data.view == TPAPipelineBuildView.JOB) data.jobId else null
-        val (pipelineCount, jobCount, buildCount) = thirdPartyAgentBuildDao.countAgentBuildPipelineJob(
-            dslContext = dslContext,
-            agentId = data.agentId,
-            envId = envId,
-            startTime = data.startTime,
-            endTime = data.endTime,
-            pipelineId = data.pipelineId,
-            jobId = jobId,
-            creator = data.creator,
-            status = data.taskStatusList
-        )
+        val (pipelineCount, jobCount, buildCount) = if (data.skipCount()) {
+            Triple(NOT_COUNTED, NOT_COUNTED, NOT_COUNTED)
+        } else {
+            thirdPartyAgentBuildDao.countAgentBuildPipelineJob(
+                dslContext = dslContext,
+                projectId = projectId,
+                agentId = data.agentId,
+                envId = envId,
+                startTime = data.startTime,
+                endTime = data.endTime,
+                pipelineId = data.pipelineId,
+                jobId = jobId,
+                creator = data.creator,
+                status = data.taskStatusList
+            )
+        }
         val records = when (data.view) {
             TPAPipelineBuildView.PIPELINE -> {
                 val buildRecord = thirdPartyAgentBuildDao.fetchAgentBuildPipeline(
                     dslContext = dslContext,
+                    projectId = projectId,
                     agentId = data.agentId,
                     envId = envId,
                     limit = limit,
@@ -94,6 +102,7 @@ class ThirdPartyAgentBuildService @Autowired constructor(
 
             TPAPipelineBuildView.JOB -> thirdPartyAgentBuildDao.fetchAgentBuildPipelineJob(
                 dslContext = dslContext,
+                projectId = projectId,
                 agentId = data.agentId,
                 envId = envId,
                 limit = limit,
@@ -115,6 +124,7 @@ class ThirdPartyAgentBuildService @Autowired constructor(
             TPAPipelineBuildView.BUILD -> {
                 val buildRecord = thirdPartyAgentBuildDao.fetchAgentBuildPipelineBuild(
                     dslContext = dslContext,
+                    projectId = projectId,
                     agentId = data.agentId,
                     envId = envId,
                     limit = limit,
@@ -128,6 +138,7 @@ class ThirdPartyAgentBuildService @Autowired constructor(
                 // 用来计算耗时
                 val buildRecordList = thirdPartyAgentBuildDao.fetchAgentBuildsByBuildId(
                     dslContext = dslContext,
+                    projectId = projectId,
                     agentId = data.agentId,
                     envId = envId,
                     buildIdList = buildRecord.filter { !it.buildId.isNullOrBlank() }.map { it.buildId!! }.toSet()
@@ -174,12 +185,7 @@ class ThirdPartyAgentBuildService @Autowired constructor(
             pipelineCount = pipelineCount,
             jobCount = jobCount,
             buildCount = buildCount,
-            result = Page(
-                page = pageNotNull,
-                pageSize = pageSizeNotNull,
-                count = count,
-                records = records
-            )
+            result = pageOf(pageNotNull, pageSizeNotNull, count, records)
         )
     }
 
@@ -258,6 +264,7 @@ class ThirdPartyAgentBuildService @Autowired constructor(
         val limit = sqlLimit?.limit ?: 100
         val (pipelineCount, jobCount, buildCount) = thirdPartyAgentBuildDao.countAgentBuildPipelineJob(
             dslContext = dslContext,
+            projectId = projectId,
             agentId = agentId,
             envId = envId,
             startTime = startTime,
@@ -277,6 +284,7 @@ class ThirdPartyAgentBuildService @Autowired constructor(
                 count = jobCount,
                 records = thirdPartyAgentBuildDao.fetchAgentBuildPipelineJob(
                     dslContext = dslContext,
+                    projectId = projectId,
                     agentId = agentId,
                     envId = envId,
                     limit = limit,
@@ -310,17 +318,23 @@ class ThirdPartyAgentBuildService @Autowired constructor(
         val offset = sqlLimit.offset
         val limit = sqlLimit.limit
 
-        val agentBuildCount = thirdPartyAgentBuildDao.countAgentBuildsByJob(
-            dslContext = dslContext,
-            agentId = data.agentId,
-            envId = envId,
-            pipelineId = data.pipelineId,
-            jobId = data.jobId,
-            startTime = data.startTime,
-            endTime = data.endTime
-        )
+        val agentBuildCount = if (data.skipCount()) {
+            NOT_COUNTED
+        } else {
+            thirdPartyAgentBuildDao.countAgentBuildsByJob(
+                dslContext = dslContext,
+                projectId = projectId,
+                agentId = data.agentId,
+                envId = envId,
+                pipelineId = data.pipelineId,
+                jobId = data.jobId,
+                startTime = data.startTime,
+                endTime = data.endTime
+            )
+        }
         val agentBuilds = thirdPartyAgentBuildDao.listAgentBuildsByJob(
             dslContext = dslContext,
+            projectId = projectId,
             agentId = data.agentId,
             envId = envId,
             pipelineId = data.pipelineId,
@@ -378,7 +392,7 @@ class ThirdPartyAgentBuildService @Autowired constructor(
                 )
             )
         }
-        return Page(pageNotNull, pageSizeNotNull, agentBuildCount, result)
+        return pageOf(pageNotNull, pageSizeNotNull, agentBuildCount, result)
     }
 
     fun fetchAgentBuildsByPipeline(
@@ -394,18 +408,24 @@ class ThirdPartyAgentBuildService @Autowired constructor(
         val offset = sqlLimit.offset
         val limit = sqlLimit.limit
 
-        val agentBuildCount = thirdPartyAgentBuildDao.countAgentBuildGroupsByPipeline(
-            dslContext = dslContext,
-            agentId = data.agentId,
-            envId = envId,
-            pipelineId = pipelineId,
-            status = data.taskStatusList,
-            startTime = data.startTime,
-            endTime = data.endTime
-        )
+        val agentBuildCount = if (data.skipCount()) {
+            NOT_COUNTED
+        } else {
+            thirdPartyAgentBuildDao.countAgentBuildGroupsByPipeline(
+                dslContext = dslContext,
+                projectId = projectId,
+                agentId = data.agentId,
+                envId = envId,
+                pipelineId = pipelineId,
+                status = data.taskStatusList,
+                startTime = data.startTime,
+                endTime = data.endTime
+            )
+        }
         // buildId维度的
         val pipelineBuilds = thirdPartyAgentBuildDao.listAgentBuildGroupsByPipeline(
             dslContext = dslContext,
+            projectId = projectId,
             agentId = data.agentId,
             envId = envId,
             pipelineId = pipelineId,
@@ -416,11 +436,12 @@ class ThirdPartyAgentBuildService @Autowired constructor(
             endTime = data.endTime
         ).toHashSet()
         if (pipelineBuilds.isEmpty()) {
-            return Page(pageNotNull, pageSizeNotNull, agentBuildCount, emptyList())
+            return pageOf(pageNotNull, pageSizeNotNull, agentBuildCount, emptyList())
         }
         // 带上job维度的
         val agentBuildRecords = thirdPartyAgentBuildDao.fetchAgentBuildsByBuildId(
             dslContext = dslContext,
+            projectId = projectId,
             agentId = data.agentId,
             envId = envId,
             buildIdList = pipelineBuilds.map { it.first }.toSet()
@@ -485,7 +506,7 @@ class ThirdPartyAgentBuildService @Autowired constructor(
                 )
             }
         }
-        return Page(pageNotNull, pageSizeNotNull, agentBuildCount, result)
+        return pageOf(pageNotNull, pageSizeNotNull, agentBuildCount, result)
     }
 
     fun fetchAgentBuildsByBuild(
@@ -502,18 +523,24 @@ class ThirdPartyAgentBuildService @Autowired constructor(
         val offset = sqlLimit.offset
         val limit = sqlLimit.limit
 
-        val agentBuildCount = thirdPartyAgentBuildDao.countAgentBuildGroupsByBuild(
-            dslContext = dslContext,
-            agentId = data.agentId,
-            envId = envId,
-            buildId = buildId,
-            executeCount = executeCount,
-            status = data.taskStatusList,
-            startTime = data.startTime,
-            endTime = data.endTime
-        )
+        val agentBuildCount = if (data.skipCount()) {
+            NOT_COUNTED
+        } else {
+            thirdPartyAgentBuildDao.countAgentBuildGroupsByBuild(
+                dslContext = dslContext,
+                projectId = projectId,
+                agentId = data.agentId,
+                envId = envId,
+                buildId = buildId,
+                executeCount = executeCount,
+                status = data.taskStatusList,
+                startTime = data.startTime,
+                endTime = data.endTime
+            )
+        }
         val agentBuilds = thirdPartyAgentBuildDao.listAgentBuildGroupsByBuild(
             dslContext = dslContext,
+            projectId = projectId,
             agentId = data.agentId,
             envId = envId,
             buildId = buildId,
@@ -525,7 +552,7 @@ class ThirdPartyAgentBuildService @Autowired constructor(
             endTime = data.endTime
         )
         if (agentBuilds.isEmpty()) {
-            return Page(pageNotNull, pageSizeNotNull, agentBuildCount, emptyList())
+            return pageOf(pageNotNull, pageSizeNotNull, agentBuildCount, emptyList())
         }
         // 获取展示信息，不走鉴权，即使看到了跳转也没权限，这里展示job的状态
         val builds = client.get(ServiceBuildResource::class).fetchContainerRecordStatus(
@@ -578,10 +605,11 @@ class ThirdPartyAgentBuildService @Autowired constructor(
             )
         }
 
-        return Page(pageNotNull, pageSizeNotNull, agentBuildCount, result)
+        return pageOf(pageNotNull, pageSizeNotNull, agentBuildCount, result)
     }
 
     fun fetchPipelineIdAndName(
+        projectId: String,
         agentId: String?,
         envId: Long?,
         pipelineName: String?
@@ -591,6 +619,7 @@ class ThirdPartyAgentBuildService @Autowired constructor(
         }
         return thirdPartyAgentBuildDao.fetchPipelineIdAndName(
             dslContext = dslContext,
+            projectId = projectId,
             agentId = agentId,
             envId = envId,
             pipelineName = pipelineName
@@ -598,6 +627,7 @@ class ThirdPartyAgentBuildService @Autowired constructor(
     }
 
     fun fetchJobIdAndName(
+        projectId: String,
         agentId: String?,
         envId: Long?,
         jobName: String?
@@ -607,6 +637,7 @@ class ThirdPartyAgentBuildService @Autowired constructor(
         }
         return thirdPartyAgentBuildDao.fetchJobIdAndName(
             dslContext = dslContext,
+            projectId = projectId,
             agentId = agentId,
             envId = envId,
             jobName = jobName
@@ -614,6 +645,7 @@ class ThirdPartyAgentBuildService @Autowired constructor(
     }
 
     fun fetchCreator(
+        projectId: String,
         agentId: String?,
         envId: Long?,
         creator: String?
@@ -623,6 +655,7 @@ class ThirdPartyAgentBuildService @Autowired constructor(
         }
         return thirdPartyAgentBuildDao.fetchCreator(
             dslContext = dslContext,
+            projectId = projectId,
             agentId = agentId,
             envId = envId,
             creator = creator
@@ -630,6 +663,17 @@ class ThirdPartyAgentBuildService @Autowired constructor(
     }
 
     companion object {
+        // 调用方不需要总数时总数和总页数都返回 -1，见 TPAPipelineQuery.withCount
+        private const val NOT_COUNTED = -1L
+
+        private fun TPAPipelineQuery.skipCount() = withCount == false
+
+        private fun <T> pageOf(page: Int, pageSize: Int, count: Long, records: List<T>) = if (count == NOT_COUNTED) {
+            Page(count = count, page = page, pageSize = pageSize, totalPages = -1, records = records)
+        } else {
+            Page(page, pageSize, count, records)
+        }
+
         private fun String.toStageNumb() =
             this.removePrefix("$KEY_STAGE-").toIntOrNull()?.let { it - 1 }?.toString()
 

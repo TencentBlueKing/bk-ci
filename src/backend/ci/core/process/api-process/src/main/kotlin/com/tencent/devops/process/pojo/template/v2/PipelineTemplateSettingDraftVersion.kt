@@ -33,6 +33,10 @@ data class PipelineTemplateSettingDraftVersion(
     val successSubscriptionList: List<Subscription>?,
     @get:Schema(title = "订阅失败通知组", required = false)
     val failSubscriptionList: List<Subscription>?,
+    @get:Schema(title = "订阅取消通知组", required = false)
+    val cancelSubscriptionList: List<Subscription>? = null,
+    @get:Schema(title = "订阅发布新版本通知组", required = false)
+    val publishSubscriptionList: List<Subscription>? = null,
     @get:Schema(title = "Lock 类型", required = false)
     val runLockType: PipelineRunLockType?,
     @get:Schema(title = "最大排队时长", required = false)
@@ -43,6 +47,8 @@ data class PipelineTemplateSettingDraftVersion(
     val concurrencyGroup: String?,
     @get:Schema(title = "并发时,是否相同group取消正在执行的流水线", required = false)
     val concurrencyCancelInProgress: Boolean?,
+    @get:Schema(title = "同一批标识", required = false)
+    val concurrencySubGroup: String? = null,
     @get:Schema(title = "YAML流水线特殊配置", required = false)
     val pipelineAsCodeSettings: PipelineAsCodeSettings?,
     @get:Schema(title = "并发构建数量限制", required = false)
@@ -50,7 +56,9 @@ data class PipelineTemplateSettingDraftVersion(
     @get:Schema(title = "是否配置流水线变量值超长时终止执行", required = false)
     val failIfVariableInvalid: Boolean?,
     @get:Schema(title = "构建取消权限策略", required = false)
-    val buildCancelPolicy: BuildCancelPolicy?
+    val buildCancelPolicy: BuildCancelPolicy?,
+    @get:Schema(title = "YAML是否禁用", required = false)
+    val yamlLocked: Boolean? = null
 ) {
     /**
      * 将模板草稿配置转换为流水线配置
@@ -69,15 +77,19 @@ data class PipelineTemplateSettingDraftVersion(
             failSubscription = failSubscriptionList?.firstOrNull(),
             successSubscriptionList = successSubscriptionList,
             failSubscriptionList = failSubscriptionList,
+            cancelSubscriptionList = cancelSubscriptionList,
+            publishSubscriptionList = publishSubscriptionList,
             runLockType = runLockType ?: PipelineRunLockType.SINGLE_LOCK,
             waitQueueTimeMinute = waitQueueTimeSecond ?: PIPELINE_SETTING_WAIT_QUEUE_TIME_MINUTE_DEFAULT,
             maxQueueSize = maxQueueSize ?: PIPELINE_SETTING_MAX_QUEUE_SIZE_DEFAULT,
             concurrencyGroup = concurrencyGroup,
             concurrencyCancelInProgress = concurrencyCancelInProgress ?: false,
+            concurrencySubGroup = concurrencySubGroup,
             maxConRunningQueueSize = maxConRunningQueueSize,
             failIfVariableInvalid = failIfVariableInvalid ?: false,
             buildCancelPolicy = buildCancelPolicy ?: BuildCancelPolicy.EXECUTE_PERMISSION,
-            pipelineAsCodeSettings = pipelineAsCodeSettings
+            pipelineAsCodeSettings = pipelineAsCodeSettings,
+            yamlLocked = yamlLocked
         )
     }
 }

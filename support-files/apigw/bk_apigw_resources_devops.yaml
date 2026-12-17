@@ -68,6 +68,27 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
+  /v4/apigw-app/atoms/atom_contract:
+    get:
+      operationId: "v4_app_atom_contract"
+      description: "获取插件运行时契约，没有契约时返回空"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/atoms/atom_contract"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
   /v4/apigw-app/atoms/atom_info:
     get:
       operationId: "v4_app_atom_get"
@@ -127,6 +148,27 @@ paths:
           method: "get"
           name: "backend-1"
           path: "/openapi/api/apigw-app/v4/atoms/atom_pipelines"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/atoms/atom_select:
+    get:
+      operationId: "v4_app_atom_select"
+      description: "插件选型检索：按检索词从全商店召回有运行时契约的插件，返回可用状态与不适用场景"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/atoms/atom_select"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -400,6 +442,27 @@ paths:
           method: "post"
           name: "backend-1"
           path: "/openapi/api/apigw-app/v4/auth/oauth2/endpoint/getAccessToken"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/auth/permission/projects/{projectId}/list_user_resources:
+    post:
+      operationId: "v4_app_list_user_resources_by_permissions"
+      description: "查询用户在项目下对指定操作拥有权限的资源实例列表"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/auth/permission/projects/{projectId}/list_user_resources"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -1830,48 +1893,6 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
-  /v4/apigw-app/market/event/projects/{projectId}/pipelines/{pipelineId}/{eventCode}/start:
-    post:
-      operationId: "v4_app_market_event_start"
-      description: "通过触发器插件启动流水线"
-      tags:
-      - "V4应用态"
-      x-bk-apigateway-resource:
-        allowApplyPermission: true
-        authConfig:
-          appVerifiedRequired: true
-          resourcePermissionRequired: true
-          userVerifiedRequired: false
-        backend:
-          matchSubpath: false
-          method: "post"
-          name: "backend-1"
-          path: "/openapi/api/apigw-app/v4/market/event/projects/{projectId}/pipelines/{pipelineId}/{eventCode}/start"
-          timeout: 30
-        enableWebsocket: false
-        isPublic: true
-        matchSubpath: false
-  /v4/apigw-app/market/event/{eventCode}/webhook/cds:
-    post:
-      operationId: "v4_app_cds_webhook"
-      description: "云桌面webhook事件推送"
-      tags:
-      - "V4应用态"
-      x-bk-apigateway-resource:
-        allowApplyPermission: true
-        authConfig:
-          appVerifiedRequired: true
-          resourcePermissionRequired: true
-          userVerifiedRequired: false
-        backend:
-          matchSubpath: false
-          method: "post"
-          name: "backend-1"
-          path: "/openapi/api/apigw-app/v4/market/event/{eventCode}/webhook/cds"
-          timeout: 30
-        enableWebsocket: false
-        isPublic: true
-        matchSubpath: false
   /v4/apigw-app/market/template_install_from_store:
     post:
       operationId: "v4_app_template_install"
@@ -1973,6 +1994,48 @@ paths:
           method: "put"
           name: "backend-1"
           path: "/openapi/api/apigw-app/v4/permission/move/projects/{projectId}/relation_project"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/projects/creative_stream_project_list:
+    get:
+      operationId: "v4_app_creative_stream_project_list"
+      description: "查询当前用户有创作流权限的项目列表"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/projects/project/creative_stream_project_list"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/projects/get_projects_by_label:
+    get:
+      operationId: "v4_app_get_projects_by_label"
+      description: "根据项目标签查询项目ID列表"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/projects/project/get_projects_by_label"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -2522,6 +2585,27 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
+  /v4/apigw-app/projects/{projectId}/build_replay:
+    post:
+      operationId: "v4_app_build_replay"
+      description: "重新构建-按原触发方式和启动参数重新触发"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/projects/{projectId}/build_replay"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
   /v4/apigw-app/projects/{projectId}/build_retry:
     post:
       operationId: "v4_app_build_retry"
@@ -2916,6 +3000,27 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
+  /v4/apigw-app/projects/{projectId}/enable:
+    put:
+      operationId: "v4_app_project_enable"
+      description: "启用或停用项目"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/projects/project/{projectId}/enable"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
   /v4/apigw-app/projects/{projectId}/environment/batch_update_agent_env:
     post:
       operationId: "v4_app_node_third_part_agent_update_envvar"
@@ -3269,6 +3374,27 @@ paths:
           method: "post"
           name: "backend-1"
           path: "/openapi/api/apigw-app/v4/projects/{projectId}/manual_start_build_stage"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/projects/{projectId}/mutex_group_tasks:
+    get:
+      operationId: "v4_app_mutex_group_tasks"
+      description: "查询互斥组当前任务列表"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/projects/{projectId}/mutex_group_tasks"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -4118,6 +4244,27 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
+  /v4/apigw-app/projects/{projectId}/{repoHashId}/repository_trigger_events:
+    get:
+      operationId: "v4_app_repository_trigger_event_list"
+      description: "获取代码库触发事件列表"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/projects/{projectId}/{repoHashId}/repository_trigger_events"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
   /v4/apigw-app/projects/{projectId}/templates:
     get:
       operationId: "v4_app_template_list"
@@ -4340,6 +4487,48 @@ paths:
           method: "delete"
           name: "backend-1"
           path: "/openapi/api/apigw-app/v4/projects/{projectId}/templates/template_version"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/projects/{projectId}/{pipelineId}/pipeline_trigger_events:
+    get:
+      operationId: "v4_app_pipeline_trigger_event_list"
+      description: "获取流水线触发事件列表"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/projects/{projectId}/{pipelineId}/pipeline_trigger_events"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/projects/{projectId}/trigger_events/{eventId}/details:
+    get:
+      operationId: "v4_app_trigger_event_detail_list"
+      description: "获取触发事件的流水线触发明细"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/projects/{projectId}/trigger_events/{eventId}/details"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -4718,6 +4907,27 @@ paths:
           method: "get"
           name: "backend-1"
           path: "/openapi/api/apigw-app/v4/repositories/oauth/isOauth"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/repositories/oauth/oauthStatus:
+    get:
+      operationId: "v4_app_oauth_status"
+      description: "获取用户OAUTH授权状态"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/repositories/oauth/oauthStatus"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -5221,6 +5431,27 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
+  /v4/apigw-user/atoms/atom_contract:
+    get:
+      operationId: "v4_user_atom_contract"
+      description: "获取插件运行时契约，没有契约时返回空"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/atoms/atom_contract"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
   /v4/apigw-user/atoms/atom_detail:
     get:
       operationId: "v4_user_atom_detail"
@@ -5322,6 +5553,27 @@ paths:
           method: "get"
           name: "backend-1"
           path: "/openapi/api/apigw-user/v4/atoms/atom_search"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/atoms/atom_select:
+    get:
+      operationId: "v4_user_atom_select"
+      description: "插件选型检索：按检索词从全商店召回有运行时契约的插件，返回可用状态与不适用场景"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/atoms/atom_select"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -5553,6 +5805,27 @@ paths:
           method: "get"
           name: "backend-1"
           path: "/openapi/api/apigw-user/v4/auth/metadata/projects/{projectId}/search_resource"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/auth/permission/projects/{projectId}/list_user_resources:
+    post:
+      operationId: "v4_user_list_user_resources_by_permissions"
+      description: "查询用户在项目下对指定操作拥有权限的资源实例列表"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/auth/permission/projects/{projectId}/list_user_resources"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -6690,48 +6963,6 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
-  /v4/apigw-user/market/event/projects/{projectId}/pipelines/{pipelineId}/{eventCode}/start:
-    post:
-      operationId: "v4_user_market_event_start"
-      description: "通过触发器插件启动流水线"
-      tags:
-      - "V4用户态"
-      x-bk-apigateway-resource:
-        allowApplyPermission: true
-        authConfig:
-          appVerifiedRequired: false
-          resourcePermissionRequired: false
-          userVerifiedRequired: true
-        backend:
-          matchSubpath: false
-          method: "post"
-          name: "backend-1"
-          path: "/openapi/api/apigw-user/v4/market/event/projects/{projectId}/pipelines/{pipelineId}/{eventCode}/start"
-          timeout: 30
-        enableWebsocket: false
-        isPublic: true
-        matchSubpath: false
-  /v4/apigw-user/market/event/{eventCode}/webhook/cds:
-    post:
-      operationId: "v4_user_cds_webhook"
-      description: "云桌面webhook事件推送"
-      tags:
-      - "V4用户态"
-      x-bk-apigateway-resource:
-        allowApplyPermission: true
-        authConfig:
-          appVerifiedRequired: false
-          resourcePermissionRequired: false
-          userVerifiedRequired: true
-        backend:
-          matchSubpath: false
-          method: "post"
-          name: "backend-1"
-          path: "/openapi/api/apigw-user/v4/market/event/{eventCode}/webhook/cds"
-          timeout: 30
-        enableWebsocket: false
-        isPublic: true
-        matchSubpath: false
   /v4/apigw-user/market/template_install_from_store:
     post:
       operationId: "v4_user_template_install"
@@ -6812,6 +7043,48 @@ paths:
           method: "get"
           name: "backend-1"
           path: "/openapi/api/apigw-user/v4/permission/move/projects/{projectId}/pipeline_id_list"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/projects/creative_stream_project_list:
+    get:
+      operationId: "v4_user_creative_stream_project_list"
+      description: "查询当前用户有创作流权限的项目列表"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/projects/project/creative_stream_project_list"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/projects/get_projects_by_label:
+    get:
+      operationId: "v4_user_get_projects_by_label"
+      description: "根据项目标签查询项目ID列表"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/projects/project/get_projects_by_label"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -7319,6 +7592,27 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
+  /v4/apigw-user/projects/{projectId}/build_replay:
+    post:
+      operationId: "v4_user_build_replay"
+      description: "重新构建-按原触发方式和启动参数重新触发"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/projects/{projectId}/build_replay"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
   /v4/apigw-user/projects/{projectId}/build_retry:
     post:
       operationId: "v4_user_build_retry"
@@ -7755,6 +8049,27 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
+  /v4/apigw-user/projects/{projectId}/enable:
+    put:
+      operationId: "v4_user_project_enable"
+      description: "启用或停用项目"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/projects/project/{projectId}/enable"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
   /v4/apigw-user/projects/{projectId}/environment/batch_update_agent_env:
     post:
       operationId: "v4_user_node_third_part_agent_update_envvar"
@@ -8108,6 +8423,27 @@ paths:
           method: "post"
           name: "backend-1"
           path: "/openapi/api/apigw-user/v4/projects/{projectId}/manual_start_build_stage"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/projects/{projectId}/mutex_group_tasks:
+    get:
+      operationId: "v4_user_mutex_group_tasks"
+      description: "查询互斥组当前任务列表"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/projects/{projectId}/mutex_group_tasks"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -8936,6 +9272,27 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
+  /v4/apigw-user/projects/{projectId}/{repoHashId}/repository_trigger_events:
+    get:
+      operationId: "v4_user_repository_trigger_event_list"
+      description: "获取代码库触发事件列表"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/projects/{projectId}/{repoHashId}/repository_trigger_events"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
   /v4/apigw-user/projects/{projectId}/templates:
     get:
       operationId: "v4_user_template_list"
@@ -9158,6 +9515,48 @@ paths:
           method: "delete"
           name: "backend-1"
           path: "/openapi/api/apigw-user/v4/projects/{projectId}/templates/template_version"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/projects/{projectId}/{pipelineId}/pipeline_trigger_events:
+    get:
+      operationId: "v4_user_pipeline_trigger_event_list"
+      description: "获取流水线触发事件列表"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/projects/{projectId}/{pipelineId}/pipeline_trigger_events"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/projects/{projectId}/trigger_events/{eventId}/details:
+    get:
+      operationId: "v4_user_trigger_event_detail_list"
+      description: "获取触发事件的流水线触发明细"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/projects/{projectId}/trigger_events/{eventId}/details"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -9536,6 +9935,27 @@ paths:
           method: "get"
           name: "backend-1"
           path: "/openapi/api/apigw-user/v4/repositories/oauth/isOauth"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/repositories/oauth/oauthStatus:
+    get:
+      operationId: "v4_user_oauth_status"
+      description: "获取用户OAUTH授权状态"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/repositories/oauth/oauthStatus"
           timeout: 30
         enableWebsocket: false
         isPublic: true

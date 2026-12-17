@@ -535,9 +535,25 @@ const actions = {
         pipelineId = '',
         startTime = '',
         endTime = '',
-        reason = ''
+        reason = '',
+        eventSubject = ''
     }) {
-        return vue.$ajax.get(`${PROCESS_API_URL_PREFIX}/user/trigger/event/${projectId}/${repositoryHashId}/listRepoTriggerEvent?page=${page}&pageSize=${pageSize}&triggerType=${triggerType}&eventType=${eventType}&triggerUser=${triggerUser}&pipelineId=${pipelineId}&startTime=${startTime}&endTime=${endTime}&eventId=${eventId}&reason=${reason}`)
+        const prefix = `${PROCESS_API_URL_PREFIX}/user/trigger/event/${projectId}/${repositoryHashId}`
+        return vue.$ajax.get(`${prefix}/listRepoTriggerEvent`, {
+            params: {
+                page,
+                pageSize,
+                triggerType,
+                eventType,
+                triggerUser,
+                pipelineId,
+                startTime,
+                endTime,
+                eventId,
+                reason,
+                eventSubject
+            }
+        })
     },
 
     /**
@@ -608,7 +624,7 @@ const actions = {
         atomCode,
         queryOfflineFlag = false
     }) {
-        const version = atomCode === 'codeGitWebHookTrigger' ? '2.*' : '1.*'
+        const version = ['codeGitWebHookTrigger', 'codeTGitWebHookTrigger'].includes(atomCode) ? '2.*' : '1.*'
         return vue.$ajax.get(`${STORE_API_URL_PREFIX}/user/pipeline/atom/${projectCode}/${atomCode}/${version}?queryOfflineFlag=${queryOfflineFlag}`)
     },
 

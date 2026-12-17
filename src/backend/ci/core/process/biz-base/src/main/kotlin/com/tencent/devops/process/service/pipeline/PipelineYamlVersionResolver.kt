@@ -5,12 +5,16 @@ import com.tencent.devops.common.api.constant.HttpStatus
 import com.tencent.devops.common.api.enums.RepositoryType
 import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.api.exception.RemoteServiceException
+import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.pipeline.enums.BranchVersionAction
+import com.tencent.devops.process.constant.PacMessageCode
+import com.tencent.devops.process.constant.PacMessageCode.ERROR_NOT_FOUND_PIPELINE_VERSION_EXISTS_BY_BRANCH
 import com.tencent.devops.process.constant.ProcessMessageCode
-import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_NOT_FOUND_PIPELINE_VERSION_EXISTS_BY_BRANCH
 import com.tencent.devops.process.dao.yaml.PipelineYamlVersionDao
+import com.tencent.devops.process.dao.yaml.PipelineYamlVersionFailureDao
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlVersion
+import com.tencent.devops.process.pojo.trigger.PipelineTriggerReasonDetail
 import com.tencent.devops.process.service.scm.ScmProxyService
 import com.tencent.devops.repository.api.ServiceRepositoryResource
 import com.tencent.devops.repository.pojo.credential.AuthRepository
@@ -28,6 +32,7 @@ import org.springframework.stereotype.Service
 class PipelineYamlVersionResolver @Autowired constructor(
     private val dslContext: DSLContext,
     private val pipelineYamlVersionDao: PipelineYamlVersionDao,
+    private val pipelineYamlVersionFailureDao: PipelineYamlVersionFailureDao,
     private val client: Client,
     private val scmProxyService: ScmProxyService
 ) {
@@ -58,7 +63,7 @@ class PipelineYamlVersionResolver @Autowired constructor(
         )
         if (serverRepository !is GitScmServerRepository) {
             throw ErrorCodeException(
-                errorCode = ProcessMessageCode.ERROR_NOT_SUPPORT_REPOSITORY_TYPE_ENABLE_PAC
+                errorCode = PacMessageCode.ERROR_NOT_SUPPORT_REPOSITORY_TYPE_ENABLE_PAC
             )
         }
         val defaultBranch = serverRepository.defaultBranch!!
@@ -91,9 +96,45 @@ class PipelineYamlVersionResolver @Autowired constructor(
             ref = finalRef,
             blobId = fileContent.blobId,
             defaultBranch = defaultBranch
-        ) ?: throw ErrorCodeException(
+        ) ?: throw templateVersionNotFound(
+            projectId = projectId,
+            repoHashId = repoHashId,
+            filePath = filePath,
+            ref = finalRef,
+            blobId = fileContent.blobId
+        )
+    }
+
+    /**
+     * 模版版本不存在时,如果当前yaml内容生成版本失败过,带上失败原因
+     */
+    private fun templateVersionNotFound(
+        projectId: String,
+        repoHashId: String,
+        filePath: String,
+        ref: String,
+        blobId: String
+    ): ErrorCodeException {
+        val failure = pipelineYamlVersionFailureDao.get(
+            dslContext = dslContext,
+            projectId = projectId,
+            repoHashId = repoHashId,
+            filePath = filePath,
+            blobId = blobId
+        ) ?: return ErrorCodeException(
             errorCode = ProcessMessageCode.ERROR_TEMPLATE_YAML_VERSION_NOT_FOUND,
-            params = arrayOf(finalRef, filePath)
+            params = arrayOf(ref, filePath)
+        )
+        val reason = failure.reasonDetail?.let {
+            try {
+                JsonUtil.to(it, PipelineTriggerReasonDetail::class.java).getReasonDetailList()?.joinToString("; ")
+            } catch (ignored: Exception) {
+                it
+            }
+        } ?: ""
+        return ErrorCodeException(
+            errorCode = PacMessageCode.ERROR_TEMPLATE_YAML_VERSION_GENERATE_FAILED,
+            params = arrayOf(ref, filePath, failure.commitId ?: "", reason)
         )
     }
 
@@ -175,12 +216,12 @@ class PipelineYamlVersionResolver @Autowired constructor(
         )
         if (serverRepository !is GitScmServerRepository) {
             throw ErrorCodeException(
-                errorCode = ProcessMessageCode.ERROR_NOT_SUPPORT_REPOSITORY_TYPE_ENABLE_PAC
+                errorCode = PacMessageCode.ERROR_NOT_SUPPORT_REPOSITORY_TYPE_ENABLE_PAC
             )
         }
         val defaultBranch = serverRepository.defaultBranch!!
         val ciDir = filePath.let { it.substring(0, it.indexOfLast { c -> c == '/' }) }
-        val repoFileUrl = repoFileUrl(repository.url, ref, ciDir)
+        val repoFileUrl = repoFileUrl(serverRepository.httpUrl, ref, ciDir)
         // 这里后续看是否可以改成从T_PIPELINE_YAML_BRANCH_FILE表中获取
         val fileContent = try {
             scmProxyService.getFileContent(
@@ -192,7 +233,7 @@ class PipelineYamlVersionResolver @Autowired constructor(
         } catch (ignored: RemoteServiceException) {
             if (ignored.errorCode == HTTP_404) {
                 throw ErrorCodeException(
-                    errorCode = ProcessMessageCode.ERROR_PIPELINE_REF_YAML_FILE_NOT_FOUND,
+                    errorCode = PacMessageCode.ERROR_PIPELINE_REF_YAML_FILE_NOT_FOUND,
                     params = arrayOf(ref, ciDir, repoFileUrl)
                 )
             } else {
@@ -202,7 +243,7 @@ class PipelineYamlVersionResolver @Autowired constructor(
                 null
             }
         } ?: throw ErrorCodeException(
-            errorCode = ProcessMessageCode.ERROR_PIPELINE_REF_YAML_FILE_NOT_FOUND,
+            errorCode = PacMessageCode.ERROR_PIPELINE_REF_YAML_FILE_NOT_FOUND,
             params = arrayOf(ref, ciDir, repoFileUrl)
         )
 
@@ -229,14 +270,17 @@ class PipelineYamlVersionResolver @Autowired constructor(
 
     /**
      * 代码源仓库文件链接
+     *
+     * TODO 目前统一按工蜂的链接格式拼接, 不同代码源平台格式不同, 后续迁移到 devops-scm 中由各平台实现
      */
     private fun repoFileUrl(
-        repoUrl: String,
+        httpUrl: String,
         branch: String,
         filePath: String
     ): String {
-        val (domain, repoName) = GitUtils.getDomainAndRepoName(repoUrl)
-        return "https://$domain/$repoName/tree/$branch/$filePath"
+        val encodedBranch = GitUtils.urlEncodePathSegment(branch)
+        val encodedFilePath = GitUtils.urlEncodePath(filePath)
+        return "${httpUrl.removeSuffix(".git")}/tree/$encodedBranch/$encodedFilePath"
     }
 
     companion object {

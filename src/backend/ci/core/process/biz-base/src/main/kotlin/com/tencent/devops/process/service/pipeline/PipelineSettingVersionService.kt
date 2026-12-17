@@ -241,6 +241,9 @@ class PipelineSettingVersionService @Autowired constructor(
         settingInfo.successSubscriptionList =
             settingVersion.successSubscriptionList ?: settingInfo.successSubscriptionList
         settingInfo.failSubscriptionList = settingVersion.failSubscriptionList ?: settingInfo.failSubscriptionList
+        settingInfo.cancelSubscriptionList = settingVersion.cancelSubscriptionList ?: settingInfo.cancelSubscriptionList
+        settingInfo.publishSubscriptionList = settingVersion.publishSubscriptionList
+            ?: settingInfo.publishSubscriptionList
         settingInfo.pipelineName = settingVersion.pipelineName ?: settingInfo.pipelineName
         settingInfo.labels = settingVersion.labels ?: labels
         settingInfo.desc = settingVersion.desc ?: settingInfo.desc
@@ -253,6 +256,10 @@ class PipelineSettingVersionService @Autowired constructor(
         settingInfo.concurrencyGroup = settingVersion.concurrencyGroup ?: settingInfo.concurrencyGroup
         settingInfo.concurrencyCancelInProgress = settingVersion.concurrencyCancelInProgress
             ?: settingInfo.concurrencyCancelInProgress
+        // 显式清空和功能上线前的历史版本都是 null，分不出来。
+        // 版本值为空时沿用当前设置，避免回放旧版本把已保存的同一批标识抹掉。
+        // 因此回放到曾经清空过标识的版本时，标识会被带回来。
+        settingInfo.concurrencySubGroup = settingVersion.concurrencySubGroup ?: settingInfo.concurrencySubGroup
         settingInfo.waitQueueTimeMinute = settingVersion.waitQueueTimeMinute ?: settingInfo.waitQueueTimeMinute
         settingInfo.maxQueueSize = settingVersion.maxQueueSize ?: settingInfo.maxQueueSize
         settingInfo.maxConRunningQueueSize = if (settingVersion.maxConRunningQueueSize != -1) {
@@ -263,7 +270,14 @@ class PipelineSettingVersionService @Autowired constructor(
         settingInfo.pipelineAsCodeSettings = settingVersion.pipelineAsCodeSettings
         settingInfo.failIfVariableInvalid = settingVersion.failIfVariableInvalid
         settingInfo.buildCancelPolicy = settingVersion.buildCancelPolicy ?: settingInfo.buildCancelPolicy
+        // 运行资源四选一，整组回放，避免混用不同版本的类型与标识
         settingInfo.envHashId = settingVersion.envHashId
+        settingInfo.envName = settingVersion.envName
+        settingInfo.runtimeResourceType = settingVersion.runtimeResourceType
+        settingInfo.runtimeResourceId = settingVersion.runtimeResourceId
+        settingInfo.runtimeResourceWorkspace = settingVersion.runtimeResourceWorkspace
+        // YAML 禁用按版本生效，以版本自身的值为准
+        settingInfo.yamlLocked = settingVersion.yamlLocked ?: settingInfo.yamlLocked
         if (settingInfo.labels.isNotEmpty() && settingInfo.labels != labels && userId != null) {
             labelNames.clear()
             pipelineGroupService.getGroups(userId, projectId).forEach { group ->

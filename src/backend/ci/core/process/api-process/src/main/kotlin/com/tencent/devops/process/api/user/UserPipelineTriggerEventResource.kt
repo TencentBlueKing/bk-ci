@@ -128,7 +128,10 @@ interface UserPipelineTriggerEventResource {
         page: Int?,
         @Parameter(description = "每页多少条", required = false, example = "20")
         @QueryParam("pageSize")
-        pageSize: Int?
+        pageSize: Int?,
+        @Parameter(description = "事件主体,如commitId/MR iid/issue iid/评论ID/tag/TAPD需求ID", required = false)
+        @QueryParam("eventSubject")
+        eventSubject: String?
     ): Result<SQLPage<PipelineTriggerEventVo>>
 
     @Operation(summary = "获取代码库webhook事件列表")
@@ -159,9 +162,6 @@ interface UserPipelineTriggerEventResource {
         @Parameter(description = "事件ID", required = false)
         @QueryParam("eventId")
         eventId: Long?,
-        @Parameter(description = "流水线名称", required = false)
-        @QueryParam("pipelineName")
-        pipelineName: String?,
         @Parameter(description = "触发状态", required = false)
         @QueryParam("reason")
         reason: PipelineTriggerReason?,
@@ -176,7 +176,10 @@ interface UserPipelineTriggerEventResource {
         page: Int?,
         @Parameter(description = "每页多少条", required = false, example = "20")
         @QueryParam("pageSize")
-        pageSize: Int?
+        pageSize: Int?,
+        @Parameter(description = "事件主体,如commitId/MR iid/issue iid/评论ID/tag", required = false)
+        @QueryParam("eventSubject")
+        eventSubject: String?
     ): Result<SQLPage<RepoTriggerEventVo>>
 
     @Operation(summary = "获取触发事件详情")
@@ -195,9 +198,6 @@ interface UserPipelineTriggerEventResource {
         @Parameter(description = "流水线ID", required = false)
         @QueryParam("pipelineId")
         pipelineId: String?,
-        @Parameter(description = "流水线名", required = false)
-        @QueryParam("pipelineName")
-        pipelineName: String?,
         @QueryParam("reason")
         reason: PipelineTriggerReason?,
         @Parameter(description = "第几页", required = false, example = "1")

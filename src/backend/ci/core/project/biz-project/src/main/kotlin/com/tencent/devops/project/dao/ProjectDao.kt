@@ -213,7 +213,7 @@ class ProjectDao {
                     conditions.add(ROUTER_TAG.eq(dbRouteTag))
                 }
                 if (queryRemoteDevFlag == true) {
-                    conditions.add(JooqUtils.jsonExtractAny<Boolean>(PROPERTIES, "\$.remotedev").isTrue)
+                    conditions.add(REMOTEDEV_ENABLED.eq(true))
                 }
                 if (!projectName.isNullOrBlank()) {
                     conditions.add(PROJECT_NAME.like("%$projectName%"))
@@ -356,6 +356,7 @@ class ProjectDao {
                 .where(CREATOR.eq(creator))
                 .and(PROJECT_SCOPE.eq(ProjectScopeType.PERSONAL.value))
                 .and(APPROVAL_STATUS.notIn(UNSUCCESSFUL_CREATE_STATUS))
+                .and(CHANNEL.eq(ProjectChannelCode.PREBUILD.name))
                 .orderBy(CREATED_AT.desc())
                 .limit(1)
                 .fetchOne()
@@ -490,7 +491,8 @@ class ProjectDao {
                 AUTH_SECRECY,
                 PRODUCT_ID,
                 HIDDEN,
-                PROJECT_SCOPE
+                PROJECT_SCOPE,
+                REMOTEDEV_ENABLED
             ).values(
                 projectCreateInfo.projectName,
                 projectId,
@@ -523,7 +525,8 @@ class ProjectDao {
                 projectCreateInfo.authSecrecy ?: ProjectAuthSecrecyStatus.PUBLIC.value,
                 projectCreateInfo.productId,
                 projectCreateInfo.hidden,
-                projectCreateInfo.projectScope
+                projectCreateInfo.projectScope,
+                toRemoteDevEnabled(properties)
             ).execute()
         }
     }
@@ -560,7 +563,10 @@ class ProjectDao {
             projectUpdateInfo.authSecrecy?.let { update.set(AUTH_SECRECY, it) }
             projectUpdateInfo.hidden?.let { update.set(HIDDEN, it) }
             logoAddress?.let { update.set(LOGO_ADDR, logoAddress) }
-            projectUpdateInfo.properties?.let { update.set(PROPERTIES, JsonUtil.toJson(it, false)) }
+            projectUpdateInfo.properties?.let {
+                update.set(PROPERTIES, JsonUtil.toJson(it, false))
+                    .set(REMOTEDEV_ENABLED, toRemoteDevEnabled(it))
+            }
             return update.where(PROJECT_ID.eq(projectId)).execute()
         }
     }
@@ -665,7 +671,7 @@ class ProjectDao {
 
         if (remoteDevFlag != null && remoteDevFlag) {
             conditions.add(CHANNEL.eq(ProjectChannelCode.BS.name))
-            conditions.add(JooqUtils.jsonExtractAny<Boolean>(PROPERTIES, "\$.remotedev").isTrue)
+            conditions.add(REMOTEDEV_ENABLED.eq(true))
         }
         channelCode?.let { conditions.add(CHANNEL.eq(channelCode)) }
         return conditions
@@ -851,6 +857,7 @@ class ProjectDao {
                 .set(ENABLED, projectInfoRequest.enabled)
                 .set(PIPELINE_LIMIT, projectInfoRequest.pipelineLimit)
                 .set(PROPERTIES, projectInfoRequest.properties?.let { JsonUtil.toJson(it, false) })
+                .set(REMOTEDEV_ENABLED, toRemoteDevEnabled(projectInfoRequest.properties))
                 .set(PRODUCT_ID, projectInfoRequest.productId)
 
             if (projectInfoRequest.hybridCCAppId != null) {
@@ -1017,6 +1024,7 @@ class ProjectDao {
         with(TProject.T_PROJECT) {
             return dslContext.update(this)
                 .set(PROPERTIES, JsonUtil.toJson(properties, false))
+                .set(REMOTEDEV_ENABLED, toRemoteDevEnabled(properties))
                 .where(ENGLISH_NAME.eq(projectCode))
                 .execute()
         }
@@ -1073,14 +1081,17 @@ class ProjectDao {
         dslContext: DSLContext,
         englishName: String,
         approver: String,
-        approvalStatus: Int
+        approvalStatus: Int,
+        expectedStatus: Int? = null
     ): Int {
         with(TProject.T_PROJECT) {
+            val conditions = mutableListOf(ENGLISH_NAME.eq(englishName))
+            expectedStatus?.let { conditions.add(APPROVAL_STATUS.eq(it)) }
             return dslContext.update(this)
                 .set(APPROVAL_STATUS, approvalStatus)
                 .set(APPROVER, approver)
                 .set(APPROVAL_TIME, LocalDateTime.now())
-                .where(ENGLISH_NAME.eq(englishName))
+                .where(conditions)
                 .execute()
         }
     }
@@ -1165,6 +1176,9 @@ class ProjectDao {
                 .fetch(ENGLISH_NAME, String::class.java)
         }
     }
+
+    private fun toRemoteDevEnabled(properties: ProjectProperties?): Boolean? =
+        if (properties?.remotedev == true) true else null
 
     companion object {
         private val UNSUCCESSFUL_CREATE_STATUS = listOf(

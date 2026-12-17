@@ -120,8 +120,13 @@ object TemplateInstanceUtil {
                 stages.add(stage)
             }
         }
+        val template = model.template?.copy(
+            parsedTemplateId = templateResource.templateId,
+            parsedTemplateVersion = templateResource.version
+        )
         return model.copy(
-            stages = stages
+            stages = stages,
+            template = template
         )
     }
 
@@ -464,6 +469,8 @@ object TemplateInstanceUtil {
             setting.failSubscription = templateSetting.failSubscription
             setting.successSubscriptionList = templateSetting.successSubscriptionList
             setting.failSubscriptionList = templateSetting.failSubscriptionList
+            setting.cancelSubscriptionList = templateSetting.cancelSubscriptionList
+            setting.publishSubscriptionList = templateSetting.publishSubscriptionList
         }
     }
 
@@ -479,6 +486,7 @@ object TemplateInstanceUtil {
             setting.maxQueueSize = templateSetting.maxQueueSize
             setting.concurrencyGroup = templateSetting.concurrencyGroup
             setting.concurrencyCancelInProgress = templateSetting.concurrencyCancelInProgress
+            setting.concurrencySubGroup = templateSetting.concurrencySubGroup
             setting.maxConRunningQueueSize = templateSetting.maxConRunningQueueSize
         }
     }

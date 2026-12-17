@@ -49,5 +49,7 @@ data class AuthResourceGroupCreateEvent(
     @get:Schema(title = "iam资源ID")
     val iamResourceCode: String,
     @get:Schema(title = "资源名")
-    val resourceName: String
+    val resourceName: String,
+    @get:Schema(title = "项目创建审批单号")
+    val itsmSn: String? = null
 ) : ITraceEvent()

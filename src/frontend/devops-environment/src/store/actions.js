@@ -40,6 +40,27 @@ const withDevopsChannel = (config = {}) => {
     }
 }
 
+const NODE_FETCH_BODY_KEYS = ['parallelTaskCount', 'dockerParallelTaskCount', 'ncpus', 'memTotal']
+
+const splitNodeFetchParams = (params = {}, tags) => {
+    const query = { ...params }
+    const body = {}
+    if (tags) body.tags = tags
+    NODE_FETCH_BODY_KEYS.forEach((key) => {
+        const value = query[key]
+        if (value === undefined || value === null || value === '') return
+        if (key === 'ncpus') {
+            const cores = Number(value)
+            if (!Number.isInteger(cores)) return
+            body[key] = cores
+        } else {
+            body[key] = String(value)
+        }
+        delete query[key]
+    })
+    return { query, body }
+}
+
 const request = {
     get (url, config) {
         return vue.$ajax.get(url, withDevopsChannel(config))
@@ -124,9 +145,27 @@ const actions = {
     /**
      * 节点列表
      */
-    requestNodeList ({ commit }, { projectId, params, tags }) {
-        const query = new URLSearchParams(params).toString()
-        return request.post(`${prefix}/user/envnode/${projectId}/fetchNodes?${query}`, { tags }).then(response => {
+    requestNodeList ({ commit }, { projectId, params, tags, ipListSearch }) {
+        const { query, body } = splitNodeFetchParams(params, tags)
+        if (ipListSearch) body.ipListSearch = ipListSearch
+        const queryString = new URLSearchParams(query).toString()
+        return request.post(`${prefix}/user/envnode/${projectId}/fetchNodes?${queryString}`, body).then(response => {
+            return response
+        })
+    },
+    /**
+     * 预览动态环境按标签匹配到的节点列表
+     */
+    previewTagEnvNodes ({ commit }, { projectId, page, pageSize, tags, createMode = false, nodeSource }) {
+        const query = new URLSearchParams({
+            projectId,
+            page,
+            pageSize,
+            createMode,
+            // nodeSource 仅创作流生效
+            ...(createMode && nodeSource ? { nodeSource } : {})
+        }).toString()
+        return request.post(`${prefix}/user/environment/previewTagEnvNodes?${query}`, tags).then(response => {
             return response
         })
     },
@@ -143,13 +182,32 @@ const actions = {
             return []
         }
     },
-    async requestGetCounts ({ commit }, projectId) {
+    /**
+     * 节点数量；payload 兼容旧的 projectId 字符串，或 { projectId, createMode }
+     */
+    async requestGetCounts ({ commit }, payload) {
+        const { projectId, createMode = false } = typeof payload === 'string' ? { projectId: payload } : (payload || {})
         try {
-            const res = await request.get(`${prefix}/user/envnode/${projectId}/nodesCount`)
+            const query = createMode ? '?createMode=true' : ''
+            const res = await request.get(`${prefix}/user/envnode/${projectId}/nodesCount${query}`)
             commit('setNodeCount', res || {})
             return res
         } catch (err) {
             console.error(err)
+        }
+    },
+    /**
+     * 创作流各节点来源（数字分身/云桌面）数量
+     */
+    async requestNodeSourceCounts ({ commit }, projectId) {
+        try {
+            const res = await request.get(`${prefix}/user/envnode/${projectId}/nodeSourceCounts`)
+            commit('setNodeSourceCount', res || {})
+            return res
+        } catch (err) {
+            console.error(err)
+            commit('setNodeSourceCount', {})
+            return {}
         }
     },
     createdNodeTag ({ commit }, { projectId, params }) {
@@ -365,14 +423,50 @@ const actions = {
     removeProjectShare (_, { projectId, envHashId, sharedProjectId }) {
         return request.delete(`${prefix}/user/environment/${projectId}/${envHashId}/${sharedProjectId}/sharedProject`)
     },
-    enableNode (_, { projectId, envHashId, nodeHashId, enableNode, reason }) {
-        return request.put(`${prefix}/user/environment/${projectId}/${envHashId}/enableNode/${nodeHashId}?enableNode=${enableNode}`, { reason })
+    enableNode (_, { projectId, envHashId, nodeHashId, enableNode, reason, nodeHashIds }) {
+        const body = { reason }
+        const hashIds = Array.isArray(nodeHashIds) ? nodeHashIds.filter(Boolean) : []
+        if (hashIds.length) body.nodeHashIds = hashIds
+        return request.put(
+            `${prefix}/user/environment/${projectId}/${envHashId}/enableNode/${nodeHashId}?enableNode=${enableNode}`,
+            body,
+            hashIds.length ? { originalResponse: true } : undefined
+        )
     },
     /**
     * 设置docker构建并发数
     */
     saveDockerParallelTaskCount ({ commit }, { projectId, nodeHashId, count }) {
         return request.post(`${prefix}/user/environment/thirdPartyAgent/projects/${projectId}/nodes/${nodeHashId}/dockerParallelTaskCount?count=${count}`).then(response => {
+            return response
+        })
+    },
+    /**
+     * 查询节点或环境的容器配置。scope 为 ENV 或 NODE，resourceId 为 hashId。
+     * 没有记录时后端返回 docker，cpus、memory 为 null。
+     */
+    requestDockerConfig ({ commit }, { projectId, scope, resourceId }) {
+        return request.get(`${prefix}/user/environment/dockerConfig/${projectId}/${scope}/${resourceId}`).then(response => {
+            return response
+        })
+    },
+    /**
+     * 保存容器配置。未出现的字段保持不变。
+     * 环境不能带 containerRuntime；创作节点不能带 cpus、memory。
+     */
+    saveDockerConfig ({ commit }, { projectId, scope, resourceId, params }) {
+        return request.post(`${prefix}/user/environment/dockerConfig/${projectId}/${scope}/${resourceId}`, params).then(response => {
+            return response
+        })
+    },
+    /**
+     * 批量保存节点容器 CPU、内存。缺省字段保持不变，空字符串表示不限。不能带 containerRuntime。
+     */
+    batchSaveNodeDockerConfig ({ commit }, { projectId, nodeIds, config }) {
+        return request.post(`${prefix}/user/environment/dockerConfig/${projectId}/nodes/batch`, {
+            nodeIds,
+            config
+        }).then(response => {
             return response
         })
     },
@@ -384,8 +478,9 @@ const actions = {
     },
 
     exportNodeListCSV ({ commit }, { projectId, params }) {
-        const queryString = new URLSearchParams(params).toString()
-        return request.post(`${prefix}/user/envnode/${projectId}/listNew_export?${queryString}`, {}, {
+        const { query, body } = splitNodeFetchParams(params)
+        const queryString = new URLSearchParams(query).toString()
+        return request.post(`${prefix}/user/envnode/${projectId}/listNew_export?${queryString}`, body, {
             originalResponse: true
         }).then(response => {
             return response
@@ -529,6 +624,89 @@ const actions = {
      */
     requestProjectMembers (_, { projectId, page, pageSize }) {
         return request.get(`${authPrefix}/user/auth/resource/member/${projectId}/listProjectMembers?memberType=user&page=${page}&pageSize=${pageSize}`).then(response => {
+            return response
+        })
+    },
+
+    /**
+     * 创建或复用构建机安装会话（后端 PR #13584）
+     * 同一份配置（configFingerprint）+ 同一创建人在有效期内重复创建返回同一条命令（reused: true）
+     * @param {string} projectId - 项目ID
+     * @param {Object} params - AgentInstallSessionRequest
+     * @param {string} params.mode - 安装模式 FIRST_IMPORT / REINSTALL
+     * @param {string} params.os - 操作系统 LINUX / MACOS / WINDOWS
+     * @param {string} [params.zone] - 接入点（地区）
+     * @param {string} [params.installType] - Windows 安装模式 SERVICE / TASK
+     * @param {number} params.parallelTaskCount - 最大构建并发数（0 表示无限制）
+     * @param {number} [params.dockerParallelTaskCount] - Docker 最大构建并发数（0 表示无限制，仅支持 Docker 的操作系统生效）
+     * @param {Array<{tagKeyId: string, tagValueId: string}>} [params.tags] - 初始标签
+     * @param {string} [params.targetAgentId] - 重装目标 Agent Hash ID（REINSTALL 必填）
+     * @returns {Promise<{sessionId: string, command: string, expiredAt: string, reused: boolean, preview: Object, summary: Object}>}
+     */
+    requestCreateInstallSession ({ commit }, { projectId, params }) {
+        return request.post(`${prefix}/user/environment/thirdPartyAgent/projects/${projectId}/installSessions`, params).then(response => {
+            return response
+        })
+    },
+
+    /**
+     * 预览构建机安装会话配置（环境匹配预览等，请求体同创建会话）
+     * 导入态返回 matchedEnvironments / pendingEnvironments；
+     * 重装态返回 associated / willJoin / willLeave / pending（diff 由后端计算）
+     * @param {string} projectId - 项目ID
+     * @param {Object} params - AgentInstallSessionRequest（同 requestCreateInstallSession，含 dockerParallelTaskCount）
+     * @returns {Promise<AgentInstallSessionPreview>}
+     */
+    requestInstallSessionPreview ({ commit }, { projectId, params }) {
+        return request.post(`${prefix}/user/environment/thirdPartyAgent/projects/${projectId}/installSessions/preview`, params).then(response => {
+            return response
+        })
+    },
+
+    /**
+     * 获取安装会话详情（含 status / command / expiredAt / summary）
+     * @param {string} projectId - 项目ID
+     * @param {string} sessionId - 会话ID，由 requestCreateInstallSession 返回
+     * @returns {Promise<{sessionId: string, status: string, command: string, expiredAt: string, summary: Object}>}
+     */
+    requestInstallSessionDetail ({ commit }, { projectId, sessionId }) {
+        return request.get(`${prefix}/user/environment/thirdPartyAgent/projects/${projectId}/installSessions/${sessionId}`).then(response => {
+            return response
+        })
+    },
+
+    /**
+     * 获取安装会话下节点结果（状态机：PENDING / INSTALLING / IMPORTING / SUCCEEDED / FAILED）
+     * @param {string} projectId - 项目ID
+     * @param {string} sessionId - 会话ID
+     * @returns {Promise<Array<{agentId: string, nodeId: string, status: string, displayName: string, hostname: string, ip: string, errorMessage: string, startedAt: string, finishedAt: string, agentVersion: string}>>}
+     */
+    requestInstallSessionNodes ({ commit }, { projectId, sessionId }) {
+        return request.get(`${prefix}/user/environment/thirdPartyAgent/projects/${projectId}/installSessions/${sessionId}/nodes`).then(response => {
+            return response
+        })
+    },
+
+    /**
+     * 重新生成已过期的安装会话（返回新 sessionId，previousSessionId 串联历史）
+     * @param {string} projectId - 项目ID
+     * @param {string} sessionId - 已过期的会话ID
+     * @returns {Promise<{sessionId: string, command: string, expiredAt: string, reused: boolean}>}
+     */
+    requestRegenerateInstallSession ({ commit }, { projectId, sessionId }) {
+        return request.post(`${prefix}/user/environment/thirdPartyAgent/projects/${projectId}/installSessions/${sessionId}/regenerate`).then(response => {
+            return response
+        })
+    },
+
+    /**
+     * 获取构建机重装上下文（回填当前并发数、标签快照与环境预览）
+     * @param {string} projectId - 项目ID
+     * @param {string} agentId - Agent Hash ID
+     * @returns {Promise<{agentId: string, displayName: string, os: string, zone: string, installType: string, parallelTaskCount: number, tags: Array, preview: Object, canReinstall: boolean, denyReason: string}>}
+     */
+    requestReinstallContext ({ commit }, { projectId, agentId }) {
+        return request.get(`${prefix}/user/environment/thirdPartyAgent/projects/${projectId}/agents/${agentId}/reinstallContext`).then(response => {
             return response
         })
     }
