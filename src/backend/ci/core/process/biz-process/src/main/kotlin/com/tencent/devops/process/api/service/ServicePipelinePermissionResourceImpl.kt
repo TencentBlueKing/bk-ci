@@ -74,22 +74,11 @@ class ServicePipelinePermissionResourceImpl(
         if (existingByChannel.isEmpty()) return Result(emptySet())
         val allowed = linkedSetOf<String>()
         existingByChannel.forEach { (channel, ids) ->
+            fun filter() = pipelinePermissionService.filterRealtimePipelines(userId, projectId, permission, ids)
             val filtered = if (channel.isNotBlank()) {
-                ChannelContext.withChannel(channel) {
-                    pipelinePermissionService.filterPipelines(
-                        userId = userId,
-                        projectId = projectId,
-                        authPermissions = setOf(permission),
-                        pipelineIds = ids
-                    )[permission].orEmpty()
-                }
+                ChannelContext.withChannel(channel) { filter() }
             } else {
-                pipelinePermissionService.filterPipelines(
-                    userId = userId,
-                    projectId = projectId,
-                    authPermissions = setOf(permission),
-                    pipelineIds = ids
-                )[permission].orEmpty()
+                filter()
             }
             allowed.addAll(filtered)
         }

@@ -2,6 +2,7 @@ import store from '../store'
 import SockJS from 'sockjs-client'
 import { getCookie } from '@/utils'
 import { getWSpath } from './index'
+import register from './websocket-register'
 const Stomp = require('stompjs/lib/stomp.js').Stomp
 
 function uuid () {
@@ -16,7 +17,8 @@ function uuid () {
 class StreamWebSocket {
     constructor () {
         this.connectErrTime = 1
-        this.connectCallBack = []
+        this.currentRoute = null
+        this.hasConnected = false
         this.isConnecting = false
         this.hasConnect = false
         this.uuid = uuid()
@@ -32,20 +34,25 @@ class StreamWebSocket {
         if (this.isConnecting || this.stompClient?.connected || !navigator.onLine) return
         clearTimeout(this.retryTimer)
         const socket = new SockJS(`${WEBSOCKET_URL_PREFIX}/websocket/ws/user?sessionId=${this.uuid}`)
-        this.stompClient = Stomp.over(socket)
-        this.stompClient.debug = null
+        const client = Stomp.over(socket)
+        this.stompClient = client
+        client.debug = null
         this.isConnecting = true
-        this.stompClient.connect({}, () => {
+        client.connect({}, () => {
+            if (client !== this.stompClient) return
             this.isConnecting = false
-            this.stompClient.subscribe(`/topic/bk/notify/${this.uuid}`, (res) => {
+            client.subscribe(`/topic/bk/notify/${this.uuid}`, (res) => {
                 this.handleMessage(res)
             })
             this.connectErrTime = 1
-            if (this.connectCallBack.length) {
-                this.connectCallBack.forEach(callBack => callBack())
-                this.connectCallBack = []
+            if (this.registerRoute() && this.hasConnected) {
+                Object.values(register.refreshTasks).forEach(task => task.refresh())
             }
+            this.hasConnected = true
         }, () => {
+            if (client !== this.stompClient) return
+            this.stompClient = {}
+            this.hasConnect = false
             this.isConnecting = false
             clearTimeout(this.retryTimer)
             const delay = Math.min(60000, 1000 * 2 ** Math.min(this.connectErrTime++, 6))
@@ -61,9 +68,16 @@ class StreamWebSocket {
     }
 
     changeRoute (router) {
-        const meta = router.meta || {}
-        const hasWebSocket = meta.websocket
+        this.currentRoute = router
+        if (!router.meta?.websocket) return
+        if (this.stompClient.connected) this.registerRoute()
+        else this.connect()
+    }
+
+    registerRoute () {
+        const router = this.currentRoute
         const state = store.state || {}
+        if (!router?.meta?.websocket || !state.projectId) return false
         const data = {
             sessionId: this.uuid,
             userId: (state.user || {}).username,
@@ -72,39 +86,32 @@ class StreamWebSocket {
             projectId: state.projectId
         }
 
-        if (hasWebSocket && state.projectId) {
-            setTimeout(() => {
-                this.ensureSendMessage(() => {
-                    this.stompClient.send('/app/changePage', {}, JSON.stringify(data))
-                    this.hasConnect = true
-                })
-            }, 5)
-        }
+        this.stompClient.send('/app/changePage', {}, JSON.stringify(data))
+        this.hasConnect = true
+        return true
     }
 
     loginOut (from) {
+        this.currentRoute = null
         const data = {
             sessionId: this.uuid,
             userId: (store.state.user || {}).username,
             page: getWSpath(from.path)
         }
-        if (this.hasConnect) {
-            this.ensureSendMessage(() => {
-                this.stompClient.send('/app/loginOut', {}, JSON.stringify(data))
-                this.hasConnect = false
-            })
+        if (this.hasConnect && this.stompClient.connected) {
+            this.stompClient.send('/app/loginOut', {}, JSON.stringify(data))
         }
+        this.hasConnect = false
     }
 
-    ensureSendMessage (callBack) {
-        if ((this.stompClient || {}).connected) {
-            callBack()
-        } else if (this.isConnecting) {
-            this.connectCallBack.push(callBack)
-        } else {
-            this.connectCallBack.push(callBack)
-            this.connect()
-        }
+    disconnect () {
+        clearTimeout(this.retryTimer)
+        const client = this.stompClient
+        this.stompClient = {}
+        this.isConnecting = false
+        this.hasConnect = false
+        if (client.connected) client.disconnect()
+        else client.ws?.close()
     }
 
     closePageDisconnect () {
@@ -115,13 +122,12 @@ class StreamWebSocket {
             // a标签也会触发这个事件，需要屏蔽
             if (tagName === 'A') return
             navigator.sendBeacon(`/websocket/api/user/websocket/sessions/${this.uuid}/userIds/${getCookie('bk_uid')}/clear`)
-            this.stompClient.disconnect()
-            this.hasConnect = false
+            this.disconnect()
         })
     }
 
     offlineDisconnect () {
-        window.addEventListener('offline', () => this.stompClient.disconnect())
+        window.addEventListener('offline', () => this.disconnect())
     }
 
     onlineConnect () {

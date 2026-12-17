@@ -37,9 +37,9 @@ class UserPipelineRealtimeResourceImpl(
             pipelineIds = pipelineIds
         ).map { it.pipelineId }.toSet()
         if (existing.isEmpty()) return Result(emptyMap())
-        val allowed = pipelinePermissionService.filterPipelines(
-            userId, projectId, setOf(AuthPermission.VIEW), existing.toList()
-        )[AuthPermission.VIEW].orEmpty().toSet()
+        val allowed = pipelinePermissionService.filterRealtimePipelines(
+            userId, projectId, AuthPermission.VIEW, existing.toList()
+        ).toSet()
         if (allowed.isEmpty()) return Result(emptyMap())
         val pipelines = pipelineListFacadeService.getPipelineStatus(userId, projectId, allowed)
         val summaries = pipelineBuildSummaryDao.listSummaryByPipelineIds(dslContext, allowed, projectId)

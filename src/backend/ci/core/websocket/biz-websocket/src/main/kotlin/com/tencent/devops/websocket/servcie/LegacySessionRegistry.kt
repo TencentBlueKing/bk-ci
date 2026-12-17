@@ -5,11 +5,10 @@ import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.common.websocket.utils.WsRedisUtils
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
-import org.springframework.data.redis.core.script.DefaultRedisScript
-import java.util.UUID
 import org.springframework.stereotype.Component
 import org.springframework.web.socket.CloseStatus
 import org.springframework.web.socket.WebSocketSession
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 @Component
@@ -95,36 +94,26 @@ class LegacySessionRegistry(private val redisOperation: RedisOperation) {
             disconnected(sessionId, connection.socket.id)
             return
         }
-        val renewed = redisOperation.execute(
-            RENEW_SCRIPT, listOf(ownerKey(sessionId)), connection.token, LEASE_SECONDS.toString()
-        ) == 1L
-        if (!renewed) {
-            connection.socket.close(CloseStatus.SERVICE_RESTARTED)
-            return
+        // 与接管、清理使用同一把锁；单个繁忙会话不阻塞其他连接续租。
+        val lock = sessionLock(sessionId)
+        if (!lock.tryLock()) return
+        lock.use {
+            if (connections[sessionId] !== connection) return
+            if (redisOperation.get(ownerKey(sessionId)) == connection.token) {
+                renew(sessionId, connection)
+                return
+            }
         }
-        redisOperation.zadd(
-            EXPIRY_KEY,
-            sessionId,
-            (System.currentTimeMillis() + LEASE_SECONDS * 1000).toDouble()
-        )
-        if (System.currentTimeMillis() - connection.lastIndexRefresh <= 120000) return
-        withSessionLock(sessionId) {
-            if (connections[sessionId] === connection &&
-                redisOperation.get(ownerKey(sessionId)) == connection.token
-            ) renew(sessionId, connection)
-        }
+        connection.socket.close(CloseStatus.SERVICE_RESTARTED)
     }
 
     fun expireConnections() {
         val now = System.currentTimeMillis().toDouble()
         try {
-            val expired = redisOperation.execute(
-                EXPIRE_QUERY_SCRIPT,
-                listOf(EXPIRY_KEY),
-                now.toString(),
-                EXPIRE_BATCH_SIZE.toString()
-            )?.mapNotNull { it?.toString() }.orEmpty()
-            expired.forEach { sessionId ->
+            val expired = redisOperation.zsize(EXPIRY_KEY, 0.0, now) ?: return
+            if (expired == 0L) return
+            val end = minOf(expired, EXPIRE_BATCH_SIZE) - 1
+            redisOperation.zrange(EXPIRY_KEY, 0L, end).orEmpty().forEach { sessionId ->
                 withSessionLock(sessionId) {
                     val deadline = redisOperation.zscore(EXPIRY_KEY, sessionId) ?: return@withSessionLock
                     if (deadline <= now && !isManaged(sessionId)) {
@@ -140,6 +129,7 @@ class LegacySessionRegistry(private val redisOperation: RedisOperation) {
     private fun renew(sessionId: String, connection: Connection) {
         redisOperation.expire(ownerKey(sessionId), LEASE_SECONDS)
         redisOperation.zadd(EXPIRY_KEY, sessionId, (System.currentTimeMillis() + LEASE_SECONDS * 1000).toDouble())
+        if (System.currentTimeMillis() - connection.lastIndexRefresh <= 120000) return
         WsRedisUtils.writeSessionIdByRedis(redisOperation, connection.userId, sessionId)
         connection.page?.let { page ->
             WsRedisUtils.refreshSessionPage(redisOperation, sessionId, page)
@@ -159,28 +149,18 @@ class LegacySessionRegistry(private val redisOperation: RedisOperation) {
         redisOperation.zremove(EXPIRY_KEY, sessionId)
     }
 
-    private fun withSessionLock(sessionId: String, action: () -> Unit) {
-        RedisLock(redisOperation, "websocket:changeStatus:$sessionId", 10L).use { lock ->
-            lock.lock()
-            action()
-        }
-    }
+    private fun sessionLock(sessionId: String) =
+        RedisLock(redisOperation, "websocket:changeStatus:$sessionId", 10L)
+
+    private fun withSessionLock(sessionId: String, action: () -> Unit) =
+        sessionLock(sessionId).lockAround(action)
 
     companion object {
         const val SESSION_ATTRIBUTE = "bk.websocket.session"
         const val USER_ATTRIBUTE = "bk.websocket.user"
         private const val LEASE_SECONDS = 180L
-        private const val EXPIRE_BATCH_SIZE = 256
+        private const val EXPIRE_BATCH_SIZE = 256L
         private const val EXPIRY_KEY = "WebSocket:legacy:expiry:v2"
-        private val RENEW_SCRIPT = DefaultRedisScript(
-            "if redis.call('GET', KEYS[1]) == ARGV[1] then " +
-                "return redis.call('EXPIRE', KEYS[1], ARGV[2]) else return 0 end",
-            Long::class.java
-        )
-        private val EXPIRE_QUERY_SCRIPT = DefaultRedisScript(
-            "return redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, tonumber(ARGV[2]))",
-            List::class.java
-        )
         private val logger = LoggerFactory.getLogger(LegacySessionRegistry::class.java)
         fun ownerKey(sessionId: String) = "WebSocket:legacy:owner:v2:$sessionId"
     }

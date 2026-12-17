@@ -114,19 +114,20 @@ class StreamPipelinePermissionServiceImpl @Autowired constructor(
         authPermissions: Set<AuthPermission>,
         pipelineIds: List<String>
     ): Map<AuthPermission, List<String>> {
-        val granted = HashMap<AuthPermission, Boolean>()
-        return authPermissions.associateWith { permission ->
-            pipelineIds.filter { pipelineId ->
-                granted.getOrPut(permission) {
-                    checkPipelinePermission(
-                        userId = userId,
-                        projectId = projectId,
-                        pipelineId = pipelineId,
-                        permission = permission
-                    )
-                }
-            }
+        return authPermissions.associateWith {
+            pipelineIds
         }
+    }
+
+    override fun filterRealtimePipelines(
+        userId: String,
+        projectId: String,
+        permission: AuthPermission,
+        pipelineIds: List<String>
+    ): List<String> = if (pipelineIds.isNotEmpty() && checkPipelinePermission(userId, projectId, permission)) {
+        pipelineIds
+    } else {
+        emptyList()
     }
 
     override fun createResource(

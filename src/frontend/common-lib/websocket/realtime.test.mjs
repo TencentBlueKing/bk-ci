@@ -126,6 +126,48 @@ test('disabled v2 and oversized lists stay on the legacy route without opening a
     assert.equal(Socket.instances.length, 0)
 })
 
+test('iframe waits for ready, falls back on timeout or reset and ignores stale replies', t => {
+    const { window } = browser(t)
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100000 })
+    const sent = []
+    window.parent = { postMessage: message => sent.push(message) }
+    const reply = (op, clientId) => window.dispatchEvent(Object.assign(new Event('message'), {
+        source: window.parent,
+        origin: window.location.origin,
+        data: { namespace: sent[0].namespace, op, clientId, epoch: 'epoch' }
+    }))
+    const events = []
+    const subscribe = () => watchRealtime({
+        topics: ['ps:p:a'],
+        onReady: () => events.push('ready'),
+        onFallback: () => events.push('fallback')
+    })
+    const first = subscribe()
+    const oldId = sent[0].clientId
+    assert.deepEqual(events, [])
+    t.mock.timers.tick(4000)
+    reply('ready', oldId)
+    assert.deepEqual(events, ['fallback'])
+    assert.equal(sent.length, 1)
+    const next = subscribe()
+    const id = sent.at(-1).clientId
+    assert.notEqual(id, oldId)
+    reply('ready', oldId)
+    reply('ready', id)
+    reply('ready', id)
+    t.mock.timers.tick(5000)
+    assert.deepEqual(sent.map(message => message.op), ['hello', 'hello', 'subscribe'])
+    assert.deepEqual(events, ['fallback', 'ready'])
+    reply('reset', id)
+    assert.deepEqual(events, ['fallback', 'ready', 'fallback'])
+    first.dispose()
+    next.dispose()
+    const canceled = subscribe()
+    canceled.dispose()
+    t.mock.timers.tick(5000)
+    assert.equal(events.length, 3)
+})
+
 test('one rejected topic cannot stop its siblings or reappear in full refreshes', async t => {
     browser(t)
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100000 })
@@ -162,6 +204,31 @@ test('only unavailable topics poll, and recovery cancels fallback', async t => {
     await flush()
     t.mock.timers.tick(120000)
     assert.deepEqual(batches, [['a'], ['a'], ['a']])
+})
+
+test('unavailable topics keep probing after retries and stop probing on sync', async t => {
+    browser(t)
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100000 })
+    let calls = 0
+    const task = createRefreshTask({
+        topics: ['a'], maxRetries: 1, pollingInterval: 1000,
+        load: () => { if (++calls <= 2) throw new Error('503') }
+    })
+    t.cleanup(() => task.dispose())
+    task.refresh('polling', 'a')
+    for (const delay of [1500, 1500, 45000]) {
+        t.mock.timers.tick(delay)
+        await flush()
+    }
+    assert.equal(calls, 2)
+    t.mock.timers.tick(30000)
+    await flush()
+    assert.equal(calls, 3)
+    task.refresh('sync', 'a')
+    t.mock.timers.tick(1500)
+    await flush()
+    t.mock.timers.tick(120000)
+    assert.equal(calls, 4)
 })
 
 test('dirty during a snapshot triggers one trailing query, never concurrent queries', async t => {

@@ -129,13 +129,16 @@ class WebsocketService @Autowired constructor(
         sessionId: String,
         transferData: Map<String, Any>?
     ) {
+        // logout 自己持有会话锁，不能在同一把非重入锁内再次调用。
+        if (sessionRegistry.isManaged(sessionId)) {
+            sessionRegistry.logout(sessionId, userId)
+            return
+        }
         val redisLock = lockUser(sessionId)
         try {
             redisLock.lock()
-            if (sessionRegistry.isManaged(sessionId)) {
-                sessionRegistry.logout(sessionId, userId)
-                return
-            }
+            // 等待期间可能已经有新连接接管，不能清理它的索引。
+            if (sessionRegistry.isManaged(sessionId)) return
             if (WsRedisUtils.getUserBySession(redisOperation, sessionId)?.let { it != userId } == true) return
             logger.info("clearUserSession:user:$userId,sessionId:$sessionId")
             WsRedisUtils.deleteUserSessionBySession(redisOperation, sessionId)

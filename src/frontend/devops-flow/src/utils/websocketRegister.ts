@@ -45,9 +45,11 @@ class FlowWebSocket {
   private shouldReconnect = true
   private isRegistered = false
   private readonly realtimeTasks: Record<string, { dispose: () => void }> = {}
+  private readonly activeRealtime = new Set<string>()
   private readonly explicitTopics: Record<string, string[]> = {}
 
   private refreshTask(id: string) {
+    this.activeRealtime.delete(id)
     this.realtimeTasks[id]?.dispose()
     delete this.realtimeTasks[id]
     const route = this.currentRoute
@@ -68,20 +70,30 @@ class FlowWebSocket {
       load: (dirtyTopics) => callback(dirtyTopics),
       interval: buildNo ? 1000 : 3000,
       immediate: false,
+      onReady: () => {
+        this.activeRealtime.add(id)
+        this.disconnect(false)
+      },
+      onFallback: () => {
+        this.activeRealtime.delete(id)
+        delete this.realtimeTasks[id]
+        this.ensureLegacy()
+      },
     })
-    if (!task) return
-    this.realtimeTasks[id] = task
-    this.disconnect(false)
+    if (task) this.realtimeTasks[id] = task
+  }
+
+  private ensureLegacy() {
+    if (this.activeRealtime.size || !this.currentRoute?.meta.websocket) return
+    this.shouldReconnect = true
+    this.connect()
+    if (!this.isRegistered) this.registerCurrentRoute()
   }
 
   setTopics(id: string, topics: string[]) {
     this.explicitTopics[id] = topics
     this.refreshTask(id)
-    if (!Object.keys(this.realtimeTasks).length && this.currentRoute?.meta.websocket) {
-      this.shouldReconnect = true
-      this.connect()
-      this.registerCurrentRoute()
-    }
+    if (!Object.keys(this.realtimeTasks).length) this.ensureLegacy()
   }
 
   initialize(router: Router) {
@@ -117,6 +129,7 @@ class FlowWebSocket {
   }
 
   unInstallWsMessage(id: string) {
+    this.activeRealtime.delete(id)
     this.realtimeTasks[id]?.dispose()
     delete this.realtimeTasks[id]
     delete this.explicitTopics[id]
@@ -127,6 +140,7 @@ class FlowWebSocket {
 
   private syncRoute(to: RouteLocationNormalized, from?: RouteLocationNormalized) {
     if (to.meta.websocket) {
+      if (this.currentRoute !== to) this.isRegistered = false
       this.currentRoute = to
       const ids = new Set([
         ...Object.keys(this.reconnectCallbacks),
@@ -143,6 +157,7 @@ class FlowWebSocket {
 
     if (from?.meta.websocket) this.logout(from)
     this.currentRoute = undefined
+    this.activeRealtime.clear()
     Object.values(this.realtimeTasks).forEach((task) => task.dispose())
     Object.keys(this.realtimeTasks).forEach((id) => delete this.realtimeTasks[id])
     this.disconnect(false)
@@ -151,7 +166,7 @@ class FlowWebSocket {
 
   private connect() {
     if (
-      Object.keys(this.realtimeTasks).length > 0 ||
+      this.activeRealtime.size > 0 ||
       this.isConnecting ||
       this.stompClient?.connected ||
       !this.shouldReconnect ||

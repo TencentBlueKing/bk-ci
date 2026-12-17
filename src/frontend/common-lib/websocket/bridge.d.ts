@@ -9,6 +9,8 @@ export interface WatchRealtimeOptions {
     apply?: (data: unknown, dirtyTopics?: string[] | null) => void
     onError?: (error: unknown) => void
     onForbidden?: (topic: string) => void
+    onReady?: () => void
+    onFallback?: () => void
     interval?: number
     liveInterval?: number
     pollingInterval?: number
@@ -19,6 +21,7 @@ export interface WatchRealtimeOptions {
 export function subscribeRealtime(
     topics: string[],
     callback: (type: string, topic?: string) => void,
+    onReady?: () => void,
 ): () => void
 
 export function watchRealtime(options: WatchRealtimeOptions): RealtimeHandle | null

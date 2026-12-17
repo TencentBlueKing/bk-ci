@@ -587,8 +587,10 @@ export const useFlowHomeContentStore = defineStore('flowContentList', () => {
    */
   async function silentRefreshPipelineStatus(projectId: string, pipelineIds: string[]) {
     if (!projectId || !pipelineIds.length) return
+    const generation = listRequestGeneration
+    const rows = flowTableList.value
     const data = await getFlowRealtimeStatus(projectId, pipelineIds)
-    if ((route.params.projectId as string) === projectId) {
+    if (generation === listRequestGeneration && rows === flowTableList.value && route.params.projectId === projectId) {
       updatePipelineStatusFromWs(data)
     }
   }

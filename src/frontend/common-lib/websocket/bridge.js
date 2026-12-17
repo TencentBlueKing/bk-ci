@@ -17,44 +17,61 @@ class ParentConnection {
         this.listener = event => {
             if (event.source !== window.parent || event.origin !== this.origin || event.data?.namespace !== BRIDGE || event.data?.clientId !== this.id) return
             const message = event.data
-            if (message.op === 'ready' && !this.suspended) {
+            if (message.op === 'ready' && !this.suspended && this.entries.size) {
+                if (this.ready && this.epoch === message.epoch) return
+                clearTimeout(this.helloTimer)
                 this.epoch = message.epoch
                 this.ready = true
-                this.entries.forEach((entry, id) => this.post({ op: 'subscribe', id, topics: entry.topics }))
+                this.entries.forEach((entry, id) => this.activate(id, entry))
             } else if (message.op === 'event' && message.epoch === this.epoch) {
                 this.entries.get(message.id)?.callback(message.type, message.topic)
             } else if (message.op === 'reset') {
-                clearTimeout(this.idleTimer)
-                this.ready = false
-                this.suspended = true
-                this.entries.forEach(entry => entry.callback('reset'))
-                this.entries.clear()
+                this.reset()
             }
         }
         window.addEventListener('message', this.listener)
-        this.helloTimer = setInterval(() => { if (!this.ready && !this.suspended && this.entries.size) this.hello() }, 10000)
         window.addEventListener('pagehide', () => {
+            clearTimeout(this.helloTimer)
             clearTimeout(this.idleTimer)
             this.post({ op: 'dispose' })
         })
     }
 
     post (message) { window.parent.postMessage({ namespace: BRIDGE, clientId: this.id, epoch: this.epoch, ...message }, this.origin) }
-    hello () { this.post({ op: 'hello' }) }
+    reset () {
+        clearTimeout(this.helloTimer)
+        clearTimeout(this.idleTimer)
+        this.ready = false
+        this.suspended = true
+        const entries = [...this.entries.values()]
+        this.entries.clear()
+        entries.forEach(entry => entry.callback('reset'))
+    }
 
-    subscribe (topics, callback) {
+    activate (id, entry) {
+        this.post({ op: 'subscribe', id, topics: entry.topics })
+        entry.onReady?.()
+    }
+
+    subscribe (topics, callback, onReady) {
         clearTimeout(this.idleTimer)
         if (this.suspended) { this.id = makeId(); this.suspended = false; this.epoch = null }
         const owner = this.id
         const id = makeId()
-        this.entries.set(id, { topics, callback })
-        if (this.ready) this.post({ op: 'subscribe', id, topics })
-        else this.hello()
+        const entry = { topics, callback, onReady }
+        this.entries.set(id, entry)
+        if (this.ready) this.activate(id, entry)
+        else if (this.entries.size === 1) {
+            // 旧导航栏不会回复 ready，超时后保留旧协议，忽略迟到的回复。
+            this.post({ op: 'hello' })
+            this.helloTimer = setTimeout(() => this.reset(), 4000)
+        }
         return () => {
             if (owner !== this.id) return
             this.entries.delete(id)
             this.post({ op: 'unsubscribe', id })
             if (!this.entries.size) {
+                clearTimeout(this.helloTimer)
                 clearTimeout(this.idleTimer)
                 this.idleTimer = setTimeout(() => {
                     if (owner !== this.id || this.entries.size) return
@@ -71,11 +88,15 @@ function canUseRealtime (topics) {
     return window.BK_CI_WEBSOCKET_V2 !== false && topics.length > 0 && topics.length <= 128
 }
 
-export function subscribeRealtime (topics, callback) {
+export function subscribeRealtime (topics, callback, onReady) {
     if (!canUseRealtime(topics)) return () => {}
-    if (window.parent === window) return directConnection().subscribe(topics, callback)
+    if (window.parent === window) {
+        const unsubscribe = directConnection().subscribe(topics, callback)
+        onReady?.()
+        return unsubscribe
+    }
     if (!bridge) bridge = new ParentConnection()
-    return bridge.subscribe(topics, callback)
+    return bridge.subscribe(topics, callback, onReady)
 }
 
 export function watchRealtime (options) {
@@ -83,10 +104,14 @@ export function watchRealtime (options) {
     if (!canUseRealtime(topics)) return null
     const task = createRefreshTask(options)
     const unsubscribe = subscribeRealtime(topics, (type, topic) => {
-        if (type === 'reset') return task.dispose()
+        if (type === 'reset') {
+            task.dispose()
+            options.onFallback?.()
+            return
+        }
         task.refresh(type, topic)
         if (type === 'forbidden') options.onForbidden?.(topic)
-    })
+    }, options.onReady)
     return {
         refresh: task.refresh,
         dispose () { unsubscribe(); task.dispose() }
@@ -127,7 +152,6 @@ export function installRealtimeHost ({ getFrame, onActive = () => {}, onIdle = (
             clientId = message.clientId
             source = event.source
             origin = event.origin
-            onActive()
             post({ op: 'ready' })
             return
         }
@@ -135,6 +159,7 @@ export function installRealtimeHost ({ getFrame, onActive = () => {}, onIdle = (
         if (message.op === 'subscribe') {
             if (typeof message.id !== 'string' || !Array.isArray(message.topics) || message.topics.length > 128 || (!entries.has(message.id) && entries.size >= 128)) return
             if (!message.topics.every(topic => typeof topic === 'string' && topic.length <= 600)) return
+            if (!entries.size) onActive()
             entries.get(message.id)?.()
             entries.set(message.id, directConnection().subscribe(message.topics, (type, topic) => post({ op: 'event', id: message.id, type, topic })))
         } else if (message.op === 'unsubscribe') {

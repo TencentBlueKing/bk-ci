@@ -271,6 +271,8 @@ export function createRefreshTask ({
         if (failureCount) {
             if (failureCount <= maxRetries) {
                 schedule(jitter(Math.min(60000, pollingInterval * 2 ** Math.min(failureCount - 1, 3))))
+            } else if (unavailable.size) {
+                schedule(jitter(60000))
             }
         } else if (version !== dirty) {
             schedule(Math.max(0, interval - (Date.now() - lastStarted)))
@@ -283,7 +285,7 @@ export function createRefreshTask ({
         if (type === 'polling') {
             if (!topic || !topics.includes(topic)) return
             unavailable.add(topic)
-            if (!running && failureCount <= maxRetries) schedule(jitter(pollingInterval))
+            if (!running) schedule(jitter(failureCount > maxRetries ? 60000 : pollingInterval))
             return
         }
         if (type === 'forbidden') {

@@ -3,13 +3,18 @@ package com.tencent.devops.websocket.v2
 import com.tencent.devops.common.api.auth.AUTH_HEADER_DEVOPS_ORIGINAL_HOST
 import com.tencent.devops.common.api.auth.AUTH_HEADER_DEVOPS_USER_ID
 import com.tencent.devops.common.api.util.JsonUtil
+import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.common.websocket.v2.WsInvalidation
 import com.tencent.devops.common.websocket.v2.WsTopic
 import com.tencent.devops.common.websocket.v2.WsV2Properties
 import com.tencent.devops.common.websocket.v2.WsV2PublishMetrics
+import com.tencent.devops.websocket.servcie.LegacySessionRegistry
+import com.tencent.devops.websocket.servcie.WebsocketService
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import io.mockk.Called
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -29,6 +34,17 @@ import org.springframework.web.socket.WebSocketSession
 import java.util.concurrent.CopyOnWriteArrayList
 
 class WsV2Test {
+    @Test
+    fun `managed session cleanup delegates locking to registry`() {
+        val redis = mockk<RedisOperation>()
+        val registry = mockk<LegacySessionRegistry>()
+        every { registry.isManaged("session") } returns true
+        every { registry.logout("session", "user") } returns true
+        WebsocketService(redis, mockk(), mockk(), registry).clearUserSession("user", "session", null)
+        verify(exactly = 1) { registry.logout("session", "user") }
+        verify { redis wasNot Called }
+    }
+
     @Test
     fun `topics validate resource identifiers and attempts`() {
         assertNotNull(WsTopic.parse("ps:project:p-1"))
