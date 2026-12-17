@@ -142,7 +142,10 @@ class BuildLogPrinterTest {
     @Test
     fun expandMultilineMarkerMessagesSplitsLegacyPrefixedLines() {
         val errorMsg = sampleLogMessage(
-            message = "##[error]##[ai]Error: exit 1\n##[error]Error message tracking:\n##[error]\n##[error]BUILD FAILED",
+            message = "##[error]##[ai]Error: exit 1\n" +
+                "##[error]Error message tracking:\n" +
+                "##[error]\n" +
+                "##[error]BUILD FAILED",
             logType = LogType.ERROR
         )
         val warnMsg = sampleLogMessage(
