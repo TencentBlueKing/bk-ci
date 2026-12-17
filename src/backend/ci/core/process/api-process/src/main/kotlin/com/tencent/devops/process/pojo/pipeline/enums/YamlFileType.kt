@@ -10,13 +10,6 @@ enum class YamlFileType {
     @Schema(description = "模板")
     TEMPLATE;
 
-    /**
-     * 是否可以执行
-     */
-    fun canExecute(): Boolean {
-        return this == PIPELINE
-    }
-
     companion object {
         fun getFileType(filePath: String): YamlFileType {
             return when {

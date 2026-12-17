@@ -46,6 +46,7 @@ import com.tencent.devops.process.pojo.template.TemplateListModel
 import com.tencent.devops.process.pojo.template.TemplateModelDetail
 import com.tencent.devops.process.pojo.template.TemplatePreviewDetail
 import com.tencent.devops.process.pojo.template.TemplateType
+import com.tencent.devops.process.pojo.template.v2.PipelineTemplateUpdateReq
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.tags.Tag
@@ -60,6 +61,7 @@ import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
+import jakarta.validation.Valid
 
 @Tag(name = "USER_TEMPLATE", description = "用户-流水模板资源")
 @Path("/user/templates")
@@ -158,6 +160,54 @@ interface UserPTemplateResource {
         @Parameter(description = "模板", required = true)
         template: Model
     ): Result<Boolean>
+
+    @Operation(summary = "更新流水线模板设置（仅设置，生成新版本）")
+    @PUT
+    @Path("/projects/{projectId}/templates/{templateId}/setting")
+    fun updateTemplateSettingWithVersion(
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_USER_ID)
+        userId: String,
+        @Parameter(description = "项目ID", required = true)
+        @PathParam("projectId")
+        @BkField(minLength = 1, maxLength = 34)
+        projectId: String,
+        @Parameter(description = "模板ID", required = true)
+        @PathParam("templateId")
+        @BkField(minLength = 1, maxLength = 32)
+        templateId: String,
+        @Parameter(description = "版本名", required = true)
+        @QueryParam("versionName")
+        @BkField(minLength = 1, maxLength = 64)
+        versionName: String,
+        @Parameter(description = "模板设置", required = true)
+        @Valid
+        setting: PipelineSetting
+    ): Result<Long>
+
+    @Operation(summary = "更新流水线模板编排和设置")
+    @PUT
+    @Path("/projects/{projectId}/templates/{templateId}/with_setting")
+    fun updateTemplateWithSetting(
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_USER_ID)
+        userId: String,
+        @Parameter(description = "项目ID", required = true)
+        @PathParam("projectId")
+        @BkField(minLength = 1, maxLength = 34)
+        projectId: String,
+        @Parameter(description = "模板ID", required = true)
+        @PathParam("templateId")
+        @BkField(minLength = 1, maxLength = 32)
+        templateId: String,
+        @Parameter(description = "版本名", required = true)
+        @QueryParam("versionName")
+        @BkField(minLength = 1, maxLength = 64)
+        versionName: String,
+        @Parameter(description = "模板编排与设置", required = true)
+        @Valid
+        updateReq: PipelineTemplateUpdateReq
+    ): Result<Long>
 
     @Operation(summary = "模版管理-获取模版列表")
     @GET

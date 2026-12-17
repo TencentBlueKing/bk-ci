@@ -51,6 +51,7 @@ import com.tencent.devops.common.service.utils.LogUtils
 import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.model.process.tables.records.TPipelineInfoRecord
 import com.tencent.devops.model.process.tables.records.TPipelineViewRecord
+import com.tencent.devops.process.constant.PacMessageCode
 import com.tencent.devops.process.constant.PipelineViewType
 import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.dao.label.PipelineViewDao
@@ -196,7 +197,7 @@ class PipelineViewGroupService @Autowired constructor(
         )
         pipelineYamlViewDao.getByViewId(dslContext = dslContext, projectId = projectId, viewId = viewId)?.let {
             throw ErrorCodeException(
-                errorCode = ProcessMessageCode.YAML_VIEW_CANNOT_UPDATE
+                errorCode = PacMessageCode.YAML_VIEW_CANNOT_UPDATE
             )
         }
         // 校验
@@ -304,7 +305,7 @@ class PipelineViewGroupService @Autowired constructor(
         if (checkPac) {
             pipelineYamlViewDao.getByViewId(dslContext = dslContext, projectId = projectId, viewId = viewId)?.let {
                 throw ErrorCodeException(
-                    errorCode = ProcessMessageCode.YAML_VIEW_CANNOT_DELETE
+                    errorCode = PacMessageCode.YAML_VIEW_CANNOT_DELETE
                 )
             }
         }
@@ -823,7 +824,7 @@ class PipelineViewGroupService @Autowired constructor(
         pipelineYamlViewDao.getByViewId(dslContext = dslContext, projectId = projectId, viewId = viewId)?.let {
             if (!canRemoveFromPacView(projectId = projectId, pipelineIds = bulkRemove.pipelineIds)) {
                 throw ErrorCodeException(
-                    errorCode = ProcessMessageCode.YAML_VIEW_CANNOT_BULK_REMOVE
+                    errorCode = PacMessageCode.YAML_VIEW_CANNOT_BULK_REMOVE
                 )
             }
         }

@@ -214,7 +214,9 @@ object ProjectUtils {
                 kpiCode = beforeKpiCode,
                 afterKpiCode = projectApprovalInfo?.kpiCode,
                 kpiName = beforeKpiName,
-                afterKpiName = projectApprovalInfo?.kpiName
+                afterKpiName = projectApprovalInfo?.kpiName,
+                enableEnvReplace = projectProperties?.enableEnvReplace,
+                afterEnableEnvReplace = projectApprovalProperties?.enableEnvReplace
             )
         }
     }

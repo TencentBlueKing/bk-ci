@@ -337,7 +337,11 @@ class PipelineStageService @Autowired constructor(
                 val variables = buildVariableService.getAllVariable(projectId, pipelineId, buildId)
                 pauseStageNotify(
                     userId = userId,
-                    triggerUserId = variables[PIPELINE_START_USER_NAME] ?: userId,
+                    triggerUserId = resolveReviewTriggerUser(
+                        projectId = projectId,
+                        buildId = buildId,
+                        variableUser = variables[PIPELINE_START_USER_NAME]
+                    ),
                     stage = buildStage,
                     pipelineName = variables[PIPELINE_NAME] ?: pipelineId,
                     buildNum = variables[PIPELINE_BUILD_NUM] ?: "1",
@@ -683,6 +687,21 @@ class PipelineStageService @Autowired constructor(
             buildId = buildId,
             statusSet = pendingStatusSet
         )
+    }
+
+    /**
+     * 审核卡片上的触发人。上下文里已经有构建变量时直接用 BK_CI_START_USER_NAME；
+     * 变量缺失时读构建记录上的触发人。
+     */
+    fun resolveReviewTriggerUser(projectId: String, buildId: String, variableUser: String?): String {
+        val fromVariable = variableUser?.takeIf { it.isNotBlank() }
+        if (fromVariable != null) {
+            return fromVariable
+        }
+        return pipelineBuildDao.getBuildInfo(dslContext, projectId, buildId)
+            ?.triggerUser
+            ?.takeIf { it.isNotBlank() }
+            .orEmpty()
     }
 
     fun pauseStageNotify(

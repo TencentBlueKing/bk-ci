@@ -45,6 +45,7 @@ import com.tencent.devops.process.pojo.template.TemplateListModel
 import com.tencent.devops.process.pojo.template.TemplateModelDetail
 import com.tencent.devops.process.pojo.template.TemplatePreviewDetail
 import com.tencent.devops.process.pojo.template.TemplateType
+import com.tencent.devops.process.pojo.template.v2.PipelineTemplateUpdateReq
 import com.tencent.devops.process.service.template.TemplateCommonService
 import com.tencent.devops.process.service.template.TemplateFacadeService
 import com.tencent.devops.process.service.template.TemplatePACService
@@ -134,6 +135,45 @@ class UserPTemplateResourceImpl @Autowired constructor(
                 versionName = versionName,
                 template = template
             ) > 0
+        )
+    }
+
+    @AuditEntry(actionId = ActionId.PIPELINE_TEMPLATE_EDIT)
+    override fun updateTemplateSettingWithVersion(
+        userId: String,
+        projectId: String,
+        templateId: String,
+        versionName: String,
+        setting: PipelineSetting
+    ): Result<Long> {
+        return Result(
+            pipelineTemplateCompatibilityAdapter.updateTemplateSetting(
+                userId = userId,
+                projectId = projectId,
+                templateId = templateId,
+                versionName = versionName,
+                setting = setting
+            )
+        )
+    }
+
+    @AuditEntry(actionId = ActionId.PIPELINE_TEMPLATE_EDIT)
+    override fun updateTemplateWithSetting(
+        userId: String,
+        projectId: String,
+        templateId: String,
+        versionName: String,
+        updateReq: PipelineTemplateUpdateReq
+    ): Result<Long> {
+        return Result(
+            pipelineTemplateCompatibilityAdapter.updateTemplate(
+                userId = userId,
+                projectId = projectId,
+                templateId = templateId,
+                versionName = versionName,
+                template = updateReq.template,
+                setting = updateReq.setting
+            )
         )
     }
 

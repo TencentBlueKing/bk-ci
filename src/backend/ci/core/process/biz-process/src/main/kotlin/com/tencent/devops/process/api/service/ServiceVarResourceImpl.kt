@@ -28,6 +28,7 @@
 package com.tencent.devops.process.api.service
 
 import com.tencent.devops.common.api.pojo.Result
+import com.tencent.devops.common.pipeline.container.AgentReuseMutex
 import com.tencent.devops.common.web.RestResource
 import com.tencent.devops.process.engine.service.PipelineRuntimeService
 import com.tencent.devops.process.pojo.SetContextVarData
@@ -54,7 +55,9 @@ class ServiceVarResourceImpl @Autowired constructor(
         return if (varName.isNullOrBlank()) {
             Result(buildVariableService.getAllVariable(projectId, pid, buildId))
         } else {
-            Result(mapOf(varName to (buildVariableService.getVariable(projectId, pid, buildId, varName) ?: "")))
+            // 单变量查询：命中大变量引用时按需还原真实值（与 BuildVarResource 行为对齐）
+            val value = buildVariableService.getVariableValue(projectId, pid, buildId, varName)
+            Result(mapOf(varName to (value ?: "")))
         }
     }
 
@@ -82,6 +85,19 @@ class ServiceVarResourceImpl @Autowired constructor(
     }
 
     override fun setContextVar(data: SetContextVarData) {
+        val envId = data.agentEnvId
+        val jobId = AgentReuseMutex.jobIdFromAgentContextKey(data.contextName)
+        if (jobId != null && envId != null && data.readOnly == true && data.rewriteReadOnly == true) {
+            buildVariableService.setAgentReuseContext(
+                projectId = data.projectId,
+                pipelineId = data.pipelineId,
+                buildId = data.buildId,
+                jobId = jobId,
+                agentId = data.contextVal,
+                envId = envId
+            )
+            return
+        }
         buildVariableService.setVariable(
             projectId = data.projectId,
             pipelineId = data.pipelineId,

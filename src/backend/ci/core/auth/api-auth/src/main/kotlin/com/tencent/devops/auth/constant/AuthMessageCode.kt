@@ -152,4 +152,12 @@ object AuthMessageCode {
     const val ERROR_SINGLE_GROUP_REMOVE = "2121098" // 由于直接退出用户组，会导致授权失效，必须进行用户组移交
     const val ERROR_USER_CONTRACT_NOT_SIGNED = "2121099"
     const val ERROR_DUPLICATE_RESOURCE_NAME = "2121100" // 存在多个同名资源
+    // 1101-1107 已被权限交接占用，这里从 1108 起避让
+    const val KNOT_JWT_VERIFY_FAILED = "2121108" // Knot 身份校验失败，无法换取蓝盾令牌
+    const val KNOT_TOKEN_NOT_CACHED = "2121109" // 当前用户尚未换取蓝盾令牌，请先打开智能助手面板
+    const val TAIHU_OAUTH_NOT_CONFIGURED = "2121110" // 太湖 OAuth 未配置，无法发起授权
+    const val TAIHU_OAUTH_STATE_INVALID = "2121111" // 授权流程已失效，请重新发起授权
+    const val TAIHU_OAUTH_TOKEN_EXCHANGE_FAILED = "2121112" // 换取太湖令牌失败
+    const val TAIHU_OAUTH_REAUTH_REQUIRED = "2121113" // 授权已过期，请重新授权
+    const val TAIHU_OAUTH_REDIRECT_NOT_ALLOWED = "2121114" // 回调地址不在允许范围内
 }

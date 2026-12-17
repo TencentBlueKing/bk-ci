@@ -150,6 +150,7 @@ import com.tencent.devops.process.pojo.pipeline.record.BuildRecordStage.Companio
 import com.tencent.devops.process.pojo.pipeline.record.BuildRecordTask
 import com.tencent.devops.process.pojo.pipeline.record.BuildRecordTask.Companion.addRecords
 import com.tencent.devops.process.service.BuildVariableService
+import com.tencent.devops.process.service.SubPipelineStatusService
 import com.tencent.devops.process.service.StageTagService
 import com.tencent.devops.process.util.BuildMsgUtils
 import com.tencent.devops.process.util.TaskUtils
@@ -170,6 +171,7 @@ import org.springframework.stereotype.Service
 import java.time.LocalDateTime
 import java.util.Date
 import java.util.concurrent.TimeUnit
+import kotlin.collections.forEach
 
 /**
  * 流水线运行时相关的服务
@@ -213,6 +215,7 @@ class PipelineRuntimeService @Autowired constructor(
     private val repositoryVersionService: PipelineRepositoryVersionService,
     private val pipelineArtifactQualityService: PipelineArtifactQualityService,
     private val client: Client,
+    private val pipelineRepositoryVersionService: PipelineRepositoryVersionService,
     private val pipelineTriggerResourceService: PipelineTriggerResourceService
 ) {
     companion object {
@@ -428,7 +431,7 @@ class PipelineRuntimeService @Autowired constructor(
                 startUser = it.latestStartUser ?: "",
                 startTime = DateTimeUtil.toDateTime(it.latestStartTime),
                 endTime = DateTimeUtil.toDateTime(it.latestEndTime),
-                status = if (status != null) BuildStatus.values()[status].name else null
+                status = if (status != null) BuildStatus.entries[status].name else null
             )
         }
 
@@ -880,6 +883,20 @@ class PipelineRuntimeService @Autowired constructor(
                 cancelUserId = cancelUserId
             )
         }
+        // 终态详情在停止在途任务之后才落库，这里先缓存取消原因供级联取消的子构建读取；
+        // 缓存失败时子构建降级为不还原父取消原因，不阻断取消事件派发
+        buildEndInfo?.reasonCode?.takeIf { it.isNotBlank() }?.let { reasonCode ->
+            runCatching {
+                pipelineBuildRecordService.saveBuildCancelReasonCode(
+                    projectId = projectId,
+                    buildId = buildId,
+                    executeCount = executeCount,
+                    reasonCode = reasonCode
+                )
+            }.onFailure {
+                logger.warn("[$buildId]|save cancel reason code failed|$reasonCode", it)
+            }
+        }
         // 发送取消事件
         val actionType = if (terminateFlag) ActionType.TERMINATE else ActionType.END
         // 发送取消事件
@@ -1276,7 +1293,11 @@ class PipelineRuntimeService @Autowired constructor(
                     newList
                 },
                 concurrencyGroup = context.concurrencyGroup,
-                concurrencySubGroup = context.concurrencySubGroup
+                concurrencySubGroup = context.concurrencySubGroup,
+                // 执行人要对齐到本次操作人：权限按操作人校验，插件也以操作人身份运行，
+                // 记录上还写着原触发人的话，展示和实际执行身份就是脱节的。
+                // 触发人则不覆盖，它代表构建因何而来，重试不改变触发来源
+                startUser = context.userId
             )
         } else {
             // 自定义构建号生成, 如果是自定义构建号会有锁，放到事务外面防止影响整体事务性能
@@ -1393,6 +1414,15 @@ class PipelineRuntimeService @Autowired constructor(
                 buildId = context.buildId
             )
             context.watcher.stop()
+        }
+
+        // #8609 子流水线触发的构建在重试重新入队时，需在发出 BuildStartEvent 前将状态缓存置为 RUNNING：
+        // 此时仍在子构建 BuildIdLock 保护下且尚未开始执行，严格保证 RUNNING 写入早于后续 BuildEndControl -> onFinish 终态写入，
+        // 防止子构建秒级跑完后父步骤复用轮询时读到过期终态或被晚到的 RUNNING 覆盖导致死等。
+        val isSubPipelineRetry =
+            context.actionType == ActionType.RETRY && context.startType == StartType.PIPELINE
+        if (isSubPipelineRetry && !context.retryOnRunningBuild && context.startBuildStatus.isReadyToRun()) {
+            SubPipelineStatusService.markSubPipelineRunning(redisOperation, context.buildId)
         }
 
         when {
