@@ -274,10 +274,17 @@ test('history coalesces silent invalidations without taking ownership of foregro
     await requestHistory.call(context, true)
     assert.equal(calls, 1)
     assert.equal(context.isLoading, true)
+    context.$route.fullPath = '/history/4?page=1&pageSize=20'
     complete({ records: ['first'], count: 1 })
     await pending
     assert.equal(context.isLoading, false)
     assert.equal(trailing, 1)
+    assert.deepEqual(context.buildHistories, ['first'])
+    context.historyQuerys = { page: 1 }
+    const previousPage = requestHistory.call(context)
+    context.historyQuerys.page = 2
+    complete({ records: ['stale'], count: 1 })
+    await previousPage
     assert.deepEqual(context.buildHistories, ['first'])
 })
 

@@ -239,8 +239,12 @@ class BlueShieldWebSocket {
         }
     }
 
-    loginOut (from) {
+    loginOut (from, to) {
         if (this.useV2) {
+            // 同一项目内由子应用管理订阅。外壳同步 URL 时，新页面可能已经发出了订阅。
+            const scope = /^\/console\/(pipeline|creative-stream)\/[^/]+(?=\/|$)/
+            const current = from.path.match(scope)?.[0]
+            if (current && current === to?.path.match(scope)?.[0]) return
             this.realtimeHost.reset()
             this.hasConnect = false
             return

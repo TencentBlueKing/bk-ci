@@ -1097,7 +1097,12 @@
                 }
                 const requestVersion = (this.historyRequestVersion || 0) + 1
                 this.historyRequestVersion = requestVersion
-                const routeKey = this.$route.fullPath
+                // 路由异步补齐编排版本和默认分页，不改变历史查询本身。
+                const queryKey = () => JSON.stringify([
+                    this.projectId, this.pipelineId, this.isDebug, this.archiveFlag, this.historyQuerys
+                ])
+                const key = queryKey()
+                const isStale = () => requestVersion !== this.historyRequestVersion || key !== queryKey()
                 try {
                     const version = this.routePipelineVersion
                     if (!version) return
@@ -1115,13 +1120,13 @@
                         isDebug: this.isDebug,
                         archiveFlag: this.archiveFlag
                     })
-                    if (requestVersion !== this.historyRequestVersion || routeKey !== this.$route.fullPath) return
+                    if (isStale()) return
                     this.setHistoryPageStatus({
                         count: res.count
                     })
                     this.buildHistories = res.records
                 } catch (err) {
-                    if (requestVersion !== this.historyRequestVersion || routeKey !== this.$route.fullPath) return
+                    if (isStale()) return
                     if (silent) throw err
                     if (err.code === 403) {
                         this.hasNoPermission = true

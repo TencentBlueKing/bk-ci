@@ -161,6 +161,20 @@ function loadWebSocketClass ({ useRouteChange = false } = {}) {
     }
 }
 
+test('v2 keeps child subscriptions during URL sync but resets across apps or projects', () => {
+    const { webSocket } = loadWebSocketClass()
+    webSocket.useV2 = true
+    let resets = 0
+    webSocket.realtimeHost.reset = () => { resets++ }
+    const from = { path: '/console/pipeline/project/p-1/history/history' }
+    webSocket.loginOut(from, { path: `${from.path}/4` })
+    webSocket.loginOut(from, { path: '/console/pipeline/project/p-2/detail/b-1' })
+    assert.equal(resets, 0)
+    webSocket.loginOut(from, { path: '/console/pipeline/project2/list' })
+    webSocket.loginOut(from, { path: '/console/creative-stream/project/list' })
+    assert.equal(resets, 2)
+})
+
 function runNextTimer (timers) {
     const timer = timers.find(item => item.active)
     assert.ok(timer, 'a reconnect backoff timer is scheduled')
