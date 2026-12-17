@@ -37,7 +37,6 @@
     "eslint-plugin-import": "^2.25.3",
     "eslint-plugin-node": "^11.1.0",
     "eslint-plugin-vue": "6.2.2",
-    "eslint-plugin-import": "^2.25.3",
     "glob": "^11.0.0",
     "glob-parent": "5.1.2",
     "gulp": "^4.0.2",

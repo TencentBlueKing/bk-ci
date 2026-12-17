@@ -385,8 +385,7 @@ class MarketAtomDao : AtomBaseDao() {
                 HTML_TEMPLATE_VERSION,
                 PUBLISHER,
                 CREATOR,
-                MODIFIER,
-                STORE_TENANT_ID
+                MODIFIER
             )
                 .values(
                     id,
@@ -410,10 +409,15 @@ class MarketAtomDao : AtomBaseDao() {
                     marketAtomCreateRequest.frontendType.typeVersion,
                     userId,
                     userId,
-                    userId,
-                    TenantUtils.getTenantId(tenantId)
+                    userId
                 )
                 .execute()
+            if (TenantUtils.isMultiTenantMode()) {
+                dslContext.update(this)
+                    .set(STORE_TENANT_ID, TenantUtils.getTenantId(tenantId))
+                    .where(ID.eq(id))
+                    .execute()
+            }
         }
     }
 

@@ -93,8 +93,8 @@ class ProjectDao {
             if (!projectId.isNullOrBlank()) {
                 step.and(ENGLISH_NAME.ne(projectId))
             }
-            if (!tenantId.isNullOrBlank()) {
-                step.and(PROJECT_TENANT_ID.eq(tenantId))
+            if (useTenantCondition(tenantId)) {
+                step.and(tenantVisibleCondition(PROJECT_TENANT_ID, tenantId))
             }
             return step.fetchOne() != null
         }
