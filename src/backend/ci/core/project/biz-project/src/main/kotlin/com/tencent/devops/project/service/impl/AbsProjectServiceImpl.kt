@@ -302,11 +302,11 @@ abstract class AbsProjectServiceImpl @Autowired constructor(
         if (projectId.isNullOrEmpty()) {
             projectId = UUIDUtil.generate()
         }
+        val logoAddress = createInfo.logoAddress
         try {
             dslContext.transaction { configuration ->
                 val context = DSL.using(configuration)
                 val subjectScopesStr = objectMapper.writeValueAsString(subjectScopes)
-                val logoAddress = createInfo.logoAddress
                 projectDao.create(
                     dslContext = context,
                     userId = userId,
@@ -319,15 +319,6 @@ abstract class AbsProjectServiceImpl @Autowired constructor(
                     subjectScopesStr = subjectScopesStr,
                     properties = buildProjectProperties(projectInfo.properties)
                 )
-                if (!needApproval) {
-                    projectExtService.createExtProjectInfo(
-                        userId = userId,
-                        authProjectId = projectId,
-                        projectCreateInfo = projectInfo,
-                        createExtInfo = createExtInfo,
-                        logoAddress = logoAddress
-                    )
-                }
                 // 为项目分配数据源
                 shardingRoutingRuleAssignService.assignShardingRoutingRule(
                     channelCode = projectChannel,
@@ -335,20 +326,23 @@ abstract class AbsProjectServiceImpl @Autowired constructor(
                     moduleCodes = listOf(SystemModuleEnum.PROCESS, SystemModuleEnum.METRICS),
                     dataTag = projectInfo.properties?.dataTag
                 )
-                if (projectInfo.secrecy) {
-                    redisOperation.addSetValue(SECRECY_PROJECT_REDIS_KEY, projectInfo.englishName)
-                }
                 projectLabelManageService.replaceIfPresent(
                     dslContext = context,
                     projectUuid = projectId,
                     labels = createInfo.labels
                 )
+                if (createInfo.projectScope == ProjectScopeType.PERSONAL.value) {
+                    projectFavorDao.create(
+                        dslContext = context,
+                        userId = userId,
+                        projectId = createInfo.englishName
+                    )
+                }
             }
-            updateProjectRouterTag(createInfo.englishName)
         } catch (e: DuplicateKeyException) {
             logger.warn("Duplicate project $createInfo", e)
             if (createExtInfo.needAuth) {
-                deleteAuth(projectId)
+                deleteAuth(createInfo.englishName)
             }
             throw OperationException(I18nUtil.getCodeLanMessage(ProjectMessageCode.PROJECT_NAME_EXIST))
         } catch (ignored: Throwable) {
@@ -357,15 +351,22 @@ abstract class AbsProjectServiceImpl @Autowired constructor(
                 ignored
             )
             if (createExtInfo.needAuth) {
-                deleteAuth(projectId)
+                deleteAuth(createInfo.englishName)
             }
             throw ignored
         }
-        if (createInfo.projectScope == ProjectScopeType.PERSONAL.value) {
-            projectFavorDao.create(
-                dslContext = dslContext,
+        // 事务提交后再执行外部扩展初始化、Redis 缓存与路由标签，避免第三方波动导致长事务或主表回滚产生脏数据
+        if (projectInfo.secrecy) {
+            redisOperation.addSetValue(SECRECY_PROJECT_REDIS_KEY, projectInfo.englishName)
+        }
+        updateProjectRouterTag(createInfo.englishName)
+        if (!needApproval) {
+            projectExtService.createExtProjectInfo(
                 userId = userId,
-                projectId = createInfo.englishName
+                authProjectId = projectId,
+                projectCreateInfo = projectInfo,
+                createExtInfo = createExtInfo,
+                logoAddress = logoAddress
             )
         }
         return projectId
@@ -417,11 +418,10 @@ abstract class AbsProjectServiceImpl @Autowired constructor(
         }
     }
 
-    private fun buildProjectProperties(properties: ProjectProperties?): ProjectProperties? {
-        var finalProperties = properties
+    private fun buildProjectProperties(properties: ProjectProperties?): ProjectProperties {
+        val finalProperties = (properties ?: ProjectProperties()).withNewProjectDefaults()
         if (profile.isRbac()) {
             // rbac新建项目默认开启流水线模板管理权限
-            finalProperties = properties ?: ProjectProperties()
             finalProperties.enableTemplatePermissionManage = true
         }
         return finalProperties
@@ -455,8 +455,9 @@ abstract class AbsProjectServiceImpl @Autowired constructor(
         updateProjectProperties(
             userId = userId,
             projectCode = projectCode,
-            properties = projectCreateInfo.properties
-                ?: ProjectProperties(PipelineAsCodeSettings(true))
+            properties = buildProjectProperties(
+                projectCreateInfo.properties ?: ProjectProperties(PipelineAsCodeSettings(true))
+            )
         )
         return getByEnglishName(projectCode)
     }
@@ -725,30 +726,38 @@ abstract class AbsProjectServiceImpl @Autowired constructor(
                             projectUuid = projectId,
                             labels = projectUpdateInfo.labels
                         )
+                    }
+                    // 事务提交后再广播 MQ 事件，避免事务回滚发出幽灵消息或消费端查不到最新数据
+                    projectDispatcher.dispatch(
+                        ProjectUpdateBroadCastEvent(
+                            userId = userId,
+                            projectId = projectId,
+                            projectInfo = projectUpdateInfo
+                        )
+                    )
+                    if (logoAddress != null) {
                         projectDispatcher.dispatch(
-                            ProjectUpdateBroadCastEvent(
+                            ProjectUpdateLogoBroadCastEvent(
                                 userId = userId,
                                 projectId = projectId,
-                                projectInfo = projectUpdateInfo
+                                logoAddr = logoAddress
                             )
                         )
-                        if (logoAddress != null) {
-                            projectDispatcher.dispatch(
-                                ProjectUpdateLogoBroadCastEvent(
-                                    userId = userId,
-                                    projectId = projectId,
-                                    logoAddr = logoAddress
-                                )
-                            )
-                        }
                     }
-                    // 同步共享制品开关变更到 BkRepo
-                    projectExtService.syncShareArtifactIfChanged(
-                        userId = userId,
-                        projectId = englishName,
-                        oldProperties = properties,
-                        newProperties = projectUpdateInfo.properties
-                    )
+                    // 同步共享制品开关变更到 BkRepo（容错，不因 BkRepo 波动阻塞项目更新）
+                    try {
+                        projectExtService.syncShareArtifactIfChanged(
+                            userId = userId,
+                            projectId = englishName,
+                            oldProperties = properties,
+                            newProperties = projectUpdateInfo.properties
+                        )
+                    } catch (e: Exception) {
+                        logger.error(
+                            "BKSystemMonitor|syncShareArtifactIfChanged failed|$englishName|${e.message}",
+                            e
+                        )
+                    }
                 }
                 // 记录项目更新记录
                 val realtimeKpiInfo = getRealtimeKpiInfo(englishName)
@@ -1786,6 +1795,14 @@ abstract class AbsProjectServiceImpl @Autowired constructor(
     ): Boolean {
         logger.info("[$projectCode]|updateProjectProperties|userId=$userId|properties=$properties")
         return projectDao.updatePropertiesByCode(dslContext, projectCode, properties) == 1
+    }
+
+    override fun setEnvReplace(userId: String, projectCode: String, enabled: Boolean): Boolean {
+        val projectInfo = getByEnglishName(englishName = projectCode)
+            ?: throw OperationException("project $projectCode not found")
+        val properties = (projectInfo.properties ?: ProjectProperties()).copy(enableEnvReplace = enabled)
+        logger.info("[$projectCode]|setEnvReplace|userId=$userId|enabled=$enabled")
+        return updateProjectProperties(userId, projectCode, properties)
     }
 
     override fun updateProjectSubjectScopes(

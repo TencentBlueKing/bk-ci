@@ -543,6 +543,8 @@ object ProcessMessageCode {
     const val ERROR_ARTIFACT_TRIGGER_ROOT_PATH = "2101505" // [{0}]路径不能为仓库根目录[/]
     // 平台未配置制品到达触发的回调地址或密钥，插件[{0}]无法生效
     const val ERROR_ARTIFACT_TRIGGER_NOT_CONFIGURED = "2101506"
+    // 启动参数[{0}]的默认值长度[{1}]超过系统限制[{2}]，请缩短默认值后再保存
+    const val ERROR_START_PARAM_DEFAULT_VALUE_OVERSIZE = "2101507"
     const val ERROR_RUNTIME_RESOURCE_NODE_REQUIRED = "2101508" // 运行资源为环境[{0}]，启动时必须指定运行节点
     const val ERROR_RUNTIME_RESOURCE_NODE_UNRESOLVED = "2101509" // {0}[{1}]未找到可用的执行机器，请检查该资源是否已释放
     // {0}[{1}]不属于{2}[{3}]，无法执行，请确认运行节点与运行资源是否匹配
@@ -837,6 +839,11 @@ object ProcessMessageCode {
     const val BK_CONCURRENCY_QUEUE_SIZE_CANCEL_BY_BUILD = "bkConcurrencyQueueSizeCancelByBuild"
     const val BK_BUILD_QUEUE_WAIT = "bkBuildQueueWaiting" // 并发配置的排队
     const val BK_BUILD_CANCEL_BY_CONCURRENCY = "bkBuildCancelByConcurrency" // 并发组配置的取消
+    const val BK_CANCEL_REASON_MANUAL = "bkCancelReasonManual" // 取消通知原因：手动/API取消
+    const val BK_CANCEL_REASON_TIMEOUT = "bkCancelReasonTimeout" // 取消通知原因：超时取消
+    const val BK_CANCEL_REASON_PARENT_PIPELINE = "bkCancelReasonParentPipeline" // 取消通知原因：父流水线级联取消，{0}=父取消人，{1}=父取消动作文案
+    const val BK_CANCEL_ACTION_TIMEOUT = "bkCancelActionTimeout" // 取消通知父取消动作：超时
+    const val BK_CANCEL_ACTION_MANUAL = "bkCancelActionManual" // 取消通知父取消动作：手动/API
     const val BK_BUILD_TASK_RETRY_NOTICE = "bkBuildTaskRetryNotice" // 插件[{0}]执行失败，即将进行第[{1}]次自动重试。失败原因:{2}
 
     const val BK_PIPELINE_ELEMENT_CHECK_FAILED_MESSAGE = "bkPipelineElementCheckFailedMessage"

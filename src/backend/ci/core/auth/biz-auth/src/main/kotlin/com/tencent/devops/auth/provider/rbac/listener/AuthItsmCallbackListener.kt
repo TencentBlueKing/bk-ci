@@ -28,165 +28,24 @@
 
 package com.tencent.devops.auth.provider.rbac.listener
 
-import com.tencent.devops.auth.constant.AuthMessageCode
-import com.tencent.devops.auth.dao.AuthItsmCallbackDao
-import com.tencent.devops.auth.pojo.ItsmCallBackInfo
 import com.tencent.devops.auth.provider.rbac.pojo.enums.AuthItsmApprovalType
 import com.tencent.devops.auth.provider.rbac.pojo.event.AuthItsmCallbackEvent
-import com.tencent.devops.auth.provider.rbac.service.PermissionGradeManagerService
-import com.tencent.devops.common.api.exception.ErrorCodeException
-import com.tencent.devops.common.api.exception.OperationException
-import com.tencent.devops.common.client.Client
+import com.tencent.devops.auth.provider.rbac.service.ItsmCreateCallbackService
 import com.tencent.devops.common.event.dispatcher.trace.TraceEventDispatcher
 import com.tencent.devops.common.event.listener.trace.BaseTraceListener
-import com.tencent.devops.common.service.tenant.TenantUtils
-import com.tencent.devops.common.web.utils.I18nUtil
-import com.tencent.devops.project.api.service.ServiceProjectApprovalResource
-import com.tencent.devops.project.api.service.ServiceProjectResource
-import com.tencent.devops.project.constant.ProjectMessageCode
-import com.tencent.devops.project.pojo.enums.ProjectApproveStatus
-import org.jooq.DSLContext
 import org.springframework.beans.factory.annotation.Autowired
 
 class AuthItsmCallbackListener @Autowired constructor(
-    private val client: Client,
-    private val dslContext: DSLContext,
-    private val authItsmCallbackDao: AuthItsmCallbackDao,
-    private val permissionGradeManagerService: PermissionGradeManagerService,
+    private val itsmCreateCallbackService: ItsmCreateCallbackService,
     traceEventDispatcher: TraceEventDispatcher
 ) : BaseTraceListener<AuthItsmCallbackEvent>(traceEventDispatcher) {
 
     override fun run(event: AuthItsmCallbackEvent) {
         when (event.approveType) {
             AuthItsmApprovalType.CREATE.name ->
-                createProjectCallBack(itsmCallBackInfo = event.itsmCallBackInfo)
-
+                itsmCreateCallbackService.handleCreateCallback(itsmCallBackInfo = event.itsmCallBackInfo)
             AuthItsmApprovalType.UPDATE.name ->
-                updateProjectCallBack(itsmCallBackInfo = event.itsmCallBackInfo)
-        }
-    }
-
-    fun createProjectCallBack(itsmCallBackInfo: ItsmCallBackInfo) {
-        logger.info("auth itsm create callback info:$itsmCallBackInfo")
-        val sn = itsmCallBackInfo.sn
-        val approveResult = itsmCallBackInfo.approveResult.toBoolean()
-        // 蓝盾数据库存储的回调信息
-        val callBackInfo = authItsmCallbackDao.getCallbackBySn(dslContext, sn) ?: throw ErrorCodeException(
-            errorCode = AuthMessageCode.ERROR_ITSM_CALLBACK_APPLICATION_FAIL,
-            params = arrayOf(sn),
-            defaultMessage = "itsm application form $sn does not exist"
-        )
-        if (callBackInfo.approveResult != null) {
-            logger.warn("itsm application has ended, no need to handle|itsmCallBackInfo|$itsmCallBackInfo")
-            return
-        }
-        val englishName = callBackInfo.englishName
-        val projectInfo =
-            client.get(ServiceProjectResource::class).get(englishName = englishName).data ?: throw OperationException(
-                I18nUtil.getCodeLanMessage(
-                    messageCode = ProjectMessageCode.PROJECT_NOT_EXIST,
-                    defaultMessage = "The project does not exist! | englishName = $englishName"
-                )
-            )
-        if (projectInfo.approvalStatus != ProjectApproveStatus.CREATE_PENDING.status) {
-            logger.info("This project status not create pending! englishName = $englishName")
-            return
-        }
-        val callBackId = callBackInfo.callbackId
-        val currentStatus = itsmCallBackInfo.currentStatus
-        authItsmCallbackDao.updateCallbackBySn(
-            dslContext = dslContext,
-            sn = sn,
-            approver = itsmCallBackInfo.lastApprover,
-            approveResult = approveResult
-        )
-        if (approveResult) {
-            permissionGradeManagerService.handleItsmCreateCallback(
-                userId = callBackInfo.applicant,
-                projectCode = englishName,
-                projectName = projectInfo.projectName,
-                sn = sn,
-                callBackId = callBackId,
-                currentStatus = currentStatus
-            )
-            client.get(ServiceProjectApprovalResource::class).createApproved(
-                projectId = englishName,
-                applicant = callBackInfo.applicant,
-                approver = itsmCallBackInfo.lastApprover
-            )
-        } else {
-            permissionGradeManagerService.rejectCancelApplication(
-                callBackId = callBackId,
-                tenantId = TenantUtils.getTenantIdByEnglishName(englishName)
-            )
-            client.get(ServiceProjectApprovalResource::class).createRejectOrRevoke(
-                projectId = englishName,
-                itsmTicketStatus = itsmCallBackInfo.currentStatus,
-                applicant = callBackInfo.applicant,
-                approver = itsmCallBackInfo.lastApprover
-            )
-        }
-    }
-
-    fun updateProjectCallBack(itsmCallBackInfo: ItsmCallBackInfo) {
-        logger.info("auth itsm update callback info:$itsmCallBackInfo")
-        val sn = itsmCallBackInfo.sn
-        val approveResult = itsmCallBackInfo.approveResult.toBoolean()
-        // 蓝盾数据库存储的回调信息
-        val callBackInfo = authItsmCallbackDao.getCallbackBySn(dslContext, sn) ?: throw ErrorCodeException(
-            errorCode = AuthMessageCode.ERROR_ITSM_CALLBACK_APPLICATION_FAIL,
-            params = arrayOf(sn),
-            defaultMessage = "itsm application form $sn does not exist"
-        )
-        if (callBackInfo.approveResult != null) {
-            logger.warn("itsm application has ended, no need to handle|itsmCallBackInfo|$itsmCallBackInfo")
-            return
-        }
-        val englishName = callBackInfo.englishName
-        val projectInfo =
-            client.get(ServiceProjectResource::class).get(englishName = englishName).data ?: throw OperationException(
-                I18nUtil.getCodeLanMessage(
-                    messageCode = ProjectMessageCode.PROJECT_NOT_EXIST,
-                    defaultMessage = "The project does not exist! | englishName = $englishName"
-                )
-            )
-        if (projectInfo.approvalStatus == ProjectApproveStatus.APPROVED.status) {
-            logger.info("The project is already in normal state and cannot be updated|englishName = $englishName")
-            return
-        }
-        val callBackId = callBackInfo.callbackId
-        val currentStatus = itsmCallBackInfo.currentStatus
-        authItsmCallbackDao.updateCallbackBySn(
-            dslContext = dslContext,
-            sn = sn,
-            approver = itsmCallBackInfo.lastApprover,
-            approveResult = approveResult
-        )
-        if (approveResult) {
-            permissionGradeManagerService.handleItsmUpdateCallback(
-                userId = callBackInfo.applicant,
-                projectCode = englishName,
-                projectName = projectInfo.projectName,
-                sn = sn,
-                callBackId = callBackId,
-                currentStatus = currentStatus
-            )
-            client.get(ServiceProjectApprovalResource::class).updateApproved(
-                projectId = englishName,
-                applicant = callBackInfo.applicant,
-                approver = itsmCallBackInfo.lastApprover
-            )
-        } else {
-            permissionGradeManagerService.rejectCancelApplication(
-                callBackId = callBackId,
-                tenantId = TenantUtils.getTenantIdByEnglishName(englishName)
-            )
-            client.get(ServiceProjectApprovalResource::class).updateRejectOrRevoke(
-                projectId = englishName,
-                itsmTicketStatus = itsmCallBackInfo.currentStatus,
-                applicant = callBackInfo.applicant,
-                approver = itsmCallBackInfo.lastApprover
-            )
+                itsmCreateCallbackService.handleUpdateCallback(itsmCallBackInfo = event.itsmCallBackInfo)
         }
     }
 }

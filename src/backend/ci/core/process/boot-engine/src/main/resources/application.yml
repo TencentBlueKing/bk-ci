@@ -7,6 +7,9 @@ spring:
     version: 4.0.0
     packageName: com.tencent.devops.process
 
+# 脚本环境变量注入：升级存量部署保持 false；全新部署建议设为 true
+# pipeline.script.envReplaceDefaultEnabled: true
+
 # 并发配置
 queueConcurrency:
   buildStart: 5

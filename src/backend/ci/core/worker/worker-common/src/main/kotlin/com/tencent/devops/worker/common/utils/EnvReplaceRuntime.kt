@@ -25,39 +25,31 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package com.tencent.devops.auth.provider.sample.service
+package com.tencent.devops.worker.common.utils
 
-import com.tencent.devops.auth.service.iam.PermissionExtService
+/**
+ * 环境变量替换开关。
+ *
+ * 优先级：流水线变量 [PIPELINE_VARIABLE]（true/false）> 项目 OP 覆盖 > 部署默认（见 engine `pipeline.script.envReplaceDefaultEnabled`）。
+ */
+object EnvReplaceRuntime {
 
-class SamplePermissionExtService : PermissionExtService {
-    override fun resourceCreateRelation(
-        userId: String,
-        projectCode: String,
-        resourceType: String,
-        resourceCode: String,
-        resourceName: String,
-        tenantId: String?
-    ): Boolean {
-        TODO("Not yet implemented")
+    const val PIPELINE_VARIABLE = "BK_CI_ENV_REPL"
+
+    /** 构建启动时下发的有效开关（已合并部署默认与项目 OP 覆盖） */
+    @Volatile
+    var projectEnabled: Boolean = false
+
+    fun enabled(runtimeVariables: Map<String, String>): Boolean {
+        val pipelineFlag = runtimeVariables[PIPELINE_VARIABLE]?.trim()
+        if (!pipelineFlag.isNullOrEmpty()) {
+            if (pipelineFlag.equals("true", ignoreCase = true)) {
+                return true
+            }
+            if (pipelineFlag.equals("false", ignoreCase = true)) {
+                return false
+            }
+        }
+        return projectEnabled
     }
-
-    override fun resourceModifyRelation(
-        projectCode: String,
-        resourceType: String,
-        resourceCode: String,
-        resourceName: String
-    ) = true
-
-    override fun resourceDeleteRelation(
-        projectCode: String,
-        resourceType: String,
-        resourceCode: String
-    ) = true
-
-    override fun resourceCancelRelation(
-        userId: String,
-        projectCode: String,
-        resourceType: String,
-        resourceCode: String
-    ) = true
 }

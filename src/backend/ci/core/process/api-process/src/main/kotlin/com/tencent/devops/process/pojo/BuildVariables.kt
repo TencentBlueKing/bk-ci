@@ -67,5 +67,7 @@ data class BuildVariables(
     @get:Schema(title = "构建日志归档阈值(单位:万)")
     val loggingLineLimit: Int? = null,
     @get:Schema(title = "是否配置流水线变量值超长时终止执行", required = false)
-    var failIfVariableInvalid: Boolean? = false
+    var failIfVariableInvalid: Boolean? = false,
+    @get:Schema(title = "是否开启环境变量替换", required = false)
+    val enableEnvReplace: Boolean? = false
 )

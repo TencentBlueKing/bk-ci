@@ -194,13 +194,14 @@ class EnvTagService @Autowired constructor(
      */
     fun batchEnvTagNode(
         projectId: String,
-        envIds: Set<Long>
+        envIds: Set<Long>,
+        nodeIds: Set<Long>? = null
     ): Map<Long, Set<Long>> {
-        if (envIds.isEmpty()) {
+        if (envIds.isEmpty() || (nodeIds != null && nodeIds.isEmpty())) {
             return emptyMap()
         }
         val envTagKeyValues = envTagDao.fetchEnvTagKeyValues(dslContext, projectId, envIds)
-        return batchMatchNodesByTags(projectId, envTagKeyValues).filterValues { it.isNotEmpty() }
+        return batchMatchNodesByTags(projectId, envTagKeyValues, nodeIds).filterValues { it.isNotEmpty() }
     }
 
     /**
@@ -386,15 +387,16 @@ class EnvTagService @Autowired constructor(
      */
     private fun <K> batchMatchNodesByTags(
         projectId: String,
-        rules: Map<K, Map<Long, Set<Long>>>
+        rules: Map<K, Map<Long, Set<Long>>>,
+        nodeIds: Set<Long>? = null
     ): Map<K, Set<Long>> {
-        if (rules.isEmpty()) {
+        if (rules.isEmpty() || (nodeIds != null && nodeIds.isEmpty())) {
             return emptyMap()
         }
         // 1. 一次性查询所有规则涉及的标签值下，每个节点拥有的标签值集合
         val allTagValueIds = rules.values
             .flatMapTo(mutableSetOf()) { keyValues -> keyValues.values.flatten() }
-        val nodeTagValues = envTagDao.fetchNodeTagValues(dslContext, projectId, allTagValueIds)
+        val nodeTagValues = envTagDao.fetchNodeTagValues(dslContext, projectId, allTagValueIds, nodeIds)
         // 2. 内存匹配
         return rules.mapValues { (_, keyValues) ->
             if (keyValues.isEmpty()) {

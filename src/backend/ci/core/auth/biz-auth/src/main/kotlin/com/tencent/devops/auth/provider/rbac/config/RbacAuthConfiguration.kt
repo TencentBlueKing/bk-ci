@@ -62,6 +62,7 @@ import com.tencent.devops.auth.provider.rbac.service.AuthResourceCodeConverter
 import com.tencent.devops.auth.provider.rbac.service.AuthResourceService
 import com.tencent.devops.auth.provider.rbac.service.BkInternalPermissionReconciler
 import com.tencent.devops.auth.provider.rbac.service.DelegatingPermissionServiceDecorator
+import com.tencent.devops.auth.provider.rbac.service.ItsmCreateCallbackService
 import com.tencent.devops.auth.provider.rbac.service.ItsmService
 import com.tencent.devops.auth.provider.rbac.service.PermissionGradeManagerService
 import com.tencent.devops.auth.provider.rbac.service.PermissionRoutingStrategy
@@ -71,7 +72,6 @@ import com.tencent.devops.auth.provider.rbac.service.RbacCommonService
 import com.tencent.devops.auth.provider.rbac.service.RbacPermissionApplyService
 import com.tencent.devops.auth.provider.rbac.service.RbacPermissionAuthMonitorSpaceService
 import com.tencent.devops.auth.provider.rbac.service.RbacPermissionAuthorizationScopesService
-import com.tencent.devops.auth.provider.rbac.service.RbacPermissionExtService
 import com.tencent.devops.auth.provider.rbac.service.RbacPermissionHandoverApplicationService
 import com.tencent.devops.auth.provider.rbac.service.RbacPermissionItsmCallbackService
 import com.tencent.devops.auth.provider.rbac.service.RbacPermissionManageFacadeServiceImpl
@@ -345,19 +345,13 @@ class RbacAuthConfiguration {
 
     @Bean
     @Primary
-    fun rbacPermissionExtService(
-        permissionResourceService: PermissionResourceService
-    ) = RbacPermissionExtService(
-        permissionResourceService = permissionResourceService
-    )
-
-    @Bean
-    @Primary
     fun permissionItsmCallbackService(
         traceEventDispatcher: TraceEventDispatcher,
+        itsmCreateCallbackService: ItsmCreateCallbackService,
         itsmService: ItsmService
     ) = RbacPermissionItsmCallbackService(
         traceEventDispatcher = traceEventDispatcher,
+        itsmCreateCallbackService = itsmCreateCallbackService,
         itsmService = itsmService
     )
 
