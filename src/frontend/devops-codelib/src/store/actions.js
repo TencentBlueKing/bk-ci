@@ -567,9 +567,20 @@ const actions = {
         reason,
         pipelineId
     }) {
-        let queryUrl = ''
-        queryUrl = pipelineId ? `page=${page}&pageSize=${pageSize}&reason=${reason}&pipelineId=${pipelineId}` : `reason=${reason}&page=${page}&pageSize=${pageSize}`
-        return vue.$ajax.get(`${PROCESS_API_URL_PREFIX}/user/trigger/event/${projectId}/${eventId}/listEventDetail?${queryUrl}`)
+        const params = {
+            page,
+            pageSize
+        }
+        if (reason) {
+            params.reason = reason
+        }
+        if (pipelineId) {
+            params.pipelineId = pipelineId
+        }
+        return vue.$ajax.get(
+            `${PROCESS_API_URL_PREFIX}/user/trigger/event/${projectId}/${eventId}/listEventDetail`,
+            { params }
+        )
     },
 
     /**
@@ -691,7 +702,14 @@ const actions = {
         eventId,
         pipelineId
     }) {
-        return vue.$ajax.get(`${PROCESS_API_URL_PREFIX}/user/trigger/event/${projectId}/${eventId}/triggerReasonStatistics?pipelineId=${pipelineId}`)
+        const params = {}
+        if (pipelineId) {
+            params.pipelineId = pipelineId
+        }
+        return vue.$ajax.get(
+            `${PROCESS_API_URL_PREFIX}/user/trigger/event/${projectId}/${eventId}/triggerReasonStatistics`,
+            { params }
+        )
     },
     setProviderConfig ({
         commit
