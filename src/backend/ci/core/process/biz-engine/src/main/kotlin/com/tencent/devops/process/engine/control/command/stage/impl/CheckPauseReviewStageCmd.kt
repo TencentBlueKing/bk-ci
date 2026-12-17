@@ -111,7 +111,11 @@ class CheckPauseReviewStageCmd(
                 }
                 pipelineStageService.pauseStageNotify(
                     userId = event.userId,
-                    triggerUserId = commandContext.variables[PIPELINE_START_USER_NAME] ?: event.userId,
+                    triggerUserId = pipelineStageService.resolveReviewTriggerUser(
+                        projectId = event.projectId,
+                        buildId = event.buildId,
+                        variableUser = commandContext.variables[PIPELINE_START_USER_NAME]
+                    ),
                     stage = stage,
                     pipelineName = commandContext.variables[PIPELINE_NAME] ?: stage.pipelineId,
                     buildNum = commandContext.variables[PIPELINE_BUILD_NUM] ?: "1",

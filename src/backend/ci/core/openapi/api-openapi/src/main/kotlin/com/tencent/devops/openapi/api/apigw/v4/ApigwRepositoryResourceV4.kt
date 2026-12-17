@@ -62,7 +62,10 @@ import jakarta.ws.rs.core.MediaType
 @BkApigwApi(version = "v4")
 interface ApigwRepositoryResourceV4 {
 
-    @Operation(summary = "代码库列表", tags = ["v4_app_repository_list", "v4_user_repository_list"])
+    @Operation(
+        summary = "代码库列表",
+        tags = ["v4_app_repository_list", "v4_user_repository_list", "ai_user_repository_list"]
+    )
     @GET
     @Path("/repository_info_list")
     fun hasPermissionList(
@@ -86,7 +89,10 @@ interface ApigwRepositoryResourceV4 {
         scmCode: String?
     ): Result<Page<RepositoryInfo>>
 
-    @Operation(summary = "关联代码库", tags = ["v4_app_repository_create", "v4_user_repository_create"])
+    @Operation(
+        summary = "关联代码库",
+        tags = ["v4_app_repository_create", "v4_user_repository_create", "ai_user_repository_create"]
+    )
     @POST
     @Path("/repository")
     fun create(
@@ -227,7 +233,11 @@ interface ApigwRepositoryResourceV4 {
 
     @Operation(
         summary = "代码库详情（支持按哈希ID或别名查询）",
-        tags = ["v4_user_repository_get_by_name", "v4_app_repository_get_by_name"]
+        tags = [
+            "v4_user_repository_get_by_name",
+            "v4_app_repository_get_by_name",
+            "ai_user_repository_get_by_name"
+        ]
     )
     @GET
     @Path("/repository")

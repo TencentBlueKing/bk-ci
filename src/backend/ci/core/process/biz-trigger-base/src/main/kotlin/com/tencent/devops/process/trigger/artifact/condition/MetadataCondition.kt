@@ -3,7 +3,8 @@ package com.tencent.devops.process.trigger.artifact.condition
 import com.tencent.devops.common.api.pojo.I18Variable
 import com.tencent.devops.common.pipeline.pojo.element.trigger.ArtifactMetadataFilter
 import com.tencent.devops.common.pipeline.pojo.element.trigger.enums.ArtifactMetadataOperator
-import com.tencent.devops.common.webhook.enums.WebhookI18nConstants
+import com.tencent.devops.common.webhook.service.code.filter.WebhookFilterResponse
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.process.trigger.artifact.pojo.ArtifactConditionContext
 
 /**
@@ -19,16 +20,23 @@ class MetadataCondition : ArtifactCondition {
         val filters = context.triggerParam.metadata ?: return true
         if (filters.isEmpty()) return true
         val metadata = context.factParam.metadata
-        val matched = filters.groupBy { it.key }.all { (_, keyFilters) ->
-            keyFilters.any { matchFilter(it, metadata) }
+        val failedFilters = filters.groupBy { it.key }.values.firstOrNull { keyFilters ->
+            keyFilters.none { matchFilter(it, metadata) }
+        } ?: return true
+        val key = failedFilters.first().key
+        val actual = if (metadata.containsKey(key)) "$key=${metadata[key] ?: ""}" else ""
+        context.response.failedReason = I18Variable(
+            code = TriggerMessageCode.BK_ARTIFACT_TRIGGER_METADATA_NOT_MATCH,
+            params = listOf(actual, WebhookFilterResponse.joinParam(failedFilters.map { it.display() }))
+        ).toJsonStr()
+        return false
+    }
+
+    private fun ArtifactMetadataFilter.display(): String {
+        return when (operator) {
+            ArtifactMetadataOperator.EXISTS, ArtifactMetadataOperator.NOT_EXISTS -> "$key ${operator.value}"
+            else -> "$key ${operator.value} $value"
         }
-        if (!matched) {
-            context.response.failedReason = I18Variable(
-                code = WebhookI18nConstants.BK_ARTIFACT_METADATA_NOT_MATCH,
-                params = listOf()
-            ).toJsonStr()
-        }
-        return matched
     }
 
     private fun matchFilter(filter: ArtifactMetadataFilter, metadata: Map<String, Any?>): Boolean {

@@ -245,6 +245,18 @@ class ServiceEnvironmentResourceImpl @Autowired constructor(
     }
 
     @BkTimed(extraTags = ["operate", "getNode"])
+    override fun fetchEnvFirstAgentHashId(
+        userId: String,
+        projectId: String,
+        envHashId: String
+    ): Result<String?> {
+        if (envHashId.isBlank()) {
+            throw ErrorCodeException(errorCode = EnvironmentMessageCode.ERROR_ENV_ID_NULL)
+        }
+        return Result(envService.fetchEnvFirstAgentHashId(userId, projectId, envHashId))
+    }
+
+    @BkTimed(extraTags = ["operate", "getNode"])
     override fun listNodesNew(
         userId: String,
         projectId: String,
@@ -254,25 +266,73 @@ class ServiceEnvironmentResourceImpl @Autowired constructor(
         nodeStatus: NodeStatus?,
         page: Int?,
         pageSize: Int?,
-        envHashId: String
+        envHashId: String,
+        agentVersion: String?,
+        osName: String?,
+        keywords: String?,
+        lastModifiedUser: String?,
+        parallelTaskCount: String?,
+        dockerParallelTaskCount: String?,
+        ncpus: Int?,
+        memTotal: String?,
+        sortType: String?,
+        collation: String?
     ): Result<Page<NodeBaseInfo>> {
         if (envHashId.isBlank()) {
             throw ErrorCodeException(errorCode = EnvironmentMessageCode.ERROR_ENV_ID_NULL)
         }
-        return Result(
-            envService.listAllEnvNodesNew(
-                userId = userId,
-                projectId = projectId,
-                page = page,
-                pageSize = pageSize,
-                envHashIds = listOf(envHashId),
-                envName = null,
-                nodeIp = nodeIp,
-                displayName = displayName,
-                createdUser = createdUser,
-                nodeStatus = nodeStatus
+        val hasExtendedQuery = !agentVersion.isNullOrBlank() ||
+            !osName.isNullOrBlank() ||
+            !keywords.isNullOrBlank() ||
+            !lastModifiedUser.isNullOrBlank() ||
+            !parallelTaskCount.isNullOrBlank() ||
+            !dockerParallelTaskCount.isNullOrBlank() ||
+            ncpus != null ||
+            !memTotal.isNullOrBlank() ||
+            !sortType.isNullOrBlank()
+        return if (hasExtendedQuery || nodeIp?.contains(",") == true) {
+            Result(
+                envService.listEnvNodes(
+                    userId = userId,
+                    projectId = projectId,
+                    envHashId = envHashId,
+                    envName = null,
+                    nodeIp = nodeIp,
+                    displayName = displayName,
+                    createdUser = createdUser,
+                    nodeStatus = nodeStatus,
+                    page = page,
+                    pageSize = pageSize,
+                    // 仅传多 IP 时沿用普通列表的节点使用权限。
+                    nodePermission = if (hasExtendedQuery) AuthPermission.VIEW else AuthPermission.USE,
+                    agentVersion = agentVersion,
+                    osName = osName,
+                    keywords = keywords,
+                    lastModifiedUser = lastModifiedUser,
+                    parallelTaskCount = parallelTaskCount,
+                    dockerParallelTaskCount = dockerParallelTaskCount,
+                    ncpus = ncpus,
+                    memTotal = memTotal,
+                    sortType = sortType,
+                    collation = collation
+                )
             )
-        )
+        } else {
+            Result(
+                envService.listAllEnvNodesNew(
+                    userId = userId,
+                    projectId = projectId,
+                    page = page,
+                    pageSize = pageSize,
+                    envHashIds = listOf(envHashId),
+                    envName = null,
+                    nodeIp = nodeIp,
+                    displayName = displayName,
+                    createdUser = createdUser,
+                    nodeStatus = nodeStatus
+                )
+            )
+        }
     }
 
     @BkTimed(extraTags = ["operate", "getEnv"])
@@ -320,7 +380,8 @@ class ServiceEnvironmentResourceImpl @Autowired constructor(
                 params = arrayOf("envHashId or envName")
             )
         }
-        if (nodeHashId.isNullOrBlank() && nodeName.isNullOrBlank()) {
+        val batchMode = !data.nodeHashIds.isNullOrEmpty() || !data.nodeNames.isNullOrEmpty()
+        if (!batchMode && nodeHashId.isNullOrBlank() && nodeName.isNullOrBlank()) {
             throw ErrorCodeException(
                 errorCode = CommonMessageCode.ERROR_NEED_PARAM_,
                 params = arrayOf("nodeHashId or nodeName")
@@ -330,9 +391,9 @@ class ServiceEnvironmentResourceImpl @Autowired constructor(
             projectId = projectId,
             userId = userId,
             envHashId = envHashId,
-            nodeHashId = nodeHashId,
+            nodeHashId = nodeHashId?.takeIf { it.isNotBlank() },
             envName = envName,
-            nodeName = nodeName,
+            nodeName = nodeName?.takeIf { it.isNotBlank() },
             enableNode = enableNode,
             data = data,
             operateOrigin = EnvOperateOrigin.API

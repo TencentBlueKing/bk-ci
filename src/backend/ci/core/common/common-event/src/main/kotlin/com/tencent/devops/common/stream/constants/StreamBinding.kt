@@ -199,6 +199,9 @@ object StreamBinding {
     // 流水线构建check-run事件
     const val PIPELINE_BUILD_CHECK_RUN = "engine.pipeline.build.check.run"
 
+    // #8609 子流水线同步模式重试后异步联动父流水线单步重试事件（支持延迟重投避免阻塞锁等待）
+    const val PIPELINE_SUB_PIPELINE_RETRY_SYNC = "engine.pipeline.subpipeline.retry.sync"
+
     // webSocket消息
     const val WEBSOCKET_TMP_FANOUT = "websocket.fanout"
     const val WEBSOCKET_SESSION_CLEAR = "websocket.session.clear.fanout"
@@ -211,6 +214,7 @@ object StreamBinding {
     const val PROJECT_UPDATE_FANOUT = "project.update.exchange.fanout"
     const val PROJECT_UPDATE_LOGO_FANOUT = "project.update.logo.exchange.fanout"
     const val PROJECT_ENABLE_FANOUT = "project.enable.exchange.fanout"
+    const val PROJECT_EXT_INIT = "project.ext.init"
 
     // 蓝盾监控数据上报事件广播
     const val ENGINE_ATOM_MONITOR_DATA_REPORT_FANOUT = "engine.atom.monitor.data.report.fanout"
@@ -273,6 +277,9 @@ object StreamBinding {
 
     // AI智能体运行停止广播exchange ====================================
     const val AI_RUN_STOP_FANOUT = "ai.run.stop.fanout"
+
+    // iMate系统助手开通（聘用分身、开启共享），耗时较长且需跨实例可靠执行
+    const val AI_IMATE_ASSISTANT_PROVISION = "ai.imate.assistant.provision"
 
     // 变量引用事件监听器
     const val MODEL_VAR_REFERENCE_FANOUT = "model.var.reference.fanout"

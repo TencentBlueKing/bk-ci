@@ -63,7 +63,10 @@ import jakarta.ws.rs.core.MediaType
 @BkApigwApi(version = "v4")
 interface ApigwQualityResourceV4 {
 
-    @Operation(summary = "获取拦截规则列表", tags = ["v4_app_quality_rule_list", "v4_user_quality_rule_list"])
+    @Operation(
+        summary = "获取拦截规则列表",
+        tags = ["v4_app_quality_rule_list", "v4_user_quality_rule_list", "ai_user_quality_rule_list"]
+    )
     @Path("/rule")
     @GET
     fun listRule(
@@ -151,7 +154,11 @@ interface ApigwQualityResourceV4 {
         ruleHashId: String
     ): Result<Boolean>
 
-    @Operation(summary = "获取拦截记录", tags = ["v4_app_quality_intercepts_list", "v4_user_quality_intercepts_list"])
+    @Operation(summary = "获取拦截记录", tags = [
+            "v4_app_quality_intercepts_list",
+            "v4_user_quality_intercepts_list",
+            "ai_user_quality_intercepts_list"
+        ])
     @Path("/intercept_list")
     @GET
     fun listIntercepts(

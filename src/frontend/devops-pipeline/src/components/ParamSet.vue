@@ -291,6 +291,7 @@
 
 <script>
     import FormField from '@/components/AtomPropertyPanel/FormField'
+    import { validateStartupValues } from '@/utils/startupParamValidation'
     import ParamGroup from '@/components/PipelineEditTabs/components/children/param-group'
     import PipelineParamsForm from '@/components/pipelineParamsForm.vue'
     import PipelineVersionsForm from '@/components/PipelineVersionsForm.vue'
@@ -826,6 +827,10 @@
                     if (!res) {
                         return
                     }
+                    validateStartupValues(newSet.params.reduce((values, param) => {
+                        values[param.id] = param.value ?? param.defaultValue
+                        return values
+                    }, {}))
                     isLoading.value = true
                     const { data: id } = await dispatch('saveParamSet', {
                         projectId: proxy.$route.params.projectId,

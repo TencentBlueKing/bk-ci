@@ -4,7 +4,7 @@ export function throttle<T extends (...args: any[]) => any>(
   func: T,
   interval: number = 200,
 ): (...args: Parameters<T>) => void {
-  let lastFunc: number | null = null
+  let lastFunc: ReturnType<typeof setTimeout> | null = null
   let lastRan: number | null = null
 
   return function (this: any, ...args: Parameters<T>) {

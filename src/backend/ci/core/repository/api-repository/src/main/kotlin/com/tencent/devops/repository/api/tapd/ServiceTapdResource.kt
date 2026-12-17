@@ -88,6 +88,21 @@ interface ServiceTapdResource {
         workspaceId: String
     ): Result<TapdBugFieldConfig?>
 
+    @Operation(summary = "查询 TAPD 状态英文 key 到中文状态名映射（带本地缓存）")
+    @GET
+    @Path("/statusMap")
+    fun statusMap(
+        @Parameter(description = "TAPD 项目 ID", required = true)
+        @QueryParam("workspaceId")
+        workspaceId: String,
+        @Parameter(description = "TAPD 事件类型", required = true)
+        @QueryParam("eventType")
+        eventType: String,
+        @Parameter(description = "是否强制刷新状态映射缓存")
+        @QueryParam("refresh")
+        refresh: Boolean? = false
+    ): Result<Map<String, String>>
+
     @Operation(summary = "查询 TAPD 项目信息")
     @GET
     @Path("/workspaces")
