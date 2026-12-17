@@ -139,6 +139,7 @@ import com.tencent.devops.process.service.pipeline.MatrixConcurrencyCheckService
 import com.tencent.devops.process.service.pipeline.PipelineSettingFacadeService
 import com.tencent.devops.process.service.template.v2.PipelineTemplateMarketFacadeService
 import com.tencent.devops.process.service.template.v2.PipelineTemplateResourceService
+import com.tencent.devops.process.service.template.v2.PipelineTemplateSettingService
 import com.tencent.devops.process.service.template.v2.version.PipelineTemplateVersionManager
 import com.tencent.devops.process.util.PipelineTemplateUtil
 import com.tencent.devops.process.service.`var`.PublicVarGroupReferManageService
@@ -199,6 +200,7 @@ class TemplateFacadeService @Autowired constructor(
     private val pipelineTemplateVersionManager: PipelineTemplateVersionManager,
     private val pipelineTemplateMarketFacadeService: PipelineTemplateMarketFacadeService,
     private val pipelineTemplateResourceService: PipelineTemplateResourceService,
+    private val pipelineTemplateSettingService: PipelineTemplateSettingService,
     private val pipelineEventDispatcher: PipelineEventDispatcher,
     private val publicVarGroupReferManageService: PublicVarGroupReferManageService,
     private val matrixConcurrencyCheckService: MatrixConcurrencyCheckService
@@ -726,14 +728,12 @@ class TemplateFacadeService @Autowired constructor(
     ): Long {
         val request = PipelineTemplateCompatibilityCreateReq(
             model = template,
-            setting = PipelineSetting(
+            setting = resolveUpdateSetting(
+                userId = userId,
                 projectId = projectId,
-                pipelineId = templateId,
-                pipelineName = v1LatestTemplate.templateName,
-                desc = template.desc ?: "",
-                pipelineAsCodeSettings = null,
-                creator = userId,
-                updater = userId
+                templateId = templateId,
+                templateName = v1LatestTemplate.templateName,
+                template = template
             ),
             v1VersionName = versionName,
             category = v1LatestTemplate.category,
@@ -747,6 +747,42 @@ class TemplateFacadeService @Autowired constructor(
         )
         // 部署后，重新获取最新的版本信息
         return pipelineTemplateResourceService.getLatestReleasedResource(projectId, templateId)!!.version
+    }
+
+    /**
+     * 解析更新模板时使用的设置。
+     *
+     * 沿用模板当前生效设置，避免只改编排时把标签、并发、构建号等基础配置重置为默认值；
+     * 模板还没有生效设置时退化为默认设置。
+     */
+    private fun resolveUpdateSetting(
+        userId: String,
+        projectId: String,
+        templateId: String,
+        templateName: String,
+        template: Model
+    ): PipelineSetting {
+        val releasedSettingVersion = pipelineTemplateResourceService
+            .getLatestReleasedResource(projectId, templateId)?.settingVersion ?: 0
+        val baseSetting = pipelineTemplateSettingService.getWithLabelsOrNull(
+            userId = userId,
+            projectId = projectId,
+            templateId = templateId,
+            settingVersion = releasedSettingVersion
+        ) ?: templateCommonService.getDefaultSetting(
+            projectId = projectId,
+            templateId = templateId,
+            templateName = templateName,
+            creator = userId
+        )
+        return baseSetting.copy(
+            projectId = projectId,
+            pipelineId = templateId,
+            pipelineName = templateName,
+            desc = template.desc ?: baseSetting.desc,
+            creator = baseSetting.creator ?: userId,
+            updater = userId
+        )
     }
 
     fun listTemplate(

@@ -85,8 +85,12 @@ class ServiceThirdPartyAgentResourceImpl @Autowired constructor(
     private val agentService: ThirdPartAgentService,
     private val envDispatchStrategyService: EnvDispatchStrategyService
 ) : ServiceThirdPartyAgentResource {
-    override fun getAgentById(projectId: String, agentId: String): AgentResult<ThirdPartyAgent?> {
-        return thirdPartyAgentService.getAgent(projectId, agentId)
+    override fun getAgentById(
+        projectId: String,
+        agentId: String,
+        envId: Long?
+    ): AgentResult<ThirdPartyAgent?> {
+        return thirdPartyAgentService.getAgent(projectId, agentId, envId)
     }
 
     @Deprecated("getAgentById")
@@ -94,8 +98,12 @@ class ServiceThirdPartyAgentResourceImpl @Autowired constructor(
         return thirdPartyAgentService.getAgentGlobal(projectId, agentId)
     }
 
-    override fun getAgentByDisplayName(projectId: String, displayName: String): AgentResult<ThirdPartyAgent?> {
-        return thirdPartyAgentService.getAgentByDisplayName(projectId, displayName)
+    override fun getAgentByDisplayName(
+        projectId: String,
+        displayName: String,
+        envId: Long?
+    ): AgentResult<ThirdPartyAgent?> {
+        return thirdPartyAgentService.getAgentByDisplayName(projectId, displayName, envId)
     }
 
     override fun getAgentsByEnvId(projectId: String, envId: String, userId: String?) =
@@ -365,7 +373,7 @@ class ServiceThirdPartyAgentResourceImpl @Autowired constructor(
 
     override fun fetchTag(userId: String, projectId: String, createMode: Boolean?): Result<List<NodeTag>> {
         return Result(
-            nodeTagService.fetchTagAndNodeCount(projectId, createMode)
+            nodeTagService.fetchTagAndNodeCount(projectId, createMode, userId)
         )
     }
 

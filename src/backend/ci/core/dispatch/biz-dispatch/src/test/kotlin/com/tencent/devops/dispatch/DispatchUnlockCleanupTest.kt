@@ -1,11 +1,16 @@
 package com.tencent.devops.dispatch
 
 import com.tencent.devops.common.api.enums.AgentStatus
+import com.tencent.devops.common.api.pojo.AgentResult
 import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.dispatch.sdk.pojo.DispatchMessage
 import com.tencent.devops.common.log.utils.BuildLogPrinter
+import com.tencent.devops.common.pipeline.container.AgentReuseMutex
+import com.tencent.devops.common.pipeline.type.agent.AgentDispatchType
+import com.tencent.devops.common.pipeline.type.agent.ReusedInfo
 import com.tencent.devops.common.pipeline.type.agent.ThirdPartyAgentEnvDispatchType
+import com.tencent.devops.common.pipeline.type.agent.ThirdPartyAgentIDDispatchType
 import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.dispatch.constants.BK_SCHEDULING_SELECTED_AGENT
@@ -208,6 +213,98 @@ class DispatchUnlockCleanupTest {
         failedKeys.add(agentKey)
         assertTrue(single.doAgentInQueue(data, agent, null))
         assertPostedOnce(setOf(agentKey))
+    }
+
+    @Test
+    fun environmentRootPublishesBothIdsBeforeQueueing() {
+        type.reusedInfo = ReusedInfo("env", AgentDispatchType.NAME, null)
+        every { redis.get(AgentReuseMutex.genAgentReuseMutexLockKey("consumer", "agent")) } returns "build"
+        val expected = SetContextVarData(
+            "consumer", "pipeline", "build", "jobs.job.container.agent_id", "agent",
+            readOnly = true, rewriteReadOnly = true, agentEnvId = 27L
+        )
+        every { vars.setContextVar(expected) } answers { trace.add("context") }
+
+        assertTrue(single.doAgentInQueue(data, agent, 27L, deferPost = true))
+
+        verify(exactly = 1) { vars.setContextVar(expected) }
+        assertEquals(listOf("context", "redis", "sql", "unlock:$agentKey"), trace)
+    }
+
+    @Test
+    fun failedContextWriteStillQueuesWithTheSelectedEnvironment() {
+        type.reusedInfo = ReusedInfo("env", AgentDispatchType.NAME, null)
+        every { redis.get(AgentReuseMutex.genAgentReuseMutexLockKey("consumer", "agent")) } returns "build"
+        every { vars.setContextVar(any()) } throws IllegalStateException("process unavailable")
+
+        assertTrue(single.doAgentInQueue(data, agent, 27L, deferPost = true))
+
+        assertEquals(listOf("redis", "sql", "unlock:$agentKey"), trace)
+        assertTrue(locks.isEmpty())
+        verify(exactly = 0) { redis.execute<Boolean>(any()) }
+        verify(exactly = 1) { vars.setContextVar(any()) }
+        verify(exactly = 1) { agents.queueBuild(agent, data, 0, 27L) }
+    }
+
+    @Test
+    fun reuseLockHeldByAnotherBuildDoesNotPublishOrQueue() {
+        type.reusedInfo = ReusedInfo("env", AgentDispatchType.NAME, null)
+        every { redis.get(AgentReuseMutex.genAgentReuseMutexLockKey("consumer", "agent")) } returns "other"
+        every { redis.execute<String>(any()) } returns null
+        assertFalse(single.doAgentInQueue(data, agent, 27L))
+        assertNotPosted()
+        verify(exactly = 0) { agents.queueBuild(any(), any(), any(), any()) }
+    }
+
+    private fun reuseEnvironment(context: Map<String, String>, parallel: Boolean = false) {
+        val reuse = type.copy(
+            envName = "root", agentType = AgentDispatchType.REUSE_JOB_ID,
+            reusedInfo = if (parallel) ReusedInfo("env", AgentDispatchType.NAME, "root") else null
+        )
+        val keys = setOf("jobs.root.container.agent_id", "jobs.root.container.env_id")
+        every { vars.getBuildVars("consumer", "pipeline", "build", keys) } returns Result(context)
+        every { environment.getAgentById("consumer", "agent", 27L) } returns AgentResult(AgentStatus.IMPORT_OK, agent)
+        every { redis.get(AgentReuseMutex.genAgentReuseMutexLockKey("consumer", "agent")) } returns "build"
+        service.startUp(message.copy(event = message.event.copy(dispatchType = reuse)))
+    }
+
+    @Test
+    fun parallelAndSequentialReuseUseTheEnvironmentPublishedByTheRoot() {
+        val context = mapOf("jobs.root.container.agent_id" to "agent", "jobs.root.container.env_id" to "27")
+        reuseEnvironment(context, parallel = true)
+        reuseEnvironment(context)
+        verify(exactly = 2) { vars.getBuildVars(any(), any(), any(), any()) }
+        verify(exactly = 2) { environment.getAgentById("consumer", "agent", 27L) }
+        verify(exactly = 2) { agents.queueBuild(agent, any(), 0, 27L) }
+    }
+
+    @Test
+    fun parallelReuseWaitsForBothAgentAndEnvironment() {
+        assertThrows(DispatchRetryMQException::class.java) {
+            reuseEnvironment(emptyMap(), parallel = true)
+        }
+        assertThrows(DispatchRetryMQException::class.java) {
+            reuseEnvironment(mapOf("jobs.root.container.agent_id" to "agent"), parallel = true)
+        }
+        verify(exactly = 0) { agents.queueBuild(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun singleAgentReusePreservesEnvironmentOnlyWhenPublishedByTheRoot() {
+        val reuse = ThirdPartyAgentIDDispatchType("root", null, AgentDispatchType.REUSE_JOB_ID, null, null)
+        val request = message.copy(event = message.event.copy(dispatchType = reuse))
+        val agentVar = mapOf("jobs.root.container.agent_id" to "agent")
+        every { vars.getBuildVars(any(), any(), any(), any()) } returnsMany listOf(
+            Result(agentVar), Result(agentVar + ("jobs.root.container.env_id" to "27"))
+        )
+        every { environment.getAgentById("consumer", "agent", any()) } returns AgentResult(AgentStatus.IMPORT_OK, agent)
+        every { redis.get(AgentReuseMutex.genAgentReuseMutexLockKey("consumer", "agent")) } returns "build"
+        service.startUp(request)
+        service.startUp(request)
+        verify(exactly = 1) { environment.getAgentById("consumer", "agent", null) }
+        verify(exactly = 1) { environment.getAgentById("consumer", "agent", 27L) }
+        verify(exactly = 1) { agents.queueBuild(agent, any(), 0, null) }
+        verify(exactly = 1) { agents.queueBuild(agent, any(), 0, 27L) }
     }
 
     @Test

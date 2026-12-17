@@ -50,10 +50,8 @@ class ItsmService constructor(
             body = param
         )
         val itsmApiResData = itsmResponseDTO.data
-        logger.info("itsmApiResData:$itsmApiResData")
-
         if (!itsmApiResData?.get("is_passed").toString().toBoolean()) {
-            logger.warn("verify itsm token failed!$token")
+            logger.warn("verify itsm token failed")
             throw ErrorCodeException(
                 errorCode = AuthMessageCode.ERROR_ITSM_VERIFY_TOKEN_FAIL,
                 defaultMessage = "verify itsm token failed!"
@@ -147,7 +145,7 @@ class ItsmService constructor(
                             .key("reminder")
                             .name(
                                 I18nUtil.getCodeLanMessage(
-                                    AuthI18nConstants.BK_PROJECT_CREATOR_ADMIN_REMINDER_TITLE
+                                    AuthI18nConstants.BK_PROJECT_CREATOR_ADMIN_REMINDER_COLUMN
                                 )
                             )
                             .type(TEXT_TYPE)

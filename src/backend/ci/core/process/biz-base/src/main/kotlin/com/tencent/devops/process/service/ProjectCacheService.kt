@@ -76,6 +76,11 @@ class ProjectCacheService @Autowired constructor(private val client: Client) {
         return getProject(projectId = projectId)?.properties?.loggingLineLimit
     }
 
+    /** 项目级覆盖；为 null 时由引擎服务读取部署默认配置 */
+    fun getEnableEnvReplaceOverride(projectId: String): Boolean? {
+        return getProject(projectId = projectId)?.properties?.enableEnvReplace
+    }
+
     private fun getProjectInner(projectId: String): ProjectVO {
         return client.get(ServiceProjectResource::class).get(projectId).data
             ?: throw NotFoundException("Fail to find the project info of project($projectId)")

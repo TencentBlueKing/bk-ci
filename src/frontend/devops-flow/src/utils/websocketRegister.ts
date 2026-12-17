@@ -31,7 +31,7 @@ class FlowWebSocket {
   private stompClient?: import('stompjs/lib/stomp.js').StompClient
   private currentRoute?: RouteLocationNormalized
   private reconnectTimes = 0
-  private retryTimer?: ReturnType<typeof window.setTimeout>
+  private retryTimer?: number
   private isConnecting = false
   private hasConnected = false
   private shouldReconnect = true

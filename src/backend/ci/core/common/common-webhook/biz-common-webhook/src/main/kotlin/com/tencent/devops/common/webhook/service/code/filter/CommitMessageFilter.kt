@@ -1,7 +1,7 @@
-package com.tencent.devops.process.engine.service.code.filter
+package com.tencent.devops.common.webhook.service.code.filter
 
-import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
-import com.tencent.devops.common.webhook.service.code.filter.WebhookFilterResponse
+import com.tencent.devops.common.api.pojo.I18Variable
+import com.tencent.devops.process.constant.TriggerMessageCode
 import org.slf4j.LoggerFactory
 import java.util.regex.Pattern
 
@@ -13,10 +13,10 @@ class CommitMessageFilter(
 ) : WebhookFilter {
 
     override fun doFilter(response: WebhookFilterResponse): Boolean {
-        return isCommitMessageNotExcluded() && isCommitMessageIncluded(response)
+        return isCommitMessageNotExcluded(response) && isCommitMessageIncluded(response)
     }
 
-    private fun isCommitMessageNotExcluded(): Boolean {
+    private fun isCommitMessageNotExcluded(response: WebhookFilterResponse): Boolean {
         if (excludeCommitMsg.isNullOrBlank()) return true
         regex.split(excludeCommitMsg).toSet().forEach {
             if (eventCommitMessage.contains(it)) {
@@ -24,6 +24,10 @@ class CommitMessageFilter(
                     "The exclude commit msg match the git event commit msg for pipeline: " +
                         "$pipelineId, $eventCommitMessage"
                 )
+                response.failedReason = I18Variable(
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_COMMIT_MSG_IGNORED,
+                    params = listOf(it)
+                ).toJsonStr()
                 return false
             }
         }
@@ -36,7 +40,8 @@ class CommitMessageFilter(
 
     private fun isCommitMessageIncluded(response: WebhookFilterResponse): Boolean {
         if (includeCommitMsg.isNullOrBlank()) return true
-        regex.split(includeCommitMsg).toSet().forEach {
+        val includeCommitMsgSet = regex.split(includeCommitMsg).toSet()
+        includeCommitMsgSet.forEach {
             if (eventCommitMessage.contains(it)) {
                 logger.warn(
                     "The include commit msg match the git event commit msg for pipeline: " +
@@ -50,6 +55,10 @@ class CommitMessageFilter(
             "The include commit msg not match the git event commit msg for pipeline: " +
                 "$pipelineId, event: $eventCommitMessage, setting: $includeCommitMsg"
         )
+        response.failedReason = I18Variable(
+            code = TriggerMessageCode.BK_REPO_TRIGGER_COMMIT_MSG_NOT_MATCH,
+            params = listOf(WebhookFilterResponse.joinParam(includeCommitMsgSet))
+        ).toJsonStr()
         return false
     }
 

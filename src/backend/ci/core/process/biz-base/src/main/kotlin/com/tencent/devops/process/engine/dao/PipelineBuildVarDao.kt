@@ -27,8 +27,11 @@
 
 package com.tencent.devops.process.engine.dao
 
+import com.tencent.devops.common.pipeline.container.AgentReuseMutex
 import com.tencent.devops.common.pipeline.enums.BuildFormPropertyType
 import com.tencent.devops.common.pipeline.pojo.BuildParameters
+import com.tencent.devops.model.process.Tables.T_PIPELINE_BUILD_HISTORY
+import com.tencent.devops.model.process.Tables.T_PIPELINE_BUILD_HISTORY_DEBUG
 import com.tencent.devops.model.process.Tables.T_PIPELINE_BUILD_VAR
 import org.jooq.DSLContext
 import org.jooq.util.mysql.MySQLDSL
@@ -68,6 +71,42 @@ class PipelineBuildVarDao @Autowired constructor() {
         }
     }
 
+    // 由调用方提供事务。内网变量表主键还包含 CREATE_TIME，重试不能依赖重复键更新。
+    fun saveAgentReuseContext(
+        dslContext: DSLContext,
+        projectId: String,
+        pipelineId: String,
+        buildId: String,
+        jobId: String,
+        agentId: String,
+        envId: Long
+    ) {
+        // 首次写入时两个变量都不存在，锁住同一构建的历史记录来串行化并发发布。
+        val build = with(T_PIPELINE_BUILD_HISTORY) {
+            dslContext.select(BUILD_ID).from(this)
+                .where(BUILD_ID.eq(buildId)).and(PROJECT_ID.eq(projectId))
+                .forUpdate().fetchOne()
+        } ?: with(T_PIPELINE_BUILD_HISTORY_DEBUG) {
+            dslContext.select(BUILD_ID).from(this)
+                .where(BUILD_ID.eq(buildId)).and(PROJECT_ID.eq(projectId))
+                .forUpdate().fetchOne()
+        }
+        checkNotNull(build) { "Build $buildId not found in project $projectId" }
+
+        val agentKey = AgentReuseMutex.genAgentContextKey(jobId)
+        val envKey = AgentReuseMutex.genEnvContextKey(jobId)
+        with(T_PIPELINE_BUILD_VAR) {
+            dslContext.deleteFrom(this)
+                .where(BUILD_ID.eq(buildId)).and(PROJECT_ID.eq(projectId))
+                .and(KEY.`in`(agentKey, envKey))
+                .execute()
+            dslContext.insertInto(this, PROJECT_ID, PIPELINE_ID, BUILD_ID, KEY, VALUE, READ_ONLY)
+                .values(projectId, pipelineId, buildId, agentKey, agentId, true)
+                .values(projectId, pipelineId, buildId, envKey, envId.toString(), true)
+                .execute()
+        }
+    }
+
     fun update(
         dslContext: DSLContext,
         projectId: String,
@@ -89,6 +128,35 @@ class PipelineBuildVarDao @Autowired constructor() {
             }
             whereStep.and(PROJECT_ID.eq(projectId))
             return whereStep.execute()
+        }
+    }
+
+    /**
+     * 取这次构建里值为大变量引用串的变量，最多 [limit] 条。
+     *
+     * 只按主键前缀 BUILD_ID 定位本次构建的行，再在这些行上筛前缀，不会扫到别的构建。
+     * 引用串不含下划线通配歧义的问题由 jOOQ 的 startsWith 转义处理。
+     */
+    fun getOverflowVars(
+        dslContext: DSLContext,
+        projectId: String,
+        buildId: String,
+        referencePrefix: String,
+        limit: Int
+    ): Map<String, String> {
+        with(T_PIPELINE_BUILD_VAR) {
+            return dslContext.select(KEY, VALUE)
+                .from(this)
+                .where(
+                    BUILD_ID.eq(buildId)
+                        .and(PROJECT_ID.eq(projectId))
+                        .and(VALUE.startsWith(referencePrefix))
+                        .and(SENSITIVE.isNull.or(SENSITIVE.eq(false)))
+                )
+                .orderBy(KEY)
+                .limit(limit)
+                .fetch()
+                .associate { it[KEY] to it[VALUE] }
         }
     }
 

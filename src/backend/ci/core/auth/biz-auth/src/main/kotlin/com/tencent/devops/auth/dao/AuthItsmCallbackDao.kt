@@ -95,7 +95,7 @@ class AuthItsmCallbackDao {
         with(TAuthItsmCallback.T_AUTH_ITSM_CALLBACK) {
             return dslContext.selectFrom(this)
                 .where(ENGLISH_NAME.eq(projectCode))
-                .orderBy(CREATE_TIME.desc())
+                .orderBy(CREATE_TIME.desc(), ID.desc())
                 .skipCheck()
                 .fetchAny()
         }
