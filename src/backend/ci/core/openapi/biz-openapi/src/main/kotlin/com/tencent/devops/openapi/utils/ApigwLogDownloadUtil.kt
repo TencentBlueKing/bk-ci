@@ -30,7 +30,6 @@ package com.tencent.devops.openapi.utils
 import com.tencent.devops.common.api.auth.AUTH_HEADER_PROJECT_ID
 import com.tencent.devops.common.api.auth.AUTH_HEADER_USER_ID
 import com.tencent.devops.common.client.Client
-import com.tencent.devops.common.web.utils.CommonServiceUtils
 import com.tencent.devops.log.api.ServiceLogResource
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
@@ -74,7 +73,7 @@ object ApigwLogDownloadUtil {
             AUTH_HEADER_USER_ID to request.userId,
             AUTH_HEADER_PROJECT_ID to request.projectId
         )
-        val response = CommonServiceUtils.doLongGetFromService(url = url, headers = headers)
+        val response = ApigwServiceHttpUtil.doLongGetFromService(url = url, headers = headers)
         if (!response.isSuccessful) {
             return response.use { res ->
                 val contentType = res.header("Content-Type") ?: MediaType.APPLICATION_JSON

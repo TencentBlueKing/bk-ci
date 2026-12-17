@@ -158,4 +158,36 @@ class ApigwLogDownloadUtilTest {
             server.stop(0)
         }
     }
+
+    @Test
+    fun doGetFromServiceSetsRidAndPreservesCallerHeaders() {
+        val capturedUser = AtomicReference<String?>()
+        val capturedRid = AtomicReference<String?>()
+        val capturedGatewayToken = AtomicReference<String?>()
+
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/service/test") { exchange ->
+            capturedUser.set(exchange.requestHeaders.getFirst(AUTH_HEADER_USER_ID))
+            capturedRid.set(exchange.requestHeaders.getFirst(TraceTag.X_DEVOPS_RID))
+            capturedGatewayToken.set(exchange.requestHeaders.getFirst("X-DEVOPS-TOKEN"))
+            val body = "ok".toByteArray(StandardCharsets.UTF_8)
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val url = "http://127.0.0.1:${server.address.port}/api/service/test"
+            val headers = mutableMapOf(AUTH_HEADER_USER_ID to "alice")
+            ApigwServiceHttpUtil.doGetFromService(url = url, headers = headers).use { response ->
+                assertEquals(200, response.code)
+                assertEquals("ok", response.body?.string())
+            }
+            assertEquals("alice", capturedUser.get())
+            assertNotNull(capturedRid.get())
+            assertFalse(capturedRid.get().isNullOrBlank())
+            assertNull(capturedGatewayToken.get())
+        } finally {
+            server.stop(0)
+        }
+    }
 }
