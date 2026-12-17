@@ -5,6 +5,7 @@ import test from 'node:test'
 import Vue, { computed, isReactive, markRaw, ref, shallowRef } from 'vue'
 import * as adapter from '../logPanelAdapter.js'
 import * as largeVariable from '../logLargeVariable.js'
+import * as minimapPreview from '../logMinimapPreview.js'
 import * as devMock from './logPanelDevMock.fixture.mjs'
 import * as logStructure from '../logLineStructure.js'
 import * as logTail from '../logPanelTail.js'
@@ -36,6 +37,7 @@ function loadComponentOptions (path, dependencies, globals = {}) {
         resolveJobExecTimeoutCode: adapter.resolveJobExecTimeoutCode,
         resolveFallbackCancelLabelKey: adapter.resolveFallbackCancelLabelKey,
         resolveRecordElementStatus: adapter.resolveRecordElementStatus,
+        ...minimapPreview,
         ...dependencies,
         ...globals
     }
@@ -1078,6 +1080,48 @@ function createMinimapDragHarness (options = {}) {
     Object.entries(component.methods).forEach(([name, method]) => { vm[name] = method.bind(vm) })
     return { component, vm, frames, documentListeners, windowListeners, events }
 }
+
+test('LogErrorMinimap paints only the latest window at track resolution and retains the DOM fallback', () => {
+    const calls = []
+    const context = {
+        setTransform: (...args) => calls.push(['transform', ...args]),
+        clearRect: (...args) => calls.push(['clear', ...args]),
+        fillRect: (...args) => calls.push(['bar', ...args])
+    }
+    const canvas = { getContext: () => null }
+    const { component, vm, frames } = createMinimapDragHarness({
+        $refs: { track: { clientWidth: 130, clientHeight: 8 }, previewCanvas: canvas },
+        coordinates: { sourceWindowTop: 0, scale: 0.4 },
+        textColumns: 10,
+        wrap: true,
+        previewRows: []
+    })
+    Object.assign(vm, component.data.call(vm))
+    component.mounted.call(vm)
+    frames.advance()
+    assert.equal(vm.hasCanvasPreview, false)
+
+    canvas.getContext = () => context
+    vm.previewRows = [{ line: { text: 'old window' }, sourceTop: 0, sourceHeight: 20 }]
+    vm.schedulePreviewDraw()
+    vm.previewRows = [{ line: { text: 'new' }, sourceTop: 0, sourceHeight: 20 }]
+    vm.schedulePreviewDraw()
+    assert.equal(frames.callbacks.size, 1)
+    frames.advance()
+    assert.equal(vm.hasCanvasPreview, true)
+    assert.equal(canvas.width, 130)
+    assert.equal(canvas.height, 8)
+    assert.deepEqual(calls, [
+        ['transform', 1, 0, 0, 1, 0, 0],
+        ['clear', 0, 0, 130, 8],
+        ['bar', 10, 3.25, 30, 1.5]
+    ])
+    vm.onPreviewContextLost()
+    assert.equal(vm.hasCanvasPreview, false)
+    vm.schedulePreviewDraw()
+    component.beforeDestroy.call(vm)
+    assert.equal(frames.callbacks.size, 0)
+})
 
 test('LogErrorMinimap coalesces fast track and thumb drags to the latest move per frame across 300k rows', () => {
     const logs = Array.from({ length: 300000 }, (_, index) => ({ lineNo: index + 1, level: index % 37 ? 'INFO' : 'WARN' }))
@@ -2478,7 +2522,8 @@ test('log issue levels and ANSI colors support minimap and main log rendering sa
     assert.doesNotMatch(mixed, /<error>/)
     const minimap = readFileSync(new URL('../LogErrorMinimap.vue', import.meta.url), 'utf8')
     const linesView = readFileSync(new URL('../LogLinesView.vue', import.meta.url), 'utf8')
-    assert.match(minimap, /class="lp-minimap-bar"[\s\S]*:style="previewBarStyle\(row\)"/)
+    assert.match(minimap, /<canvas[\s\S]*class="lp-minimap-canvas"\s+aria-hidden="true"/)
+    assert.match(minimap, /v-if="!hasCanvasPreview"\s+class="lp-minimap-bar"[\s\S]*:style="previewBarStyle\(row\)"/)
     assert.doesNotMatch(minimap, /v-html|previewText\(/)
     assert.match(minimap, /'--lp-bar-color': color/)
     const linesTemplate = linesView.split('<script>')[0]
@@ -2619,7 +2664,7 @@ test('minimap shares line, issue, viewport, drag, and keyboard coordinates', () 
     assert.match(minimap, /resolveLogMinimapKeyboardRatio\(/)
     assert.match(linesView, /:logs="renderLines"[\s\S]*:viewport="viewport"/)
     assert.match(minimap, /previewBarStyle \(row\)[\s\S]*resolveLogMinimapVisualMetrics\(this\.coordinates\.scale, row\.firstVisualHeight \?\? row\.sourceHeight \?\? row\.heightPx\)/)
-    assert.match(minimap, /width: calc\(\(100% - 30px\) \* 0\.8\)/)
+    assert.match(minimap, /\.lp-minimap-canvas \{[^}]*pointer-events: none;/)
     assert.match(minimap, /background: repeating-linear-gradient\([\s\S]*var\(--lp-bar-first-start\)[\s\S]*var\(--lp-bar-first-end\)[\s\S]*var\(--lp-bar-period\)/)
     assert.match(minimap, /\.lp-minimap-line\.is-error::before \{ background: #313328; \}/)
     assert.match(minimap, /\.lp-minimap-badges[\s\S]*padding-left:\s*9px/)
@@ -2687,7 +2732,7 @@ test('sampled minimap fits its track with clipped rows while preserving log cove
     const minimap = readFileSync(new URL('../LogErrorMinimap.vue', import.meta.url), 'utf8')
     assert.match(minimap, /Math\.floor\(this\.trackHeight \/ 8\)/)
     assert.match(minimap, /\.lp-minimap-line \{[\s\S]*overflow: hidden;[\s\S]*pointer-events: auto;/)
-    assert.match(minimap, /\.lp-minimap-bar \{[\s\S]*left:\s*10px;[\s\S]*width:\s*calc\(\(100% - 30px\) \* 0\.8\);[\s\S]*height:\s*100%/)
+    assert.match(minimap, /<button[\s\S]*:style="previewRowStyle\(row\)"[\s\S]*@click\.stop="onPreviewClick/)
 })
 
 test('minimap samples wrapped short logs when estimated content exceeds the track', () => {

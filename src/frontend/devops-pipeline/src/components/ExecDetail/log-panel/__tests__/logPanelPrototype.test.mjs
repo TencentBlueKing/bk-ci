@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import * as adapter from '../logPanelAdapter.js'
+import { resolveLogMinimapColor } from '../logMinimapPreview.js'
 
 const VueCompiler = createRequire(import.meta.url)('vue/dist/vue.common.js')
 
@@ -479,6 +480,7 @@ test('plugin parameter subview returns to the same selected configuration tab', 
 test('minimap keeps static counts and renders bounded color bars instead of preview text', () => {
     const minimap = loadOptions('../LogErrorMinimap.vue', {
         ...adapter,
+        resolveLogMinimapColor,
         ...Object.fromEntries(['resolveMinimapTextLayout', 'projectMinimapRows', 'resolveMinimapVisualMetrics'].map(name => [name, () => ({})]))
     })
     const source = readFileSync(new URL('../LogErrorMinimap.vue', import.meta.url), 'utf8')
@@ -487,7 +489,7 @@ test('minimap keeps static counts and renders bounded color bars instead of prev
     const bar = minimap.methods.previewBarStyle.call(vm, { line: { level: 'INFO' }, clipOffset: 0 })
     assert.equal(bar['--lp-bar-color'], 'rgba(240, 241, 245, 0.45)')
     assert.equal(bar['--lp-bar-thickness'], '1.2px')
-    assert.match(source, /class="lp-minimap-bar"/)
+    assert.match(source, /v-if="!hasCanvasPreview"\s+class="lp-minimap-bar"/)
     assert.match(source, /width:\s*calc\(\(100% - 30px\) \* 0\.8\)/)
     assert.doesNotMatch(source, /filter-level|@click="filter|class="lp-minimap-text"/)
     assert.match(source, /class="lp-badge-count"/)

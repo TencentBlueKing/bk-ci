@@ -728,9 +728,11 @@ function createMinimapMapping ({ logs, heightIndex, trackHeight, lineOrigin, scr
         const sourceHeight = heightIndex.heights[index] || heightIndex.defaultHeight
         if (sourceTop + sourceHeight > sourceWindowTop && sourceTop < sourceWindowEnd) {
             const visualMetrics = resolveLogMinimapVisualMetrics(scale, sourceHeight)
+            const issueLevel = getLogIssueLevel(logs[index])
             const row = {
                 line: logs[index],
                 index,
+                issueLevel,
                 sourceTop,
                 sourceHeight,
                 firstVisualHeight: visualMetrics.firstVisualHeight,
@@ -740,7 +742,7 @@ function createMinimapMapping ({ logs, heightIndex, trackHeight, lineOrigin, scr
             rows.push(row)
             const groupCounts = row.line?._logGroup?.issueCounts || {}
             const issueLevels = new Set([
-                getLogIssueLevel(row.line),
+                issueLevel,
                 Number(groupCounts.error) > 0 ? 'error' : '',
                 Number(groupCounts.warn) > 0 ? 'warn' : ''
             ].filter(Boolean))

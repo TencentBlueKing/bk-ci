@@ -116,6 +116,8 @@
             :line-origin="minimapLineOrigin"
             :content-height="contentHeight"
             :scroll-metrics="minimapScrollMetrics"
+            :text-columns="minimapTextColumns"
+            :wrap="wrap"
             @locate="$emit('locate', $event)"
             @locate-target="scrollToSourceTarget"
             @pan="onPan"
@@ -127,6 +129,7 @@
     import { markRaw, shallowRef } from 'vue'
     import { getLogIssueLevel, getLogText, renderLogHtml, resolveLogLineNumberColumnWidth, shouldShowLogMinimap, withDisplayLineNumbers } from './logPanelAdapter'
     import { parseLargeVariableLogLine } from './logLargeVariable'
+    import { resolveLogMinimapTextColumns } from './logMinimapPreview'
 
     function escapeText (value) {
         return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]))
@@ -209,6 +212,9 @@
             },
             lineNumberColumnWidth () {
                 return resolveLogLineNumberColumnWidth(this.renderLines)
+            },
+            minimapTextColumns () {
+                return resolveLogMinimapTextColumns(this.containerWidth, this.lineNumberColumnWidth, this.showTime)
             },
             showMinimap () {
                 return shouldShowLogMinimap({

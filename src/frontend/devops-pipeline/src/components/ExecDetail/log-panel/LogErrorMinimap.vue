@@ -45,19 +45,27 @@
                     :data-index="row.index"
                     type="button"
                     class="lp-minimap-line"
-                    :class="[lineClass(row.line), { 'is-sampled': minimapLayout.isSampled }]"
+                    :class="[lineClass(row.line, row.issueLevel), { 'is-sampled': minimapLayout.isSampled }]"
                     :style="previewRowStyle(row)"
                     :aria-label="lineAriaLabel(row.line)"
                     :title="lineAriaLabel(row.line)"
                     @click.stop="onPreviewClick($event, row.line)"
                 >
                     <span
+                        v-if="!hasCanvasPreview"
                         class="lp-minimap-bar"
                         :style="previewBarStyle(row)"
                         aria-hidden="true"
                     ></span>
                 </button>
             </div>
+            <canvas
+                ref="previewCanvas"
+                class="lp-minimap-canvas"
+                aria-hidden="true"
+                @contextlost="onPreviewContextLost"
+                @contextrestored="schedulePreviewDraw"
+            ></canvas>
             <i
                 v-for="mark in issueMarks"
                 :key="mark.key"
@@ -85,6 +93,7 @@
 
 <script>
     import { getLogIssueLevel, resolveLogMinimapCoordinates, resolveLogMinimapKeyboardRatio, resolveLogMinimapLayout, resolveLogMinimapMarkTop, resolveLogMinimapPanRatio, resolveLogMinimapPreviewRowGeometry, resolveLogMinimapTarget, resolveLogMinimapVisualMetrics } from './logPanelAdapter'
+    import { createLogMinimapPreviewCache, paintLogMinimapPreview, resolveLogMinimapColor } from './logMinimapPreview'
 
     export default {
         name: 'LogErrorMinimap',
@@ -99,9 +108,11 @@
             lineOrigin: { type: Number, default: 0 },
             contentHeight: { type: Number, default: 0 },
             scrollMetrics: { type: Object, default: () => ({}) },
+            textColumns: { type: Number, default: 1 },
+            wrap: { type: Boolean, default: true }
         },
         data () {
-            return { trackHeight: 0, resizeObserver: null }
+            return { trackHeight: 0, resizeObserver: null, hasCanvasPreview: false }
         },
         computed: {
             errorCount () {
@@ -148,6 +159,9 @@
             }
         },
         watch: {
+            previewRows: 'schedulePreviewDraw',
+            textColumns: 'schedulePreviewDraw',
+            wrap: 'schedulePreviewDraw',
             logs () {
                 const gesture = this._trackGesture
                 if (gesture) this.syncGestureLayout(gesture)
@@ -162,19 +176,21 @@
             }
         },
         mounted () {
+            this._previewCache = createLogMinimapPreviewCache()
             this.measureTrack()
+            window.addEventListener('resize', this.measureTrack)
             if (typeof ResizeObserver !== 'undefined') {
                 this.resizeObserver = new ResizeObserver(this.measureTrack)
                 this.resizeObserver.observe(this.$refs.track)
-            } else {
-                window.addEventListener('resize', this.measureTrack)
             }
         },
         beforeDestroy () {
+            if (this._previewFrame !== undefined) cancelAnimationFrame(this._previewFrame)
+            this._previewCache = null
             this.cancelTrackDrag(false)
             this.clearDragResetTimer()
             if (this.resizeObserver) this.resizeObserver.disconnect()
-            else window.removeEventListener('resize', this.measureTrack)
+            window.removeEventListener('resize', this.measureTrack)
         },
         methods: {
             previewRowStyle (row) {
@@ -183,8 +199,7 @@
             },
             previewBarStyle (row) {
                 const metrics = resolveLogMinimapVisualMetrics(this.coordinates.scale, row.firstVisualHeight ?? row.sourceHeight ?? row.heightPx)
-                const level = this.levelOf(row.line)
-                const color = level === 'error' ? '#d25050' : level === 'warn' ? '#e18732' : 'rgba(240, 241, 245, 0.45)'
+                const color = resolveLogMinimapColor(row.line, row.issueLevel)
                 return {
                     '--lp-bar-period': `${metrics.period}px`,
                     '--lp-bar-thickness': `${metrics.thickness}px`,
@@ -194,15 +209,60 @@
                 }
             },
             measureTrack () {
-                const trackHeight = this.$refs.track?.clientHeight || 0
+                const track = this.$refs.track
+                const trackHeight = track?.clientHeight || 0
                 if (trackHeight !== this.trackHeight) this.cancelTrackDrag()
                 this.trackHeight = trackHeight
+                this._previewWidth = track?.clientWidth || 0
+                this.schedulePreviewDraw()
             },
-            levelOf (line) {
-                return getLogIssueLevel(line) || String(line.level || 'info').toLowerCase()
+            schedulePreviewDraw () {
+                if (!this._previewCache || this._previewFrame !== undefined) return
+                this._previewFrame = requestAnimationFrame(() => {
+                    this._previewFrame = undefined
+                    this.drawPreview()
+                })
             },
-            lineClass (line) {
-                return 'is-' + this.levelOf(line)
+            onPreviewContextLost () {
+                this._previewContext = null
+                this.hasCanvasPreview = false
+            },
+            drawPreview () {
+                const canvas = this.$refs.previewCanvas
+                const width = this._previewWidth
+                const height = this.trackHeight
+                if (!canvas || !width || !height) return
+                if (!this._previewContext) {
+                    try {
+                        this._previewContext = canvas.getContext('2d')
+                    } catch (error) {
+                        return
+                    }
+                }
+                const context = this._previewContext
+                if (!context || context.isContextLost?.()) return
+                const dpr = window.devicePixelRatio || 1
+                const pixelWidth = Math.round(width * dpr)
+                const pixelHeight = Math.round(height * dpr)
+                if (canvas.width !== pixelWidth) canvas.width = pixelWidth
+                if (canvas.height !== pixelHeight) canvas.height = pixelHeight
+                context.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0)
+                context.clearRect(0, 0, width, height)
+                const deferred = paintLogMinimapPreview(context, this.previewRows, this.coordinates, {
+                    width,
+                    height,
+                    textColumns: this.textColumns,
+                    wrap: this.wrap,
+                    cache: this._previewCache
+                })
+                this.hasCanvasPreview = true
+                if (deferred) this.schedulePreviewDraw()
+            },
+            levelOf (line, issueLevel) {
+                return (issueLevel ?? getLogIssueLevel(line)) || String(line.level || 'info').toLowerCase()
+            },
+            lineClass (line, issueLevel) {
+                return 'is-' + this.levelOf(line, issueLevel)
             },
             issueMarkTop (mark) {
                 return resolveLogMinimapMarkTop(mark, this.coordinates)
@@ -541,6 +601,15 @@
 }
 .lp-minimap-lines {
     transform-origin: top left;
+    pointer-events: none;
+}
+.lp-minimap-canvas {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
     pointer-events: none;
 }
 .lp-minimap-line {
