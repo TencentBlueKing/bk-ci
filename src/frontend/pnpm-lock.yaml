@@ -127,7 +127,7 @@ importers:
         version: 19.5.1(@babel/traverse@7.29.0(supports-color@8.1.1))(@types/node@22.19.15)(nx@19.5.1)(supports-color@8.1.1)(typescript@3.4.5)(vite@7.3.2(@types/node@22.19.15)(jiti@2.7.0)(less@4.2.2)(sass@1.97.3)(stylus@0.59.0(supports-color@8.1.1))(terser@5.46.0)(yaml@2.8.2))(vitest@1.6.1(@types/node@22.19.15)(jiti@2.7.0)(jsdom@27.4.0(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@5.0.10))(less@4.2.2)(sass@1.97.3)(stylus@0.59.0(supports-color@8.1.1))(supports-color@8.1.1)(terser@5.46.0)(yaml@2.8.2))
       '@nx/webpack':
         specifier: 19.5.1
-        version: 19.5.1(@babel/traverse@7.29.0(supports-color@8.1.1))(@types/node@22.19.15)(bufferutil@4.1.0)(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(html-webpack-plugin@5.6.6(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(nx@19.5.1)(supports-color@8.1.1)(typescript@3.4.5)(uglify-js@3.19.3)(utf-8-validate@5.0.10)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 19.5.1(@babel/traverse@7.29.0(supports-color@8.1.1))(@types/node@22.19.15)(bufferutil@4.1.0)(clean-css@5.3.3)(csso@5.0.5)(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(nx@19.5.1(debug@4.4.3(supports-color@8.1.1)))(supports-color@8.1.1)(typescript@3.4.5)(uglify-js@3.19.3)(utf-8-validate@5.0.10)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       '@typescript-eslint/parser':
         specifier: ^1.9.0
         version: 1.13.0(eslint@7.32.0(supports-color@8.1.1))
@@ -136,13 +136,13 @@ importers:
         version: 1.4.0(@babel/core@7.29.0(supports-color@8.1.1))(supports-color@8.1.1)(vue@3.5.46(typescript@3.4.5))
       '@webpack-cli/serve':
         specifier: ^1.7.0
-        version: 1.7.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 1.7.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       chalk:
         specifier: ^4.0.0
         version: 4.1.2
       copy-webpack-plugin:
         specifier: 9.0.1
-        version: 9.0.1(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 9.0.1(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       core-js:
         specifier: 3.26.0
         version: 3.26.0
@@ -222,17 +222,17 @@ importers:
         specifier: ^9.0.2
         version: 9.4.3(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)
       webpack:
-        specifier: 5.100.2
-        version: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+        specifier: ~5.76.1
+        version: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
       webpack-bundle-analyzer:
         specifier: ^4.4.2
         version: 4.10.2(bufferutil@4.1.0)(utf-8-validate@5.0.10)
       webpack-cli:
         specifier: 6.0.1
-        version: 6.0.1(debug@4.4.3(supports-color@8.1.1))(webpack-bundle-analyzer@4.10.2(bufferutil@4.1.0)(utf-8-validate@5.0.10))(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 6.0.1(webpack-bundle-analyzer@4.10.2(bufferutil@4.1.0)(utf-8-validate@5.0.10))(webpack-dev-server@5.2.2)(webpack@5.76.3)
       webpack-dev-server:
         specifier: 5.2.2
-        version: 5.2.2(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(tslib@2.8.1)(utf-8-validate@5.0.10)(webpack-cli@6.0.1)(webpack@5.100.2)
+        version: 5.2.2(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(tslib@2.8.1)(utf-8-validate@5.0.10)(webpack-cli@6.0.1)(webpack@5.76.3)
 
   bk-permission:
     dependencies:
@@ -251,7 +251,7 @@ importers:
         version: 7.28.6
       babel-loader:
         specifier: ^8.2.2
-        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       babel-preset-peer-bk:
         specifier: 0.0.2
         version: 0.0.2(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)(vue@2.7.16)
@@ -260,16 +260,16 @@ importers:
         version: 7.0.3
       css-loader:
         specifier: ^6.11.0
-        version: 6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       css-minimizer-webpack-plugin:
         specifier: ^4.2.1
-        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint-plugin-vue:
         specifier: ^9.27.0
         version: 9.33.0(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)
       mini-css-extract-plugin:
         specifier: ^2.9.0
-        version: 2.10.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.10.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       postcss:
         specifier: ~8.4.16
         version: 8.4.49
@@ -299,19 +299,19 @@ importers:
         version: 0.14.1
       sass-loader:
         specifier: ^12.1.0
-        version: 12.6.0(debug@4.4.3(supports-color@8.1.1))(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 12.6.0(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       style-loader:
         specifier: ^4.0.0
-        version: 4.0.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 4.0.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       svg-inline-loader:
         specifier: ^0.8.2
         version: 0.8.2
       vue-loader:
         specifier: ~15.10.0
-        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(debug@4.4.3(supports-color@8.1.1))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       webpack:
-        specifier: 5.100.2
-        version: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+        specifier: ~5.76.1
+        version: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
 
   bk-pipeline:
     dependencies:
@@ -441,31 +441,31 @@ importers:
         version: 1.4.0(@babel/core@7.29.0(supports-color@8.1.1))(supports-color@8.1.1)(vue@3.5.46(typescript@3.4.5))
       '@webpack-cli/serve':
         specifier: ^1.7.0
-        version: 1.7.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 1.7.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       add-asset-html-webpack-plugin:
         specifier: ^5.0.2
-        version: 5.0.2(debug@4.4.3(supports-color@8.1.1))(html-webpack-plugin@5.3.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.0.2(html-webpack-plugin@5.3.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       babel-helper-vue-jsx-merge-props:
         specifier: ^2.0.3
         version: 2.0.3
       babel-loader:
         specifier: ^8.2.2
-        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       babel-plugin-transform-vue-jsx:
         specifier: ^4.0.1
         version: 4.0.1(babel-helper-vue-jsx-merge-props@2.0.3)
       copy-webpack-plugin:
         specifier: 9.0.1
-        version: 9.0.1(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 9.0.1(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       cross-env:
         specifier: ^7.0.3
         version: 7.0.3
       css-loader:
         specifier: ^6.4.0
-        version: 6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       css-minimizer-webpack-plugin:
         specifier: ^4.2.1
-        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint:
         specifier: ^7.3.1
         version: 7.32.0(supports-color@8.1.1)
@@ -477,7 +477,7 @@ importers:
         version: 0.3.9(supports-color@8.1.1)
       eslint-loader:
         specifier: ^2.1.2
-        version: 2.2.1(debug@4.4.3(supports-color@8.1.1))(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.2.1(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint-plugin-promise:
         specifier: ^5.1.1
         version: 5.1.1(eslint@7.32.0(supports-color@8.1.1))
@@ -486,10 +486,10 @@ importers:
         version: 6.2.2(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)
       html-webpack-plugin:
         specifier: ~5.3.2
-        version: 5.3.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       mini-css-extract-plugin:
         specifier: 2.4.2
-        version: 2.4.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.4.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       nx:
         specifier: 19.5.1
         version: 19.5.1(debug@4.4.3(supports-color@8.1.1))
@@ -498,22 +498,22 @@ importers:
         version: 1.97.3
       sass-loader:
         specifier: ^12.1.0
-        version: 12.6.0(debug@4.4.3(supports-color@8.1.1))(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 12.6.0(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       style-loader:
         specifier: ^3.3.1
-        version: 3.3.4(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 3.3.4(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       terser-webpack-plugin:
         specifier: ^5.3.6
-        version: 5.3.17(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.17(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       vue-loader:
         specifier: ~15.10.0
-        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(debug@4.4.3(supports-color@8.1.1))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       vue-style-loader:
         specifier: ^3.0.3
         version: 3.1.2
       webpack:
-        specifier: 5.100.2
-        version: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+        specifier: ~5.76.1
+        version: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
 
   devops-atomstore:
     dependencies:
@@ -610,7 +610,7 @@ importers:
         version: 2.0.3
       babel-loader:
         specifier: ^8.2.2
-        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       babel-plugin-transform-vue-jsx:
         specifier: ^4.0.1
         version: 4.0.1(babel-helper-vue-jsx-merge-props@2.0.3)
@@ -619,10 +619,10 @@ importers:
         version: 7.0.3
       css-loader:
         specifier: ^6.4.0
-        version: 6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       css-minimizer-webpack-plugin:
         specifier: ^4.2.1
-        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint:
         specifier: ^7.3.1
         version: 7.32.0(supports-color@8.1.1)
@@ -634,7 +634,7 @@ importers:
         version: 0.3.9(supports-color@8.1.1)
       eslint-loader:
         specifier: ^2.1.2
-        version: 2.2.1(debug@4.4.3(supports-color@8.1.1))(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.2.1(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint-plugin-promise:
         specifier: ^5.1.1
         version: 5.1.1(eslint@7.32.0(supports-color@8.1.1))
@@ -643,28 +643,28 @@ importers:
         version: 6.2.2(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)
       html-webpack-plugin:
         specifier: ~5.3.2
-        version: 5.3.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       mini-css-extract-plugin:
         specifier: 2.4.2
-        version: 2.4.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.4.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       sass:
         specifier: ^1.42.1
         version: 1.97.3
       sass-loader:
         specifier: ^12.1.0
-        version: 12.6.0(debug@4.4.3(supports-color@8.1.1))(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 12.6.0(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       style-loader:
         specifier: ^3.3.1
-        version: 3.3.4(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 3.3.4(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       terser-webpack-plugin:
         specifier: ^5.3.6
-        version: 5.3.17(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.17(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       vue-loader:
         specifier: ~15.10.0
-        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(debug@4.4.3(supports-color@8.1.1))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       webpack:
-        specifier: 5.100.2
-        version: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+        specifier: ~5.76.1
+        version: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
 
   devops-codelib:
     dependencies:
@@ -737,7 +737,7 @@ importers:
         version: 2.0.3
       babel-loader:
         specifier: ^8.2.2
-        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       babel-plugin-transform-vue-jsx:
         specifier: ^4.0.1
         version: 4.0.1(babel-helper-vue-jsx-merge-props@2.0.3)
@@ -746,10 +746,10 @@ importers:
         version: 7.0.3
       css-loader:
         specifier: ^6.4.0
-        version: 6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       css-minimizer-webpack-plugin:
         specifier: ^4.2.1
-        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint:
         specifier: ^7.3.1
         version: 7.32.0(supports-color@8.1.1)
@@ -761,7 +761,7 @@ importers:
         version: 0.3.9(supports-color@8.1.1)
       eslint-loader:
         specifier: ^2.1.2
-        version: 2.2.1(debug@4.4.3(supports-color@8.1.1))(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.2.1(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint-plugin-promise:
         specifier: ^5.1.1
         version: 5.1.1(eslint@7.32.0(supports-color@8.1.1))
@@ -770,31 +770,31 @@ importers:
         version: 6.2.2(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)
       html-webpack-plugin:
         specifier: ^5.3.2
-        version: 5.3.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       mini-css-extract-plugin:
         specifier: 2.4.2
-        version: 2.4.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.4.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       sass:
         specifier: ^1.42.1
         version: 1.97.3
       sass-loader:
         specifier: ^12.1.0
-        version: 12.6.0(debug@4.4.3(supports-color@8.1.1))(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 12.6.0(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       style-loader:
         specifier: ^0.23.0
         version: 0.23.1
       terser-webpack-plugin:
         specifier: ^5.3.6
-        version: 5.3.17(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.17(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       vue-loader:
         specifier: ~15.10.0
-        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(debug@4.4.3(supports-color@8.1.1))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       vue-style-loader:
         specifier: ^3.0.3
         version: 3.1.2
       webpack:
-        specifier: 5.100.2
-        version: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+        specifier: ~5.76.1
+        version: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
 
   devops-environment:
     dependencies:
@@ -888,7 +888,7 @@ importers:
         version: 2.0.3
       babel-loader:
         specifier: ^8.2.2
-        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       babel-plugin-transform-vue-jsx:
         specifier: ^4.0.1
         version: 4.0.1(babel-helper-vue-jsx-merge-props@2.0.3)
@@ -897,10 +897,10 @@ importers:
         version: 7.0.3
       css-loader:
         specifier: ^6.4.0
-        version: 6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       css-minimizer-webpack-plugin:
         specifier: ^4.2.1
-        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint:
         specifier: ^7.3.1
         version: 7.32.0(supports-color@8.1.1)
@@ -912,7 +912,7 @@ importers:
         version: 0.3.9(supports-color@8.1.1)
       eslint-loader:
         specifier: ^2.1.2
-        version: 2.2.1(debug@4.4.3(supports-color@8.1.1))(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.2.1(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint-plugin-promise:
         specifier: ^5.1.1
         version: 5.1.1(eslint@7.32.0(supports-color@8.1.1))
@@ -921,28 +921,28 @@ importers:
         version: 6.2.2(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)
       html-webpack-plugin:
         specifier: ~5.3.2
-        version: 5.3.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       mini-css-extract-plugin:
         specifier: 2.4.2
-        version: 2.4.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.4.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       sass:
         specifier: ^1.42.1
         version: 1.97.3
       sass-loader:
         specifier: ^12.1.0
-        version: 12.6.0(debug@4.4.3(supports-color@8.1.1))(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 12.6.0(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       style-loader:
         specifier: ^3.3.1
-        version: 3.3.4(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 3.3.4(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       terser-webpack-plugin:
         specifier: ^5.3.6
-        version: 5.3.17(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.17(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       vue-loader:
         specifier: ~15.10.0
-        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(debug@4.4.3(supports-color@8.1.1))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       webpack:
-        specifier: 5.100.2
-        version: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+        specifier: ~5.76.1
+        version: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
 
   devops-flow:
     dependencies:
@@ -1396,28 +1396,28 @@ importers:
         version: 1.4.0(@babel/core@7.29.0(supports-color@8.1.1))(supports-color@8.1.1)(vue@2.7.16)
       add-asset-html-webpack-plugin:
         specifier: ^5.0.2
-        version: 5.0.2(debug@4.4.3(supports-color@8.1.1))(html-webpack-plugin@5.3.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.0.2(html-webpack-plugin@5.3.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       babel-helper-vue-jsx-merge-props:
         specifier: ^2.0.3
         version: 2.0.3
       babel-loader:
         specifier: ^8.2.2
-        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       babel-plugin-transform-vue-jsx:
         specifier: ^4.0.1
         version: 4.0.1(babel-helper-vue-jsx-merge-props@2.0.3)
       copy-webpack-plugin:
         specifier: ^9.0.1
-        version: 9.0.1(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 9.0.1(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       cross-env:
         specifier: ^7.0.3
         version: 7.0.3
       css-loader:
         specifier: ^6.4.0
-        version: 6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       css-minimizer-webpack-plugin:
         specifier: ^4.2.1
-        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint:
         specifier: ^7.3.1
         version: 7.32.0(supports-color@8.1.1)
@@ -1429,7 +1429,7 @@ importers:
         version: 0.3.9(supports-color@8.1.1)
       eslint-loader:
         specifier: ^2.1.2
-        version: 2.2.1(debug@4.4.3(supports-color@8.1.1))(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.2.1(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint-plugin-promise:
         specifier: ^5.1.1
         version: 5.1.1(eslint@7.32.0(supports-color@8.1.1))
@@ -1438,25 +1438,25 @@ importers:
         version: 6.2.2(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)
       fork-ts-checker-webpack-plugin:
         specifier: ^5.0.5
-        version: 5.2.1(debug@4.4.3(supports-color@8.1.1))(eslint@7.32.0(supports-color@8.1.1))(typescript@3.4.5)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.2.1(eslint@7.32.0(supports-color@8.1.1))(typescript@3.4.5)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       html-webpack-plugin:
         specifier: ~5.3.2
-        version: 5.3.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       mini-css-extract-plugin:
         specifier: 2.4.2
-        version: 2.4.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.4.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       sass:
         specifier: ^1.42.1
         version: 1.97.3
       sass-loader:
         specifier: ^12.1.0
-        version: 12.6.0(debug@4.4.3(supports-color@8.1.1))(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 12.6.0(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       style-loader:
         specifier: ^3.3.1
-        version: 3.3.4(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 3.3.4(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       terser-webpack-plugin:
         specifier: ^5.3.6
-        version: 5.3.17(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.17(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       ts-loader:
         specifier: ^4.1.0
         version: 4.5.0
@@ -1465,10 +1465,10 @@ importers:
         version: 3.4.5
       vue-loader:
         specifier: ~15.10.0
-        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(debug@4.4.3(supports-color@8.1.1))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       webpack:
-        specifier: 5.100.2
-        version: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+        specifier: ~5.76.1
+        version: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
 
   devops-permission:
     dependencies:
@@ -1625,7 +1625,7 @@ importers:
         version: 0.40.0
       monaco-editor-webpack-plugin:
         specifier: ^7.1.0
-        version: 7.1.1(debug@4.4.3(supports-color@8.1.1))(monaco-editor@0.40.0)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 7.1.1(monaco-editor@0.40.0)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       monaco-yaml:
         specifier: ^5.1.0
         version: 5.4.1(monaco-editor@0.40.0)
@@ -1740,31 +1740,31 @@ importers:
         version: 1.4.0(@babel/core@7.29.0(supports-color@8.1.1))(supports-color@8.1.1)(vue@2.7.16)
       '@webpack-cli/serve':
         specifier: ^1.7.0
-        version: 1.7.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 1.7.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       add-asset-html-webpack-plugin:
         specifier: ^5.0.2
-        version: 5.0.2(debug@4.4.3(supports-color@8.1.1))(html-webpack-plugin@5.3.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.0.2(html-webpack-plugin@5.3.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       babel-helper-vue-jsx-merge-props:
         specifier: ^2.0.3
         version: 2.0.3
       babel-loader:
         specifier: ^8.2.2
-        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       babel-plugin-transform-vue-jsx:
         specifier: ^4.0.1
         version: 4.0.1(babel-helper-vue-jsx-merge-props@2.0.3)
       copy-webpack-plugin:
         specifier: 9.0.1
-        version: 9.0.1(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 9.0.1(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       cross-env:
         specifier: ^7.0.3
         version: 7.0.3
       css-loader:
         specifier: ^6.4.0
-        version: 6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       css-minimizer-webpack-plugin:
         specifier: ^4.2.1
-        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint:
         specifier: ^7.3.1
         version: 7.32.0(supports-color@8.1.1)
@@ -1776,7 +1776,7 @@ importers:
         version: 0.3.9(supports-color@8.1.1)
       eslint-loader:
         specifier: ^2.1.2
-        version: 2.2.1(debug@4.4.3(supports-color@8.1.1))(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.2.1(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint-plugin-promise:
         specifier: ^5.1.1
         version: 5.1.1(eslint@7.32.0(supports-color@8.1.1))
@@ -1785,10 +1785,10 @@ importers:
         version: 6.2.2(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)
       html-webpack-plugin:
         specifier: ~5.3.2
-        version: 5.3.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       mini-css-extract-plugin:
         specifier: 2.4.2
-        version: 2.4.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.4.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       nx:
         specifier: 19.5.1
         version: 19.5.1(debug@4.4.3(supports-color@8.1.1))
@@ -1797,22 +1797,22 @@ importers:
         version: 1.97.3
       sass-loader:
         specifier: ^12.1.0
-        version: 12.6.0(debug@4.4.3(supports-color@8.1.1))(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 12.6.0(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       style-loader:
         specifier: ^3.3.1
-        version: 3.3.4(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 3.3.4(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       terser-webpack-plugin:
         specifier: ^5.3.6
-        version: 5.3.17(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.17(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       vue-loader:
         specifier: ~15.10.0
-        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(debug@4.4.3(supports-color@8.1.1))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       vue-style-loader:
         specifier: ^3.0.3
         version: 3.1.2
       webpack:
-        specifier: 5.100.2
-        version: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+        specifier: ~5.76.1
+        version: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
 
   devops-platform:
     dependencies:
@@ -2006,7 +2006,7 @@ importers:
         version: 2.0.3
       babel-loader:
         specifier: ^8.2.2
-        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       babel-plugin-transform-vue-jsx:
         specifier: ^4.0.1
         version: 4.0.1(babel-helper-vue-jsx-merge-props@2.0.3)
@@ -2015,10 +2015,10 @@ importers:
         version: 7.0.3
       css-loader:
         specifier: ^6.4.0
-        version: 6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       css-minimizer-webpack-plugin:
         specifier: ^4.2.1
-        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint:
         specifier: ^7.3.1
         version: 7.32.0(supports-color@8.1.1)
@@ -2030,7 +2030,7 @@ importers:
         version: 0.3.9(supports-color@8.1.1)
       eslint-loader:
         specifier: ^2.1.2
-        version: 2.2.1(debug@4.4.3(supports-color@8.1.1))(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.2.1(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint-plugin-promise:
         specifier: ^5.1.1
         version: 5.1.1(eslint@7.32.0(supports-color@8.1.1))
@@ -2039,28 +2039,28 @@ importers:
         version: 6.2.2(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)
       html-webpack-plugin:
         specifier: ~5.3.2
-        version: 5.3.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       mini-css-extract-plugin:
         specifier: 2.4.2
-        version: 2.4.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.4.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       sass:
         specifier: ^1.42.1
         version: 1.97.3
       sass-loader:
         specifier: ^12.1.0
-        version: 12.6.0(debug@4.4.3(supports-color@8.1.1))(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 12.6.0(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       style-loader:
         specifier: ^3.3.1
-        version: 3.3.4(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 3.3.4(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       terser-webpack-plugin:
         specifier: ^5.3.6
-        version: 5.3.17(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.17(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       vue-loader:
         specifier: ~15.10.0
-        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(debug@4.4.3(supports-color@8.1.1))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       webpack:
-        specifier: 5.100.2
-        version: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+        specifier: ~5.76.1
+        version: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
 
   devops-stream:
     dependencies:
@@ -2093,7 +2093,7 @@ importers:
         version: 1.15.2(debug@4.4.3(supports-color@8.1.1))
       babel-loader:
         specifier: ^8.0.2
-        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(webpack-cli@4.10.0)(webpack@5.100.2)
+        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(webpack-cli@4.10.0)(webpack@5.76.3)
       bk-magic-vue:
         specifier: 2.5.10-beta.12
         version: 2.5.10-beta.12(vue@2.7.16)
@@ -2151,7 +2151,7 @@ importers:
     devDependencies:
       '@vue/eslint-config-standard':
         specifier: ~6.1.0
-        version: 6.1.0(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-import-resolver-webpack@0.13.10)(eslint-plugin-import@2.32.0)(eslint-plugin-node@11.1.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-promise@5.1.1(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-vue@7.20.0(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1))(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)(webpack-cli@4.10.0)(webpack@5.100.2)
+        version: 6.1.0(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-import@2.32.0)(eslint-plugin-node@11.1.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-promise@5.1.1(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-vue@7.20.0(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1))(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)(webpack-cli@4.10.0)(webpack@5.76.3)
       better-npm-run:
         specifier: ~0.1.1
         version: 0.1.1
@@ -2169,16 +2169,16 @@ importers:
         version: 1.6.0
       copy-webpack-plugin:
         specifier: 9.0.1
-        version: 9.0.1(webpack-cli@4.10.0)(webpack@5.100.2)
+        version: 9.0.1(webpack-cli@4.10.0)(webpack@5.76.3)
       cross-env:
         specifier: ~5.2.1
         version: 5.2.1
       css-loader:
         specifier: ~2.1.1
-        version: 2.1.1(webpack-cli@4.10.0)(webpack@5.100.2)
+        version: 2.1.1(webpack-cli@4.10.0)(webpack@5.76.3)
       css-minimizer-webpack-plugin:
         specifier: ^4.2.1
-        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(webpack-cli@4.10.0)(webpack@5.100.2)
+        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(webpack-cli@4.10.0)(webpack@5.76.3)
       eslint:
         specifier: ^7.27.0
         version: 7.32.0(supports-color@8.1.1)
@@ -2199,7 +2199,7 @@ importers:
         version: 7.20.0(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)
       eslint-webpack-plugin:
         specifier: ^3.0.1
-        version: 3.2.0(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@4.10.0)(webpack@5.100.2)
+        version: 3.2.0(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@4.10.0)(webpack@5.76.3)
       eventsource-polyfill:
         specifier: ~0.9.6
         version: 0.9.6
@@ -2211,22 +2211,22 @@ importers:
         version: 4.1.0
       file-loader:
         specifier: ~3.0.1
-        version: 3.0.1(webpack-cli@4.10.0)(webpack@5.100.2)
+        version: 3.0.1(webpack-cli@4.10.0)(webpack@5.76.3)
       friendly-errors-webpack-plugin:
         specifier: ~1.7.0
-        version: 1.7.0(webpack-cli@4.10.0)(webpack@5.100.2)
+        version: 1.7.0(webpack-cli@4.10.0)(webpack@5.76.3)
       fs-extra:
         specifier: ~8.0.1
         version: 8.0.1
       html-webpack-plugin:
         specifier: ^4.5.2
-        version: 4.5.2(webpack-cli@4.10.0)(webpack@5.100.2)
+        version: 4.5.2(webpack-cli@4.10.0)(webpack@5.76.3)
       http-proxy-middleware:
         specifier: 2.0.7
         version: 2.0.7(@types/express@4.17.25)(debug@4.4.3(supports-color@8.1.1))
       mini-css-extract-plugin:
         specifier: ~0.6.0
-        version: 0.6.0(webpack-cli@4.10.0)(webpack@5.100.2)
+        version: 0.6.0(webpack-cli@4.10.0)(webpack@5.76.3)
       moment:
         specifier: ^2.24.0
         version: 2.30.1
@@ -2235,7 +2235,7 @@ importers:
         version: 8.4.2
       optimize-css-assets-webpack-plugin:
         specifier: ~5.0.1
-        version: 5.0.8(webpack-cli@4.10.0)(webpack@5.100.2)
+        version: 5.0.8(webpack-cli@4.10.0)(webpack@5.76.3)
       postcss:
         specifier: ^8.4.47
         version: 8.5.34
@@ -2259,7 +2259,7 @@ importers:
         version: 1.0.1
       postcss-loader:
         specifier: ~8.1.1
-        version: 8.1.1(postcss@8.5.34)(typescript@5.9.3)(webpack-cli@4.10.0)(webpack@5.100.2)
+        version: 8.1.1(postcss@8.5.34)(typescript@5.9.3)(webpack-cli@4.10.0)(webpack@5.76.3)
       postcss-mixins:
         specifier: ~6.2.1
         version: 6.2.3
@@ -2289,34 +2289,34 @@ importers:
         version: 0.8.5
       terser-webpack-plugin:
         specifier: ^4.2.3
-        version: 4.2.3(bluebird@3.7.2)(webpack-cli@4.10.0)(webpack@5.100.2)
+        version: 4.2.3(bluebird@3.7.2)(webpack-cli@4.10.0)(webpack@5.76.3)
       transliteration:
         specifier: ~2.1.3
         version: 2.1.11
       url-loader:
         specifier: ~1.1.2
-        version: 1.1.2(webpack-cli@4.10.0)(webpack@5.100.2)
+        version: 1.1.2(webpack-cli@4.10.0)(webpack@5.76.3)
       vue-loader:
         specifier: ~15.10.0
-        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@2.1.1(webpack-cli@4.10.0)(webpack@5.100.2))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(vue-template-compiler@2.7.16)(webpack-cli@4.10.0)(webpack@5.100.2)
+        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@2.1.1(webpack-cli@4.10.0)(webpack@5.76.3))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)(vue-template-compiler@2.7.16)(webpack-cli@4.10.0)(webpack@5.76.3)
       vue-markdown-loader:
         specifier: ~2.4.1
-        version: 2.4.1(vue-loader@15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@2.1.1(webpack-cli@4.10.0)(webpack@5.100.2))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(vue-template-compiler@2.7.16)(webpack-cli@4.10.0)(webpack@5.100.2))
+        version: 2.4.1(vue-loader@15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@2.1.1(webpack-cli@4.10.0)(webpack@5.76.3))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)(vue-template-compiler@2.7.16)(webpack-cli@4.10.0)(webpack@5.76.3))
       webpack:
-        specifier: 5.100.2
-        version: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+        specifier: ~5.76.1
+        version: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
       webpack-bundle-analyzer:
         specifier: ~3.3.2
         version: 3.3.2(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@5.0.10)
       webpack-cli:
         specifier: ^4.10.0
-        version: 4.10.0(debug@4.4.3(supports-color@8.1.1))(webpack-bundle-analyzer@3.3.2(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@5.0.10))(webpack-dev-server@4.15.2)(webpack@5.100.2)
+        version: 4.10.0(webpack-bundle-analyzer@3.3.2(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@5.0.10))(webpack-dev-server@4.15.2)(webpack@5.76.3)
       webpack-dev-middleware:
         specifier: '>=5.3.4'
-        version: 7.4.5(tslib@2.8.1)(webpack-cli@4.10.0)(webpack@5.100.2)
+        version: 7.4.5(tslib@2.8.1)(webpack-cli@4.10.0)(webpack@5.76.3)
       webpack-dev-server:
         specifier: ^4.3.1
-        version: 4.15.2(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(utf-8-validate@5.0.10)(webpack-cli@4.10.0)(webpack@5.100.2)
+        version: 4.15.2(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(utf-8-validate@5.0.10)(webpack-cli@4.10.0)(webpack@5.76.3)
       webpack-hot-middleware:
         specifier: ~2.25.0
         version: 2.25.4
@@ -2353,16 +2353,16 @@ importers:
         version: 1.4.0(@babel/core@7.29.0(supports-color@8.1.1))(supports-color@8.1.1)(vue@2.7.16)
       babel-loader:
         specifier: ^8.2.2
-        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       cross-env:
         specifier: ^7.0.3
         version: 7.0.3
       css-loader:
         specifier: ^6.4.0
-        version: 6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       css-minimizer-webpack-plugin:
         specifier: ^4.2.1
-        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint:
         specifier: ^7.3.1
         version: 7.32.0(supports-color@8.1.1)
@@ -2374,7 +2374,7 @@ importers:
         version: 0.3.9(supports-color@8.1.1)
       eslint-loader:
         specifier: ^2.1.2
-        version: 2.2.1(debug@4.4.3(supports-color@8.1.1))(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.2.1(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint-plugin-promise:
         specifier: ^5.1.1
         version: 5.1.1(eslint@7.32.0(supports-color@8.1.1))
@@ -2383,28 +2383,28 @@ importers:
         version: 6.2.2(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)
       html-webpack-plugin:
         specifier: ~5.3.2
-        version: 5.3.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       mini-css-extract-plugin:
         specifier: 2.4.2
-        version: 2.4.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.4.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       sass:
         specifier: ^1.42.1
         version: 1.97.3
       sass-loader:
         specifier: ^12.1.0
-        version: 12.6.0(debug@4.4.3(supports-color@8.1.1))(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 12.6.0(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       style-loader:
         specifier: ^3.3.1
-        version: 3.3.4(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 3.3.4(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       terser-webpack-plugin:
         specifier: ^5.3.6
-        version: 5.3.17(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.17(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       vue-loader:
         specifier: ~15.10.0
-        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(debug@4.4.3(supports-color@8.1.1))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       webpack:
-        specifier: 5.100.2
-        version: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+        specifier: ~5.76.1
+        version: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
 
   devops-turbo:
     dependencies:
@@ -2474,7 +2474,7 @@ importers:
         version: 2.0.3
       babel-loader:
         specifier: ^8.2.2
-        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       babel-plugin-transform-vue-jsx:
         specifier: ^4.0.1
         version: 4.0.1(babel-helper-vue-jsx-merge-props@2.0.3)
@@ -2483,10 +2483,10 @@ importers:
         version: 7.0.3
       css-loader:
         specifier: ^6.4.0
-        version: 6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       css-minimizer-webpack-plugin:
         specifier: ^4.2.1
-        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint:
         specifier: ^7.3.1
         version: 7.32.0(supports-color@8.1.1)
@@ -2498,7 +2498,7 @@ importers:
         version: 0.3.9(supports-color@8.1.1)
       eslint-loader:
         specifier: ^2.1.2
-        version: 2.2.1(debug@4.4.3(supports-color@8.1.1))(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.2.1(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint-plugin-promise:
         specifier: ^5.1.1
         version: 5.1.1(eslint@7.32.0(supports-color@8.1.1))
@@ -2507,28 +2507,28 @@ importers:
         version: 6.2.2(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)
       html-webpack-plugin:
         specifier: ~5.3.2
-        version: 5.3.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       mini-css-extract-plugin:
         specifier: 2.4.2
-        version: 2.4.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.4.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       sass:
         specifier: ^1.42.1
         version: 1.97.3
       sass-loader:
         specifier: ^12.1.0
-        version: 12.6.0(debug@4.4.3(supports-color@8.1.1))(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 12.6.0(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       style-loader:
         specifier: ^3.3.1
-        version: 3.3.4(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 3.3.4(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       terser-webpack-plugin:
         specifier: ^5.3.6
-        version: 5.3.17(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.17(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       vue-loader:
         specifier: ~15.10.0
-        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(debug@4.4.3(supports-color@8.1.1))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       webpack:
-        specifier: 5.100.2
-        version: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+        specifier: ~5.76.1
+        version: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
 
   locale:
     dependencies:
@@ -2607,31 +2607,31 @@ importers:
         version: 1.4.0(@babel/core@7.29.0(supports-color@8.1.1))(supports-color@8.1.1)(vue@2.7.16)
       '@webpack-cli/serve':
         specifier: ^1.7.0
-        version: 1.7.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 1.7.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       add-asset-html-webpack-plugin:
         specifier: ^5.0.2
-        version: 5.0.2(debug@4.4.3(supports-color@8.1.1))(html-webpack-plugin@5.3.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.0.2(html-webpack-plugin@5.3.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       babel-helper-vue-jsx-merge-props:
         specifier: ^2.0.3
         version: 2.0.3
       babel-loader:
         specifier: ^8.2.2
-        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       babel-plugin-transform-vue-jsx:
         specifier: ^4.0.1
         version: 4.0.1(babel-helper-vue-jsx-merge-props@2.0.3)
       copy-webpack-plugin:
         specifier: 9.0.1
-        version: 9.0.1(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 9.0.1(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       cross-env:
         specifier: ^7.0.3
         version: 7.0.3
       css-loader:
         specifier: ^6.4.0
-        version: 6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       css-minimizer-webpack-plugin:
         specifier: ^4.2.1
-        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 4.2.2(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint:
         specifier: ^7.3.1
         version: 7.32.0(supports-color@8.1.1)
@@ -2643,7 +2643,7 @@ importers:
         version: 0.3.9(supports-color@8.1.1)
       eslint-loader:
         specifier: ^2.1.2
-        version: 2.2.1(debug@4.4.3(supports-color@8.1.1))(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.2.1(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       eslint-plugin-promise:
         specifier: ^5.1.1
         version: 5.1.1(eslint@7.32.0(supports-color@8.1.1))
@@ -2652,10 +2652,10 @@ importers:
         version: 6.2.2(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)
       html-webpack-plugin:
         specifier: ~5.3.2
-        version: 5.3.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       mini-css-extract-plugin:
         specifier: 2.4.2
-        version: 2.4.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 2.4.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       nx:
         specifier: 19.5.1
         version: 19.5.1(debug@4.4.3(supports-color@8.1.1))
@@ -2664,22 +2664,22 @@ importers:
         version: 1.97.3
       sass-loader:
         specifier: ^12.1.0
-        version: 12.6.0(debug@4.4.3(supports-color@8.1.1))(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 12.6.0(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       style-loader:
         specifier: ^3.3.1
-        version: 3.3.4(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 3.3.4(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       terser-webpack-plugin:
         specifier: ^5.3.6
-        version: 5.3.17(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 5.3.17(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       vue-loader:
         specifier: ~15.10.0
-        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(debug@4.4.3(supports-color@8.1.1))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+        version: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       vue-style-loader:
         specifier: ^3.0.3
         version: 3.1.2
       webpack:
-        specifier: 5.100.2
-        version: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+        specifier: ~5.76.1
+        version: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
 
 packages:
 
@@ -5769,6 +5769,9 @@ packages:
   '@types/estree@0.0.39':
     resolution: {integrity: sha512-EYNwp3bU+98cpU4lAWYYL7Zz+2gryWH1qbdDTidVd6hkiR6weksdbMadyXKXNPEkQFhXM+hVO9ZygomHXp+AIw==}
 
+  '@types/estree@0.0.51':
+    resolution: {integrity: sha512-CuPgU6f3eT/XgKKPqKd/gLZV1Xmvf1a2R5POBOGQa6uv82xpls89HU5zKeVoyR8XzHd1RGNOlQlvUe3CFkjWNQ==}
+
   '@types/estree@1.0.8':
     resolution: {integrity: sha512-dWHzHa2WqEXI/O1E9OjrocMTKJl2mSrEolh1Iomrv6U+JuNwaHXsXx9bLu5gG7BUWFIN0skIQJQ/L1rIex4X6w==}
 
@@ -6677,11 +6680,17 @@ packages:
       vue:
         optional: true
 
+  '@webassemblyjs/ast@1.11.1':
+    resolution: {integrity: sha512-ukBh14qFLjxTQNTXocdyksN5QdM28S1CxHt2rdskFyL+xFV7VremuBLVbmCePj+URalXBENx/9Lm7lnhihtCSw==}
+
   '@webassemblyjs/ast@1.14.1':
     resolution: {integrity: sha512-nuBEDgQfm1ccRp/8bCQrx1frohyufl4JlbMMZ4P1wpeOfDhF6FQkxZJ1b/e+PLwr6X1Nhw6OLme5usuBWYBvuQ==}
 
   '@webassemblyjs/ast@1.9.0':
     resolution: {integrity: sha512-C6wW5L+b7ogSDVqymbkkvuW9kruN//YisMED04xzeBBqjHa2FYnmvOlS6Xj68xWQRgWvI9cIglsjFowH/RJyEA==}
+
+  '@webassemblyjs/floating-point-hex-parser@1.11.1':
+    resolution: {integrity: sha512-iGRfyc5Bq+NnNuX8b5hwBrRjzf0ocrJPI6GWFodBFzmFnyvrQ83SHKhmilCU/8Jv67i4GJZBMhEzltxzcNagtQ==}
 
   '@webassemblyjs/floating-point-hex-parser@1.13.2':
     resolution: {integrity: sha512-6oXyTOzbKxGH4steLbLNOu71Oj+C8Lg34n6CqRvqfS2O71BxY6ByfMDRhBytzknj9yGUPVJ1qIKhRlAwO1AovA==}
@@ -6689,11 +6698,17 @@ packages:
   '@webassemblyjs/floating-point-hex-parser@1.9.0':
     resolution: {integrity: sha512-TG5qcFsS8QB4g4MhrxK5TqfdNe7Ey/7YL/xN+36rRjl/BlGE/NcBvJcqsRgCP6Z92mRE+7N50pRIi8SmKUbcQA==}
 
+  '@webassemblyjs/helper-api-error@1.11.1':
+    resolution: {integrity: sha512-RlhS8CBCXfRUR/cwo2ho9bkheSXG0+NwooXcc3PAILALf2QLdFyj7KGsKRbVc95hZnhnERon4kW/D3SZpp6Tcg==}
+
   '@webassemblyjs/helper-api-error@1.13.2':
     resolution: {integrity: sha512-U56GMYxy4ZQCbDZd6JuvvNV/WFildOjsaWD3Tzzvmw/mas3cXzRJPMjP83JqEsgSbyrmaGjBfDtV7KDXV9UzFQ==}
 
   '@webassemblyjs/helper-api-error@1.9.0':
     resolution: {integrity: sha512-NcMLjoFMXpsASZFxJ5h2HZRcEhDkvnNFOAKneP5RbKRzaWJN36NC4jqQHKwStIhGXu5mUWlUUk7ygdtrO8lbmw==}
+
+  '@webassemblyjs/helper-buffer@1.11.1':
+    resolution: {integrity: sha512-gwikF65aDNeeXa8JxXa2BAk+REjSyhrNC9ZwdT0f8jc4dQQeDQ7G4m0f2QCLPJiMTTO6wfDmRmj/pW0PsUvIcA==}
 
   '@webassemblyjs/helper-buffer@1.14.1':
     resolution: {integrity: sha512-jyH7wtcHiKssDtFPRB+iQdxlDf96m0E39yb0k5uJVhFGleZFoNw1c4aeIcVUPPbXUVJ94wwnMOAqUHyzoEPVMA==}
@@ -6710,8 +6725,14 @@ packages:
   '@webassemblyjs/helper-module-context@1.9.0':
     resolution: {integrity: sha512-MJCW8iGC08tMk2enck1aPW+BE5Cw8/7ph/VGZxwyvGbJwjktKkDK7vy7gAmMDx88D7mhDTCNKAW5tED+gZ0W8g==}
 
+  '@webassemblyjs/helper-numbers@1.11.1':
+    resolution: {integrity: sha512-vDkbxiB8zfnPdNK9Rajcey5C0w+QJugEglN0of+kmO8l7lDb77AnlKYQF7aarZuCrv+l0UvqL+68gSDr3k9LPQ==}
+
   '@webassemblyjs/helper-numbers@1.13.2':
     resolution: {integrity: sha512-FE8aCmS5Q6eQYcV3gI35O4J789wlQA+7JrqTTpJqn5emA4U2hvwJmvFRC0HODS+3Ye6WioDklgd6scJ3+PLnEA==}
+
+  '@webassemblyjs/helper-wasm-bytecode@1.11.1':
+    resolution: {integrity: sha512-PvpoOGiJwXeTrSf/qfudJhwlvDQxFgelbMqtq52WWiXC6Xgg1IREdngmPN3bs4RoO83PnL/nFrxucXj1+BX62Q==}
 
   '@webassemblyjs/helper-wasm-bytecode@1.13.2':
     resolution: {integrity: sha512-3QbLKy93F0EAIXLh0ogEVR6rOubA9AoZ+WRYhNbFyuB70j3dRdwH9g+qXhLAO0kiYGlg3TxDV+I4rQTr/YNXkA==}
@@ -6719,11 +6740,17 @@ packages:
   '@webassemblyjs/helper-wasm-bytecode@1.9.0':
     resolution: {integrity: sha512-R7FStIzyNcd7xKxCZH5lE0Bqy+hGTwS3LJjuv1ZVxd9O7eHCedSdrId/hMOd20I+v8wDXEn+bjfKDLzTepoaUw==}
 
+  '@webassemblyjs/helper-wasm-section@1.11.1':
+    resolution: {integrity: sha512-10P9No29rYX1j7F3EVPX3JvGPQPae+AomuSTPiF9eBQeChHI6iqjMIwR9JmOJXwpnn/oVGDk7I5IlskuMwU/pg==}
+
   '@webassemblyjs/helper-wasm-section@1.14.1':
     resolution: {integrity: sha512-ds5mXEqTJ6oxRoqjhWDU83OgzAYjwsCV8Lo/N+oRsNDmx/ZDpqalmrtgOMkHwxsG0iI//3BwWAErYRHtgn0dZw==}
 
   '@webassemblyjs/helper-wasm-section@1.9.0':
     resolution: {integrity: sha512-XnMB8l3ek4tvrKUUku+IVaXNHz2YsJyOOmz+MMkZvh8h1uSJpSen6vYnw3IoQ7WwEuAhL8Efjms1ZWjqh2agvw==}
+
+  '@webassemblyjs/ieee754@1.11.1':
+    resolution: {integrity: sha512-hJ87QIPtAMKbFq6CGTkZYJivEwZDbQUgYd3qKSadTNOhVY7p+gfP6Sr0lLRVTaG1JjFj+r3YchoqRYxNH3M0GQ==}
 
   '@webassemblyjs/ieee754@1.13.2':
     resolution: {integrity: sha512-4LtOzh58S/5lX4ITKxnAK2USuNEvpdVV9AlgGQb8rJDHaLeHciwG4zlGr0j/SNWlr7x3vO1lDEsuePvtcDNCkw==}
@@ -6731,11 +6758,17 @@ packages:
   '@webassemblyjs/ieee754@1.9.0':
     resolution: {integrity: sha512-dcX8JuYU/gvymzIHc9DgxTzUUTLexWwt8uCTWP3otys596io0L5aW02Gb1RjYpx2+0Jus1h4ZFqjla7umFniTg==}
 
+  '@webassemblyjs/leb128@1.11.1':
+    resolution: {integrity: sha512-BJ2P0hNZ0u+Th1YZXJpzW6miwqQUGcIHT1G/sf72gLVD9DZ5AdYTqPNbHZh6K1M5VmKvFXwGSWZADz+qBWxeRw==}
+
   '@webassemblyjs/leb128@1.13.2':
     resolution: {integrity: sha512-Lde1oNoIdzVzdkNEAWZ1dZ5orIbff80YPdHx20mrHwHrVNNTjNr8E3xz9BdpcGqRQbAEa+fkrCb+fRFTl/6sQw==}
 
   '@webassemblyjs/leb128@1.9.0':
     resolution: {integrity: sha512-ENVzM5VwV1ojs9jam6vPys97B/S65YQtv/aanqnU7D8aSoHFX8GyhGg0CMfyKNIHBuAVjy3tlzd5QMMINa7wpw==}
+
+  '@webassemblyjs/utf8@1.11.1':
+    resolution: {integrity: sha512-9kqcxAEdMhiwQkHpkNiorZzqpGrodQQ2IGrHHxCy+Ozng0ofyMA0lTqiLkVs1uzTRejX+/O0EOT7KxqVPuXosQ==}
 
   '@webassemblyjs/utf8@1.13.2':
     resolution: {integrity: sha512-3NQWGjKTASY1xV5m7Hr0iPeXD9+RDobLll3T9d2AO+g3my8xy5peVyjSag4I50mR1bBSN/Ct12lo+R9tJk0NZQ==}
@@ -6743,11 +6776,17 @@ packages:
   '@webassemblyjs/utf8@1.9.0':
     resolution: {integrity: sha512-GZbQlWtopBTP0u7cHrEx+73yZKrQoBMpwkGEIqlacljhXCkVM1kMQge/Mf+csMJAjEdSwhOyLAS0AoR3AG5P8w==}
 
+  '@webassemblyjs/wasm-edit@1.11.1':
+    resolution: {integrity: sha512-g+RsupUC1aTHfR8CDgnsVRVZFJqdkFHpsHMfJuWQzWU3tvnLC07UqHICfP+4XyL2tnr1amvl1Sdp06TnYCmVkA==}
+
   '@webassemblyjs/wasm-edit@1.14.1':
     resolution: {integrity: sha512-RNJUIQH/J8iA/1NzlE4N7KtyZNHi3w7at7hDjvRNm5rcUXa00z1vRz3glZoULfJ5mpvYhLybmVcwcjGrC1pRrQ==}
 
   '@webassemblyjs/wasm-edit@1.9.0':
     resolution: {integrity: sha512-FgHzBm80uwz5M8WKnMTn6j/sVbqilPdQXTWraSjBwFXSYGirpkSWE2R9Qvz9tNiTKQvoKILpCuTjBKzOIm0nxw==}
+
+  '@webassemblyjs/wasm-gen@1.11.1':
+    resolution: {integrity: sha512-F7QqKXwwNlMmsulj6+O7r4mmtAlCWfO/0HdgOxSklZfQcDu0TpLiD1mRt/zF25Bk59FIjEuGAIyn5ei4yMfLhA==}
 
   '@webassemblyjs/wasm-gen@1.14.1':
     resolution: {integrity: sha512-AmomSIjP8ZbfGQhumkNvgC33AY7qtMCXnN6bL2u2Js4gVCg8fp735aEiMSBbDR7UQIj90n4wKAFUSEd0QN2Ukg==}
@@ -6755,11 +6794,17 @@ packages:
   '@webassemblyjs/wasm-gen@1.9.0':
     resolution: {integrity: sha512-cPE3o44YzOOHvlsb4+E9qSqjc9Qf9Na1OO/BHFy4OI91XDE14MjFN4lTMezzaIWdPqHnsTodGGNP+iRSYfGkjA==}
 
+  '@webassemblyjs/wasm-opt@1.11.1':
+    resolution: {integrity: sha512-VqnkNqnZlU5EB64pp1l7hdm3hmQw7Vgqa0KF/KCNO9sIpI6Fk6brDEiX+iCOYrvMuBWDws0NkTOxYEb85XQHHw==}
+
   '@webassemblyjs/wasm-opt@1.14.1':
     resolution: {integrity: sha512-PTcKLUNvBqnY2U6E5bdOQcSM+oVP/PmrDY9NzowJjislEjwP/C4an2303MCVS2Mg9d3AJpIGdUFIQQWbPds0Sw==}
 
   '@webassemblyjs/wasm-opt@1.9.0':
     resolution: {integrity: sha512-Qkjgm6Anhm+OMbIL0iokO7meajkzQD71ioelnfPEj6r4eOFuqm4YC3VBPqXjFyyNwowzbMD+hizmprP/Fwkl2A==}
+
+  '@webassemblyjs/wasm-parser@1.11.1':
+    resolution: {integrity: sha512-rrBujw+dJu32gYB7/Lup6UhdkPx9S9SnobZzRVL7VcBH9Bt9bCBLEuX/YXOOtBsOZ4NQrRykKhffRWHvigQvOA==}
 
   '@webassemblyjs/wasm-parser@1.14.1':
     resolution: {integrity: sha512-JLBl+KZ0R5qB7mCnud/yyX08jWFw5MsoalJ1pQ4EdFlgj9VdXKGuENGsiCIjegI1W7p91rUlcB/LB5yRJKNTcQ==}
@@ -6769,6 +6814,9 @@ packages:
 
   '@webassemblyjs/wast-parser@1.9.0':
     resolution: {integrity: sha512-qsqSAP3QQ3LyZjNC/0jBJ/ToSxfYJ8kYyuiGvtn/8MK89VrNEfwj7BPQzJVHi0jGTRK2dGdJ5PRqhtjzoww+bw==}
+
+  '@webassemblyjs/wast-printer@1.11.1':
+    resolution: {integrity: sha512-IQboUWM4eKzWW+N/jij2sRatKMh99QEelo3Eb2q0qXkvPRISAj8Qxtmw5itwqK+TTkBuUIE45AxYPToqPtL5gg==}
 
   '@webassemblyjs/wast-printer@1.14.1':
     resolution: {integrity: sha512-kPSSXE6De1XOR820C90RIo2ogvZG+c3KiHzqUoO/F34Y2shGzesfqv7o57xrxovZJH/MetF5UjroJ/R/3isoiw==}
@@ -6870,6 +6918,12 @@ packages:
 
   acorn-globals@1.0.9:
     resolution: {integrity: sha512-j3/4pkfih8W4NK22gxVSXcEonTpAHOHh0hu5BoZrKcOsW/4oBPxTi4Yk3SAj+FhC1f3+bRTkXdm4019gw1vg9g==}
+
+  acorn-import-assertions@1.9.0:
+    resolution: {integrity: sha512-cmMwop9x+8KFhxvKrKfPYmN6/pKTYYHBqLa0DfvVZcKMJWNyWLnaqND7dx/qn66R7ewM1UX5XMaDVP5wlVTaVA==}
+    deprecated: package has been renamed to acorn-import-attributes
+    peerDependencies:
+      acorn: ^8
 
   acorn-import-phases@1.0.4:
     resolution: {integrity: sha512-wKmbr/DDiIXzEOiWrTTUcDm24kQ2vGfZQvM2fwg2vXqR5uW6aapr7ObPtj1th32b9u90/Pf4AItvdTh42fBmVQ==}
@@ -9273,6 +9327,9 @@ packages:
   es-errors@1.3.0:
     resolution: {integrity: sha512-Zf5H2Kxt2xjTvbJvP2ZWLEICxA6j+hAmMzIlypy4xcBg1vKVnx89Wy0GbS+kf5cwCVFFzdCFh2XSCFNULS6csw==}
     engines: {node: '>= 0.4'}
+
+  es-module-lexer@0.9.3:
+    resolution: {integrity: sha512-1HQ2M2sPtxwnvOvT1ZClHyQDiggdNjURWpY2we6aMKCQiUVxTmVs2UYPLIrD84sS+kMdUwfBSylbJPwNnBrnHQ==}
 
   es-module-lexer@1.7.0:
     resolution: {integrity: sha512-jEQoCwk8hyb2AZziIOLhDqpm5+2ww5uIE6lkO/6jcOCusfk6LhMHpXXfBLXTZ7Ydyt0j4VoUQv6uGNYbdW+kBA==}
@@ -17255,6 +17312,16 @@ packages:
       webpack-cli:
         optional: true
 
+  webpack@5.76.3:
+    resolution: {integrity: sha512-18Qv7uGPU8b2vqGeEEObnfICyw2g39CHlDEK4I7NK13LOur1d0HGmGNKGT58Eluwddpn3oEejwvBPoP4M7/KSA==}
+    engines: {node: '>=10.13.0'}
+    hasBin: true
+    peerDependencies:
+      webpack-cli: '*'
+    peerDependenciesMeta:
+      webpack-cli:
+        optional: true
+
   websocket-driver@0.7.4:
     resolution: {integrity: sha512-b17KeDIQVjvb0ssuSDF2cYXSg2iztliJ4B9WdsuB6J952qCPKmnVq4DyW5motImXHDC1cBT/1UezrJVsKw5zjg==}
     engines: {node: '>=0.8.0'}
@@ -20461,7 +20528,7 @@ snapshots:
     dependencies:
       '@module-federation/sdk': 0.2.8
 
-  '@module-federation/dts-plugin@0.2.8(bufferutil@4.1.0)(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)':
+  '@module-federation/dts-plugin@0.2.8(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)':
     dependencies:
       '@module-federation/managers': 0.2.8
       '@module-federation/sdk': 0.2.8
@@ -20485,20 +20552,20 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@module-federation/enhanced@0.2.8(bufferutil@4.1.0)(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)':
+  '@module-federation/enhanced@0.2.8(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)':
     dependencies:
       '@module-federation/bridge-react-webpack-plugin': 0.2.8
-      '@module-federation/dts-plugin': 0.2.8(bufferutil@4.1.0)(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)
+      '@module-federation/dts-plugin': 0.2.8(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)
       '@module-federation/managers': 0.2.8
-      '@module-federation/manifest': 0.2.8(bufferutil@4.1.0)(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)
-      '@module-federation/rspack': 0.2.8(bufferutil@4.1.0)(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)
+      '@module-federation/manifest': 0.2.8(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)
+      '@module-federation/rspack': 0.2.8(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)
       '@module-federation/runtime-tools': 0.2.8
       '@module-federation/sdk': 0.2.8
       btoa: 1.2.1
       upath: 2.0.1
     optionalDependencies:
       typescript: 3.4.5
-      webpack: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
     transitivePeerDependencies:
       - bufferutil
       - debug
@@ -20513,9 +20580,9 @@ snapshots:
       find-pkg: 2.0.0
       fs-extra: 9.1.0
 
-  '@module-federation/manifest@0.2.8(bufferutil@4.1.0)(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)':
+  '@module-federation/manifest@0.2.8(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)':
     dependencies:
-      '@module-federation/dts-plugin': 0.2.8(bufferutil@4.1.0)(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)
+      '@module-federation/dts-plugin': 0.2.8(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)
       '@module-federation/managers': 0.2.8
       '@module-federation/sdk': 0.2.8
       chalk: 3.0.0
@@ -20528,12 +20595,12 @@ snapshots:
       - utf-8-validate
       - vue-tsc
 
-  '@module-federation/rspack@0.2.8(bufferutil@4.1.0)(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)':
+  '@module-federation/rspack@0.2.8(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)':
     dependencies:
       '@module-federation/bridge-react-webpack-plugin': 0.2.8
-      '@module-federation/dts-plugin': 0.2.8(bufferutil@4.1.0)(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)
+      '@module-federation/dts-plugin': 0.2.8(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)
       '@module-federation/managers': 0.2.8
-      '@module-federation/manifest': 0.2.8(bufferutil@4.1.0)(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)
+      '@module-federation/manifest': 0.2.8(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)
       '@module-federation/runtime-tools': 0.2.8
       '@module-federation/sdk': 0.2.8
     optionalDependencies:
@@ -20612,11 +20679,32 @@ snapshots:
       mkdirp: 1.0.4
       rimraf: 3.0.2
 
+  '@nrwl/devkit@19.5.1(nx@19.5.1(debug@4.4.3(supports-color@8.1.1)))':
+    dependencies:
+      '@nx/devkit': 19.5.1(nx@19.5.1(debug@4.4.3(supports-color@8.1.1)))
+    transitivePeerDependencies:
+      - nx
+
   '@nrwl/devkit@19.5.1(nx@19.5.1)':
     dependencies:
       '@nx/devkit': 19.5.1(nx@19.5.1)
     transitivePeerDependencies:
       - nx
+
+  '@nrwl/js@19.5.1(@babel/traverse@7.29.0(supports-color@8.1.1))(@types/node@22.19.15)(debug@4.4.3(supports-color@8.1.1))(nx@19.5.1(debug@4.4.3(supports-color@8.1.1)))(supports-color@8.1.1)(typescript@3.4.5)':
+    dependencies:
+      '@nx/js': 19.5.1(@babel/traverse@7.29.0(supports-color@8.1.1))(@types/node@22.19.15)(debug@4.4.3(supports-color@8.1.1))(nx@19.5.1(debug@4.4.3(supports-color@8.1.1)))(supports-color@8.1.1)(typescript@3.4.5)
+    transitivePeerDependencies:
+      - '@babel/traverse'
+      - '@swc-node/register'
+      - '@swc/core'
+      - '@swc/wasm'
+      - '@types/node'
+      - debug
+      - nx
+      - supports-color
+      - typescript
+      - verdaccio
 
   '@nrwl/js@19.5.1(@babel/traverse@7.29.0(supports-color@8.1.1))(@types/node@22.19.15)(nx@19.5.1)(supports-color@8.1.1)(typescript@3.4.5)':
     dependencies:
@@ -20674,9 +20762,9 @@ snapshots:
       - vite
       - vitest
 
-  '@nrwl/webpack@19.5.1(@babel/traverse@7.29.0(supports-color@8.1.1))(@types/node@22.19.15)(bufferutil@4.1.0)(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(html-webpack-plugin@5.6.6(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(nx@19.5.1)(supports-color@8.1.1)(typescript@3.4.5)(uglify-js@3.19.3)(utf-8-validate@5.0.10)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)':
+  '@nrwl/webpack@19.5.1(@babel/traverse@7.29.0(supports-color@8.1.1))(@types/node@22.19.15)(bufferutil@4.1.0)(clean-css@5.3.3)(csso@5.0.5)(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(nx@19.5.1(debug@4.4.3(supports-color@8.1.1)))(supports-color@8.1.1)(typescript@3.4.5)(uglify-js@3.19.3)(utf-8-validate@5.0.10)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)':
     dependencies:
-      '@nx/webpack': 19.5.1(@babel/traverse@7.29.0(supports-color@8.1.1))(@types/node@22.19.15)(bufferutil@4.1.0)(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(html-webpack-plugin@5.6.6(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(nx@19.5.1)(supports-color@8.1.1)(typescript@3.4.5)(uglify-js@3.19.3)(utf-8-validate@5.0.10)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+      '@nx/webpack': 19.5.1(@babel/traverse@7.29.0(supports-color@8.1.1))(@types/node@22.19.15)(bufferutil@4.1.0)(clean-css@5.3.3)(csso@5.0.5)(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(nx@19.5.1(debug@4.4.3(supports-color@8.1.1)))(supports-color@8.1.1)(typescript@3.4.5)(uglify-js@3.19.3)(utf-8-validate@5.0.10)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
     transitivePeerDependencies:
       - '@babel/traverse'
       - '@parcel/css'
@@ -20716,6 +20804,27 @@ snapshots:
       - '@swc/core'
       - debug
 
+  '@nrwl/workspace@19.5.1(debug@4.4.3(supports-color@8.1.1))':
+    dependencies:
+      '@nx/workspace': 19.5.1(debug@4.4.3(supports-color@8.1.1))
+    transitivePeerDependencies:
+      - '@swc-node/register'
+      - '@swc/core'
+      - debug
+
+  '@nx/devkit@19.5.1(nx@19.5.1(debug@4.4.3(supports-color@8.1.1)))':
+    dependencies:
+      '@nrwl/devkit': 19.5.1(nx@19.5.1(debug@4.4.3(supports-color@8.1.1)))
+      ejs: 3.1.10
+      enquirer: 2.3.6
+      ignore: 5.3.2
+      minimatch: 9.0.3
+      nx: 19.5.1(debug@4.4.3(supports-color@8.1.1))
+      semver: 7.7.4
+      tmp: 0.2.5
+      tslib: 2.8.1
+      yargs-parser: 21.1.1
+
   '@nx/devkit@19.5.1(nx@19.5.1)':
     dependencies:
       '@nrwl/devkit': 19.5.1(nx@19.5.1)
@@ -20750,6 +20859,48 @@ snapshots:
       - nx
       - supports-color
       - verdaccio
+
+  '@nx/js@19.5.1(@babel/traverse@7.29.0(supports-color@8.1.1))(@types/node@22.19.15)(debug@4.4.3(supports-color@8.1.1))(nx@19.5.1(debug@4.4.3(supports-color@8.1.1)))(supports-color@8.1.1)(typescript@3.4.5)':
+    dependencies:
+      '@babel/core': 7.29.0(supports-color@8.1.1)
+      '@babel/plugin-proposal-decorators': 7.29.0(@babel/core@7.29.0(supports-color@8.1.1))(supports-color@8.1.1)
+      '@babel/plugin-transform-class-properties': 7.28.6(@babel/core@7.29.0(supports-color@8.1.1))(supports-color@8.1.1)
+      '@babel/plugin-transform-runtime': 7.29.0(@babel/core@7.29.0(supports-color@8.1.1))(supports-color@8.1.1)
+      '@babel/preset-env': 7.29.0(@babel/core@7.29.0(supports-color@8.1.1))(supports-color@8.1.1)
+      '@babel/preset-typescript': 7.28.5(@babel/core@7.29.0(supports-color@8.1.1))(supports-color@8.1.1)
+      '@babel/runtime': 7.28.6
+      '@nrwl/js': 19.5.1(@babel/traverse@7.29.0(supports-color@8.1.1))(@types/node@22.19.15)(debug@4.4.3(supports-color@8.1.1))(nx@19.5.1(debug@4.4.3(supports-color@8.1.1)))(supports-color@8.1.1)(typescript@3.4.5)
+      '@nx/devkit': 19.5.1(nx@19.5.1(debug@4.4.3(supports-color@8.1.1)))
+      '@nx/workspace': 19.5.1(debug@4.4.3(supports-color@8.1.1))
+      babel-plugin-const-enum: 1.2.0(@babel/core@7.29.0(supports-color@8.1.1))(supports-color@8.1.1)
+      babel-plugin-macros: 2.8.0
+      babel-plugin-transform-typescript-metadata: 0.3.2(@babel/core@7.29.0(supports-color@8.1.1))(@babel/traverse@7.29.0(supports-color@8.1.1))
+      chalk: 4.1.2
+      columnify: 1.6.0
+      detect-port: 1.6.1(supports-color@8.1.1)
+      fast-glob: 3.2.7
+      fs-extra: 11.3.4
+      ignore: 5.3.2
+      js-tokens: 4.0.0
+      minimatch: 9.0.3
+      npm-package-arg: 11.0.1
+      npm-run-path: 4.0.1
+      ora: 5.3.0
+      semver: 7.7.4
+      source-map-support: 0.5.19
+      ts-node: 10.9.1(@types/node@22.19.15)(typescript@3.4.5)
+      tsconfig-paths: 4.2.0
+      tslib: 2.8.1
+    transitivePeerDependencies:
+      - '@babel/traverse'
+      - '@swc-node/register'
+      - '@swc/core'
+      - '@swc/wasm'
+      - '@types/node'
+      - debug
+      - nx
+      - supports-color
+      - typescript
 
   '@nx/js@19.5.1(@babel/traverse@7.29.0(supports-color@8.1.1))(@types/node@22.19.15)(nx@19.5.1)(supports-color@8.1.1)(typescript@3.4.5)':
     dependencies:
@@ -20904,22 +21055,22 @@ snapshots:
       - typescript
       - verdaccio
 
-  '@nx/webpack@19.5.1(@babel/traverse@7.29.0(supports-color@8.1.1))(@types/node@22.19.15)(bufferutil@4.1.0)(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(html-webpack-plugin@5.6.6(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(nx@19.5.1)(supports-color@8.1.1)(typescript@3.4.5)(uglify-js@3.19.3)(utf-8-validate@5.0.10)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)':
+  '@nx/webpack@19.5.1(@babel/traverse@7.29.0(supports-color@8.1.1))(@types/node@22.19.15)(bufferutil@4.1.0)(clean-css@5.3.3)(csso@5.0.5)(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(nx@19.5.1(debug@4.4.3(supports-color@8.1.1)))(supports-color@8.1.1)(typescript@3.4.5)(uglify-js@3.19.3)(utf-8-validate@5.0.10)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)':
     dependencies:
       '@babel/core': 7.29.0(supports-color@8.1.1)
-      '@module-federation/enhanced': 0.2.8(bufferutil@4.1.0)(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+      '@module-federation/enhanced': 0.2.8(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(typescript@3.4.5)(utf-8-validate@5.0.10)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
       '@module-federation/sdk': 0.2.8
-      '@nrwl/webpack': 19.5.1(@babel/traverse@7.29.0(supports-color@8.1.1))(@types/node@22.19.15)(bufferutil@4.1.0)(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(html-webpack-plugin@5.6.6(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(nx@19.5.1)(supports-color@8.1.1)(typescript@3.4.5)(uglify-js@3.19.3)(utf-8-validate@5.0.10)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
-      '@nx/devkit': 19.5.1(nx@19.5.1)
-      '@nx/js': 19.5.1(@babel/traverse@7.29.0(supports-color@8.1.1))(@types/node@22.19.15)(nx@19.5.1)(supports-color@8.1.1)(typescript@3.4.5)
+      '@nrwl/webpack': 19.5.1(@babel/traverse@7.29.0(supports-color@8.1.1))(@types/node@22.19.15)(bufferutil@4.1.0)(clean-css@5.3.3)(csso@5.0.5)(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(nx@19.5.1(debug@4.4.3(supports-color@8.1.1)))(supports-color@8.1.1)(typescript@3.4.5)(uglify-js@3.19.3)(utf-8-validate@5.0.10)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
+      '@nx/devkit': 19.5.1(nx@19.5.1(debug@4.4.3(supports-color@8.1.1)))
+      '@nx/js': 19.5.1(@babel/traverse@7.29.0(supports-color@8.1.1))(@types/node@22.19.15)(debug@4.4.3(supports-color@8.1.1))(nx@19.5.1(debug@4.4.3(supports-color@8.1.1)))(supports-color@8.1.1)(typescript@3.4.5)
       '@phenomnomnominal/tsquery': 5.0.1(typescript@3.4.5)
       ajv: 8.18.0
       autoprefixer: 10.4.27(postcss@8.5.34)
-      babel-loader: 9.2.1(@babel/core@7.29.0(supports-color@8.1.1))(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+      babel-loader: 9.2.1(@babel/core@7.29.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
       browserslist: 4.28.1
       chalk: 4.1.2
       copy-webpack-plugin: 10.2.4(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
-      css-loader: 6.11.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+      css-loader: 6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
       css-minimizer-webpack-plugin: 5.0.1(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
       fork-ts-checker-webpack-plugin: 7.2.13(typescript@3.4.5)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
       less: 4.2.2
@@ -20933,19 +21084,19 @@ snapshots:
       postcss-loader: 6.2.1(postcss@8.5.34)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
       rxjs: 7.8.2
       sass: 1.97.3
-      sass-loader: 12.6.0(debug@4.4.3(supports-color@8.1.1))(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+      sass-loader: 12.6.0(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
       source-map-loader: 5.0.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
-      style-loader: 3.3.4(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+      style-loader: 3.3.4(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
       stylus: 0.59.0(supports-color@8.1.1)
-      stylus-loader: 7.1.3(debug@4.4.3(supports-color@8.1.1))(stylus@0.59.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
-      terser-webpack-plugin: 5.3.17(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+      stylus-loader: 7.1.3(stylus@0.59.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+      terser-webpack-plugin: 5.3.17(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
       ts-loader: 9.5.4(typescript@3.4.5)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
       tsconfig-paths-webpack-plugin: 4.0.0
       tslib: 2.8.1
-      webpack: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
-      webpack-dev-server: 4.15.2(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@5.0.10)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
+      webpack-dev-server: 4.15.2(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(utf-8-validate@5.0.10)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
       webpack-node-externals: 3.0.0
-      webpack-subresource-integrity: 5.1.0(html-webpack-plugin@5.6.6(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+      webpack-subresource-integrity: 5.1.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
     transitivePeerDependencies:
       - '@babel/traverse'
       - '@parcel/css'
@@ -20981,6 +21132,20 @@ snapshots:
     dependencies:
       '@nrwl/workspace': 19.5.1
       '@nx/devkit': 19.5.1(nx@19.5.1)
+      chalk: 4.1.2
+      enquirer: 2.3.6
+      nx: 19.5.1(debug@4.4.3(supports-color@8.1.1))
+      tslib: 2.8.1
+      yargs-parser: 21.1.1
+    transitivePeerDependencies:
+      - '@swc-node/register'
+      - '@swc/core'
+      - debug
+
+  '@nx/workspace@19.5.1(debug@4.4.3(supports-color@8.1.1))':
+    dependencies:
+      '@nrwl/workspace': 19.5.1(debug@4.4.3(supports-color@8.1.1))
+      '@nx/devkit': 19.5.1(nx@19.5.1(debug@4.4.3(supports-color@8.1.1)))
       chalk: 4.1.2
       enquirer: 2.3.6
       nx: 19.5.1(debug@4.4.3(supports-color@8.1.1))
@@ -21593,6 +21758,8 @@ snapshots:
       '@types/json-schema': 7.0.15
 
   '@types/estree@0.0.39': {}
+
+  '@types/estree@0.0.51': {}
 
   '@types/estree@1.0.8': {}
 
@@ -22835,6 +23002,73 @@ snapshots:
       - walrus
       - whiskers
 
+  '@vue/component-compiler-utils@3.3.0(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)':
+    dependencies:
+      consolidate: 0.15.1(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)
+      hash-sum: 1.0.2
+      lru-cache: 4.1.5
+      merge-source-map: 1.1.0
+      postcss: 7.0.39
+      postcss-selector-parser: 6.1.2
+      source-map: 0.6.1
+      vue-template-es2015-compiler: 1.9.1
+    optionalDependencies:
+      prettier: 2.8.8
+    transitivePeerDependencies:
+      - arc-templates
+      - atpl
+      - babel-core
+      - bracket-template
+      - coffee-script
+      - dot
+      - dust
+      - dustjs-helpers
+      - dustjs-linkedin
+      - eco
+      - ect
+      - ejs
+      - haml-coffee
+      - hamlet
+      - hamljs
+      - handlebars
+      - hogan.js
+      - htmling
+      - jade
+      - jazz
+      - jqtpl
+      - just
+      - liquid-node
+      - liquor
+      - lodash
+      - marko
+      - mote
+      - mustache
+      - nunjucks
+      - plates
+      - pug
+      - qejs
+      - ractive
+      - razor-tmpl
+      - react
+      - react-dom
+      - slm
+      - squirrelly
+      - swig
+      - swig-templates
+      - teacup
+      - templayed
+      - then-jade
+      - then-pug
+      - tinyliquid
+      - toffee
+      - twig
+      - twing
+      - underscore
+      - vash
+      - velocityjs
+      - walrus
+      - whiskers
+
   '@vue/devtools-api@6.6.4': {}
 
   '@vue/devtools-api@7.7.9':
@@ -22900,19 +23134,18 @@ snapshots:
     transitivePeerDependencies:
       - '@types/eslint'
 
-  '@vue/eslint-config-standard@6.1.0(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-import-resolver-webpack@0.13.10)(eslint-plugin-import@2.32.0)(eslint-plugin-node@11.1.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-promise@5.1.1(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-vue@7.20.0(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1))(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)(webpack-cli@4.10.0)(webpack@5.100.2)':
+  '@vue/eslint-config-standard@6.1.0(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-import@2.32.0)(eslint-plugin-node@11.1.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-promise@5.1.1(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-vue@7.20.0(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1))(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)(webpack-cli@4.10.0)(webpack@5.76.3)':
     dependencies:
       eslint: 7.32.0(supports-color@8.1.1)
-      eslint-config-standard: 16.0.3(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-import-resolver-webpack@0.13.10)(eslint-plugin-import@2.32.0)(eslint-plugin-node@11.1.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-promise@5.1.1(eslint@7.32.0(supports-color@8.1.1)))(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@4.10.0)(webpack@5.100.2)
+      eslint-config-standard: 16.0.3(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-import@2.32.0)(eslint-plugin-node@11.1.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-promise@5.1.1(eslint@7.32.0(supports-color@8.1.1)))(eslint@7.32.0(supports-color@8.1.1))
       eslint-import-resolver-node: 0.3.9(supports-color@8.1.1)
-      eslint-import-resolver-webpack: 0.13.10(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-import@2.32.0)(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)(webpack-cli@4.10.0)(webpack@5.100.2)
-      eslint-plugin-import: 2.32.0(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-import-resolver-webpack@0.13.10)(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)(webpack-cli@4.10.0)(webpack@5.100.2)
+      eslint-import-resolver-webpack: 0.13.10(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-import@2.32.0)(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)(webpack-cli@4.10.0)(webpack@5.76.3)
+      eslint-plugin-import: 2.32.0(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)
       eslint-plugin-node: 11.1.0(eslint@7.32.0(supports-color@8.1.1))
       eslint-plugin-promise: 5.1.1(eslint@7.32.0(supports-color@8.1.1))
       eslint-plugin-vue: 7.20.0(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)
     transitivePeerDependencies:
       - '@typescript-eslint/parser'
-      - eslint-import-resolver-webpack
       - supports-color
       - webpack
       - webpack-cli
@@ -23093,6 +23326,11 @@ snapshots:
       typescript: 5.9.3
       vue: 3.5.46(typescript@5.9.3)
 
+  '@webassemblyjs/ast@1.11.1':
+    dependencies:
+      '@webassemblyjs/helper-numbers': 1.11.1
+      '@webassemblyjs/helper-wasm-bytecode': 1.11.1
+
   '@webassemblyjs/ast@1.14.1':
     dependencies:
       '@webassemblyjs/helper-numbers': 1.13.2
@@ -23104,13 +23342,19 @@ snapshots:
       '@webassemblyjs/helper-wasm-bytecode': 1.9.0
       '@webassemblyjs/wast-parser': 1.9.0
 
+  '@webassemblyjs/floating-point-hex-parser@1.11.1': {}
+
   '@webassemblyjs/floating-point-hex-parser@1.13.2': {}
 
   '@webassemblyjs/floating-point-hex-parser@1.9.0': {}
 
+  '@webassemblyjs/helper-api-error@1.11.1': {}
+
   '@webassemblyjs/helper-api-error@1.13.2': {}
 
   '@webassemblyjs/helper-api-error@1.9.0': {}
+
+  '@webassemblyjs/helper-buffer@1.11.1': {}
 
   '@webassemblyjs/helper-buffer@1.14.1': {}
 
@@ -23126,15 +23370,30 @@ snapshots:
     dependencies:
       '@webassemblyjs/ast': 1.9.0
 
+  '@webassemblyjs/helper-numbers@1.11.1':
+    dependencies:
+      '@webassemblyjs/floating-point-hex-parser': 1.11.1
+      '@webassemblyjs/helper-api-error': 1.11.1
+      '@xtuc/long': 4.2.2
+
   '@webassemblyjs/helper-numbers@1.13.2':
     dependencies:
       '@webassemblyjs/floating-point-hex-parser': 1.13.2
       '@webassemblyjs/helper-api-error': 1.13.2
       '@xtuc/long': 4.2.2
 
+  '@webassemblyjs/helper-wasm-bytecode@1.11.1': {}
+
   '@webassemblyjs/helper-wasm-bytecode@1.13.2': {}
 
   '@webassemblyjs/helper-wasm-bytecode@1.9.0': {}
+
+  '@webassemblyjs/helper-wasm-section@1.11.1':
+    dependencies:
+      '@webassemblyjs/ast': 1.11.1
+      '@webassemblyjs/helper-buffer': 1.11.1
+      '@webassemblyjs/helper-wasm-bytecode': 1.11.1
+      '@webassemblyjs/wasm-gen': 1.11.1
 
   '@webassemblyjs/helper-wasm-section@1.14.1':
     dependencies:
@@ -23150,6 +23409,10 @@ snapshots:
       '@webassemblyjs/helper-wasm-bytecode': 1.9.0
       '@webassemblyjs/wasm-gen': 1.9.0
 
+  '@webassemblyjs/ieee754@1.11.1':
+    dependencies:
+      '@xtuc/ieee754': 1.2.0
+
   '@webassemblyjs/ieee754@1.13.2':
     dependencies:
       '@xtuc/ieee754': 1.2.0
@@ -23157,6 +23420,10 @@ snapshots:
   '@webassemblyjs/ieee754@1.9.0':
     dependencies:
       '@xtuc/ieee754': 1.2.0
+
+  '@webassemblyjs/leb128@1.11.1':
+    dependencies:
+      '@xtuc/long': 4.2.2
 
   '@webassemblyjs/leb128@1.13.2':
     dependencies:
@@ -23166,9 +23433,22 @@ snapshots:
     dependencies:
       '@xtuc/long': 4.2.2
 
+  '@webassemblyjs/utf8@1.11.1': {}
+
   '@webassemblyjs/utf8@1.13.2': {}
 
   '@webassemblyjs/utf8@1.9.0': {}
+
+  '@webassemblyjs/wasm-edit@1.11.1':
+    dependencies:
+      '@webassemblyjs/ast': 1.11.1
+      '@webassemblyjs/helper-buffer': 1.11.1
+      '@webassemblyjs/helper-wasm-bytecode': 1.11.1
+      '@webassemblyjs/helper-wasm-section': 1.11.1
+      '@webassemblyjs/wasm-gen': 1.11.1
+      '@webassemblyjs/wasm-opt': 1.11.1
+      '@webassemblyjs/wasm-parser': 1.11.1
+      '@webassemblyjs/wast-printer': 1.11.1
 
   '@webassemblyjs/wasm-edit@1.14.1':
     dependencies:
@@ -23192,6 +23472,14 @@ snapshots:
       '@webassemblyjs/wasm-parser': 1.9.0
       '@webassemblyjs/wast-printer': 1.9.0
 
+  '@webassemblyjs/wasm-gen@1.11.1':
+    dependencies:
+      '@webassemblyjs/ast': 1.11.1
+      '@webassemblyjs/helper-wasm-bytecode': 1.11.1
+      '@webassemblyjs/ieee754': 1.11.1
+      '@webassemblyjs/leb128': 1.11.1
+      '@webassemblyjs/utf8': 1.11.1
+
   '@webassemblyjs/wasm-gen@1.14.1':
     dependencies:
       '@webassemblyjs/ast': 1.14.1
@@ -23208,6 +23496,13 @@ snapshots:
       '@webassemblyjs/leb128': 1.9.0
       '@webassemblyjs/utf8': 1.9.0
 
+  '@webassemblyjs/wasm-opt@1.11.1':
+    dependencies:
+      '@webassemblyjs/ast': 1.11.1
+      '@webassemblyjs/helper-buffer': 1.11.1
+      '@webassemblyjs/wasm-gen': 1.11.1
+      '@webassemblyjs/wasm-parser': 1.11.1
+
   '@webassemblyjs/wasm-opt@1.14.1':
     dependencies:
       '@webassemblyjs/ast': 1.14.1
@@ -23221,6 +23516,15 @@ snapshots:
       '@webassemblyjs/helper-buffer': 1.9.0
       '@webassemblyjs/wasm-gen': 1.9.0
       '@webassemblyjs/wasm-parser': 1.9.0
+
+  '@webassemblyjs/wasm-parser@1.11.1':
+    dependencies:
+      '@webassemblyjs/ast': 1.11.1
+      '@webassemblyjs/helper-api-error': 1.11.1
+      '@webassemblyjs/helper-wasm-bytecode': 1.11.1
+      '@webassemblyjs/ieee754': 1.11.1
+      '@webassemblyjs/leb128': 1.11.1
+      '@webassemblyjs/utf8': 1.11.1
 
   '@webassemblyjs/wasm-parser@1.14.1':
     dependencies:
@@ -23249,6 +23553,11 @@ snapshots:
       '@webassemblyjs/helper-fsm': 1.9.0
       '@xtuc/long': 4.2.2
 
+  '@webassemblyjs/wast-printer@1.11.1':
+    dependencies:
+      '@webassemblyjs/ast': 1.11.1
+      '@xtuc/long': 4.2.2
+
   '@webassemblyjs/wast-printer@1.14.1':
     dependencies:
       '@webassemblyjs/ast': 1.14.1
@@ -23265,12 +23574,24 @@ snapshots:
       webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
       webpack-cli: 4.10.0(debug@4.4.3(supports-color@8.1.1))(webpack-bundle-analyzer@3.3.2(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@5.0.10))(webpack-dev-server@4.15.2)(webpack@5.100.2)
 
+  '@webpack-cli/configtest@1.2.0(webpack-cli@4.10.0)(webpack@5.76.3)':
+    dependencies:
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+      webpack-cli: 4.10.0(webpack-bundle-analyzer@3.3.2(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@5.0.10))(webpack-dev-server@4.15.2)(webpack@5.76.3)
+
   '@webpack-cli/configtest@3.0.1(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)':
     dependencies:
       webpack: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
       webpack-cli: 6.0.1(debug@4.4.3(supports-color@8.1.1))(webpack-bundle-analyzer@4.10.2(bufferutil@4.1.0)(utf-8-validate@5.0.10))(webpack-dev-server@5.2.2)(webpack@5.100.2)
     transitivePeerDependencies:
       - debug
+      - webpack-dev-server
+
+  '@webpack-cli/configtest@3.0.1(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)':
+    dependencies:
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+      webpack-cli: 6.0.1(webpack-bundle-analyzer@4.10.2(bufferutil@4.1.0)(utf-8-validate@5.0.10))(webpack-dev-server@5.2.2)(webpack@5.76.3)
+    transitivePeerDependencies:
       - webpack-dev-server
 
   '@webpack-cli/info@1.5.0(webpack-cli@4.10.0)':
@@ -23286,6 +23607,13 @@ snapshots:
       - debug
       - webpack-dev-server
 
+  '@webpack-cli/info@3.0.1(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)':
+    dependencies:
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+      webpack-cli: 6.0.1(webpack-bundle-analyzer@4.10.2(bufferutil@4.1.0)(utf-8-validate@5.0.10))(webpack-dev-server@5.2.2)(webpack@5.76.3)
+    transitivePeerDependencies:
+      - webpack-dev-server
+
   '@webpack-cli/serve@1.7.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@4.10.0)(webpack-dev-server@4.15.2)(webpack@5.100.2)':
     dependencies:
       webpack-cli: 4.10.0(debug@4.4.3(supports-color@8.1.1))(webpack-bundle-analyzer@3.3.2(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@5.0.10))(webpack-dev-server@4.15.2)(webpack@5.100.2)
@@ -23295,13 +23623,20 @@ snapshots:
       - debug
       - webpack
 
-  '@webpack-cli/serve@1.7.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)':
+  '@webpack-cli/serve@1.7.0(webpack-cli@4.10.0)(webpack-dev-server@4.15.2)(webpack@5.76.3)':
     dependencies:
-      webpack-cli: 6.0.1(debug@4.4.3(supports-color@8.1.1))(webpack-bundle-analyzer@4.10.2(bufferutil@4.1.0)(utf-8-validate@5.0.10))(webpack-dev-server@5.2.2)(webpack@5.100.2)
+      webpack-cli: 4.10.0(webpack-bundle-analyzer@3.3.2(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@5.0.10))(webpack-dev-server@4.15.2)(webpack@5.76.3)
     optionalDependencies:
-      webpack-dev-server: 5.2.2(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(tslib@2.8.1)(utf-8-validate@5.0.10)(webpack-cli@6.0.1)(webpack@5.100.2)
+      webpack-dev-server: 4.15.2(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(utf-8-validate@5.0.10)(webpack-cli@4.10.0)(webpack@5.76.3)
     transitivePeerDependencies:
-      - debug
+      - webpack
+
+  '@webpack-cli/serve@1.7.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)':
+    dependencies:
+      webpack-cli: 6.0.1(webpack-bundle-analyzer@4.10.2(bufferutil@4.1.0)(utf-8-validate@5.0.10))(webpack-dev-server@5.2.2)(webpack@5.76.3)
+    optionalDependencies:
+      webpack-dev-server: 5.2.2(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(tslib@2.8.1)(utf-8-validate@5.0.10)(webpack-cli@6.0.1)(webpack@5.76.3)
+    transitivePeerDependencies:
       - webpack
 
   '@webpack-cli/serve@3.0.1(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)':
@@ -23312,6 +23647,13 @@ snapshots:
       webpack-dev-server: 5.2.2(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(tslib@2.8.1)(utf-8-validate@5.0.10)(webpack-cli@6.0.1)(webpack@5.100.2)
     transitivePeerDependencies:
       - debug
+
+  '@webpack-cli/serve@3.0.1(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)':
+    dependencies:
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+      webpack-cli: 6.0.1(webpack-bundle-analyzer@4.10.2(bufferutil@4.1.0)(utf-8-validate@5.0.10))(webpack-dev-server@5.2.2)(webpack@5.76.3)
+    optionalDependencies:
+      webpack-dev-server: 5.2.2(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(tslib@2.8.1)(utf-8-validate@5.0.10)(webpack-cli@6.0.1)(webpack@5.76.3)
 
   '@xmldom/xmldom@0.8.13': {}
 
@@ -23360,6 +23702,10 @@ snapshots:
       acorn: 2.7.0
     optional: true
 
+  acorn-import-assertions@1.9.0(acorn@8.16.0):
+    dependencies:
+      acorn: 8.16.0
+
   acorn-import-phases@1.0.4(acorn@8.16.0):
     dependencies:
       acorn: 8.16.0
@@ -23387,14 +23733,13 @@ snapshots:
 
   acorn@8.16.0: {}
 
-  add-asset-html-webpack-plugin@5.0.2(debug@4.4.3(supports-color@8.1.1))(html-webpack-plugin@5.3.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
+  add-asset-html-webpack-plugin@5.0.2(html-webpack-plugin@5.3.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3):
     dependencies:
       globby: 11.1.0
-      html-webpack-plugin: 5.3.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+      html-webpack-plugin: 5.3.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
       micromatch: 4.0.8
-      webpack: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
     transitivePeerDependencies:
-      - debug
       - webpack-cli
       - webpack-dev-server
 
@@ -23770,16 +24115,28 @@ snapshots:
       - webpack-cli
       - webpack-dev-server
 
-  babel-loader@8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(webpack-cli@4.10.0)(webpack@5.100.2):
+  babel-loader@8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(webpack-cli@4.10.0)(webpack@5.76.3):
     dependencies:
       '@babel/core': 7.29.0(supports-color@8.1.1)
       find-cache-dir: 3.3.2
       loader-utils: 2.0.4
       make-dir: 3.1.0
       schema-utils: 2.7.1
-      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
     transitivePeerDependencies:
       - webpack-cli
+
+  babel-loader@8.4.1(@babel/core@7.29.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3):
+    dependencies:
+      '@babel/core': 7.29.0(supports-color@8.1.1)
+      find-cache-dir: 3.3.2
+      loader-utils: 2.0.4
+      make-dir: 3.1.0
+      schema-utils: 2.7.1
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+    transitivePeerDependencies:
+      - webpack-cli
+      - webpack-dev-server
 
   babel-loader@9.2.1(@babel/core@7.29.0(supports-color@8.1.1))(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
     dependencies:
@@ -23789,6 +24146,16 @@ snapshots:
       webpack: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
     transitivePeerDependencies:
       - debug
+      - webpack-cli
+      - webpack-dev-server
+
+  babel-loader@9.2.1(@babel/core@7.29.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
+    dependencies:
+      '@babel/core': 7.29.0(supports-color@8.1.1)
+      find-cache-dir: 4.0.0
+      schema-utils: 4.3.3
+      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
+    transitivePeerDependencies:
       - webpack-cli
       - webpack-dev-server
 
@@ -24791,6 +25158,15 @@ snapshots:
       handlebars: 4.7.9
       lodash: 4.18.1
 
+  consolidate@0.15.1(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0):
+    dependencies:
+      bluebird: 3.7.2
+    optionalDependencies:
+      ejs: 3.1.10
+      handlebars: 4.7.9
+      lodash: 4.18.1
+      mustache: 4.2.0
+
   constants-browserify@1.0.0: {}
 
   content-disposition@0.5.4:
@@ -24935,7 +25311,7 @@ snapshots:
       - webpack-cli
       - webpack-dev-server
 
-  copy-webpack-plugin@9.0.1(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
+  copy-webpack-plugin@9.0.1(webpack-cli@4.10.0)(webpack@5.76.3):
     dependencies:
       fast-glob: 3.3.3
       glob-parent: 6.0.2
@@ -24944,24 +25320,23 @@ snapshots:
       p-limit: 3.1.0
       schema-utils: 3.3.0
       serialize-javascript: 6.0.2
-      webpack: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
     transitivePeerDependencies:
-      - debug
+      - webpack-cli
+
+  copy-webpack-plugin@9.0.1(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3):
+    dependencies:
+      fast-glob: 3.3.3
+      glob-parent: 6.0.2
+      globby: 11.1.0
+      normalize-path: 3.0.0
+      p-limit: 3.1.0
+      schema-utils: 3.3.0
+      serialize-javascript: 6.0.2
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+    transitivePeerDependencies:
       - webpack-cli
       - webpack-dev-server
-
-  copy-webpack-plugin@9.0.1(webpack-cli@4.10.0)(webpack@5.100.2):
-    dependencies:
-      fast-glob: 3.3.3
-      glob-parent: 6.0.2
-      globby: 11.1.0
-      normalize-path: 3.0.0
-      p-limit: 3.1.0
-      schema-utils: 3.3.0
-      serialize-javascript: 6.0.2
-      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
-    transitivePeerDependencies:
-      - webpack-cli
 
   core-js-compat@3.48.0:
     dependencies:
@@ -25141,7 +25516,7 @@ snapshots:
       postcss-selector-parser: 6.1.2
       postcss-value-parser: 4.2.0
 
-  css-loader@2.1.1(webpack-cli@4.10.0)(webpack@5.100.2):
+  css-loader@2.1.1(webpack-cli@4.10.0)(webpack@5.76.3):
     dependencies:
       camelcase: 5.3.1
       icss-utils: 4.1.1
@@ -25154,7 +25529,7 @@ snapshots:
       postcss-modules-values: 2.0.0
       postcss-value-parser: 3.3.1
       schema-utils: 1.0.0
-      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
     transitivePeerDependencies:
       - webpack-cli
 
@@ -25172,6 +25547,38 @@ snapshots:
       webpack: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
     transitivePeerDependencies:
       - debug
+      - webpack-cli
+      - webpack-dev-server
+
+  css-loader@6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
+    dependencies:
+      icss-utils: 5.1.0(postcss@8.4.49)
+      postcss: 8.4.49
+      postcss-modules-extract-imports: 3.1.0(postcss@8.4.49)
+      postcss-modules-local-by-default: 4.2.0(postcss@8.4.49)
+      postcss-modules-scope: 3.2.1(postcss@8.4.49)
+      postcss-modules-values: 4.0.0(postcss@8.4.49)
+      postcss-value-parser: 4.2.0
+      semver: 7.7.4
+    optionalDependencies:
+      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
+    transitivePeerDependencies:
+      - webpack-cli
+      - webpack-dev-server
+
+  css-loader@6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3):
+    dependencies:
+      icss-utils: 5.1.0(postcss@8.4.49)
+      postcss: 8.4.49
+      postcss-modules-extract-imports: 3.1.0(postcss@8.4.49)
+      postcss-modules-local-by-default: 4.2.0(postcss@8.4.49)
+      postcss-modules-scope: 3.2.1(postcss@8.4.49)
+      postcss-modules-values: 4.0.0(postcss@8.4.49)
+      postcss-value-parser: 4.2.0
+      semver: 7.7.4
+    optionalDependencies:
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+    transitivePeerDependencies:
       - webpack-cli
       - webpack-dev-server
 
@@ -25193,7 +25600,7 @@ snapshots:
       - webpack-cli
       - webpack-dev-server
 
-  css-minimizer-webpack-plugin@4.2.2(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(webpack-cli@4.10.0)(webpack@5.100.2):
+  css-minimizer-webpack-plugin@4.2.2(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(webpack-cli@4.10.0)(webpack@5.76.3):
     dependencies:
       cssnano: 5.1.15(postcss@8.4.49)
       jest-worker: 29.7.0
@@ -25201,13 +25608,30 @@ snapshots:
       schema-utils: 4.3.3
       serialize-javascript: 6.0.2
       source-map: 0.6.1
-      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
     optionalDependencies:
       clean-css: 5.3.3
       csso: 5.0.5
       esbuild: 0.27.3
     transitivePeerDependencies:
       - webpack-cli
+
+  css-minimizer-webpack-plugin@4.2.2(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3):
+    dependencies:
+      cssnano: 5.1.15(postcss@8.4.49)
+      jest-worker: 29.7.0
+      postcss: 8.4.49
+      schema-utils: 4.3.3
+      serialize-javascript: 6.0.2
+      source-map: 0.6.1
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+    optionalDependencies:
+      clean-css: 5.3.3
+      csso: 5.0.5
+      esbuild: 0.27.3
+    transitivePeerDependencies:
+      - webpack-cli
+      - webpack-dev-server
 
   css-minimizer-webpack-plugin@5.0.1(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.27.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
     dependencies:
@@ -26090,6 +26514,8 @@ snapshots:
 
   es-errors@1.3.0: {}
 
+  es-module-lexer@0.9.3: {}
+
   es-module-lexer@1.7.0: {}
 
   es-object-atoms@1.1.1:
@@ -26220,18 +26646,6 @@ snapshots:
     dependencies:
       eslint: 8.57.1(supports-color@8.1.1)
 
-  eslint-config-standard@16.0.3(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-import-resolver-webpack@0.13.10)(eslint-plugin-import@2.32.0)(eslint-plugin-node@11.1.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-promise@5.1.1(eslint@7.32.0(supports-color@8.1.1)))(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@4.10.0)(webpack@5.100.2):
-    dependencies:
-      eslint: 7.32.0(supports-color@8.1.1)
-      eslint-plugin-import: 2.32.0(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-import-resolver-webpack@0.13.10)(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)(webpack-cli@4.10.0)(webpack@5.100.2)
-      eslint-plugin-node: 11.1.0(eslint@7.32.0(supports-color@8.1.1))
-      eslint-plugin-promise: 5.1.1(eslint@7.32.0(supports-color@8.1.1))
-    transitivePeerDependencies:
-      - '@typescript-eslint/parser'
-      - eslint-import-resolver-webpack
-      - webpack
-      - webpack-cli
-
   eslint-config-standard@16.0.3(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-import-resolver-webpack@0.13.10)(eslint-plugin-import@2.32.0)(eslint-plugin-node@11.1.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-promise@5.1.1(eslint@7.32.0(supports-color@8.1.1)))(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
     dependencies:
       eslint: 7.32.0(supports-color@8.1.1)
@@ -26244,6 +26658,15 @@ snapshots:
       - webpack
       - webpack-cli
       - webpack-dev-server
+
+  eslint-config-standard@16.0.3(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-import@2.32.0)(eslint-plugin-node@11.1.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-promise@5.1.1(eslint@7.32.0(supports-color@8.1.1)))(eslint@7.32.0(supports-color@8.1.1)):
+    dependencies:
+      eslint: 7.32.0(supports-color@8.1.1)
+      eslint-plugin-import: 2.32.0(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)
+      eslint-plugin-node: 11.1.0(eslint@7.32.0(supports-color@8.1.1))
+      eslint-plugin-promise: 5.1.1(eslint@7.32.0(supports-color@8.1.1))
+    transitivePeerDependencies:
+      - '@typescript-eslint/parser'
 
   eslint-config-standard@16.0.3(@typescript-eslint/parser@5.20.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@4.6.4))(eslint-import-resolver-webpack@0.13.10)(eslint-plugin-import@2.32.0)(eslint-plugin-node@11.1.0(eslint@8.57.1(supports-color@8.1.1)))(eslint-plugin-promise@6.0.1(eslint@8.57.1(supports-color@8.1.1)))(eslint@8.57.1(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
     dependencies:
@@ -26377,6 +26800,26 @@ snapshots:
       - supports-color
       - webpack-cli
 
+  eslint-import-resolver-webpack@0.13.10(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-plugin-import@2.32.0)(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)(webpack-cli@4.10.0)(webpack@5.76.3):
+    dependencies:
+      debug: 3.2.7(supports-color@8.1.1)
+      enhanced-resolve: 0.9.1
+      eslint-plugin-import: 2.32.0(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)
+      find-root: 1.1.0
+      hasown: 2.0.2
+      interpret: 1.4.0
+      is-core-module: 2.16.1
+      is-regex: 1.2.1
+      lodash: 4.18.1
+      resolve: 2.0.0-next.6
+      semver: 5.7.2
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+    transitivePeerDependencies:
+      - '@typescript-eslint/parser'
+      - eslint
+      - supports-color
+      - webpack-cli
+
   eslint-import-resolver-webpack@0.13.10(@typescript-eslint/parser@5.20.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@4.6.4))(debug@4.4.3(supports-color@8.1.1))(eslint-plugin-import@2.32.0)(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
     dependencies:
       debug: 3.2.7(supports-color@8.1.1)
@@ -26420,7 +26863,7 @@ snapshots:
       - webpack-cli
       - webpack-dev-server
 
-  eslint-loader@2.2.1(debug@4.4.3(supports-color@8.1.1))(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
+  eslint-loader@2.2.1(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3):
     dependencies:
       eslint: 7.32.0(supports-color@8.1.1)
       loader-fs-cache: 1.0.3
@@ -26428,9 +26871,8 @@ snapshots:
       object-assign: 4.1.1
       object-hash: 1.3.1
       rimraf: 2.6.3
-      webpack: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
     transitivePeerDependencies:
-      - debug
       - webpack-cli
       - webpack-dev-server
 
@@ -26462,6 +26904,16 @@ snapshots:
       - webpack
       - webpack-cli
       - webpack-dev-server
+
+  eslint-module-utils@2.12.1(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-import-resolver-node@0.3.9(supports-color@8.1.1))(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1):
+    dependencies:
+      debug: 3.2.7(supports-color@8.1.1)
+    optionalDependencies:
+      '@typescript-eslint/parser': 1.13.0(eslint@7.32.0(supports-color@8.1.1))
+      eslint: 7.32.0(supports-color@8.1.1)
+      eslint-import-resolver-node: 0.3.9(supports-color@8.1.1)
+    transitivePeerDependencies:
+      - supports-color
 
   eslint-module-utils@2.12.1(@typescript-eslint/parser@5.20.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@4.6.4))(eslint-import-resolver-node@0.3.9(supports-color@8.1.1))(eslint-import-resolver-webpack@0.13.10)(eslint-plugin-import@2.32.0)(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
     dependencies:
@@ -26593,6 +27045,35 @@ snapshots:
       - webpack
       - webpack-cli
       - webpack-dev-server
+
+  eslint-plugin-import@2.32.0(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1):
+    dependencies:
+      '@rtsao/scc': 1.1.0
+      array-includes: 3.1.9
+      array.prototype.findlastindex: 1.2.6
+      array.prototype.flat: 1.3.3
+      array.prototype.flatmap: 1.3.3
+      debug: 3.2.7(supports-color@8.1.1)
+      doctrine: 2.1.0
+      eslint: 7.32.0(supports-color@8.1.1)
+      eslint-import-resolver-node: 0.3.9(supports-color@8.1.1)
+      eslint-module-utils: 2.12.1(@typescript-eslint/parser@1.13.0(eslint@7.32.0(supports-color@8.1.1)))(eslint-import-resolver-node@0.3.9(supports-color@8.1.1))(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)
+      hasown: 2.0.2
+      is-core-module: 2.16.1
+      is-glob: 4.0.3
+      minimatch: 3.1.5
+      object.fromentries: 2.0.8
+      object.groupby: 1.0.3
+      object.values: 1.2.1
+      semver: 6.3.1
+      string.prototype.trimend: 1.0.9
+      tsconfig-paths: 3.15.0
+    optionalDependencies:
+      '@typescript-eslint/parser': 1.13.0(eslint@7.32.0(supports-color@8.1.1))
+    transitivePeerDependencies:
+      - eslint-import-resolver-typescript
+      - eslint-import-resolver-webpack
+      - supports-color
 
   eslint-plugin-import@2.32.0(@typescript-eslint/parser@5.20.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@4.6.4))(eslint-import-resolver-webpack@0.13.10)(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
     dependencies:
@@ -26867,7 +27348,7 @@ snapshots:
 
   eslint-visitor-keys@5.0.1: {}
 
-  eslint-webpack-plugin@3.2.0(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@4.10.0)(webpack@5.100.2):
+  eslint-webpack-plugin@3.2.0(eslint@7.32.0(supports-color@8.1.1))(webpack-cli@4.10.0)(webpack@5.76.3):
     dependencies:
       '@types/eslint': 8.56.12
       eslint: 7.32.0(supports-color@8.1.1)
@@ -26875,7 +27356,7 @@ snapshots:
       micromatch: 4.0.8
       normalize-path: 3.0.0
       schema-utils: 4.3.3
-      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
     transitivePeerDependencies:
       - webpack-cli
 
@@ -27365,11 +27846,11 @@ snapshots:
     dependencies:
       flat-cache: 4.0.1
 
-  file-loader@3.0.1(webpack-cli@4.10.0)(webpack@5.100.2):
+  file-loader@3.0.1(webpack-cli@4.10.0)(webpack@5.76.3):
     dependencies:
       loader-utils: 1.4.2
       schema-utils: 1.0.0
-      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
     transitivePeerDependencies:
       - webpack-cli
 
@@ -27556,7 +28037,7 @@ snapshots:
 
   forever-agent@0.6.1: {}
 
-  fork-ts-checker-webpack-plugin@5.2.1(debug@4.4.3(supports-color@8.1.1))(eslint@7.32.0(supports-color@8.1.1))(typescript@3.4.5)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
+  fork-ts-checker-webpack-plugin@5.2.1(eslint@7.32.0(supports-color@8.1.1))(typescript@3.4.5)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3):
     dependencies:
       '@babel/code-frame': 7.29.0
       '@types/json-schema': 7.0.15
@@ -27570,12 +28051,11 @@ snapshots:
       semver: 7.7.4
       tapable: 1.1.3
       typescript: 3.4.5
-      webpack: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
     optionalDependencies:
       eslint: 7.32.0(supports-color@8.1.1)
       vue-template-compiler: 2.7.16
     transitivePeerDependencies:
-      - debug
       - webpack-cli
       - webpack-dev-server
 
@@ -27642,12 +28122,12 @@ snapshots:
 
   fresh@0.5.2: {}
 
-  friendly-errors-webpack-plugin@1.7.0(webpack-cli@4.10.0)(webpack@5.100.2):
+  friendly-errors-webpack-plugin@1.7.0(webpack-cli@4.10.0)(webpack@5.76.3):
     dependencies:
       chalk: 1.1.3
       error-stack-parser: 2.1.4
       string-width: 2.1.1
-      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
     transitivePeerDependencies:
       - webpack-cli
 
@@ -28328,7 +28808,7 @@ snapshots:
 
   html-tags@3.3.1: {}
 
-  html-webpack-plugin@4.5.2(webpack-cli@4.10.0)(webpack@5.100.2):
+  html-webpack-plugin@4.5.2(webpack-cli@4.10.0)(webpack@5.76.3):
     dependencies:
       '@types/html-minifier-terser': 5.1.2
       '@types/tapable': 1.0.12
@@ -28339,20 +28819,19 @@ snapshots:
       pretty-error: 2.1.2
       tapable: 1.1.3
       util.promisify: 1.0.0
-      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
     transitivePeerDependencies:
       - webpack-cli
 
-  html-webpack-plugin@5.3.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
+  html-webpack-plugin@5.3.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3):
     dependencies:
       '@types/html-minifier-terser': 5.1.2
       html-minifier-terser: 5.1.1
       lodash: 4.18.1
       pretty-error: 3.0.4
       tapable: 2.3.0
-      webpack: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
     transitivePeerDependencies:
-      - debug
       - webpack-cli
       - webpack-dev-server
 
@@ -30261,12 +30740,12 @@ snapshots:
 
   min-indent@1.0.1: {}
 
-  mini-css-extract-plugin@0.6.0(webpack-cli@4.10.0)(webpack@5.100.2):
+  mini-css-extract-plugin@0.6.0(webpack-cli@4.10.0)(webpack@5.76.3):
     dependencies:
       loader-utils: 1.4.2
       normalize-url: 2.0.1
       schema-utils: 1.0.0
-      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
       webpack-sources: 1.4.3
     transitivePeerDependencies:
       - webpack-cli
@@ -30281,12 +30760,20 @@ snapshots:
       - webpack-cli
       - webpack-dev-server
 
-  mini-css-extract-plugin@2.4.2(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
+  mini-css-extract-plugin@2.10.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3):
+    dependencies:
+      schema-utils: 4.3.3
+      tapable: 2.3.0
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+    transitivePeerDependencies:
+      - webpack-cli
+      - webpack-dev-server
+
+  mini-css-extract-plugin@2.4.2(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3):
     dependencies:
       schema-utils: 3.3.0
-      webpack: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
     transitivePeerDependencies:
-      - debug
       - webpack-cli
       - webpack-dev-server
 
@@ -30417,13 +30904,12 @@ snapshots:
 
   moment@2.30.1: {}
 
-  monaco-editor-webpack-plugin@7.1.1(debug@4.4.3(supports-color@8.1.1))(monaco-editor@0.40.0)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
+  monaco-editor-webpack-plugin@7.1.1(monaco-editor@0.40.0)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3):
     dependencies:
       loader-utils: 2.0.4
       monaco-editor: 0.40.0
-      webpack: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
     transitivePeerDependencies:
-      - debug
       - webpack-cli
       - webpack-dev-server
 
@@ -30964,11 +31450,11 @@ snapshots:
 
   opener@1.5.2: {}
 
-  optimize-css-assets-webpack-plugin@5.0.8(webpack-cli@4.10.0)(webpack@5.100.2):
+  optimize-css-assets-webpack-plugin@5.0.8(webpack-cli@4.10.0)(webpack@5.76.3):
     dependencies:
       cssnano: 4.1.11
       last-call-webpack-plugin: 3.0.0
-      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
     transitivePeerDependencies:
       - webpack-cli
 
@@ -31976,14 +32462,14 @@ snapshots:
       - webpack-cli
       - webpack-dev-server
 
-  postcss-loader@8.1.1(postcss@8.5.34)(typescript@5.9.3)(webpack-cli@4.10.0)(webpack@5.100.2):
+  postcss-loader@8.1.1(postcss@8.5.34)(typescript@5.9.3)(webpack-cli@4.10.0)(webpack@5.76.3):
     dependencies:
       cosmiconfig: 9.0.1(typescript@5.9.3)
       jiti: 1.21.7
       postcss: 8.5.34
       semver: 7.7.4
     optionalDependencies:
-      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
     transitivePeerDependencies:
       - typescript
       - webpack-cli
@@ -33471,15 +33957,25 @@ snapshots:
 
   safer-buffer@2.1.2: {}
 
-  sass-loader@12.6.0(debug@4.4.3(supports-color@8.1.1))(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
+  sass-loader@12.6.0(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
     dependencies:
       klona: 2.0.6
       neo-async: 2.6.2
-      webpack: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
     optionalDependencies:
       sass: 1.97.3
     transitivePeerDependencies:
-      - debug
+      - webpack-cli
+      - webpack-dev-server
+
+  sass-loader@12.6.0(sass@1.97.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3):
+    dependencies:
+      klona: 2.0.6
+      neo-async: 2.6.2
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+    optionalDependencies:
+      sass: 1.97.3
+    transitivePeerDependencies:
       - webpack-cli
       - webpack-dev-server
 
@@ -34171,19 +34667,24 @@ snapshots:
       loader-utils: 1.4.2
       schema-utils: 1.0.0
 
-  style-loader@3.3.4(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
+  style-loader@3.3.4(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
     dependencies:
-      webpack: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
     transitivePeerDependencies:
-      - debug
       - webpack-cli
       - webpack-dev-server
 
-  style-loader@4.0.0(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
+  style-loader@3.3.4(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3):
     dependencies:
-      webpack: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
     transitivePeerDependencies:
-      - debug
+      - webpack-cli
+      - webpack-dev-server
+
+  style-loader@4.0.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3):
+    dependencies:
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+    transitivePeerDependencies:
       - webpack-cli
       - webpack-dev-server
 
@@ -34423,6 +34924,16 @@ snapshots:
       webpack: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
     transitivePeerDependencies:
       - debug
+      - webpack-cli
+      - webpack-dev-server
+
+  stylus-loader@7.1.3(stylus@0.59.0(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
+    dependencies:
+      fast-glob: 3.3.3
+      normalize-path: 3.0.0
+      stylus: 0.59.0(supports-color@8.1.1)
+      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
+    transitivePeerDependencies:
       - webpack-cli
       - webpack-dev-server
 
@@ -34687,7 +35198,7 @@ snapshots:
       webpack-sources: 1.4.3
       worker-farm: 1.7.0
 
-  terser-webpack-plugin@4.2.3(bluebird@3.7.2)(webpack-cli@4.10.0)(webpack@5.100.2):
+  terser-webpack-plugin@4.2.3(bluebird@3.7.2)(webpack-cli@4.10.0)(webpack@5.76.3):
     dependencies:
       cacache: 15.3.0(bluebird@3.7.2)
       find-cache-dir: 3.3.2
@@ -34697,7 +35208,7 @@ snapshots:
       serialize-javascript: 5.0.1
       source-map: 0.6.1
       terser: 5.46.0
-      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
       webpack-sources: 1.4.3
     transitivePeerDependencies:
       - bluebird
@@ -34730,6 +35241,47 @@ snapshots:
       uglify-js: 3.19.3
     transitivePeerDependencies:
       - webpack-cli
+
+  terser-webpack-plugin@5.3.17(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)(webpack@5.76.3):
+    dependencies:
+      '@jridgewell/trace-mapping': 0.3.31
+      jest-worker: 27.5.1
+      schema-utils: 4.3.3
+      terser: 5.46.0
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+    optionalDependencies:
+      esbuild: 0.27.3
+      uglify-js: 3.19.3
+    transitivePeerDependencies:
+      - webpack-cli
+
+  terser-webpack-plugin@5.3.17(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
+    dependencies:
+      '@jridgewell/trace-mapping': 0.3.31
+      jest-worker: 27.5.1
+      schema-utils: 4.3.3
+      terser: 5.46.0
+      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
+    optionalDependencies:
+      esbuild: 0.27.3
+      uglify-js: 3.19.3
+    transitivePeerDependencies:
+      - webpack-cli
+      - webpack-dev-server
+
+  terser-webpack-plugin@5.3.17(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3):
+    dependencies:
+      '@jridgewell/trace-mapping': 0.3.31
+      jest-worker: 27.5.1
+      schema-utils: 4.3.3
+      terser: 5.46.0
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+    optionalDependencies:
+      esbuild: 0.27.3
+      uglify-js: 3.19.3
+    transitivePeerDependencies:
+      - webpack-cli
+      - webpack-dev-server
 
   terser@4.8.1:
     dependencies:
@@ -35343,12 +35895,12 @@ snapshots:
     dependencies:
       punycode: 2.3.1
 
-  url-loader@1.1.2(webpack-cli@4.10.0)(webpack@5.100.2):
+  url-loader@1.1.2(webpack-cli@4.10.0)(webpack@5.76.3):
     dependencies:
       loader-utils: 1.4.2
       mime: 2.6.0
       schema-utils: 1.0.0
-      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
     transitivePeerDependencies:
       - webpack-cli
 
@@ -36042,15 +36594,15 @@ snapshots:
       - webpack-dev-server
       - whiskers
 
-  vue-loader@15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@2.1.1(webpack-cli@4.10.0)(webpack@5.100.2))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(vue-template-compiler@2.7.16)(webpack-cli@4.10.0)(webpack@5.100.2):
+  vue-loader@15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@2.1.1(webpack-cli@4.10.0)(webpack@5.76.3))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)(vue-template-compiler@2.7.16)(webpack-cli@4.10.0)(webpack@5.76.3):
     dependencies:
-      '@vue/component-compiler-utils': 3.3.0(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)
-      css-loader: 2.1.1(webpack-cli@4.10.0)(webpack@5.100.2)
+      '@vue/component-compiler-utils': 3.3.0(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)
+      css-loader: 2.1.1(webpack-cli@4.10.0)(webpack@5.76.3)
       hash-sum: 1.0.2
       loader-utils: 1.4.2
       vue-hot-reload-api: 2.3.4
       vue-style-loader: 4.1.3
-      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
     optionalDependencies:
       '@vue/compiler-sfc': 3.5.46
       vue-template-compiler: 2.7.16
@@ -36180,6 +36732,75 @@ snapshots:
       - webpack-dev-server
       - whiskers
 
+  vue-loader@15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)(vue-template-compiler@2.7.16)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3):
+    dependencies:
+      '@vue/component-compiler-utils': 3.3.0(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)
+      css-loader: 6.11.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
+      hash-sum: 1.0.2
+      loader-utils: 1.4.2
+      vue-hot-reload-api: 2.3.4
+      vue-style-loader: 4.1.3
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+    optionalDependencies:
+      '@vue/compiler-sfc': 3.5.46
+      vue-template-compiler: 2.7.16
+    transitivePeerDependencies:
+      - arc-templates
+      - atpl
+      - babel-core
+      - bracket-template
+      - coffee-script
+      - dot
+      - dust
+      - dustjs-helpers
+      - dustjs-linkedin
+      - eco
+      - ect
+      - ejs
+      - haml-coffee
+      - hamlet
+      - hamljs
+      - handlebars
+      - hogan.js
+      - htmling
+      - jade
+      - jazz
+      - jqtpl
+      - just
+      - liquid-node
+      - liquor
+      - lodash
+      - marko
+      - mote
+      - mustache
+      - nunjucks
+      - plates
+      - pug
+      - qejs
+      - ractive
+      - razor-tmpl
+      - react
+      - react-dom
+      - slm
+      - squirrelly
+      - swig
+      - swig-templates
+      - teacup
+      - templayed
+      - then-jade
+      - then-pug
+      - tinyliquid
+      - toffee
+      - twig
+      - twing
+      - underscore
+      - vash
+      - velocityjs
+      - walrus
+      - webpack-cli
+      - webpack-dev-server
+      - whiskers
+
   vue-loader@17.4.2(@vue/compiler-sfc@3.5.46)(debug@4.4.3(supports-color@8.1.1))(vue@3.4.38(typescript@4.9.5))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
     dependencies:
       chalk: 4.1.2
@@ -36194,13 +36815,13 @@ snapshots:
       - webpack-cli
       - webpack-dev-server
 
-  vue-markdown-loader@2.4.1(vue-loader@15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@2.1.1(webpack-cli@4.10.0)(webpack@5.100.2))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(vue-template-compiler@2.7.16)(webpack-cli@4.10.0)(webpack@5.100.2)):
+  vue-markdown-loader@2.4.1(vue-loader@15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@2.1.1(webpack-cli@4.10.0)(webpack@5.76.3))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)(vue-template-compiler@2.7.16)(webpack-cli@4.10.0)(webpack@5.76.3)):
     dependencies:
       cheerio: 0.20.0
       highlight.js: 11.11.1
       loader-utils: 1.4.2
       markdown-it: 14.1.1
-      vue-loader: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@2.1.1(webpack-cli@4.10.0)(webpack@5.100.2))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(vue-template-compiler@2.7.16)(webpack-cli@4.10.0)(webpack@5.100.2)
+      vue-loader: 15.10.1(@vue/compiler-sfc@3.5.46)(css-loader@2.1.1(webpack-cli@4.10.0)(webpack@5.76.3))(ejs@3.1.10)(handlebars@4.7.9)(lodash@4.18.1)(mustache@4.2.0)(vue-template-compiler@2.7.16)(webpack-cli@4.10.0)(webpack@5.76.3)
 
   vue-property-decorator@6.1.0:
     dependencies:
@@ -36478,6 +37099,25 @@ snapshots:
     transitivePeerDependencies:
       - debug
 
+  webpack-cli@4.10.0(webpack-bundle-analyzer@3.3.2(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@5.0.10))(webpack-dev-server@4.15.2)(webpack@5.76.3):
+    dependencies:
+      '@discoveryjs/json-ext': 0.5.7
+      '@webpack-cli/configtest': 1.2.0(webpack-cli@4.10.0)(webpack@5.76.3)
+      '@webpack-cli/info': 1.5.0(webpack-cli@4.10.0)
+      '@webpack-cli/serve': 1.7.0(webpack-cli@4.10.0)(webpack-dev-server@4.15.2)(webpack@5.76.3)
+      colorette: 2.0.20
+      commander: 7.2.0
+      cross-spawn: 7.0.6
+      fastest-levenshtein: 1.0.16
+      import-local: 3.2.0
+      interpret: 2.2.0
+      rechoir: 0.7.1
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+      webpack-merge: 5.10.0
+    optionalDependencies:
+      webpack-bundle-analyzer: 3.3.2(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@5.0.10)
+      webpack-dev-server: 4.15.2(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(utf-8-validate@5.0.10)(webpack-cli@4.10.0)(webpack@5.76.3)
+
   webpack-cli@6.0.1(debug@4.4.3(supports-color@8.1.1))(webpack-bundle-analyzer@4.10.2(bufferutil@4.1.0)(utf-8-validate@5.0.10))(webpack-dev-server@5.2.2)(webpack@5.100.2):
     dependencies:
       '@discoveryjs/json-ext': 0.6.3
@@ -36500,6 +37140,26 @@ snapshots:
     transitivePeerDependencies:
       - debug
 
+  webpack-cli@6.0.1(webpack-bundle-analyzer@4.10.2(bufferutil@4.1.0)(utf-8-validate@5.0.10))(webpack-dev-server@5.2.2)(webpack@5.76.3):
+    dependencies:
+      '@discoveryjs/json-ext': 0.6.3
+      '@webpack-cli/configtest': 3.0.1(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
+      '@webpack-cli/info': 3.0.1(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
+      '@webpack-cli/serve': 3.0.1(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
+      colorette: 2.0.20
+      commander: 12.1.0
+      cross-spawn: 7.0.6
+      envinfo: 7.21.0
+      fastest-levenshtein: 1.0.16
+      import-local: 3.2.0
+      interpret: 3.1.1
+      rechoir: 0.8.0
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+      webpack-merge: 6.0.1
+    optionalDependencies:
+      webpack-bundle-analyzer: 4.10.2(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+      webpack-dev-server: 5.2.2(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(tslib@2.8.1)(utf-8-validate@5.0.10)(webpack-cli@6.0.1)(webpack@5.76.3)
+
   webpack-dev-middleware@5.3.4(webpack-cli@4.10.0)(webpack@5.100.2):
     dependencies:
       colorette: 2.0.20
@@ -36508,6 +37168,17 @@ snapshots:
       range-parser: 1.2.1
       schema-utils: 4.3.3
       webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+    transitivePeerDependencies:
+      - webpack-cli
+
+  webpack-dev-middleware@5.3.4(webpack-cli@4.10.0)(webpack@5.76.3):
+    dependencies:
+      colorette: 2.0.20
+      memfs: 3.5.3
+      mime-types: 2.1.35
+      range-parser: 1.2.1
+      schema-utils: 4.3.3
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
     transitivePeerDependencies:
       - webpack-cli
 
@@ -36539,7 +37210,7 @@ snapshots:
       - webpack-cli
       - webpack-dev-server
 
-  webpack-dev-middleware@7.4.5(tslib@2.8.1)(webpack-cli@4.10.0)(webpack@5.100.2):
+  webpack-dev-middleware@7.4.5(tslib@2.8.1)(webpack-cli@4.10.0)(webpack@5.76.3):
     dependencies:
       colorette: 2.0.20
       memfs: 4.56.11(tslib@2.8.1)
@@ -36548,10 +37219,25 @@ snapshots:
       range-parser: 1.2.1
       schema-utils: 4.3.3
     optionalDependencies:
-      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
     transitivePeerDependencies:
       - tslib
       - webpack-cli
+
+  webpack-dev-middleware@7.4.5(tslib@2.8.1)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3):
+    dependencies:
+      colorette: 2.0.20
+      memfs: 4.56.11(tslib@2.8.1)
+      mime-types: 3.0.2
+      on-finished: 2.4.1
+      range-parser: 1.2.1
+      schema-utils: 4.3.3
+    optionalDependencies:
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+    transitivePeerDependencies:
+      - tslib
+      - webpack-cli
+      - webpack-dev-server
 
   webpack-dev-server@4.15.2(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(utf-8-validate@5.0.10)(webpack-cli@4.10.0)(webpack@5.100.2):
     dependencies:
@@ -36593,6 +37279,89 @@ snapshots:
       - debug
       - supports-color
       - utf-8-validate
+
+  webpack-dev-server@4.15.2(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(utf-8-validate@5.0.10)(webpack-cli@4.10.0)(webpack@5.76.3):
+    dependencies:
+      '@types/bonjour': 3.5.13
+      '@types/connect-history-api-fallback': 1.5.4
+      '@types/express': 4.17.25
+      '@types/serve-index': 1.9.4
+      '@types/serve-static': 1.15.10
+      '@types/sockjs': 0.3.36
+      '@types/ws': 8.18.1
+      ansi-html-community: 0.0.8
+      bonjour-service: 1.3.0
+      chokidar: 3.6.0
+      colorette: 2.0.20
+      compression: 1.8.1(supports-color@8.1.1)
+      connect-history-api-fallback: 2.0.0
+      default-gateway: 6.0.3
+      express: 4.19.2(supports-color@8.1.1)
+      graceful-fs: 4.2.11
+      html-entities: 2.6.0
+      http-proxy-middleware: 2.0.7(@types/express@4.17.25)(debug@4.4.3(supports-color@8.1.1))
+      ipaddr.js: 2.3.0
+      launch-editor: 2.13.2
+      open: 8.4.2
+      p-retry: 4.6.2
+      rimraf: 3.0.2
+      schema-utils: 4.3.3
+      selfsigned: 2.4.1
+      serve-index: 1.9.2(supports-color@8.1.1)
+      sockjs: 0.3.24
+      spdy: 4.0.2(supports-color@8.1.1)
+      webpack-dev-middleware: 5.3.4(webpack-cli@4.10.0)(webpack@5.76.3)
+      ws: 8.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+    optionalDependencies:
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)
+      webpack-cli: 4.10.0(webpack-bundle-analyzer@3.3.2(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@5.0.10))(webpack-dev-server@4.15.2)(webpack@5.76.3)
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - supports-color
+      - utf-8-validate
+
+  webpack-dev-server@4.15.2(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(utf-8-validate@5.0.10)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
+    dependencies:
+      '@types/bonjour': 3.5.13
+      '@types/connect-history-api-fallback': 1.5.4
+      '@types/express': 4.17.25
+      '@types/serve-index': 1.9.4
+      '@types/serve-static': 1.15.10
+      '@types/sockjs': 0.3.36
+      '@types/ws': 8.18.1
+      ansi-html-community: 0.0.8
+      bonjour-service: 1.3.0
+      chokidar: 3.6.0
+      colorette: 2.0.20
+      compression: 1.8.1(supports-color@8.1.1)
+      connect-history-api-fallback: 2.0.0
+      default-gateway: 6.0.3
+      express: 4.19.2(supports-color@8.1.1)
+      graceful-fs: 4.2.11
+      html-entities: 2.6.0
+      http-proxy-middleware: 2.0.7(@types/express@4.17.25)(debug@4.4.3(supports-color@8.1.1))
+      ipaddr.js: 2.3.0
+      launch-editor: 2.13.2
+      open: 8.4.2
+      p-retry: 4.6.2
+      rimraf: 3.0.2
+      schema-utils: 4.3.3
+      selfsigned: 2.4.1
+      serve-index: 1.9.2(supports-color@8.1.1)
+      sockjs: 0.3.24
+      spdy: 4.0.2(supports-color@8.1.1)
+      webpack-dev-middleware: 5.3.4(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+      ws: 8.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+    optionalDependencies:
+      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
+      webpack-cli: 6.0.1(webpack-bundle-analyzer@4.10.2(bufferutil@4.1.0)(utf-8-validate@5.0.10))(webpack-dev-server@5.2.2)(webpack@5.76.3)
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - supports-color
+      - utf-8-validate
+      - webpack-dev-server
 
   webpack-dev-server@4.15.2(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@5.0.10)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
     dependencies:
@@ -36676,6 +37445,46 @@ snapshots:
       - tslib
       - utf-8-validate
 
+  webpack-dev-server@5.2.2(bufferutil@4.1.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(tslib@2.8.1)(utf-8-validate@5.0.10)(webpack-cli@6.0.1)(webpack@5.76.3):
+    dependencies:
+      '@types/bonjour': 3.5.13
+      '@types/connect-history-api-fallback': 1.5.4
+      '@types/express': 4.17.25
+      '@types/express-serve-static-core': 4.19.8
+      '@types/serve-index': 1.9.4
+      '@types/serve-static': 1.15.10
+      '@types/sockjs': 0.3.36
+      '@types/ws': 8.18.1
+      ansi-html-community: 0.0.8
+      bonjour-service: 1.3.0
+      chokidar: 3.6.0
+      colorette: 2.0.20
+      compression: 1.8.1(supports-color@8.1.1)
+      connect-history-api-fallback: 2.0.0
+      express: 4.22.1(supports-color@8.1.1)
+      graceful-fs: 4.2.11
+      http-proxy-middleware: 2.0.9(@types/express@4.17.25)(debug@4.4.3(supports-color@8.1.1))
+      ipaddr.js: 2.3.0
+      launch-editor: 2.13.2
+      open: 10.2.0
+      p-retry: 6.2.1
+      schema-utils: 4.3.3
+      selfsigned: 2.4.1
+      serve-index: 1.9.2(supports-color@8.1.1)
+      sockjs: 0.3.24
+      spdy: 4.0.2(supports-color@8.1.1)
+      webpack-dev-middleware: 7.4.5(tslib@2.8.1)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
+      ws: 8.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+    optionalDependencies:
+      webpack: 5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
+      webpack-cli: 6.0.1(webpack-bundle-analyzer@4.10.2(bufferutil@4.1.0)(utf-8-validate@5.0.10))(webpack-dev-server@5.2.2)(webpack@5.76.3)
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - supports-color
+      - tslib
+      - utf-8-validate
+
   webpack-hot-middleware@2.25.4:
     dependencies:
       ansi-html-community: 0.0.8
@@ -36707,12 +37516,10 @@ snapshots:
 
   webpack-sources@3.3.4: {}
 
-  webpack-subresource-integrity@5.1.0(html-webpack-plugin@5.6.6(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
+  webpack-subresource-integrity@5.1.0(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2):
     dependencies:
       typed-assert: 1.0.9
-      webpack: 5.100.2(debug@4.4.3(supports-color@8.1.1))(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)
-    optionalDependencies:
-      html-webpack-plugin: 5.6.6(debug@4.4.3(supports-color@8.1.1))(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+      webpack: 5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
     transitivePeerDependencies:
       - webpack-cli
       - webpack-dev-server
@@ -36814,6 +37621,109 @@ snapshots:
       - '@swc/core'
       - esbuild
       - uglify-js
+
+  webpack@5.100.2(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3):
+    dependencies:
+      '@types/eslint-scope': 3.7.7
+      '@types/estree': 1.0.8
+      '@types/json-schema': 7.0.15
+      '@webassemblyjs/ast': 1.14.1
+      '@webassemblyjs/wasm-edit': 1.14.1
+      '@webassemblyjs/wasm-parser': 1.14.1
+      acorn: 8.16.0
+      acorn-import-phases: 1.0.4(acorn@8.16.0)
+      browserslist: 4.28.1
+      chrome-trace-event: 1.0.4
+      enhanced-resolve: 5.20.0
+      es-module-lexer: 1.7.0
+      eslint-scope: 5.1.1
+      events: 3.3.0
+      glob-to-regexp: 0.4.1
+      graceful-fs: 4.2.11
+      json-parse-even-better-errors: 2.3.1
+      loader-runner: 4.3.1
+      mime-types: 2.1.35
+      neo-async: 2.6.2
+      schema-utils: 4.3.3
+      tapable: 2.3.0
+      terser-webpack-plugin: 5.3.17(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.100.2)
+      watchpack: 2.5.1
+      webpack-sources: 3.3.4
+    optionalDependencies:
+      webpack-cli: 6.0.1(webpack-bundle-analyzer@4.10.2(bufferutil@4.1.0)(utf-8-validate@5.0.10))(webpack-dev-server@5.2.2)(webpack@5.76.3)
+    transitivePeerDependencies:
+      - '@swc/core'
+      - esbuild
+      - uglify-js
+      - webpack
+      - webpack-dev-server
+
+  webpack@5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0):
+    dependencies:
+      '@types/eslint-scope': 3.7.7
+      '@types/estree': 0.0.51
+      '@webassemblyjs/ast': 1.11.1
+      '@webassemblyjs/wasm-edit': 1.11.1
+      '@webassemblyjs/wasm-parser': 1.11.1
+      acorn: 8.16.0
+      acorn-import-assertions: 1.9.0(acorn@8.16.0)
+      browserslist: 4.28.1
+      chrome-trace-event: 1.0.4
+      enhanced-resolve: 5.20.0
+      es-module-lexer: 0.9.3
+      eslint-scope: 5.1.1
+      events: 3.3.0
+      glob-to-regexp: 0.4.1
+      graceful-fs: 4.2.11
+      json-parse-even-better-errors: 2.3.1
+      loader-runner: 4.3.1
+      mime-types: 2.1.35
+      neo-async: 2.6.2
+      schema-utils: 3.3.0
+      tapable: 2.3.0
+      terser-webpack-plugin: 5.3.17(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@4.10.0)(webpack@5.76.3)
+      watchpack: 2.5.1
+      webpack-sources: 3.3.4
+    optionalDependencies:
+      webpack-cli: 4.10.0(webpack-bundle-analyzer@3.3.2(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@5.0.10))(webpack-dev-server@4.15.2)(webpack@5.76.3)
+    transitivePeerDependencies:
+      - '@swc/core'
+      - esbuild
+      - uglify-js
+
+  webpack@5.76.3(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2):
+    dependencies:
+      '@types/eslint-scope': 3.7.7
+      '@types/estree': 0.0.51
+      '@webassemblyjs/ast': 1.11.1
+      '@webassemblyjs/wasm-edit': 1.11.1
+      '@webassemblyjs/wasm-parser': 1.11.1
+      acorn: 8.16.0
+      acorn-import-assertions: 1.9.0(acorn@8.16.0)
+      browserslist: 4.28.1
+      chrome-trace-event: 1.0.4
+      enhanced-resolve: 5.20.0
+      es-module-lexer: 0.9.3
+      eslint-scope: 5.1.1
+      events: 3.3.0
+      glob-to-regexp: 0.4.1
+      graceful-fs: 4.2.11
+      json-parse-even-better-errors: 2.3.1
+      loader-runner: 4.3.1
+      mime-types: 2.1.35
+      neo-async: 2.6.2
+      schema-utils: 3.3.0
+      tapable: 2.3.0
+      terser-webpack-plugin: 5.3.17(esbuild@0.27.3)(uglify-js@3.19.3)(webpack-cli@6.0.1)(webpack-dev-server@5.2.2)(webpack@5.76.3)
+      watchpack: 2.5.1
+      webpack-sources: 3.3.4
+    optionalDependencies:
+      webpack-cli: 6.0.1(webpack-bundle-analyzer@4.10.2(bufferutil@4.1.0)(utf-8-validate@5.0.10))(webpack-dev-server@5.2.2)(webpack@5.76.3)
+    transitivePeerDependencies:
+      - '@swc/core'
+      - esbuild
+      - uglify-js
+      - webpack-dev-server
 
   websocket-driver@0.7.4:
     dependencies:
