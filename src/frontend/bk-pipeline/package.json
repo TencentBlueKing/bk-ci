@@ -85,5 +85,16 @@
   "bugs": {
     "url": "https://github.com/Tencent/bk-ci/issues"
   },
-  "homepage": "https://github.com/Tencent/bk-ci#readme"
+  "homepage": "https://github.com/Tencent/bk-ci#readme",
+  "nx": {
+    "targets": {
+      "public:master": {
+        "inputs": [
+          "default",
+          "^default",
+          "{workspaceRoot}/bk-pipeline-vue2/*"
+        ]
+      }
+    }
+  }
 }

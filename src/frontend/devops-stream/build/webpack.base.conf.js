@@ -24,7 +24,7 @@ export default {
             path: false
         },
         alias: {
-            vue$: 'vue/dist/vue.esm.js',
+            vue$: require.resolve('vue/dist/vue.esm.js'),
             '@': resolve('src'),
             '@doc': resolve('doc')
         }
@@ -36,6 +36,11 @@ export default {
             /\/node_modules\/echarts\/dist\/echarts\.min\.js$/
         ],
         rules: [
+            {
+                test: /bk-pipeline\.cjs\.js$/,
+                include: [resolve('../bk-pipeline/dist/vue2')],
+                type: 'javascript/auto'
+            },
             {
                 test: /\.vue$/,
                 include: [resolve('src'), /node_modules\/vue-echarts/],

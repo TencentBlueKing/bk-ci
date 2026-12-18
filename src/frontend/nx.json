@@ -1,11 +1,20 @@
 {
   "$schema": "./node_modules/nx/schemas/nx-schema.json",
+  "namedInputs": {
+    "default": ["{projectRoot}/**/*", "sharedGlobals"],
+    "sharedGlobals": [
+      "{workspaceRoot}/.babelrc",
+      "{workspaceRoot}/.eslintrc.js",
+      "{workspaceRoot}/webpack.base.js",
+      "{workspaceRoot}/webpackPlugin/**/*",
+      "{workspaceRoot}/common-lib/**/*"
+    ]
+  },
   "targetDefaults": {
     "public:master": {
       "dependsOn": ["^public:master"],
       "outputs": [
-        "{projectRoot}/dist",
-        "{workspaceRoot}/frontend/entries/*.json"
+        "{projectRoot}/dist"
       ],
       "cache": true
     },
