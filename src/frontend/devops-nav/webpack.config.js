@@ -60,6 +60,10 @@ module.exports = (env = {}, argv) => {
     config.module.rules = [
         ...config.module.rules,
         {
+            test: /[\\/]@blueking[\\/]login-userinfo[\\/]vue2[\\/]index\.es\.min\.js$/,
+            loader: require.resolve('./login-userinfo-loader')
+        },
+        {
             test: /\.tsx?$/,
             include: path.resolve('src'),
             use: [
