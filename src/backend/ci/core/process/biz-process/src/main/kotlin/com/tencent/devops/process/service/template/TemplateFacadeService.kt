@@ -135,9 +135,11 @@ import com.tencent.devops.process.service.PipelineInfoFacadeService
 import com.tencent.devops.process.service.PipelineRemoteAuthService
 import com.tencent.devops.process.service.StageTagService
 import com.tencent.devops.process.service.label.PipelineGroupService
+import com.tencent.devops.process.service.pipeline.MatrixConcurrencyCheckService
 import com.tencent.devops.process.service.pipeline.PipelineSettingFacadeService
 import com.tencent.devops.process.service.template.v2.PipelineTemplateMarketFacadeService
 import com.tencent.devops.process.service.template.v2.PipelineTemplateResourceService
+import com.tencent.devops.process.service.template.v2.PipelineTemplateSettingService
 import com.tencent.devops.process.service.template.v2.version.PipelineTemplateVersionManager
 import com.tencent.devops.process.util.PipelineTemplateUtil
 import com.tencent.devops.process.service.`var`.PublicVarGroupReferManageService
@@ -198,8 +200,10 @@ class TemplateFacadeService @Autowired constructor(
     private val pipelineTemplateVersionManager: PipelineTemplateVersionManager,
     private val pipelineTemplateMarketFacadeService: PipelineTemplateMarketFacadeService,
     private val pipelineTemplateResourceService: PipelineTemplateResourceService,
+    private val pipelineTemplateSettingService: PipelineTemplateSettingService,
     private val pipelineEventDispatcher: PipelineEventDispatcher,
-    private val publicVarGroupReferManageService: PublicVarGroupReferManageService
+    private val publicVarGroupReferManageService: PublicVarGroupReferManageService,
+    private val matrixConcurrencyCheckService: MatrixConcurrencyCheckService
 ) {
 
     @Value("\${template.maxSyncInstanceNum:10}")
@@ -724,14 +728,12 @@ class TemplateFacadeService @Autowired constructor(
     ): Long {
         val request = PipelineTemplateCompatibilityCreateReq(
             model = template,
-            setting = PipelineSetting(
+            setting = resolveUpdateSetting(
+                userId = userId,
                 projectId = projectId,
-                pipelineId = templateId,
-                pipelineName = v1LatestTemplate.templateName,
-                desc = template.desc ?: "",
-                pipelineAsCodeSettings = null,
-                creator = userId,
-                updater = userId
+                templateId = templateId,
+                templateName = v1LatestTemplate.templateName,
+                template = template
             ),
             v1VersionName = versionName,
             category = v1LatestTemplate.category,
@@ -745,6 +747,42 @@ class TemplateFacadeService @Autowired constructor(
         )
         // 部署后，重新获取最新的版本信息
         return pipelineTemplateResourceService.getLatestReleasedResource(projectId, templateId)!!.version
+    }
+
+    /**
+     * 解析更新模板时使用的设置。
+     *
+     * 沿用模板当前生效设置，避免只改编排时把标签、并发、构建号等基础配置重置为默认值；
+     * 模板还没有生效设置时退化为默认设置。
+     */
+    private fun resolveUpdateSetting(
+        userId: String,
+        projectId: String,
+        templateId: String,
+        templateName: String,
+        template: Model
+    ): PipelineSetting {
+        val releasedSettingVersion = pipelineTemplateResourceService
+            .getLatestReleasedResource(projectId, templateId)?.settingVersion ?: 0
+        val baseSetting = pipelineTemplateSettingService.getWithLabelsOrNull(
+            userId = userId,
+            projectId = projectId,
+            templateId = templateId,
+            settingVersion = releasedSettingVersion
+        ) ?: templateCommonService.getDefaultSetting(
+            projectId = projectId,
+            templateId = templateId,
+            templateName = templateName,
+            creator = userId
+        )
+        return baseSetting.copy(
+            projectId = projectId,
+            pipelineId = templateId,
+            pipelineName = templateName,
+            desc = template.desc ?: baseSetting.desc,
+            creator = baseSetting.creator ?: userId,
+            updater = userId
+        )
     }
 
     fun listTemplate(
@@ -1769,6 +1807,12 @@ class TemplateFacadeService @Autowired constructor(
                         defaultStageTagId = defaultStageTagId
                     )
                 instanceModel.templateId = templateId
+                // 最大并发数支持变量，实例化时用实例参数解析后严格校验，不通过则实例化失败
+                matrixConcurrencyCheckService.checkInstanceMatrixMaxConcurrency(
+                    projectId = projectId,
+                    pipelineName = pipelineName,
+                    model = instanceModel
+                )
                 // TODO #9145 创建流水线实例时的yaml覆盖逻辑
                 val pipelineId = pipelineInfoFacadeService.createPipeline(
                     userId = userId,
@@ -1996,6 +2040,12 @@ class TemplateFacadeService @Autowired constructor(
         )
 
         instanceModel.templateId = templateId
+        // 最大并发数支持变量，更新实例时用最新参数解析后严格校验，不通过则更新失败
+        matrixConcurrencyCheckService.checkInstanceMatrixMaxConcurrency(
+            projectId = projectId,
+            pipelineName = templateInstanceUpdate.pipelineName,
+            model = instanceModel
+        )
         dslContext.transaction { configuration ->
             val context = DSL.using(configuration)
             templatePipelineDao.update(

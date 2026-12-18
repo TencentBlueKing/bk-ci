@@ -58,7 +58,7 @@ import com.tencent.devops.process.service.pipeline.version.PipelineVersionCreate
 import com.tencent.devops.process.service.pipeline.version.PipelineVersionGenerator
 import com.tencent.devops.process.service.template.v2.PipelineTemplateRelatedService
 import com.tencent.devops.process.service.template.v2.PipelineTemplateResourceService
-import com.tencent.devops.process.yaml.PipelineYamlService
+import com.tencent.devops.process.trigger.pac.PipelineYamlService
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 
@@ -186,9 +186,10 @@ class PipelineDraftSaveReqConverter(
             val context = pipelineVersionCreateContextFactory.create(
                 contextParam = contextParam
             )
-            if (context.templateInstanceBasicInfo != null) {
+            val basicInfo = context.templateInstanceBasicInfo
+            if (basicInfo != null) {
                 val inputParams = request.modelAndSetting!!.model.getTriggerContainer().params
-                val instanceParams = context.templateInstanceBasicInfo.instanceModel.getTriggerContainer().params
+                val instanceParams = basicInfo.instanceModel.getTriggerContainer().params
                 TemplateInstanceUtil.assertInstanceParamProps(
                     projectId = projectId,
                     pipelineId = newPipelineId,
@@ -198,7 +199,7 @@ class PipelineDraftSaveReqConverter(
                 validateOptionalParamsNotOverridden(
                     projectId = projectId,
                     pipelineId = newPipelineId,
-                    info = context.templateInstanceBasicInfo,
+                    info = basicInfo,
                     instanceParams = instanceParams
                 )
             }
@@ -221,9 +222,9 @@ class PipelineDraftSaveReqConverter(
         requestChannelCode: ChannelCode,
         setting: PipelineSetting
     ): PipelineRunEnvOsChange? {
-        // envHashId 是「运行环境由设置指定」这类渠道特有的字段，为空即本次保存无运行环境可校验。
+        // 运行资源是「运行环境由设置指定」这类渠道特有的字段，为空即本次保存无运行环境可校验。
         // 该判断置于最前，普通流水线保存草稿不会为解析渠道产生额外查询
-        if (setting.envHashId.isNullOrBlank()) return null
+        if (setting.runtimeResource() == null) return null
         val channelCode = if (isNewPipeline) {
             requestChannelCode
         } else {
@@ -304,6 +305,8 @@ class PipelineDraftSaveReqConverter(
                 templateRef = template.templateRef,
                 templateId = template.templateId,
                 templateVersionName = template.templateVersionName,
+                parsedTemplateId = template.parsedTemplateId,
+                parsedTemplateVersion = template.parsedTemplateVersion,
                 templateVariables = templateVariables,
                 triggerConfigs = triggerConfigs,
                 recommendedVersion = recommendedVersion,
@@ -363,6 +366,8 @@ class PipelineDraftSaveReqConverter(
                 refType = TemplateRefType.ID,
                 templateId = pipelineTemplateRelated.templateId,
                 templateVersionName = pipelineTemplateRelated.versionName,
+                parsedTemplateId = templateResource.templateId,
+                parsedTemplateVersion = templateResource.version,
                 templateVariables = templateVariables,
                 triggerConfigs = triggerConfigs,
                 recommendedVersion = recommendedVersion,

@@ -65,7 +65,11 @@ import jakarta.ws.rs.core.MediaType
 interface ApigwTemplateInstanceResourceV4 {
     @Operation(
         summary = "批量实例化流水线模板",
-        tags = ["v4_app_templateInstance_create", "v4_user_templateInstance_create"]
+        tags = [
+            "v4_app_templateInstance_create",
+            "v4_user_templateInstance_create",
+            "ai_user_templateInstance_create"
+        ]
     )
     @POST
     @Path("/")
@@ -133,7 +137,11 @@ interface ApigwTemplateInstanceResourceV4 {
 
     @Operation(
         summary = "批量更新流水线模板实例",
-        tags = ["v4_user_templateInstance_update", "v4_app_templateInstance_update"]
+        tags = [
+            "v4_user_templateInstance_update",
+            "v4_app_templateInstance_update",
+            "ai_user_templateInstance_update"
+        ]
     )
     @PUT
     @Path("/")
@@ -165,7 +173,11 @@ interface ApigwTemplateInstanceResourceV4 {
 
     @Operation(
         summary = "批量更新流水线模板实例",
-        tags = ["v4_user_templateInstance_update_versionName", "v4_app_templateInstance_update_versionName"]
+        tags = [
+            "v4_user_templateInstance_update_versionName",
+            "v4_app_templateInstance_update_versionName",
+            "ai_user_templateInstance_update_versionName"
+        ]
     )
     @PUT
     @Path("/update")
@@ -197,7 +209,11 @@ interface ApigwTemplateInstanceResourceV4 {
 
     @Operation(
         summary = "获取流水线模板的实例列表",
-        tags = ["v4_app_templateInstance_get", "v4_user_templateInstance_get"]
+        tags = [
+            "v4_app_templateInstance_get",
+            "v4_user_templateInstance_get",
+            "ai_user_templateInstance_get"
+        ]
     )
     @GET
     @Path("/")

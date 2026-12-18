@@ -49,8 +49,15 @@ const val ARCHIVE_PROPS_APP_VERSION_CODE = "appVersionCode"
 const val ARCHIVE_PROPS_APP_MIN_API_VERSION = "appMinApiVersion"
 const val ARCHIVE_PROPS_APP_TARGET_API_VERSION = "appTargetApiVersion"
 const val ARCHIVE_PROPS_BK_CI_APP_STAGE = "BK-CI-APP-STAGE"
+const val ARCHIVE_PROPS_APP_DEPENDENCIES = "appDependencies"
+const val ARCHIVE_PROPS_APP_DEVICE_TYPES = "appDeviceTypes"
+const val ARCHIVE_PROPS_APP_MODULE_TYPE = "appModuleType"
+const val ARCHIVE_PROPS_APP_NAME_I18N = "appNameI18n"
 
 const val REPO_PIPELINE = "pipeline"
 const val REPO_CUSTOM = "custom"
 const val REPO_REPORT = "report"
 const val REPO_LOG = "log"
+
+/** 大变量文件仓库。不在制品库列表展示，路径为 `/{pipelineId}/{buildId}/{executeCount}/{sha256}`。 */
+const val REPO_VARIABLE = "variable"

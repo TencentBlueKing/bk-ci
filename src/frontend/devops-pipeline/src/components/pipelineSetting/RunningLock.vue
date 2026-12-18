@@ -78,6 +78,7 @@
                                 {{ $t('settings.errorAndHalt') }}
                             </bk-radio>
                         </bk-radio-group>
+                        <p>{{ $t('settings.variableLimitTips') }}</p>
                     </template>
                 </constraint-wraper>
             </bk-form-item>
@@ -191,7 +192,7 @@
                                         >
                                             <span
                                                 :class="{ 'arrival-policy-tip': item.tip }"
-                                                v-bk-tooltips="item.tip ? { content: item.tip, placements: ['top'] } : { disabled: true }"
+                                                v-bk-tooltips="item.tip ? { content: item.tip, placements: ['top'], allowHTML: true, maxWidth: 460 } : { disabled: true }"
                                             >{{ item.label }}</span>
                                         </bk-radio>
                                         <p class="arrival-policy-desc">{{ item.desc }}</p>

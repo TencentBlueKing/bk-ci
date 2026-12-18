@@ -97,7 +97,7 @@
         UPDATE_TEMPLATE_REF_TYPE,
         INSTANCE_OPERATE_TYPE
     } from '@/store/modules/templates/constants'
-    import { resolveReleasePipelineId } from '@/utils/templateInstancePac'
+    import { normalizeTriggerVariables, resolveReleasePipelineId } from '@/utils/templateInstancePac'
     import { deepClone, isParamValueEqual } from '@/utils/util'
     import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
     import BatchEditConfig from './BatchEditConfig'
@@ -255,7 +255,10 @@
                     timerTrigger: item.timerTrigger,
                     filePath: item.filePath,
                     overrideTemplateField: item?.overrideTemplateField ?? {},
-                    triggerConfigs: item?.triggerConfigs
+                    triggerConfigs: item?.triggerConfigs?.map(trigger => ({
+                        ...trigger,
+                        variables: normalizeTriggerVariables(trigger.variables)
+                    }))
                 }
             })
             const res = await proxy.$store.dispatch(`templates/${fn}`, {

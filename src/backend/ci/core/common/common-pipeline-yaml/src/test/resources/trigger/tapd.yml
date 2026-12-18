@@ -1,0 +1,44 @@
+version: v3.0
+name: tapd-trigger-test
+on:
+  - type: tapd
+    workspace-id: "12345"
+    story:
+      id: trigger_story
+      action:
+        - create
+        - update
+      users:
+        - u1
+      owners:
+        - o1
+      labels:
+        - label1
+        - label2
+      states:
+        - 实现中
+        - 已实现
+      states-ignore:
+        - 已拒绝
+      priorities:
+        - high
+    bug:
+      id: trigger_bug
+      action:
+        - create
+      states:
+        - 新
+      states-ignore:
+        - 已关闭
+stages:
+  - name: stage-1
+    jobs:
+      job1:
+        name: test-job
+        runs-on:
+          pool-name: docker
+        steps:
+          - name: test-step
+            uses: linuxScript@1.*
+            with:
+              script: "echo hello"
