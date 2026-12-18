@@ -29,13 +29,17 @@ package com.tencent.devops.process.trigger.scm.condition
 
 import com.tencent.devops.common.api.pojo.I18Variable
 import com.tencent.devops.common.webhook.pojo.code.PathFilterConfig
+import com.tencent.devops.common.webhook.service.code.filter.SkipPathsOnLimitFilter
 import com.tencent.devops.common.webhook.service.code.filter.PathFilterFactory
 import com.tencent.devops.common.webhook.util.WebhookUtils
 import com.tencent.devops.common.webhook.util.WebhookUtils.convert
 import com.tencent.devops.process.constant.TriggerMessageCode
+import com.tencent.devops.scm.pojo.PushLineThresholdStatus
 
 class PathCondition(
-    val pathType: PathType = PathType.DEFAULT
+    val pathType: PathType = PathType.DEFAULT,
+    private val largePushEnabled: Boolean = false,
+    private val lineStatusProvider: (() -> PushLineThresholdStatus)? = null
 ) : WebhookCondition {
     override fun match(context: WebhookConditionContext): Boolean {
         with(context.webhookParams) {
@@ -71,7 +75,17 @@ class PathCondition(
                     ).toJsonStr()
                 )
             )
-            return pathFilter.doFilter(context.response)
+            val pathMatched = pathFilter.doFilter(context.response)
+            if (!SkipPathsOnLimitFilter.shouldBypass(
+                    enabled = largePushEnabled,
+                    delegateMatched = pathMatched,
+                    statusProvider = lineStatusProvider ?: { PushLineThresholdStatus.UNKNOWN }
+                )
+            ) {
+                return pathMatched
+            }
+            SkipPathsOnLimitFilter.clearPathResult(context.response)
+            return true
         }
     }
 }

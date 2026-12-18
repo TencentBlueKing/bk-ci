@@ -64,6 +64,7 @@ import com.tencent.devops.scm.pojo.GitProjectInfo
 import com.tencent.devops.scm.pojo.GitRepositoryDirItem
 import com.tencent.devops.scm.pojo.GitRepositoryResp
 import com.tencent.devops.scm.pojo.Project
+import com.tencent.devops.scm.pojo.PushLineThresholdStatus
 import com.tencent.devops.scm.pojo.TapdWorkItem
 import jakarta.servlet.http.HttpServletResponse
 
@@ -246,6 +247,17 @@ interface IGitService {
         page: Int,
         pageSize: Int
     ): List<ChangeFileInfo>
+
+    fun getPushLineThresholdStatus(
+        token: String,
+        tokenType: TokenTypeEnum,
+        gitProjectId: String,
+        before: String,
+        after: String,
+        threshold: Long,
+        perPage: Int,
+        maxPages: Int
+    ): PushLineThresholdStatus
 
     fun getGitProjectInfo(
         id: String,

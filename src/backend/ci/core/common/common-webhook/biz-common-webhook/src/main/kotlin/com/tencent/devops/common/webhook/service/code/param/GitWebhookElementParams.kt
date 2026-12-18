@@ -136,6 +136,9 @@ class GitWebhookElementParams : ScmWebhookElementParams<CodeGitWebHookTriggerEle
         params.skipWip = element.skipWip
         params.includeLabels = EnvUtils.parseEnv(element.includeLabels ?: "", variables)
         params.excludeLabels = EnvUtils.parseEnv(element.excludeLabels ?: "", variables)
+        // 仅CODE_GIT的PUSH / MERGE_REQUEST事件支持，其他事件不启用该开关；后端按事件类型选择统计口径
+        params.skipPathsOnLimit = element.skipPathsOnLimit == true &&
+            (element.eventType == CodeEventType.PUSH || element.eventType == CodeEventType.MERGE_REQUEST)
         return params
     }
 

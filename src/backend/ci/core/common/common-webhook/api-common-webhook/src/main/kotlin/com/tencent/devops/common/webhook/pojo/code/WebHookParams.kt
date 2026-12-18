@@ -87,5 +87,7 @@ data class WebHookParams(
     // 包含的label
     var includeLabels: String? = null,
     // 排查的label
-    var excludeLabels: String? = null
+    var excludeLabels: String? = null,
+    // Push.MR 变更达到1000行时忽略路径过滤（仅CODE_GIT的PUSH事件生效）
+    var skipPathsOnLimit: Boolean = false
 )

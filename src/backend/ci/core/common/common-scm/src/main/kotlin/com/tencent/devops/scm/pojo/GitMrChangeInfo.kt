@@ -132,6 +132,8 @@ data class GitMrChangeInfo(
         val deletedFile: Boolean,
         @JsonProperty("is_too_large")
         val isTooLarge: Boolean? = false,
+        @JsonProperty("is_collapse")
+        val isCollapse: Boolean? = false,
         @JsonProperty("additions")
         val additions: Int? = 0,
         @JsonProperty("deletions")

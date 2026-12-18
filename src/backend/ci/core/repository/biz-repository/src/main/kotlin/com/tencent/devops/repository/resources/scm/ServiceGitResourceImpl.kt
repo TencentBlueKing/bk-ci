@@ -69,6 +69,7 @@ import com.tencent.devops.scm.pojo.GitProjectGroupInfo
 import com.tencent.devops.scm.pojo.GitProjectInfo
 import com.tencent.devops.scm.pojo.GitRepositoryResp
 import com.tencent.devops.scm.pojo.Project
+import com.tencent.devops.scm.pojo.PushLineThresholdStatus
 import com.tencent.devops.scm.pojo.TapdWorkItem
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.beans.factory.annotation.Autowired
@@ -391,6 +392,30 @@ class ServiceGitResourceImpl @Autowired constructor(
                 straight = straight,
                 page = page,
                 pageSize = pageSize
+            )
+        )
+    }
+
+    override fun getPushLineThresholdStatus(
+        token: String,
+        tokenType: TokenTypeEnum,
+        gitProjectId: String,
+        before: String,
+        after: String,
+        threshold: Long,
+        perPage: Int,
+        maxPages: Int
+    ): Result<PushLineThresholdStatus> {
+        return Result(
+            gitService.getPushLineThresholdStatus(
+                token = token,
+                tokenType = tokenType,
+                gitProjectId = gitProjectId,
+                before = before,
+                after = after,
+                threshold = threshold,
+                perPage = perPage,
+                maxPages = maxPages
             )
         )
     }

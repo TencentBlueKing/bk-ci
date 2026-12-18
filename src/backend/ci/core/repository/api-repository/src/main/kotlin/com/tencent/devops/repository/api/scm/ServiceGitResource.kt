@@ -64,6 +64,7 @@ import com.tencent.devops.scm.pojo.GitProjectGroupInfo
 import com.tencent.devops.scm.pojo.GitProjectInfo
 import com.tencent.devops.scm.pojo.GitRepositoryResp
 import com.tencent.devops.scm.pojo.Project
+import com.tencent.devops.scm.pojo.PushLineThresholdStatus
 import com.tencent.devops.scm.pojo.TapdWorkItem
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
@@ -540,6 +541,36 @@ interface ServiceGitResource {
         @QueryParam("pageSize")
         pageSize: Int
     ): Result<List<ChangeFileInfo>>
+
+    @Operation(summary = "判断Push两端快照差异的变更行数是否达到阈值")
+    @GET
+    @Path("/getPushLineThresholdStatus")
+    fun getPushLineThresholdStatus(
+        @Parameter(description = "token")
+        @QueryParam("token")
+        token: String,
+        @Parameter(description = "token类型 0：oauth 1:privateKey", required = true)
+        @QueryParam("tokenType")
+        tokenType: TokenTypeEnum,
+        @Parameter(description = "gitProjectId")
+        @QueryParam("gitProjectId")
+        gitProjectId: String,
+        @Parameter(description = "push前的commit")
+        @QueryParam("before")
+        before: String,
+        @Parameter(description = "push后的commit")
+        @QueryParam("after")
+        after: String,
+        @Parameter(description = "变更行数阈值")
+        @QueryParam("threshold")
+        threshold: Long,
+        @Parameter(description = "每页大小")
+        @QueryParam("perPage")
+        perPage: Int,
+        @Parameter(description = "最大页数")
+        @QueryParam("maxPages")
+        maxPages: Int
+    ): Result<PushLineThresholdStatus>
 
     @Operation(summary = "获取指定项目详细信息")
     @GET
