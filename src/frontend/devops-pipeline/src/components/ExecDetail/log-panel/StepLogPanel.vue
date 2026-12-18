@@ -797,7 +797,6 @@
                         else if (!searchActive && !searchBackfillAtStart && shouldContinueAutoBackfillAfterBefore({ succeeded: beforeSucceeded, addedCount })) {
                             const atTop = !this.bottomFollow && shouldScheduleBeforeRetry({ scrollTop: view?.getScrollTop() ?? 0 })
                             if (atTop) this.loadBefore()
-                            else this.maybeAutoBackfill()
                         }
                     })
                 })
@@ -856,8 +855,9 @@
                 this.finished = false
                 this.loadAfter()
             },
+            // Only prefetch the page before Latest. Further history is driven by reaching the top or searching.
             maybeAutoBackfill () {
-                if (this.loadingBefore || !this.hasBefore) return
+                if (!this.bottomFollow || this.loadingBefore || !this.hasBefore) return
                 if (!shouldBackfillSmallLog({
                     finished: this.finished,
                     hasAfter: this.hasAfter,

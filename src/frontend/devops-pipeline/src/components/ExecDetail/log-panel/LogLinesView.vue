@@ -343,8 +343,12 @@
                             if (layout.restore) layout.restore.anchor = this.pendingAnchor
                         }
                     }
+                    const scrollAnchor = this.userScrollPending && !wheel ? layout.anchor : null
+                    const previousIndex = scrollAnchor ? this.heightIndex.indexOfKey(scrollAnchor.lineKey) : -1
                     this.heightMap = preserveHeightMapForLogs(this.heightMap, this.displayLines)
                     this.rebuildHeightIndex()
+                    // Between wheel events the DOM has already scrolled, but layout restoration waits for idle.
+                    const prepended = previousIndex >= 0 && this.heightIndex.indexOfKey(scrollAnchor.lineKey) > previousIndex
                     if (wheel) {
                         // Pending wheel coordinates belong to the old index; prepend shifts surviving rows.
                         wheel.anchor = wheelAnchor && this.heightIndex.indexOfKey(wheelAnchor.lineKey) >= 0 ? wheelAnchor : null
@@ -352,8 +356,14 @@
                             wheel.top = scrollTopForAnchor(this.heightIndex, wheel.anchor, { paddingTop: lineOrigin })
                             this.scrollTop = wheel.top
                         }
+                    } else if (prepended) {
+                        this.scrollTop = scrollTopForAnchor(this.heightIndex, scrollAnchor, { paddingTop: this.lineOrigin() })
                     }
                     this.$nextTick(() => {
+                        if (prepended && this.isCurrentLayout(layout)) {
+                            // The inserted height is not wheel movement and must not expand the render buffer.
+                            this.applyAnchor(scrollAnchor, { preserveScrollDelta: true })
+                        }
                         this.finishLayoutUpdate(layout, () => this.$emit('locate-ready'))
                     })
                 }
@@ -383,7 +393,15 @@
                 })
             },
             loadingBefore () {
+                const el = this.userScrollPending && !this._pendingWheel ? this.$refs.box : null
+                const top = el?.scrollTop
+                const origin = top > 0 ? this.lineOrigin() : null
+                const interactionToken = this.layoutInteractionToken
                 this.$nextTick(() => {
+                    // The in-flow loading indicator can disappear one render after the page was prepended.
+                    if (origin !== null && interactionToken === this.layoutInteractionToken && el === this.$refs.box && el.scrollTop === top) {
+                        el.scrollTop = top + this.lineOrigin() - origin
+                    }
                     this.indexVersion += 1
                     this.updateViewport()
                 })
@@ -1303,14 +1321,14 @@
                     lineIndex
                 })
             },
-            applyAnchor (anchor) {
+            applyAnchor (anchor, { preserveScrollDelta = false } = {}) {
                 const el = this.$refs.box
                 if (!el || !anchor) return
                 const scrollTop = scrollTopForAnchor(this.heightIndex, anchor, {
                     paddingTop: this.lineOrigin(),
                     logs: this.displayLines
                 })
-                this.scrollDelta = scrollTop - el.scrollTop
+                if (!preserveScrollDelta) this.scrollDelta = scrollTop - el.scrollTop
                 el.scrollTop = scrollTop
                 this.scrollTop = scrollTop
                 this.updateViewport()
