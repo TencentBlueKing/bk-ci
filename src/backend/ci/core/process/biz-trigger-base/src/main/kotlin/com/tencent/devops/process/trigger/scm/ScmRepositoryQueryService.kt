@@ -4,15 +4,17 @@ import com.github.benmanes.caffeine.cache.Caffeine
 import com.tencent.devops.common.api.enums.RepositoryType
 import com.tencent.devops.common.api.enums.ScmType
 import com.tencent.devops.common.client.Client
+import com.tencent.devops.repository.api.ServiceRepositoryConfigResource
 import com.tencent.devops.repository.api.ServiceRepositoryPacResource
 import com.tencent.devops.repository.api.ServiceRepositoryResource
 import com.tencent.devops.repository.pojo.Repository
+import com.tencent.devops.repository.pojo.RepositoryScmConfigSummary
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.util.concurrent.TimeUnit
 
 /**
- * 代码库触发查询代码库信息, 查询失败时返回null
+ * 代码库触发所需的代码库信息和代码源配置查询
  */
 @Service
 class ScmRepositoryQueryService(
@@ -23,6 +25,18 @@ class ScmRepositoryQueryService(
         .maximumSize(REPOSITORY_CACHE_MAX_SIZE)
         .expireAfterWrite(REPOSITORY_CACHE_EXPIRE_MINUTES, TimeUnit.MINUTES)
         .build<String, Repository>()
+
+    private val scmConfigSummaryCache = Caffeine.newBuilder()
+        .maximumSize(SCM_CONFIG_CACHE_MAX_SIZE)
+        .expireAfterWrite(SCM_CONFIG_CACHE_EXPIRE_MINUTES, TimeUnit.MINUTES)
+        .build<String, RepositoryScmConfigSummary>()
+
+    fun getScmConfigSummary(scmCode: String): RepositoryScmConfigSummary? {
+        scmConfigSummaryCache.getIfPresent(scmCode)?.let { return it }
+        return client.get(ServiceRepositoryConfigResource::class).getScmConfigSummary(scmCode = scmCode).data?.also {
+            scmConfigSummaryCache.put(scmCode, it)
+        }
+    }
 
     fun getRepository(projectId: String, repoHashId: String): Repository? {
         return try {
@@ -64,5 +78,7 @@ class ScmRepositoryQueryService(
         private val logger = LoggerFactory.getLogger(ScmRepositoryQueryService::class.java)
         private const val REPOSITORY_CACHE_MAX_SIZE = 10000L
         private const val REPOSITORY_CACHE_EXPIRE_MINUTES = 5L
+        private const val SCM_CONFIG_CACHE_MAX_SIZE = 100L
+        private const val SCM_CONFIG_CACHE_EXPIRE_MINUTES = 5L
     }
 }
