@@ -663,17 +663,35 @@ export default {
                 statusCls: stage.status
             })) : null
         },
-        async fillBuildDescription (pipelineId, row, buildId) {
+        scheduleBuildDescription (pipelineId, row, buildId) {
+            const token = `${pipelineId}:${buildId}`
+            if (!this.pendingBuildDescriptions) this.pendingBuildDescriptions = new Set()
+            if (this.pendingBuildDescriptions.has(token)) return
+            this.pendingBuildDescriptions.add(token)
+            this.fillBuildDescription(pipelineId, row, buildId)
+                .catch(console.error)
+                .finally(() => this.pendingBuildDescriptions.delete(token))
+        },
+        async fillBuildDescription (pipelineId, row, buildId, attempt = 0) {
             const projectId = this.$route.params.projectId
             const data = await this.$store.dispatch('pipelines/requestPipelineRuntimeStatus', {
                 projectId, pipelineIds: [pipelineId]
             })
             const status = data?.[pipelineId]
-            if (this.$route.params.projectId !== projectId || this.pipelineMap[pipelineId] !== row) return
-            if (this.deniedPipelineIds?.has(pipelineId) || row.latestBuildId !== buildId || status?.latestBuildId !== buildId) return
+            const current = this.$route.params.projectId === projectId && this.pipelineMap[pipelineId] === row &&
+                !this.deniedPipelineIds?.has(pipelineId) && row.latestBuildId === buildId
+            if (!current) return
             // 回查期间可能已收到终态，只补展示字段，不回写运行状态。
-            for (const key of buildDescriptionKeys) {
-                if (row[key] == null && status[key] != null) this.$set(row, key, status[key])
+            if (status?.latestBuildId === buildId) {
+                for (const key of buildDescriptionKeys) {
+                    if (row[key] == null && status[key] != null) this.$set(row, key, status[key])
+                }
+            }
+            // 构建号推送可能早于描述落库，描述仍空时短暂重试。
+            if (attempt < 2 && buildDescriptionKeys.some(key => row[key] == null)) {
+                await new Promise(resolve => setTimeout(resolve, 1000))
+                if (this.pipelineMap[pipelineId] !== row || row.latestBuildId !== buildId) return
+                return this.fillBuildDescription(pipelineId, row, buildId, attempt + 1)
             }
         },
         updatePipelineStatus (data, isCurrent) {
@@ -684,11 +702,10 @@ export default {
                 if (!patch) return
                 // 旧 STOMP 推送不含构建描述，同一构建的空字段不能覆盖已补齐的值。
                 if (!isCurrent && patch.latestBuildId && buildDescriptionKeys.every(key => patch[key] == null)) {
-                    if (patch.latestBuildId !== row.latestBuildId) {
-                        this.fillBuildDescription(pipelineId, row, patch.latestBuildId).catch(console.error)
-                    } else {
-                        buildDescriptionKeys.forEach(key => delete patch[key])
-                    }
+                    const switched = patch.latestBuildId !== row.latestBuildId
+                    const missing = buildDescriptionKeys.some(key => row[key] == null)
+                    if (switched || missing) this.scheduleBuildDescription(pipelineId, row, patch.latestBuildId)
+                    if (!switched) buildDescriptionKeys.forEach(key => delete patch[key])
                 }
                 Object.keys(patch).forEach(key => this.$set(row, key, patch[key]))
                 Object.assign(row, {
