@@ -41,13 +41,14 @@ import org.springframework.core.Ordered
 @AutoConfigureOrder(Ordered.LOWEST_PRECEDENCE)
 class ScmConfig {
 
-    @Value(
-        "\${scm.webhook.outerUrl:/process/api/external/scm/{scmType}/{providerCode}/{scmCode}/commit}"
-    )
+    @Value("\${scm.webhook.outerUrl:$DEFAULT_HOOK_URL}")
     val outerHookUrl: String = ""
 
-    @Value(
-        "\${scm.webhook.innerUrl:/process/api/external/scm/{scmType}/{providerCode}/{scmCode}/commit}"
-    )
+    @Value("\${scm.webhook.innerUrl:$DEFAULT_HOOK_URL}")
     val innerHookUrl: String = ""
+
+    companion object {
+        private const val DEFAULT_HOOK_URL =
+            "/process/api/external/scm/{scmCode}/webhook?scmType={scmType}&providerCode={providerCode}"
+    }
 }

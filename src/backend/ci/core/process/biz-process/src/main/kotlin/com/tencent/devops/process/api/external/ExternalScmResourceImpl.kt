@@ -133,36 +133,16 @@ class ExternalScmResourceImpl @Autowired constructor(
         )
     }
 
-    override fun webHookScmCommitOld(
-        scmCode: String,
-        request: HttpServletRequest,
-        body: String
-    ): Result<Boolean> {
-        return dispatchScmWebhook(scmCode = scmCode, request = request, body = body)
+    override fun webHookScmCommit(scmCode: String, request: HttpServletRequest, body: String): Result<Boolean> {
+        return receiveScmWebhook(scmCode, null, null, request, body)
     }
 
-    override fun webHookScmCommit(
-        scmType: String,
-        providerCode: String,
+    override fun receiveScmWebhook(
         scmCode: String,
+        scmType: ScmType?,
+        providerCode: String?,
         request: HttpServletRequest,
         body: String
-    ): Result<Boolean> {
-        return dispatchScmWebhook(
-            scmCode = scmCode,
-            request = request,
-            body = body,
-            providerCode = providerCode,
-            scmType = ScmType.valueOf(scmType)
-        )
-    }
-
-    private fun dispatchScmWebhook(
-        scmCode: String,
-        request: HttpServletRequest,
-        body: String,
-        providerCode: String? = null,
-        scmType: ScmType? = null
     ): Result<Boolean> {
         logger.info("scm webhook|$scmType|$providerCode|$scmCode|$body")
         simpleDispatcher.dispatch(
