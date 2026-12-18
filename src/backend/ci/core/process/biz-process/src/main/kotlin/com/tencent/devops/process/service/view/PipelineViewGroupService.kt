@@ -73,6 +73,7 @@ import com.tencent.devops.process.pojo.classify.PipelineViewPreview
 import com.tencent.devops.process.pojo.classify.enums.Logic
 import com.tencent.devops.process.service.PipelineOperationLogService
 import com.tencent.devops.process.service.view.lock.PipelineViewGroupLock
+import com.tencent.devops.process.trigger.pac.common.Constansts
 import com.tencent.devops.process.utils.PIPELINE_VIEW_UNCLASSIFIED
 import java.text.Collator
 import java.time.LocalDateTime
@@ -122,7 +123,7 @@ class PipelineViewGroupService @Autowired constructor(
         if (views.isEmpty()) {
             return emptyMap()
         }
-        val viewId2Name = views.filter { it.isProject }.associate { it.id to it.name }
+        val viewId2Name = views.filter { it.isProject }.associate { it.id to (it.displayName ?: it.name) }
         val result = mutableMapOf<String, MutableList<String>>()
         for (p in pipelineViewGroups) {
             if (!viewId2Name.containsKey(p.viewId)) {
@@ -277,7 +278,8 @@ class PipelineViewGroupService @Autowired constructor(
             logic = Logic.of(viewRecord.logic),
             filters = filters,
             viewType = viewRecord.viewType,
-            pipelineIds = pipelineIds
+            pipelineIds = pipelineIds,
+            displayName = viewRecord.displayName
         )
     }
 
@@ -638,7 +640,8 @@ class PipelineViewGroupService @Autowired constructor(
                 PipelineViewDict.ViewInfo(
                     viewId = viewId,
                     viewName = view.name,
-                    pipelineList = pipelineList
+                    pipelineList = pipelineList,
+                    displayName = view.displayName
                 )
             )
         }
@@ -865,7 +868,7 @@ class PipelineViewGroupService @Autowired constructor(
             viewIds = views.map { it.id },
             filterPipelineIds = authPipelines
         )
-        val yamlViews = pipelineYamlViewDao.listViewIds(dslContext, projectId)
+        val yamlViews = pipelineYamlViewDao.listViewIdDirectory(dslContext, projectId)
         // 确保数据都初始化一下
         views.filter { it.viewType == PipelineViewType.DYNAMIC }
             .forEach { initDynamicViewGroup(it, userId, dslContext) }
@@ -944,13 +947,13 @@ class PipelineViewGroupService @Autowired constructor(
         userId: String,
         views: List<TPipelineViewRecord>,
         countByViewId: Map<Long, Int>,
-        yamlViews: List<Long>
+        yamlViews: Map<Long, String>
     ): MutableList<PipelineNewViewSummary> {
         var score = 1
         val viewScoreMap = pipelineViewTopDao.list(dslContext, projectId, userId).associate { it.viewId to score++ }
 
         return views.sortedWith(Comparator { a, b ->
-            Collator.getInstance().compare(a.name, b.name)
+            Collator.getInstance().compare(a.displayName ?: a.name, b.displayName ?: b.name)
         }).sortedBy {
             viewScoreMap[it.id] ?: Int.MAX_VALUE
         }.map {
@@ -965,9 +968,22 @@ class PipelineViewGroupService @Autowired constructor(
                 top = viewScoreMap.containsKey(it.id),
                 viewType = it.viewType,
                 pipelineCount = countByViewId[it.id] ?: 0,
-                pac = yamlViews.contains(it.id)
+                pac = yamlViews.containsKey(it.id),
+                displayName = it.displayName,
+                parentName = yamlViews[it.id]?.let { directory -> getYamlViewParentName(it.name, directory) }
             )
         }.toMutableList()
+    }
+
+    /**
+     * PAC流水线组按代码库分组展示,从组名NAME({别名}或{别名}-{子目录名})中截取代码库别名
+     */
+    private fun getYamlViewParentName(name: String, directory: String): String? {
+        if (directory == Constansts.ciFileDirectoryName) {
+            return name
+        }
+        val subDirectory = directory.removePrefix("${Constansts.ciFileDirectoryName}/")
+        return if (name.endsWith("-$subDirectory")) name.removeSuffix("-$subDirectory") else null
     }
 
     private fun pipelineRecord2Info(record: TPipelineInfoRecord): PipelineViewPreview.PipelineInfo {
@@ -1031,7 +1047,8 @@ class PipelineViewGroupService @Autowired constructor(
             updateTime = it.updateTime.timestamp(),
             creator = it.createUser,
             viewType = it.viewType,
-            pipelineCount = 0
+            pipelineCount = 0,
+            displayName = it.displayName
         )
 
     private fun saveGroupOperationLog(

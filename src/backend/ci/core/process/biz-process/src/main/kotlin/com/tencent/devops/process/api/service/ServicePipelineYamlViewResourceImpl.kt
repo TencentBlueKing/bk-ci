@@ -5,6 +5,7 @@ import com.tencent.devops.common.web.RestResource
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlViewCleanupReq
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlViewCreateReq
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlViewGroupUpdateReq
+import com.tencent.devops.process.pojo.pipeline.PipelineYamlViewUpdateReq
 import com.tencent.devops.process.service.view.PipelineViewGroupService
 import com.tencent.devops.process.pac.PipelineYamlViewService
 import org.springframework.beans.factory.annotation.Autowired
@@ -56,6 +57,19 @@ class ServicePipelineYamlViewResourceImpl @Autowired constructor(
             pipelineName = request.pipelineName,
             creator = request.creator,
             userId = userId
+        )
+        return Result(true)
+    }
+
+    override fun updateYamlView(
+        userId: String,
+        projectId: String,
+        request: PipelineYamlViewUpdateReq
+    ): Result<Boolean> {
+        pipelineYamlViewService.updateYamlView(
+            projectId = projectId,
+            repoHashId = request.repoHashId,
+            aliasName = request.aliasName
         )
         return Result(true)
     }

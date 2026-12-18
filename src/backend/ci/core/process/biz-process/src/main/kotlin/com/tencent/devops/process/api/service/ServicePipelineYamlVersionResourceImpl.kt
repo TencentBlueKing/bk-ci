@@ -6,6 +6,7 @@ import com.tencent.devops.process.pojo.pipeline.DeployPipelineResult
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlBranchActionReq
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlDeployReq
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlPullRequestReq
+import com.tencent.devops.process.pac.PipelineYamlOperatorService
 import com.tencent.devops.process.pac.resource.IPipelineYamlResourceService
 import com.tencent.devops.process.pac.resource.PTemplateYamlResourceService
 import com.tencent.devops.process.pac.resource.PipelineYamlResourceService
@@ -15,7 +16,8 @@ import org.springframework.context.annotation.Lazy
 @RestResource
 class ServicePipelineYamlVersionResourceImpl @Autowired constructor(
     private val pipelineYamlResourceService: PipelineYamlResourceService,
-    @Lazy private val pTemplateYamlResourceService: PTemplateYamlResourceService
+    @Lazy private val pTemplateYamlResourceService: PTemplateYamlResourceService,
+    private val pipelineYamlOperatorService: PipelineYamlOperatorService
 ) : ServicePipelineYamlVersionResource {
 
     override fun createYamlPipeline(
@@ -24,13 +26,26 @@ class ServicePipelineYamlVersionResourceImpl @Autowired constructor(
         isTemplate: Boolean,
         request: PipelineYamlDeployReq
     ): Result<DeployPipelineResult> {
-        return Result(
-            getService(isTemplate).createYamlPipeline(
-                userId = userId,
-                projectId = projectId,
-                request = request
-            )
+        val (creator, ownerToGrant) = pipelineYamlOperatorService.getCreator(
+            authUser = userId,
+            projectId = projectId,
+            isTemplate = isTemplate,
+            request = request
         )
+        val result = getService(isTemplate).createYamlPipeline(
+            userId = creator,
+            projectId = projectId,
+            request = request
+        )
+        ownerToGrant?.let {
+            pipelineYamlOperatorService.grantManager(
+                userId = it,
+                projectId = projectId,
+                pipelineId = result.pipelineId,
+                isTemplate = isTemplate
+            )
+        }
+        return Result(result)
     }
 
     override fun updateYamlPipeline(
@@ -40,9 +55,16 @@ class ServicePipelineYamlVersionResourceImpl @Autowired constructor(
         isTemplate: Boolean,
         request: PipelineYamlDeployReq
     ): Result<DeployPipelineResult> {
+        val updater = pipelineYamlOperatorService.getUpdater(
+            authUser = userId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            isTemplate = isTemplate,
+            request = request
+        )
         return Result(
             getService(isTemplate).updateYamlPipeline(
-                userId = userId,
+                userId = updater,
                 projectId = projectId,
                 pipelineId = pipelineId,
                 request = request

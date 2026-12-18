@@ -49,6 +49,15 @@ enum class YamlPipelineActionType {
 
     CLOSE,
 
+    // 创建PAC配置文件
+    CONFIG_CREATE,
+
+    // 更新PAC配置文件
+    CONFIG_UPDATE,
+
+    // 删除PAC配置文件
+    CONFIG_DELETE,
+
     // 没有变更
     NO_CHANGE
 }

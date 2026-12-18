@@ -55,6 +55,21 @@ object PacMessageCode {
     // 分支[{0}]下的模版文件[{1}]在提交[{2}]生成模版版本失败：{3}
     const val ERROR_TEMPLATE_YAML_VERSION_GENERATE_FAILED = "2150400"
 
+    // PAC配置文件解析失败
+    const val ERROR_PAC_CONFIG_PARSE_FAILED = "2150401"
+
+    // 无法为YAML提交人[{0}]开通流水线权限
+    const val ERROR_YAML_SYNC_GRANT_PERMISSION_FAILED = "2150402"
+
+    // 代码库授权人[{0}]无流水线编辑或创建权限
+    const val ERROR_YAML_SYNC_AUTHORIZER_NO_PERMISSION = "2150403"
+
+    // PAC配置文件[{0}]在提交[{1}]中不存在
+    const val ERROR_PAC_CONFIG_FILE_NOT_FOUND = "2150404"
+
+    // PAC配置已生效,流水线组名称刷新失败
+    const val ERROR_PAC_CONFIG_VIEW_UPDATE_FAILED = "2150405"
+
     const val BK_MERGE_PIPELINE_YAML_CREATE_TITLE = "bkMergePipelineYamlCreateTitle" // 新增流水线发布mr标题
     const val BK_MERGE_PIPELINE_YAML_UPDATE_TITLE = "bkMergePipelineYamlUpdateTitle" // 修改流水线发布mr标题
     const val BK_MERGE_TEMPLATE_YAML_CREATE_TITLE = "bkMergeTemplateYamlCreateTitle" // 新增模版发布mr标题
@@ -102,4 +117,22 @@ object PacMessageCode {
 
     // 流水线[<a href={0}>{1}</a>|{2}]已补写此前未能写入的版本
     const val BK_YAML_PIPELINE_RETRY_SUCCESS = "bkYamlPipelineRetrySuccess"
+
+    // PAC配置文件[{0}]创建成功
+    const val BK_PAC_CONFIG_CREATE_SUCCESS = "bkPacConfigCreateSuccess"
+
+    // PAC配置文件[{0}]更新成功
+    const val BK_PAC_CONFIG_UPDATE_SUCCESS = "bkPacConfigUpdateSuccess"
+
+    // PAC配置文件[{0}]已删除,恢复默认配置
+    const val BK_PAC_CONFIG_DELETE_SUCCESS = "bkPacConfigDeleteSuccess"
+
+    // PAC配置文件[{0}]创建失败
+    const val BK_PAC_CONFIG_CREATE_FAILED = "bkPacConfigCreateFailed"
+
+    // PAC配置文件[{0}]更新失败
+    const val BK_PAC_CONFIG_UPDATE_FAILED = "bkPacConfigUpdateFailed"
+
+    // PAC配置文件[{0}]删除失败
+    const val BK_PAC_CONFIG_DELETE_FAILED = "bkPacConfigDeleteFailed"
 }

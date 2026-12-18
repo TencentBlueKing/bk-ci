@@ -344,7 +344,8 @@ class PipelineViewService @Autowired constructor(
         userId: String,
         projectId: String,
         pipelineView: PipelineViewForm,
-        context: DSLContext? = null
+        context: DSLContext? = null,
+        displayName: String? = null
     ): Long {
         try {
             pipelineView.name = pipelineView.name.trim()
@@ -365,7 +366,8 @@ class PipelineViewService @Autowired constructor(
                 filters = filters,
                 userId = userId,
                 id = client.get(ServiceAllocIdResource::class).generateSegmentId("PIPELINE_VIEW").data,
-                viewType = pipelineView.viewType
+                viewType = pipelineView.viewType,
+                displayName = displayName
             )
             if (pipelineView.projected) {
                 // 个人流水线组不需要权限管理

@@ -53,5 +53,7 @@ data class PipelineNewView(
     @get:Schema(title = "视图类型", required = true)
     val viewType: Int,
     @get:Schema(title = "流水线ID列表", required = true)
-    val pipelineIds: List<String>
+    val pipelineIds: List<String>,
+    @get:Schema(title = "视图展示名,为空时展示name", required = false)
+    val displayName: String? = null
 )

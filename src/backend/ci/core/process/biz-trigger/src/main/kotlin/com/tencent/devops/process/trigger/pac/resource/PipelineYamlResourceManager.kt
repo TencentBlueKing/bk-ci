@@ -192,7 +192,8 @@ class PipelineYamlResourceManager @Autowired constructor(
         defaultBranch = defaultBranch,
         commitMsg = commit!!.commitMsg,
         pullRequestId = pullRequestId,
-        pullRequestUrl = pullRequestUrl
+        pullRequestUrl = pullRequestUrl,
+        author = author
     )
 
     /**

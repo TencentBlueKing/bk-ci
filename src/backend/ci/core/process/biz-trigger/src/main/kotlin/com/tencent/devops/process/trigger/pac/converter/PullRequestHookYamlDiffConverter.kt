@@ -36,6 +36,7 @@ import com.tencent.devops.process.pojo.pipeline.PipelineYamlDiff
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileActionType
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileType
 import com.tencent.devops.process.trigger.pac.PipelineYamlFileService
+import com.tencent.devops.process.trigger.pac.common.Constansts
 import com.tencent.devops.process.trigger.pac.common.YamlFileUtils
 import com.tencent.devops.repository.constant.RepositoryMessageCode
 import com.tencent.devops.repository.pojo.Repository
@@ -160,6 +161,7 @@ class PullRequestHookYamlDiffConverter @Autowired constructor(
                 commitMsg = hook.commit.message,
                 commitTime = hook.commit.commitTime ?: LocalDateTime.now(),
                 committer = hook.commit.committer?.name ?: "",
+                author = pullRequest.author?.username,
                 blobId = sourceTree.blobId,
                 fork = fork,
                 useForkToken = true,
@@ -338,6 +340,7 @@ class PullRequestHookYamlDiffConverter @Autowired constructor(
                 commitMsg = hook.commit.message,
                 commitTime = hook.commit.commitTime ?: LocalDateTime.now(),
                 committer = hook.commit.committer?.name ?: "",
+                author = pullRequest.author?.username,
                 fork = fork,
                 pullRequestId = pullRequest.id,
                 pullRequestNumber = pullRequest.number,
@@ -398,6 +401,28 @@ class PullRequestHookYamlDiffConverter @Autowired constructor(
                 targetBranch = targetBranch,
                 sourceRepoUrl = sourceRepo.httpUrl,
                 sourceFullName = sourceRepo.fullName
+            )
+            yamlDiffs.add(yamlDiff)
+        }
+        // 合入默认分支的配置文件变更
+        val configActionType = WebhookConverterUtils.getConfigActionType(changeFiles)
+        if (targetBranch == defaultBranch && configActionType != null) {
+            val yamlDiff = PipelineYamlDiff(
+                projectId = projectId,
+                eventId = eventId,
+                eventType = hook.eventType,
+                repoHashId = repoHashId,
+                defaultBranch = defaultBranch,
+                filePath = Constansts.ciConfigFilePath,
+                fileType = YamlFileType.CONFIG,
+                actionType = configActionType,
+                triggerUser = hook.userName,
+                ref = targetBranch,
+                commitId = hook.commit.sha,
+                commitMsg = hook.commit.message,
+                commitTime = hook.commit.commitTime ?: LocalDateTime.now(),
+                committer = hook.commit.committer?.name ?: "",
+                author = pullRequest.author?.username
             )
             yamlDiffs.add(yamlDiff)
         }

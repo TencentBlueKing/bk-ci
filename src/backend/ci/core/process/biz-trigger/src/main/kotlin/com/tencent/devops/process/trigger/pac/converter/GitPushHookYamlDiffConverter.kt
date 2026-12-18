@@ -31,6 +31,7 @@ import com.tencent.devops.process.pojo.pipeline.PipelineYamlDiff
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileActionType
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileType
 import com.tencent.devops.process.trigger.pac.PipelineYamlFileService
+import com.tencent.devops.process.trigger.pac.common.Constansts
 import com.tencent.devops.process.trigger.pac.common.YamlFileUtils
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.repository.pojo.credential.AuthRepository
@@ -108,7 +109,8 @@ class GitPushHookYamlDiffConverter @Autowired constructor(
                 commitId = webhook.commit?.sha ?: "",
                 commitMsg = webhook.commit?.message ?: "",
                 commitTime = webhook.commit?.commitTime ?: LocalDateTime.now(),
-                committer = webhook.commit?.committer?.name ?: ""
+                committer = webhook.commit?.committer?.name ?: "",
+                author = webhook.userName
             )
             yamlDiffs.add(yamlDiff)
         }
@@ -125,6 +127,28 @@ class GitPushHookYamlDiffConverter @Autowired constructor(
                 actionType = YamlFileActionType.DELETE,
                 triggerUser = webhook.userName,
                 ref = ref
+            )
+            yamlDiffs.add(yamlDiff)
+        }
+        // 默认分支上的配置文件变更
+        val configActionType = WebhookConverterUtils.getConfigActionType(changeFiles)
+        if (ref == defaultBranch && configActionType != null) {
+            val yamlDiff = PipelineYamlDiff(
+                projectId = projectId,
+                eventId = eventId,
+                eventType = webhook.eventType,
+                repoHashId = repoHashId,
+                defaultBranch = defaultBranch,
+                filePath = Constansts.ciConfigFilePath,
+                fileType = YamlFileType.CONFIG,
+                actionType = configActionType,
+                triggerUser = webhook.userName,
+                ref = ref,
+                commitId = webhook.commit?.sha ?: "",
+                commitMsg = webhook.commit?.message ?: "",
+                commitTime = webhook.commit?.commitTime ?: LocalDateTime.now(),
+                committer = webhook.commit?.committer?.name ?: "",
+                author = webhook.userName
             )
             yamlDiffs.add(yamlDiff)
         }

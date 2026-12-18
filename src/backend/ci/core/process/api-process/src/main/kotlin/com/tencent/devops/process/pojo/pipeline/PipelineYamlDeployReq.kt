@@ -19,5 +19,7 @@ data class PipelineYamlDeployReq(
     @get:Schema(title = "合并请求 ID", required = false)
     val pullRequestId: Long? = null,
     @get:Schema(title = "合并请求 URL", required = false)
-    val pullRequestUrl: String? = null
+    val pullRequestUrl: String? = null,
+    @get:Schema(title = "YAML提交人,为空时使用代码库授权人", required = false)
+    val author: String? = null
 )

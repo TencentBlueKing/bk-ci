@@ -14,9 +14,12 @@ import com.tencent.devops.process.pojo.trigger.PipelineTriggerEvent
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerType
 import com.tencent.devops.process.trigger.PipelineTriggerEventService
 import com.tencent.devops.process.trigger.event.PipelineYamlFileEvent
+import com.tencent.devops.process.trigger.pac.PipelineYamlConfigManager
+import com.tencent.devops.process.trigger.pac.PipelineYamlConfigService
 import com.tencent.devops.process.trigger.pac.PipelineYamlService
 import com.tencent.devops.process.trigger.pac.PipelineYamlSyncService
 import com.tencent.devops.process.trigger.pac.PipelineYamlVersionFailureService
+import com.tencent.devops.process.trigger.pac.common.Constansts
 import com.tencent.devops.process.trigger.pac.common.YamlFileUtils
 import com.tencent.devops.scm.api.enums.ContentKind
 import org.slf4j.LoggerFactory
@@ -36,6 +39,8 @@ class PipelineYamlPacManager @Autowired constructor(
     private val pipelineYamlSyncService: PipelineYamlSyncService,
     private val pipelineYamlVersionFailureService: PipelineYamlVersionFailureService,
     private val pipelineYamlViewService: PipelineYamlViewService,
+    private val pipelineYamlConfigService: PipelineYamlConfigService,
+    private val pipelineYamlConfigManager: PipelineYamlConfigManager,
     private val pipelineTriggerEventService: PipelineTriggerEventService,
     private val sampleEventDispatcher: SampleEventDispatcher
 ) {
@@ -76,6 +81,32 @@ class PipelineYamlPacManager @Autowired constructor(
                 )
                 pipelineTriggerEventService.saveTriggerEvent(triggerEvent = triggerEvent)
 
+                fileTrees.find {
+                    it.kind == ContentKind.FILE &&
+                        YamlFileUtils.isPacConfigFile(YamlFileUtils.getCiFilePath(it.path))
+                }?.let { tree ->
+                    val configDiff = PipelineYamlDiff(
+                        projectId = projectId,
+                        eventId = eventId,
+                        eventType = PipelineTriggerType.MANUAL.name,
+                        repoHashId = repoHashId,
+                        defaultBranch = defaultBranch,
+                        filePath = Constansts.ciConfigFilePath,
+                        fileType = YamlFileType.CONFIG,
+                        actionType = YamlFileActionType.SYNC,
+                        triggerUser = userId,
+                        ref = defaultBranch,
+                        blobId = tree.blobId,
+                        commitId = commit.sha,
+                        commitMsg = commit.message,
+                        commitTime = commit.commitTime ?: LocalDateTime.now(),
+                        committer = commit.committer?.name ?: "",
+                        author = userId
+                    )
+                    syncYamlConfig(
+                        PipelineYamlFileEvent(repository = repository, yamlDiff = configDiff, eventTime = eventTime)
+                    )
+                }
                 fileTrees.filter {
                     it.kind == ContentKind.FILE && YamlFileUtils.checkYamlPipelineFile(it.path)
                 }.forEach { tree ->
@@ -95,9 +126,15 @@ class PipelineYamlPacManager @Autowired constructor(
                         commitId = commit.sha,
                         commitMsg = commit.message,
                         commitTime = commit.commitTime ?: LocalDateTime.now(),
-                        committer = commit.committer?.name ?: ""
+                        committer = commit.committer?.name ?: "",
+                        author = userId
                     )
                     yamlDiffs.add(yamlFileEvent)
+                }
+                if (yamlDiffs.isEmpty()) {
+                    // 如.ci目录下只有配置文件
+                    pipelineYamlSyncService.enablePacWithoutYaml(projectId = projectId, repoHashId = repoHashId)
+                    return
                 }
                 val directories = yamlDiffs.filter {
                     it.fileType == YamlFileType.PIPELINE
@@ -132,6 +169,17 @@ class PipelineYamlPacManager @Autowired constructor(
     }
 
     /**
+     * 开启PAC时同步默认分支上的配置文件,需在同步YAML之前执行,失败不影响YAML同步
+     */
+    private fun syncYamlConfig(event: PipelineYamlFileEvent) {
+        try {
+            pipelineYamlConfigManager.createOrUpdateConfig(event)
+        } catch (ignored: Exception) {
+            logger.warn("[PAC_PIPELINE]|Failed to sync pac config|${event.projectId}|${event.repoHashId}", ignored)
+        }
+    }
+
+    /**
      * PAC 关闭:删除所有关联的 PAC 流水线
      *
      * 1. 拉取仓库下所有 yaml 流水线记录
@@ -157,6 +205,7 @@ class PipelineYamlPacManager @Autowired constructor(
         if (yamlPipelines.isEmpty()) {
             pipelineYamlSyncService.delete(projectId = projectId, repoHashId = repoHashId)
             pipelineYamlVersionFailureService.deleteByRepo(projectId = projectId, repoHashId = repoHashId)
+            pipelineYamlConfigService.delete(projectId = projectId, repoHashId = repoHashId)
             return
         }
 
@@ -219,5 +268,6 @@ class PipelineYamlPacManager @Autowired constructor(
         }
         pipelineYamlSyncService.delete(projectId = projectId, repoHashId = repoHashId)
         pipelineYamlVersionFailureService.deleteByRepo(projectId = projectId, repoHashId = repoHashId)
+        pipelineYamlConfigService.delete(projectId = projectId, repoHashId = repoHashId)
     }
 }

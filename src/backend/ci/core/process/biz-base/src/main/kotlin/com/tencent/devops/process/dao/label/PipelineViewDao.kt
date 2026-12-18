@@ -92,7 +92,8 @@ class PipelineViewDao {
         filters: String,
         userId: String,
         id: Long? = null,
-        viewType: Int
+        viewType: Int,
+        displayName: String? = null
     ): Long {
         with(TPipelineView.T_PIPELINE_VIEW) {
             val now = LocalDateTime.now()
@@ -109,7 +110,8 @@ class PipelineViewDao {
                 UPDATE_TIME,
                 CREATE_USER,
                 ID,
-                VIEW_TYPE
+                VIEW_TYPE,
+                DISPLAY_NAME
             )
                 .values(
                     projectId,
@@ -123,7 +125,8 @@ class PipelineViewDao {
                     now,
                     userId,
                     id,
-                    viewType
+                    viewType,
+                    displayName
                 )
                 .returning(ID)
                 .fetchOne()!!.id
@@ -171,6 +174,20 @@ class PipelineViewDao {
                 .set(FILTER_BY_PIPEINE_NAME, "")
                 .set(FILTER_BY_CREATOR, "")
                 .set(UPDATE_TIME, LocalDateTime.now())
+                .where(ID.eq(viewId).and(PROJECT_ID.eq(projectId)))
+                .execute() == 1
+        }
+    }
+
+    fun updateDisplayName(
+        dslContext: DSLContext,
+        projectId: String,
+        viewId: Long,
+        displayName: String?
+    ): Boolean {
+        with(TPipelineView.T_PIPELINE_VIEW) {
+            return dslContext.update(this)
+                .set(DISPLAY_NAME, displayName)
                 .where(ID.eq(viewId).and(PROJECT_ID.eq(projectId)))
                 .execute() == 1
         }

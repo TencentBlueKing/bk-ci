@@ -5,6 +5,7 @@ import com.tencent.devops.process.dao.yaml.PipelineYamlViewDao
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlViewCleanupReq
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlViewCreateReq
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlViewGroupUpdateReq
+import com.tencent.devops.process.pojo.pipeline.PipelineYamlViewUpdateReq
 import com.tencent.devops.process.trigger.TriggerProcessClient
 import org.jooq.DSLContext
 import org.springframework.stereotype.Service
@@ -88,6 +89,32 @@ class PipelineYamlViewResourceClient(
                     pipelineId = pipelineId,
                     pipelineName = pipelineName,
                     creator = creator
+                )
+            )
+        }
+    }
+
+    fun updateYamlView(
+        userId: String,
+        projectId: String,
+        repoHashId: String,
+        aliasName: String
+    ) {
+        val yamlViews = pipelineYamlViewDao.listRepoYamlView(
+            dslContext = dslContext,
+            projectId = projectId,
+            repoHashId = repoHashId
+        )
+        if (yamlViews.isEmpty()) {
+            return
+        }
+        triggerProcessClient.call(projectId, ServicePipelineYamlViewResource::class) {
+            it.updateYamlView(
+                userId = userId,
+                projectId = projectId,
+                request = PipelineYamlViewUpdateReq(
+                    repoHashId = repoHashId,
+                    aliasName = aliasName
                 )
             )
         }
