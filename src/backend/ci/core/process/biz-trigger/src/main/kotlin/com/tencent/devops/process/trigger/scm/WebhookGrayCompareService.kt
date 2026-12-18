@@ -305,6 +305,7 @@ class WebhookGrayCompareService @Autowired constructor(
             return emptyMap()
         }
         val webhook = scmWebhookParseService.parse(
+            scmCode = scmType.name,
             providerCode = summary.providerCode,
             headers = request.headers,
             queryParams = request.queryParams,

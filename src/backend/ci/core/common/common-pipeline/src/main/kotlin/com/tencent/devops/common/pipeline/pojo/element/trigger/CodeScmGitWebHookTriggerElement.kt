@@ -46,7 +46,10 @@ data class CodeScmGitWebHookTriggerElement(
     @get:Schema(title = "插件用户ID", required = false)
     override var stepId: String? = null,
     @get:Schema(title = "数据", required = true)
-    val data: CodeScmGitWebHookTriggerData
+    val data: CodeScmGitWebHookTriggerData,
+    @get:Schema(title = "插件的唯一标识", required = false)
+    @get:JvmName("getAutoAtomCode")
+    var atomCode: String? = null
 ) : WebHookTriggerElement(name, id, status) {
     companion object {
         const val classType = "codeScmGitWebHookTrigger"
@@ -60,6 +63,8 @@ data class CodeScmGitWebHookTriggerElement(
     }
 
     override fun getClassType() = classType
+
+    override fun getAtomCode() = atomCode?.takeIf { it.isNotBlank() } ?: classType
 
     override fun findFirstTaskIdByStartType(startType: StartType): String {
         return if (startType.name == StartType.WEB_HOOK.name) {

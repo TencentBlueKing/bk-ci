@@ -79,3 +79,4 @@ aes:
   used-github-keys: __BK_CI_REPOSITORY_USED_AES_GITHUB__
   scm:
     props: __BK_CI_REPOSITORY_AES_SCM_PROPS__
+    used-props-keys: __BK_CI_REPOSITORY_USED_AES_SCM_PROPS__

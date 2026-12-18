@@ -70,7 +70,7 @@ class ScmWebhookEventDispatcher @Autowired constructor(
         val request = event.request
         var webhook: Webhook? = null
         try {
-            logger.info("Start to handle webhook request|$scmCode|${request.headers}|${request.body}")
+            logger.info("Start to handle webhook request|$scmCode|$requestId")
             // 新hook URL带scmType和providerCode时可跳过查scm配置, 旧URL回退查summary
             val eventProviderCode = event.providerCode
             val eventScmType = event.scmType
@@ -84,6 +84,7 @@ class ScmWebhookEventDispatcher @Autowired constructor(
                 summary.providerCode to summary.scmType
             }
             val parsedWebhook = scmWebhookParseService.parse(
+                scmCode = scmCode,
                 providerCode = providerCode,
                 headers = request.headers,
                 queryParams = request.queryParams,

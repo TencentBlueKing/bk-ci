@@ -34,6 +34,7 @@ import com.tencent.devops.repository.pojo.RepositoryWebhookRequest
 import com.tencent.devops.repository.pojo.webhook.WebhookData
 import com.tencent.devops.repository.pojo.webhook.WebhookDeltaResult
 import com.tencent.devops.repository.pojo.webhook.WebhookParseRequest
+import com.tencent.devops.repository.service.RepositoryWebhookSecretService
 import com.tencent.devops.repository.service.RepositoryWebhookService
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
 import com.tencent.devops.scm.api.pojo.webhook.WebhookDeltaRequest
@@ -42,8 +43,13 @@ import org.springframework.beans.factory.annotation.Autowired
 @Suppress("ALL")
 @RestResource
 class ServiceRepositoryWebhookResourceImpl @Autowired constructor(
+    private val secretService: RepositoryWebhookSecretService,
     private val repositoryWebhookService: RepositoryWebhookService
 ) : ServiceRepositoryWebhookResource {
+
+    override fun getWebhookSecret(scmCode: String, providerCode: String, externalId: String): Result<String?> {
+        return Result(secretService.getSecret(scmCode, providerCode, externalId))
+    }
 
     override fun webhookParse(
         scmCode: String,

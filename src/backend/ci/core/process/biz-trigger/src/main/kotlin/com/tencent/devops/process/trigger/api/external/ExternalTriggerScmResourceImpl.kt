@@ -73,7 +73,6 @@ class ExternalTriggerScmResourceImpl @Autowired constructor(
         traceId: String,
         body: String
     ): Result<Boolean> {
-        logger.info("tgit webhook secret|$secret")
         if (enableTGitWebhookSecret) {
             if (secret.isNullOrBlank()) {
                 logger.warn("the secret of tgit webhook can not be empty")

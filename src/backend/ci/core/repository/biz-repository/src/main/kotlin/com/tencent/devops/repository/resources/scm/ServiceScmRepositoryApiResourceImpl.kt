@@ -186,7 +186,7 @@ class ServiceScmRepositoryApiResourceImpl @Autowired constructor(
             projectId = projectId,
             authRepository = AuthRepository(repository),
             events = listOf(eventType),
-            secret = null,
+            externalId = repository.getExternalId(),
             scmType = repository.getScmType(),
             scmCode = repository.scmCode
         )

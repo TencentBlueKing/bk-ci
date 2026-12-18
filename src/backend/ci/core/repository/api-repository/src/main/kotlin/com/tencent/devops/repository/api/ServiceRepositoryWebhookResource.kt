@@ -43,6 +43,7 @@ import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
+import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 
 @Tag(name = "SERVICE_REPOSITORY_WEBHOOK", description = "服务-代码库webhook")
@@ -50,6 +51,15 @@ import jakarta.ws.rs.core.MediaType
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
 interface ServiceRepositoryWebhookResource {
+
+    @Operation(summary = "内部查询 SCM Webhook 验签密钥")
+    @GET
+    @Path("/{scmCode}/secret")
+    fun getWebhookSecret(
+        @PathParam("scmCode") scmCode: String,
+        @QueryParam("providerCode") providerCode: String,
+        @QueryParam("externalId") externalId: String
+    ): Result<String?>
 
     @Operation(summary = "解析webhook数据")
     @POST
