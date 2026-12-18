@@ -61,15 +61,18 @@ if (File(i18nPath).isDirectory) {
                 )
                 logger.debug("copy srcFile: ${srcFile.absolutePath} now...")
                 // 模块目录下的子目录只用于按领域拆分properties文件，合并后放到顶层，不直接拷贝
+                // exclude("*/**") 无法可靠排除子目录文件，改用相对路径段数：
+                // segments.size == 1 为顶层文件（如 message_zh_CN.properties），> 1 为子目录内文件
                 copy {
                     from(srcFile.toPath()) {
-                        exclude("*/**")
+                        exclude { it.relativePath.segments.size > 1 }
                     }
                     into(destFile.toPath())
                     includeEmptyDirs = false
                 }
                 logger.debug("copy srcFile: ${srcFile.absolutePath} finish...")
-                // 处理模块的properties文件(要合并公共的properties文件和模块子目录下的同名文件)
+                // 合并公共 properties、模块顶层与各领域子目录下的同名文件，写出到 resources/i18n 顶层；
+                // 同名 key 后者覆盖前者，模块内重复 key 由 checkDuplicateKeys 直接让构建失败
                 val modulePropertyFiles = srcFile.walkTopDown()
                     .filter { it.isFile && it.name.endsWith("properties") }
                     .sortedBy { it.relativeTo(srcFile).path }
