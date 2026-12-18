@@ -288,8 +288,7 @@
         preciseDiff,
         timeFormatter,
         modifyHtmlTitle,
-        debounce,
-        throttle
+        debounce
     } from '@/utils'
     import optMenu from '@/components/opt-menu'
     import codeSection from '@/components/code-section'
@@ -622,7 +621,7 @@
             },
 
             loopGetList () {
-                register.installWsMessage(throttle(this.getBuildData, 2000), 'IFRAMEprocess', 'history', () => this.getBuildData())
+                register.installWsMessage(this.getBuildData, 'IFRAMEprocess', 'history', { refresh: true })
             },
 
             getBuildData () {

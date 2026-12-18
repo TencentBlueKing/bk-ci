@@ -88,8 +88,7 @@ function canUseRealtime (topics) {
     return window.BK_CI_WEBSOCKET_V2 !== false && topics.length > 0 && topics.length <= 128
 }
 
-export function subscribeRealtime (topics, callback, onReady) {
-    if (!canUseRealtime(topics)) return () => {}
+function subscribeRealtime (topics, callback, onReady) {
     if (window.parent === window) {
         const unsubscribe = directConnection().subscribe(topics, callback)
         onReady?.()

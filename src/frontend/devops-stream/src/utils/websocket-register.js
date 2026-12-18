@@ -13,9 +13,9 @@ const register = {
         })
     },
 
-    installWsMessage (callBack, key, id, refresh) {
+    installWsMessage (callBack, key, id, { refresh = false } = {}) {
         register.unInstallWsMessage(id)
-        if (refresh) register.refreshTasks[id] = createRefreshTask({ load: refresh, interval: 2000, immediate: false })
+        if (refresh) register.refreshTasks[id] = createRefreshTask({ load: () => callBack(), interval: 2000 })
         register.callBacks[id] = (res = {}) => {
             if (res.source !== window || res.origin !== window.location.origin) return
             const { webSocketType, module, page, message } = res.data || {}

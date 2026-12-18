@@ -53,7 +53,7 @@ export default {
             },
             {
                 test: /\.js$/,
-                include: [resolve('src'), resolve('../common-lib')],
+                include: [resolve('src')],
                 use: {
                     loader: 'babel-loader',
                     options: {

@@ -215,13 +215,7 @@
             },
 
             loopGetPipelineDetail () {
-                register.installWsMessage((res) => {
-                    const model = res.model || {}
-                    this.stageList = (model.stages || []).slice(1)
-                    this.buildDetail.status = res.status
-                    this.buildDetail.startTime = res.startTime
-                    this.buildDetail.executeTime = res.executeTime
-                }, 'IFRAMEprocess', 'detail', () => this.getPipelineBuildDetail())
+                register.installWsMessage(this.getPipelineBuildDetail, 'IFRAMEprocess', 'detail', { refresh: true })
                 return this.getPipelineBuildDetail()
             },
 

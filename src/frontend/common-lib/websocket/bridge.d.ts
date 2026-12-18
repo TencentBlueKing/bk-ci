@@ -12,17 +12,10 @@ export interface WatchRealtimeOptions {
     onReady?: () => void
     onFallback?: () => void
     interval?: number
-    liveInterval?: number
     pollingInterval?: number
     immediate?: boolean
     maxRetries?: number
 }
-
-export function subscribeRealtime(
-    topics: string[],
-    callback: (type: string, topic?: string) => void,
-    onReady?: () => void,
-): () => void
 
 export function watchRealtime(options: WatchRealtimeOptions): RealtimeHandle | null
 
