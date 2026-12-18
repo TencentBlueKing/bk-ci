@@ -2,7 +2,7 @@
 
 **数据库名：** devops_ci_environment
 
-**文档版本：** 1.0.28
+**文档版本：** 1.0.29
 
 **文档描述：** devops_ci_environment的数据库文档
 | 表名                  | 说明       |
@@ -178,6 +178,7 @@
 |  12   | IS_DELETED |   bit   | 1 |   0    |    N     |  N   |       | 是否删除  |
 |  13   | ENV_NODE_TYPE |   varchar   | 32 |   0    |    N     |  N   |   NODE    | 环境节点类型（节点静态环境{NODE}|标签动态环境{TAG}  |
 |  14   | OS |   varchar   | 16 |   0    |    Y     |  N   |       | 环境节点系统类型  |
+|  15   | NODE_SOURCE |   varchar   | 32 |   0    |    Y     |  N   |       | 创作流环境节点类型：IEG_IMATE数字分身/CLOUD_DESKTOP_NODE云桌面，为空表示存量环境不限制  |
 
 **表名：** <a>T_ENVIRONMENT_AGENT_PIPELINE</a>
 

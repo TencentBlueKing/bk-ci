@@ -2,7 +2,7 @@
 
 **数据库名：** devops_ci_process
 
-**文档版本：** 1.0.28
+**文档版本：** 1.0.29
 
 **文档描述：** devops_ci_process的数据库文档
 | 表名                  | 说明       |
@@ -84,6 +84,7 @@
 | T_PIPELINE_YAML_INFO | 流水线yaml信息表 |
 | T_PIPELINE_YAML_SYNC | yaml文件同步记录 |
 | T_PIPELINE_YAML_VERSION | 流水线yaml版本 |
+| T_PIPELINE_YAML_VERSION_FAILURE | yaml资源版本失败记录 |
 | T_PIPELINE_YAML_VIEW | yaml流水线组 |
 | T_PROJECT_PIPELINE_CALLBACK |  |
 | T_PROJECT_PIPELINE_CALLBACK_HISTORY |  |
@@ -704,6 +705,7 @@
 |  9   | CREATE_TIME |   datetime   | 19 |   0    |    Y     |  N   |       | 创建时间  |
 |  10   | UPDATE_TIME |   datetime   | 19 |   0    |    Y     |  N   |       | 更新时间  |
 |  11   | AES_KEY_SHA |   varchar   | 64 |   0    |    Y     |  N   |       | 加密密钥SHA指纹  |
+|  12   | SOURCE |   varchar   | 16 |   0    |    N     |  N   |   MODEL    | 回调来源,MODEL-编排,API-接口  |
 
 **表名：** <a>T_PIPELINE_COPY_TASK_RESOURCE</a>
 
@@ -1143,11 +1145,16 @@
 |  34   | VERSION |   int   | 10 |   0    |    Y     |  N   |   1    | 设置版本  |
 |  35   | SUCCESS_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 成功订阅设置  |
 |  36   | FAILURE_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 失败订阅设置  |
-|  37   | FAIL_IF_VARIABLE_INVALID |   bit   | 1 |   0    |    Y     |  N   |       | 是否配置流水线变量值超长时终止执行  |
-|  38   | BUILD_CANCEL_POLICY |   varchar   | 32 |   0    |    Y     |  N   |   EXECUTE_PERMISSION    | 构建取消权限策略:EXECUTE_PERMISSION-执行权限用户可取消,RESTRICTED-仅触发人/拥有流水线管理权限可取消  |
-|  39   | ENV_HASH_ID |   varchar   | 256 |   0    |    Y     |  N   |       | 环境HashId  |
-|  40   | ENV_NAME |   varchar   | 256 |   0    |    Y     |  N   |       | 环境名称  |
-|  41   | YAML_LOCKED |   bit   | 1 |   0    |    Y     |  N   |   b'0'    | YAML是否禁用  |
+|  37   | CANCEL_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 取消订阅设置  |
+|  38   | PUBLISH_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 发布新版本订阅设置  |
+|  39   | FAIL_IF_VARIABLE_INVALID |   bit   | 1 |   0    |    Y     |  N   |       | 是否配置流水线变量值超长时终止执行  |
+|  40   | BUILD_CANCEL_POLICY |   varchar   | 32 |   0    |    Y     |  N   |   EXECUTE_PERMISSION    | 构建取消权限策略:EXECUTE_PERMISSION-执行权限用户可取消,RESTRICTED-仅触发人/拥有流水线管理权限可取消  |
+|  41   | ENV_HASH_ID |   varchar   | 256 |   0    |    Y     |  N   |       | 环境HashId  |
+|  42   | ENV_NAME |   varchar   | 256 |   0    |    Y     |  N   |       | 环境名称  |
+|  43   | RUNTIME_RESOURCE_TYPE |   varchar   | 32 |   0    |    Y     |  N   |       | 运行资源类型  |
+|  44   | RUNTIME_RESOURCE_ID |   varchar   | 256 |   0    |    Y     |  N   |       | 单体运行资源标识(avatar-id/desktop-id)  |
+|  45   | RUNTIME_RESOURCE_WORKSPACE |   varchar   | 512 |   0    |    Y     |  N   |       | 运行资源级工作空间  |
+|  46   | YAML_LOCKED |   bit   | 1 |   0    |    Y     |  N   |   b'0'    | YAML是否禁用  |
 
 **表名：** <a>T_PIPELINE_SETTING_DRAFT_VERSION</a>
 
@@ -1174,27 +1181,29 @@
 |  15   | PIPELINE_AS_CODE_SETTINGS |   varchar   | 512 |   0    |    Y     |  N   |       | YAML流水线相关配置  |
 |  16   | SUCCESS_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 成功订阅设置  |
 |  17   | FAILURE_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 失败订阅设置  |
-|  18   | RUN_LOCK_TYPE |   int   | 10 |   0    |    Y     |  N   |   1    | 运行并发配置  |
-|  19   | SUCCESS_RECEIVER |   mediumtext   | 16777215 |   0    |    Y     |  N   |       |   |
-|  20   | FAIL_RECEIVER |   mediumtext   | 16777215 |   0    |    Y     |  N   |       |   |
-|  21   | SUCCESS_GROUP |   mediumtext   | 16777215 |   0    |    Y     |  N   |       |   |
-|  22   | FAIL_GROUP |   mediumtext   | 16777215 |   0    |    Y     |  N   |       |   |
-|  23   | SUCCESS_TYPE |   varchar   | 32 |   0    |    Y     |  N   |       |   |
-|  24   | FAIL_TYPE |   varchar   | 32 |   0    |    Y     |  N   |       |   |
-|  25   | SUCCESS_WECHAT_GROUP_FLAG |   bit   | 1 |   0    |    N     |  N   |   b'0'    |   |
-|  26   | SUCCESS_WECHAT_GROUP |   varchar   | 1024 |   0    |    N     |  N   |       |   |
-|  27   | FAIL_WECHAT_GROUP_FLAG |   bit   | 1 |   0    |    N     |  N   |   b'0'    |   |
-|  28   | FAIL_WECHAT_GROUP |   varchar   | 1024 |   0    |    N     |  N   |       |   |
-|  29   | SUCCESS_DETAIL_FLAG |   bit   | 1 |   0    |    Y     |  N   |   b'0'    |   |
-|  30   | FAIL_DETAIL_FLAG |   bit   | 1 |   0    |    Y     |  N   |   b'0'    |   |
-|  31   | SUCCESS_CONTENT |   longtext   | 2147483647 |   0    |    Y     |  N   |       |   |
-|  32   | FAIL_CONTENT |   longtext   | 2147483647 |   0    |    Y     |  N   |       |   |
-|  33   | SUCCESS_WECHAT_GROUP_MARKDOWN_FLAG |   bit   | 1 |   0    |    N     |  N   |   b'0'    |   |
-|  34   | FAIL_WECHAT_GROUP_MARKDOWN_FLAG |   bit   | 1 |   0    |    Y     |  N   |   b'0'    |   |
-|  35   | MAX_CON_RUNNING_QUEUE_SIZE |   int   | 10 |   0    |    Y     |  N   |       | 并发构建数量限制,值为-1时表示取系统默认值。  |
-|  36   | FAIL_IF_VARIABLE_INVALID |   bit   | 1 |   0    |    Y     |  N   |       | 是否配置流水线变量值超长时终止执行  |
-|  37   | BUILD_CANCEL_POLICY |   varchar   | 32 |   0    |    Y     |  N   |   EXECUTE_PERMISSION    | 构建取消权限策略:EXECUTE_PERMISSION-执行权限用户可取消,RESTRICTED-仅触发人/拥有流水线管理权限可取消  |
-|  38   | YAML_LOCKED |   bit   | 1 |   0    |    Y     |  N   |   b'0'    | YAML是否禁用  |
+|  18   | CANCEL_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 取消订阅设置  |
+|  19   | PUBLISH_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 发布新版本订阅设置  |
+|  20   | RUN_LOCK_TYPE |   int   | 10 |   0    |    Y     |  N   |   1    | 运行并发配置  |
+|  21   | SUCCESS_RECEIVER |   mediumtext   | 16777215 |   0    |    Y     |  N   |       |   |
+|  22   | FAIL_RECEIVER |   mediumtext   | 16777215 |   0    |    Y     |  N   |       |   |
+|  23   | SUCCESS_GROUP |   mediumtext   | 16777215 |   0    |    Y     |  N   |       |   |
+|  24   | FAIL_GROUP |   mediumtext   | 16777215 |   0    |    Y     |  N   |       |   |
+|  25   | SUCCESS_TYPE |   varchar   | 32 |   0    |    Y     |  N   |       |   |
+|  26   | FAIL_TYPE |   varchar   | 32 |   0    |    Y     |  N   |       |   |
+|  27   | SUCCESS_WECHAT_GROUP_FLAG |   bit   | 1 |   0    |    N     |  N   |   b'0'    |   |
+|  28   | SUCCESS_WECHAT_GROUP |   varchar   | 1024 |   0    |    N     |  N   |       |   |
+|  29   | FAIL_WECHAT_GROUP_FLAG |   bit   | 1 |   0    |    N     |  N   |   b'0'    |   |
+|  30   | FAIL_WECHAT_GROUP |   varchar   | 1024 |   0    |    N     |  N   |       |   |
+|  31   | SUCCESS_DETAIL_FLAG |   bit   | 1 |   0    |    Y     |  N   |   b'0'    |   |
+|  32   | FAIL_DETAIL_FLAG |   bit   | 1 |   0    |    Y     |  N   |   b'0'    |   |
+|  33   | SUCCESS_CONTENT |   longtext   | 2147483647 |   0    |    Y     |  N   |       |   |
+|  34   | FAIL_CONTENT |   longtext   | 2147483647 |   0    |    Y     |  N   |       |   |
+|  35   | SUCCESS_WECHAT_GROUP_MARKDOWN_FLAG |   bit   | 1 |   0    |    N     |  N   |   b'0'    |   |
+|  36   | FAIL_WECHAT_GROUP_MARKDOWN_FLAG |   bit   | 1 |   0    |    Y     |  N   |   b'0'    |   |
+|  37   | MAX_CON_RUNNING_QUEUE_SIZE |   int   | 10 |   0    |    Y     |  N   |       | 并发构建数量限制,值为-1时表示取系统默认值。  |
+|  38   | FAIL_IF_VARIABLE_INVALID |   bit   | 1 |   0    |    Y     |  N   |       | 是否配置流水线变量值超长时终止执行  |
+|  39   | BUILD_CANCEL_POLICY |   varchar   | 32 |   0    |    Y     |  N   |   EXECUTE_PERMISSION    | 构建取消权限策略:EXECUTE_PERMISSION-执行权限用户可取消,RESTRICTED-仅触发人/拥有流水线管理权限可取消  |
+|  40   | YAML_LOCKED |   bit   | 1 |   0    |    Y     |  N   |   b'0'    | YAML是否禁用  |
 
 **表名：** <a>T_PIPELINE_SETTING_VERSION</a>
 
@@ -1221,29 +1230,34 @@
 |  15   | PIPELINE_AS_CODE_SETTINGS |   varchar   | 512 |   0    |    Y     |  N   |       | YAML流水线相关配置  |
 |  16   | SUCCESS_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 成功订阅设置  |
 |  17   | FAILURE_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 失败订阅设置  |
-|  18   | RUN_LOCK_TYPE |   int   | 10 |   0    |    Y     |  N   |   1    | 运行并发配置  |
-|  19   | SUCCESS_RECEIVER |   mediumtext   | 16777215 |   0    |    Y     |  N   |       |   |
-|  20   | FAIL_RECEIVER |   mediumtext   | 16777215 |   0    |    Y     |  N   |       |   |
-|  21   | SUCCESS_GROUP |   mediumtext   | 16777215 |   0    |    Y     |  N   |       |   |
-|  22   | FAIL_GROUP |   mediumtext   | 16777215 |   0    |    Y     |  N   |       |   |
-|  23   | SUCCESS_TYPE |   varchar   | 32 |   0    |    Y     |  N   |       |   |
-|  24   | FAIL_TYPE |   varchar   | 32 |   0    |    Y     |  N   |       |   |
-|  25   | SUCCESS_WECHAT_GROUP_FLAG |   bit   | 1 |   0    |    N     |  N   |   b'0'    |   |
-|  26   | SUCCESS_WECHAT_GROUP |   varchar   | 1024 |   0    |    N     |  N   |       |   |
-|  27   | FAIL_WECHAT_GROUP_FLAG |   bit   | 1 |   0    |    N     |  N   |   b'0'    |   |
-|  28   | FAIL_WECHAT_GROUP |   varchar   | 1024 |   0    |    N     |  N   |       |   |
-|  29   | SUCCESS_DETAIL_FLAG |   bit   | 1 |   0    |    Y     |  N   |   b'0'    |   |
-|  30   | FAIL_DETAIL_FLAG |   bit   | 1 |   0    |    Y     |  N   |   b'0'    |   |
-|  31   | SUCCESS_CONTENT |   longtext   | 2147483647 |   0    |    Y     |  N   |       |   |
-|  32   | FAIL_CONTENT |   longtext   | 2147483647 |   0    |    Y     |  N   |       |   |
-|  33   | SUCCESS_WECHAT_GROUP_MARKDOWN_FLAG |   bit   | 1 |   0    |    N     |  N   |   b'0'    |   |
-|  34   | FAIL_WECHAT_GROUP_MARKDOWN_FLAG |   bit   | 1 |   0    |    Y     |  N   |   b'0'    |   |
-|  35   | MAX_CON_RUNNING_QUEUE_SIZE |   int   | 10 |   0    |    Y     |  N   |       | 并发构建数量限制,值为-1时表示取系统默认值。  |
-|  36   | FAIL_IF_VARIABLE_INVALID |   bit   | 1 |   0    |    Y     |  N   |       | 是否配置流水线变量值超长时终止执行  |
-|  37   | BUILD_CANCEL_POLICY |   varchar   | 32 |   0    |    Y     |  N   |   EXECUTE_PERMISSION    | 构建取消权限策略:EXECUTE_PERMISSION-执行权限用户可取消,RESTRICTED-仅触发人/拥有流水线管理权限可取消  |
-|  38   | ENV_HASH_ID |   varchar   | 256 |   0    |    Y     |  N   |       | 环境HashId  |
-|  39   | ENV_NAME |   varchar   | 256 |   0    |    Y     |  N   |       | 环境名称  |
-|  40   | YAML_LOCKED |   bit   | 1 |   0    |    Y     |  N   |   b'0'    | YAML是否禁用  |
+|  18   | CANCEL_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 取消订阅设置  |
+|  19   | PUBLISH_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 发布新版本订阅设置  |
+|  20   | RUN_LOCK_TYPE |   int   | 10 |   0    |    Y     |  N   |   1    | 运行并发配置  |
+|  21   | SUCCESS_RECEIVER |   mediumtext   | 16777215 |   0    |    Y     |  N   |       |   |
+|  22   | FAIL_RECEIVER |   mediumtext   | 16777215 |   0    |    Y     |  N   |       |   |
+|  23   | SUCCESS_GROUP |   mediumtext   | 16777215 |   0    |    Y     |  N   |       |   |
+|  24   | FAIL_GROUP |   mediumtext   | 16777215 |   0    |    Y     |  N   |       |   |
+|  25   | SUCCESS_TYPE |   varchar   | 32 |   0    |    Y     |  N   |       |   |
+|  26   | FAIL_TYPE |   varchar   | 32 |   0    |    Y     |  N   |       |   |
+|  27   | SUCCESS_WECHAT_GROUP_FLAG |   bit   | 1 |   0    |    N     |  N   |   b'0'    |   |
+|  28   | SUCCESS_WECHAT_GROUP |   varchar   | 1024 |   0    |    N     |  N   |       |   |
+|  29   | FAIL_WECHAT_GROUP_FLAG |   bit   | 1 |   0    |    N     |  N   |   b'0'    |   |
+|  30   | FAIL_WECHAT_GROUP |   varchar   | 1024 |   0    |    N     |  N   |       |   |
+|  31   | SUCCESS_DETAIL_FLAG |   bit   | 1 |   0    |    Y     |  N   |   b'0'    |   |
+|  32   | FAIL_DETAIL_FLAG |   bit   | 1 |   0    |    Y     |  N   |   b'0'    |   |
+|  33   | SUCCESS_CONTENT |   longtext   | 2147483647 |   0    |    Y     |  N   |       |   |
+|  34   | FAIL_CONTENT |   longtext   | 2147483647 |   0    |    Y     |  N   |       |   |
+|  35   | SUCCESS_WECHAT_GROUP_MARKDOWN_FLAG |   bit   | 1 |   0    |    N     |  N   |   b'0'    |   |
+|  36   | FAIL_WECHAT_GROUP_MARKDOWN_FLAG |   bit   | 1 |   0    |    Y     |  N   |   b'0'    |   |
+|  37   | MAX_CON_RUNNING_QUEUE_SIZE |   int   | 10 |   0    |    Y     |  N   |       | 并发构建数量限制,值为-1时表示取系统默认值。  |
+|  38   | FAIL_IF_VARIABLE_INVALID |   bit   | 1 |   0    |    Y     |  N   |       | 是否配置流水线变量值超长时终止执行  |
+|  39   | BUILD_CANCEL_POLICY |   varchar   | 32 |   0    |    Y     |  N   |   EXECUTE_PERMISSION    | 构建取消权限策略:EXECUTE_PERMISSION-执行权限用户可取消,RESTRICTED-仅触发人/拥有流水线管理权限可取消  |
+|  40   | ENV_HASH_ID |   varchar   | 256 |   0    |    Y     |  N   |       | 环境HashId  |
+|  41   | ENV_NAME |   varchar   | 256 |   0    |    Y     |  N   |       | 环境名称  |
+|  42   | RUNTIME_RESOURCE_TYPE |   varchar   | 32 |   0    |    Y     |  N   |       | 运行资源类型  |
+|  43   | RUNTIME_RESOURCE_ID |   varchar   | 256 |   0    |    Y     |  N   |       | 单体运行资源标识(avatar-id/desktop-id)  |
+|  44   | RUNTIME_RESOURCE_WORKSPACE |   varchar   | 512 |   0    |    Y     |  N   |       | 运行资源级工作空间  |
+|  45   | YAML_LOCKED |   bit   | 1 |   0    |    Y     |  N   |   b'0'    | YAML是否禁用  |
 
 **表名：** <a>T_PIPELINE_SHARE_COPY_TRACE</a>
 
@@ -1487,15 +1501,17 @@
 |  15   | PIPELINE_AS_CODE_SETTINGS |   varchar   | 512 |   0    |    Y     |  N   |       | YAML流水线相关配置  |
 |  16   | SUCCESS_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 成功订阅设置  |
 |  17   | FAILURE_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 失败订阅设置  |
-|  18   | RUN_LOCK_TYPE |   int   | 10 |   0    |    Y     |  N   |   1    | 运行并发配置  |
-|  19   | MAX_CON_RUNNING_QUEUE_SIZE |   int   | 10 |   0    |    Y     |  N   |       | 并发构建数量限制,值为-1时表示取系统默认值。  |
-|  20   | FAIL_IF_VARIABLE_INVALID |   bit   | 1 |   0    |    Y     |  N   |       | 是否配置流水线变量值超长时终止执行  |
-|  21   | BUILD_CANCEL_POLICY |   varchar   | 32 |   0    |    Y     |  N   |   EXECUTE_PERMISSION    | 构建取消权限策略:EXECUTE_PERMISSION-执行权限用户可取消,RESTRICTED-仅触发人/拥有流水线管理权限可取消  |
-|  22   | YAML_LOCKED |   bit   | 1 |   0    |    Y     |  N   |   b'0'    | YAML是否禁用  |
-|  23   | CREATOR |   varchar   | 64 |   0    |    N     |  N   |       | 创建者  |
-|  24   | UPDATER |   varchar   | 64 |   0    |    Y     |  N   |       | 修改人  |
-|  25   | CREATED_TIME |   datetime   | 19 |   0    |    N     |  N   |   CURRENT_TIMESTAMP    | 创建时间  |
-|  26   | UPDATE_TIME |   datetime   | 19 |   0    |    N     |  N   |   CURRENT_TIMESTAMP    | 更新时间  |
+|  18   | CANCEL_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 取消订阅设置  |
+|  19   | PUBLISH_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 发布新版本订阅设置  |
+|  20   | RUN_LOCK_TYPE |   int   | 10 |   0    |    Y     |  N   |   1    | 运行并发配置  |
+|  21   | MAX_CON_RUNNING_QUEUE_SIZE |   int   | 10 |   0    |    Y     |  N   |       | 并发构建数量限制,值为-1时表示取系统默认值。  |
+|  22   | FAIL_IF_VARIABLE_INVALID |   bit   | 1 |   0    |    Y     |  N   |       | 是否配置流水线变量值超长时终止执行  |
+|  23   | BUILD_CANCEL_POLICY |   varchar   | 32 |   0    |    Y     |  N   |   EXECUTE_PERMISSION    | 构建取消权限策略:EXECUTE_PERMISSION-执行权限用户可取消,RESTRICTED-仅触发人/拥有流水线管理权限可取消  |
+|  24   | YAML_LOCKED |   bit   | 1 |   0    |    Y     |  N   |   b'0'    | YAML是否禁用  |
+|  25   | CREATOR |   varchar   | 64 |   0    |    N     |  N   |       | 创建者  |
+|  26   | UPDATER |   varchar   | 64 |   0    |    Y     |  N   |       | 修改人  |
+|  27   | CREATED_TIME |   datetime   | 19 |   0    |    N     |  N   |   CURRENT_TIMESTAMP    | 创建时间  |
+|  28   | UPDATE_TIME |   datetime   | 19 |   0    |    N     |  N   |   CURRENT_TIMESTAMP    | 更新时间  |
 
 **表名：** <a>T_PIPELINE_TEMPLATE_SETTING_VERSION</a>
 
@@ -1520,15 +1536,17 @@
 |  13   | PIPELINE_AS_CODE_SETTINGS |   varchar   | 512 |   0    |    Y     |  N   |       | YAML流水线相关配置  |
 |  14   | SUCCESS_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 成功订阅设置  |
 |  15   | FAILURE_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 失败订阅设置  |
-|  16   | RUN_LOCK_TYPE |   int   | 10 |   0    |    Y     |  N   |   1    | 运行并发配置  |
-|  17   | MAX_CON_RUNNING_QUEUE_SIZE |   int   | 10 |   0    |    Y     |  N   |       | 并发构建数量限制,值为-1时表示取系统默认值。  |
-|  18   | FAIL_IF_VARIABLE_INVALID |   bit   | 1 |   0    |    Y     |  N   |       | 是否配置流水线变量值超长时终止执行  |
-|  19   | BUILD_CANCEL_POLICY |   varchar   | 32 |   0    |    Y     |  N   |   EXECUTE_PERMISSION    | 构建取消权限策略:EXECUTE_PERMISSION-执行权限用户可取消,RESTRICTED-仅触发人/拥有流水线管理权限可取消  |
-|  20   | YAML_LOCKED |   bit   | 1 |   0    |    Y     |  N   |   b'0'    | YAML是否禁用  |
-|  21   | CREATOR |   varchar   | 64 |   0    |    N     |  N   |       | 创建者  |
-|  22   | UPDATER |   varchar   | 64 |   0    |    Y     |  N   |       | 修改人  |
-|  23   | CREATED_TIME |   datetime   | 19 |   0    |    N     |  N   |   CURRENT_TIMESTAMP    | 创建时间  |
-|  24   | UPDATE_TIME |   datetime   | 19 |   0    |    N     |  N   |   CURRENT_TIMESTAMP    | 更新时间  |
+|  16   | CANCEL_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 取消订阅设置  |
+|  17   | PUBLISH_SUBSCRIPTION |   text   | 65535 |   0    |    Y     |  N   |       | 发布新版本订阅设置  |
+|  18   | RUN_LOCK_TYPE |   int   | 10 |   0    |    Y     |  N   |   1    | 运行并发配置  |
+|  19   | MAX_CON_RUNNING_QUEUE_SIZE |   int   | 10 |   0    |    Y     |  N   |       | 并发构建数量限制,值为-1时表示取系统默认值。  |
+|  20   | FAIL_IF_VARIABLE_INVALID |   bit   | 1 |   0    |    Y     |  N   |       | 是否配置流水线变量值超长时终止执行  |
+|  21   | BUILD_CANCEL_POLICY |   varchar   | 32 |   0    |    Y     |  N   |   EXECUTE_PERMISSION    | 构建取消权限策略:EXECUTE_PERMISSION-执行权限用户可取消,RESTRICTED-仅触发人/拥有流水线管理权限可取消  |
+|  22   | YAML_LOCKED |   bit   | 1 |   0    |    Y     |  N   |   b'0'    | YAML是否禁用  |
+|  23   | CREATOR |   varchar   | 64 |   0    |    N     |  N   |       | 创建者  |
+|  24   | UPDATER |   varchar   | 64 |   0    |    Y     |  N   |       | 修改人  |
+|  25   | CREATED_TIME |   datetime   | 19 |   0    |    N     |  N   |   CURRENT_TIMESTAMP    | 创建时间  |
+|  26   | UPDATE_TIME |   datetime   | 19 |   0    |    N     |  N   |   CURRENT_TIMESTAMP    | 更新时间  |
 
 **表名：** <a>T_PIPELINE_TIMER</a>
 
@@ -1588,6 +1606,7 @@
 |  10   | REASON |   varchar   | 100 |   0    |    Y     |  N   |       | 失败原因  |
 |  11   | REASON_DETAIL |   text   | 65535 |   0    |    Y     |  N   |       | 原因详情  |
 |  12   | CREATE_TIME |   timestamp   | 19 |   0    |    N     |  Y   |   CURRENT_TIMESTAMP    | 创建时间  |
+|  13   | EVENT_SUBJECT |   varchar   | 255 |   0    |    Y     |  N   |       | 事件主体,冗余自T_PIPELINE_TRIGGER_EVENT.EVENT_SUBJECT  |
 
 **表名：** <a>T_PIPELINE_TRIGGER_EVENT</a>
 
@@ -1609,6 +1628,7 @@
 |  10   | REQUEST_PARAMS |   text   | 65535 |   0    |    Y     |  N   |       | 请求参数  |
 |  11   | CREATE_TIME |   timestamp   | 19 |   0    |    N     |  Y   |   CURRENT_TIMESTAMP    | 事件时间  |
 |  12   | EVENT_BODY |   longtext   | 2147483647 |   0    |    Y     |  N   |       | 事件体  |
+|  13   | EVENT_SUBJECT |   varchar   | 255 |   0    |    Y     |  N   |       | 事件主体,如commitId/MRiid/issueiid/评论ID/tag/TAPD需求ID  |
 
 **表名：** <a>T_PIPELINE_TRIGGER_REVIEW</a>
 
@@ -1903,6 +1923,26 @@
 |  13   | CREATE_TIME |   timestamp   | 19 |   0    |    N     |  N   |   CURRENT_TIMESTAMP    | 创建时间  |
 |  14   | RESOURCE_ID |   varchar   | 64 |   0    |    N     |  N   |       | 资源ID,流水线ID/模版ID  |
 |  15   | RESOURCE_TYPE |   varchar   | 32 |   0    |    N     |  N   |   PIPELINE    | 资源类型,流水线/模版  |
+
+**表名：** <a>T_PIPELINE_YAML_VERSION_FAILURE</a>
+
+**说明：** yaml资源版本失败记录
+
+**数据列：**
+
+| 序号 | 名称 | 数据类型 |  长度  | 小数位 | 允许空值 | 主键 | 默认值 | 说明 |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+|  1   | PROJECT_ID |   varchar   | 64 |   0    |    N     |  Y   |       | 项目ID  |
+|  2   | REPO_HASH_ID |   varchar   | 64 |   0    |    N     |  Y   |       | 代码库HASHID  |
+|  3   | FILE_PATH |   varchar   | 512 |   0    |    N     |  Y   |       | 文件路径  |
+|  4   | BLOB_ID |   varchar   | 64 |   0    |    N     |  Y   |       | 文件blob_id  |
+|  5   | OLD_FILE_PATH |   varchar   | 512 |   0    |    Y     |  N   |       | 重命名失败时的旧文件路径  |
+|  6   | REF |   varchar   | 512 |   0    |    Y     |  N   |       | 首次失败的分支/tag  |
+|  7   | COMMIT_ID |   varchar   | 64 |   0    |    Y     |  N   |       | 首次失败的commitId  |
+|  8   | ERROR_TYPE |   varchar   | 32 |   0    |    N     |  N   |       | 失败类型  |
+|  9   | REASON_DETAIL |   text   | 65535 |   0    |    Y     |  N   |       | 失败原因详情  |
+|  10   | CREATE_TIME |   timestamp   | 19 |   0    |    N     |  N   |   CURRENT_TIMESTAMP    | 创建时间  |
+|  11   | UPDATE_TIME |   timestamp   | 19 |   0    |    N     |  N   |   CURRENT_TIMESTAMP    | 更新时间  |
 
 **表名：** <a>T_PIPELINE_YAML_VIEW</a>
 

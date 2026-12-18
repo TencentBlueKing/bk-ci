@@ -2,12 +2,14 @@
 
 **数据库名：** devops_ci_project
 
-**文档版本：** 1.0.28
+**文档版本：** 1.0.29
 
 **文档描述：** devops_ci_project的数据库文档
 | 表名                  | 说明       |
 | :---: | :---: |
 | T_ACTIVITY |  |
+| T_CONVENTION_AGREEMENT | 使用公约确认记录 |
+| T_CONVENTION_BODY | 使用公约正文 |
 | T_DATA_SOURCE | 模块数据源配置 |
 | T_FAVORITE | 关注收藏表 |
 | T_GRAY_TEST |  |
@@ -50,6 +52,31 @@
 |  6   | CREATE_TIME |   datetime   | 19 |   0    |    N     |  N   |       | 创建时间  |
 |  7   | STATUS |   varchar   | 32 |   0    |    N     |  N   |       | 状态  |
 |  8   | CREATOR |   varchar   | 32 |   0    |    N     |  N   |       | 创建者  |
+
+**表名：** <a>T_CONVENTION_AGREEMENT</a>
+
+**说明：** 使用公约确认记录
+
+**数据列：**
+
+| 序号 | 名称 | 数据类型 |  长度  | 小数位 | 允许空值 | 主键 | 默认值 | 说明 |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+|  1   | ID |   bigint   | 20 |   0    |    N     |  Y   |       | 主键  |
+|  2   | USER_ID |   varchar   | 64 |   0    |    N     |  N   |       | 确认人  |
+|  3   | AGREE_TIME |   datetime   | 19 |   0    |    N     |  N   |       | 确认时间  |
+
+**表名：** <a>T_CONVENTION_BODY</a>
+
+**说明：** 使用公约正文
+
+**数据列：**
+
+| 序号 | 名称 | 数据类型 |  长度  | 小数位 | 允许空值 | 主键 | 默认值 | 说明 |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+|  1   | LANG |   varchar   | 8 |   0    |    N     |  Y   |       | zh或en  |
+|  2   | CONTENT |   mediumtext   | 16777215 |   0    |    N     |  N   |       | 该语言的公约正文  |
+|  3   | UPDATER |   varchar   | 64 |   0    |    N     |  N   |       | 最后保存人  |
+|  4   | UPDATE_TIME |   datetime   | 19 |   0    |    N     |  N   |   CURRENT_TIMESTAMP    | 最后保存时间  |
 
 **表名：** <a>T_DATA_SOURCE</a>
 
