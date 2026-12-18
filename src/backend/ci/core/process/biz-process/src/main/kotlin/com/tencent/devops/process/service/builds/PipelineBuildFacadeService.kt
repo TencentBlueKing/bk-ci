@@ -158,6 +158,7 @@ import com.tencent.devops.process.pojo.pipeline.SubPipelineBuildLocateResult
 import com.tencent.devops.process.pojo.pipeline.toBuildDetailSimple
 import com.tencent.devops.process.service.BuildVariableService
 import com.tencent.devops.process.service.ParamFacadeService
+import com.tencent.devops.process.service.PipelineContextService
 import com.tencent.devops.process.service.creative.CreativeStreamImateStageReviewService
 import com.tencent.devops.process.service.pipeline.PipelineBuildService
 import com.tencent.devops.process.service.pipeline.RuntimeResourceResolver
@@ -230,7 +231,8 @@ class PipelineBuildFacadeService(
     private val createStreamService: CreateStreamTriggerSupportService,
     private val creativeStreamImateStageReviewService: CreativeStreamImateStageReviewService,
     private val buildRunningInfoResolver: BuildRunningInfoResolver,
-    private val runtimeResourceResolver: RuntimeResourceResolver
+    private val runtimeResourceResolver: RuntimeResourceResolver,
+    private val pipelineContextService: PipelineContextService
 ) {
 
     @Value("\${pipeline.build.cancel.intervalLimitTime:60}")
@@ -1439,6 +1441,18 @@ class PipelineBuildFacadeService(
             errorCode = ProcessMessageCode.ERROR_PIPELINE_MODEL_NOT_EXISTS
         )
 
+        // 与插件执行时一致：构建变量 + 审核插件所在 Job 的上下文，否则 steps.xxx.outputs.xxx 等上下文取不到
+        fun reviewContext(stageId: String?, containerId: String?, taskId: String?): Map<String, String> {
+            val variables = buildVariableService.getAllVariable(projectId, pipelineId, buildId)
+            return variables.plus(
+                pipelineContextService.buildContext(
+                    projectId = projectId, pipelineId = pipelineId, buildId = buildId,
+                    stageId = stageId, containerId = containerId, taskId = taskId,
+                    variables = variables, model = model, executeCount = buildInfo.executeCount
+                )
+            )
+        }
+
         model.stages.forEachIndexed { index, s ->
             if (index == 0) {
                 return@forEachIndexed
@@ -1454,7 +1468,8 @@ class PipelineBuildFacadeService(
                             reviewUsers = el.actualReviewUsers ?: el.reviewUsers,
                             params = el.params,
                             desc = el.desc ?: "",
-                            suggestRequired = el.suggestRequired
+                            suggestRequired = el.suggestRequired,
+                            contextMap = reviewContext(s.id, cc.id, el.id)
                         )
                     }
                 }
@@ -1473,7 +1488,8 @@ class PipelineBuildFacadeService(
                                     reviewUsers = el.actualReviewUsers ?: el.reviewUsers ?: emptyList(),
                                     params = el.params ?: mutableListOf(),
                                     desc = el.desc ?: "",
-                                    suggestRequired = el.suggestRequired
+                                    suggestRequired = el.suggestRequired,
+                                    contextMap = reviewContext(s.id, gc.id, el.id)
                                 )
                             }
                         }
@@ -1492,7 +1508,8 @@ class PipelineBuildFacadeService(
         reviewUsers: List<String>,
         params: MutableList<ManualReviewParam>,
         desc: String,
-        suggestRequired: Boolean? = false
+        suggestRequired: Boolean? = false,
+        contextMap: Map<String, String>
     ): ReviewParam {
         val reviewUser = mutableListOf<String>()
         reviewUsers.forEach { user ->
@@ -1511,7 +1528,8 @@ class PipelineBuildFacadeService(
                     param.value = buildVariableService.replaceTemplate(
                         projectId = projectId,
                         buildId = buildId,
-                        template = param.value.toString()
+                        template = param.value.toString(),
+                        contextMap = contextMap
                     )
                 }
             }
@@ -1528,7 +1546,7 @@ class PipelineBuildFacadeService(
             buildId = buildId,
             reviewUsers = reviewUser,
             status = null,
-            desc = buildVariableService.replaceTemplate(projectId, buildId, desc),
+            desc = buildVariableService.replaceTemplate(projectId, buildId, desc, contextMap),
             suggest = "",
             params = params,
             suggestRequired = suggestRequired
