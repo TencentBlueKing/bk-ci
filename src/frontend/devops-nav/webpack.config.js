@@ -51,7 +51,6 @@ module.exports = (env = {}, argv) => {
     const config = webpackBaseConfig({
         env,
         argv,
-        isConsole: true,
         entry: './src/entry',
         publicPath: '/console/',
         dist: '/console',

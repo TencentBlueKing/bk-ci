@@ -66,7 +66,6 @@ module.exports = (env = {}, argv) => {
   return {
     cache: {
       type: "filesystem",
-      version: require("../webpackPlugin/cache-version")(__dirname),
       buildDependencies: {
         config: [__filename],
       },

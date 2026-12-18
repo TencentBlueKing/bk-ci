@@ -22,12 +22,6 @@ module.exports = {
     },
   },
   chainWebpack (config) {
-    const cache = config.get('cache')
-    if (cache && cache.type === 'filesystem') {
-      const cliDir = path.dirname(require.resolve('peer-cli-service-webpack/package.json'))
-      config.cache({ ...cache, version: require('../webpackPlugin/cache-version')(cliDir) })
-    }
-
     config.resolve
       .alias
       .clear()
