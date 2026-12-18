@@ -63,6 +63,7 @@ import com.tencent.devops.repository.pojo.enums.ScmConfigOauthType
 import com.tencent.devops.repository.pojo.enums.ScmConfigStatus
 import com.tencent.devops.scm.api.enums.EventAction
 import com.tencent.devops.scm.api.enums.WebhookSecretType
+import com.tencent.devops.scm.config.GitConfig
 import com.tencent.devops.scm.spring.properties.HttpClientProperties
 import com.tencent.devops.scm.spring.properties.Oauth2ClientProperties
 import com.tencent.devops.scm.spring.properties.ScmProviderProperties
@@ -84,7 +85,8 @@ class RepositoryScmConfigService @Autowired constructor(
     private val repositoryDao: RepositoryDao,
     private val uploadFileService: RepositoryUploadFileService,
     private val authPlatformApi: AuthPlatformApi,
-    private val repositoryConfigVisibilityService: RepositoryConfigVisibilityService
+    private val repositoryConfigVisibilityService: RepositoryConfigVisibilityService,
+    private val gitConfig: GitConfig
 ) {
     @Value("\${aes.scm.props:#{null}}")
     private val aesKey: String = ""
@@ -226,10 +228,37 @@ class RepositoryScmConfigService @Autowired constructor(
                 hosts = it.hosts,
                 logoUrl = it.logoUrl,
                 docUrl = providerMap[it.providerCode]?.docUrl,
-                credentialTypeList = getCredentialTypeVos(it.credentialTypeList, it.scmType),
+                credentialTypeList = getCredentialTypeVos(
+                    resolveCredentialTypes(it.credentialTypeList, it.scmType),
+                    it.scmType
+                ),
                 pacEnabled = it.pacEnabled
             )
         }
+    }
+
+    internal fun resolveCredentialTypes(
+        credentialTypeList: List<RepoCredentialType>,
+        scmType: ScmType
+    ): List<RepoCredentialType> {
+        if (scmType != ScmType.CODE_TGIT) {
+            return credentialTypeList
+        }
+        return if (isTGitOAuthConfigured()) {
+            if (credentialTypeList.contains(RepoCredentialType.OAUTH)) {
+                credentialTypeList
+            } else {
+                listOf(RepoCredentialType.OAUTH) + credentialTypeList
+            }
+        } else {
+            credentialTypeList.filterNot { it == RepoCredentialType.OAUTH }
+        }
+    }
+
+    private fun isTGitOAuthConfigured(): Boolean {
+        return gitConfig.tGitUrl.isNotBlank() &&
+            gitConfig.tGitClientId.isNotBlank() &&
+            gitConfig.tGitWebhookUrl.isNotBlank()
     }
 
     fun listConfigVo(

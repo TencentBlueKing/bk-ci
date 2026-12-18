@@ -47,7 +47,7 @@
                             <a
                                 target="_blank"
                                 class="empty-btns-item"
-                                href="/console/pm"
+                                :href="pmHref"
                             ><bk-button theme="success">{{ $t("projectManage") }}</bk-button></a>
                         </empty-tips>
 
@@ -89,6 +89,7 @@
     import ConventionDialog from '../components/ConventionDialog/index.vue'
     import Header from '../components/Header/index.vue'
     import eventBus from '../utils/eventBus'
+    import { addRoutePrefix } from '@/utils/util'
 
     @Component({
         components: {
@@ -112,6 +113,10 @@
             return {
                 isLoading: this.projectList === null || this.conventionStatus === 'checking'
             }
+        }
+
+        get pmHref (): string {
+            return addRoutePrefix('/console/pm')
         }
 
         get hasProject (): boolean {

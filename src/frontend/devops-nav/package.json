@@ -65,7 +65,9 @@
     "webpack": "~5.76.1"
   },
   "dependencies": {
+    "@blueking/bk-user-display-name": "^1.0.2",
     "@blueking/login-modal": "1.0.4",
+    "@blueking/login-userinfo": "^0.0.20",
     "@blueking/platform-config": "^1.0.4",
     "@blueking/xss-filter": "0.0.10",
     "@icon-cool/bk-icon-devops": "^0.1.13",

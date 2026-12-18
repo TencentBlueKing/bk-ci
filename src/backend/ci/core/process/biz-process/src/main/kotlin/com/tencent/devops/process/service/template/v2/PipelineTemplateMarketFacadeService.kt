@@ -71,6 +71,24 @@ class PipelineTemplateMarketFacadeService @Autowired constructor(
         with(updateMarketTemplateRequest) {
             val srcTemplateId = templateCode
             val category = JsonUtil.toJson(categoryCodeList ?: emptyList<String>(), false)
+            logoUrl?.takeIf { it.isNotBlank() }?.let { validLogoUrl ->
+                // 同步源模板 logoUrl，避免新建流水线「项目自定义」列表缺失研发商店设置的图标
+                templateDao.updateLogoUrl(
+                    dslContext = dslContext,
+                    projectId = projectId,
+                    templateId = srcTemplateId,
+                    logoUrl = validLogoUrl
+                )
+                pipelineTemplateInfoService.update(
+                    record = PipelineTemplateInfoUpdateInfo(
+                        logoUrl = validLogoUrl
+                    ),
+                    commonCondition = PipelineTemplateCommonCondition(
+                        projectId = projectId,
+                        templateId = srcTemplateId
+                    )
+                )
+            }
             val projectId2TemplateIdOfDependent = templateDao.listTemplateReferenceId(
                 dslContext = dslContext,
                 templateId = srcTemplateId
@@ -139,12 +157,13 @@ class PipelineTemplateMarketFacadeService @Autowired constructor(
                 templateId = templateCode,
                 storeFlag = true
             )
-            // 更新新表 研发商店关联标识/发布策略
+            // 更新新表 研发商店关联标识/发布策略/图标
             pipelineTemplateInfoService.update(
                 transactionContext = dslContext,
                 record = PipelineTemplateInfoUpdateInfo(
                     storeStatus = TemplateStatusEnum.RELEASED,
                     publishStrategy = request.publishStrategy,
+                    logoUrl = logoUrl?.takeIf { it.isNotBlank() },
                     updater = publisher
                 ),
                 commonCondition = PipelineTemplateCommonCondition(

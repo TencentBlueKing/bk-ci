@@ -30,6 +30,7 @@ package com.tencent.devops.repository.service.tgit
 import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.tencent.devops.common.api.constant.CommonMessageCode
+import com.tencent.devops.common.api.enums.ScmType
 import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.api.exception.OperationException
 import com.tencent.devops.common.api.exception.RemoteServiceException
@@ -71,7 +72,21 @@ class TGitOAuthService @Autowired constructor(
     private val repoAuthServiceCode: RepoAuthServiceCode
 ) {
 
+    private fun checkTGitOAuthConfigured() {
+        if (gitConfig.tGitUrl.isBlank() ||
+            gitConfig.tGitClientId.isBlank() ||
+            gitConfig.tGitWebhookUrl.isBlank()
+        ) {
+            logger.warn("TGit OAuth config is incomplete, tGitUrl=${gitConfig.tGitUrl}")
+            throw ErrorCodeException(
+                errorCode = RepositoryMessageCode.REPOSITORY_NO_SUPPORT_OAUTH,
+                params = arrayOf(ScmType.CODE_TGIT.name)
+            )
+        }
+    }
+
     private fun getOauthUrl(id: String): String {
+        checkTGitOAuthConfigured()
         logger.info("getAuthUrl state is: $id")
         return "${gitConfig.tGitUrl}/oauth/authorize?client_id=${gitConfig.tGitClientId}" +
             "&redirect_uri=${gitConfig.tGitWebhookUrl}&response_type=code&state=${URLEncoder.encode(id, "UTF-8")}"
@@ -84,6 +99,7 @@ class TGitOAuthService @Autowired constructor(
         redirectUrl: String?,
         resetType: String?
     ): AuthorizeResult {
+        checkTGitOAuthConfigured()
         val id = initRedisUser(
             OauthParams(
                 gitProjectId = gitProjectId,

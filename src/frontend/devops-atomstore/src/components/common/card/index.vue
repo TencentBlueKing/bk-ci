@@ -20,7 +20,12 @@
                 {{ atom.name }}
             </p>
             <h5 class="card-detail">
-                <span class="text-overflow">{{ atom.publisher }}</span>
+                <span class="text-overflow">
+                    <bk-user-display-name
+                        v-if="atom.publisher"
+                        :user-id="atom.publisher"
+                    />
+                </span>
                 <span>{{ displayNum }} <i class="devops-icon icon-heat-2"></i></span>
             </h5>
             <p

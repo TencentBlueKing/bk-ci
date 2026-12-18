@@ -47,7 +47,7 @@
                             'reset-row': !resourceAuthData.executePermission
                         }"
                     >
-                        <span
+                        <bk-user-display-name
                             :class="{
                                 'name': true,
                                 'not-permission': !resourceAuthData.executePermission
@@ -56,9 +56,8 @@
                                 content: $t('delegation.expiredTips'),
                                 disabled: resourceAuthData.executePermission
                             }"
-                        >
-                            {{ resourceAuthData.handoverFrom }}
-                        </span>
+                            :user-id="resourceAuthData.handoverFrom"
+                        />
                         <bk-tag
                             theme="danger"
                             v-if="!resourceAuthData?.executePermission && !isLoading"
@@ -88,7 +87,7 @@
                 </p>
                 <p>
                     <label class="block-row-label">{{ $t('delegation.authTime') }}</label>
-                    <span class="block-row-value">{{ convertTime(resourceAuthData.handoverTime) }}</span>
+                    <span class="block-row-value"><time-display :value="resourceAuthData.handoverTime" /></span>
                 </p>
             </div>
         </section>
@@ -170,11 +169,12 @@
         RESOURCE_ACTION,
         RESOURCE_TYPE
     } from '@/utils/permission'
-    import { convertTime } from '@/utils/util'
     import { mapActions, mapState } from 'vuex'
+    import TimeDisplay from '../../../../common-lib/time-display'
     export default {
         components: {
-            Logo
+            Logo,
+            TimeDisplay
         },
         data () {
             return {
@@ -208,7 +208,6 @@
             this.fetchResourceAuth()
         },
         methods: {
-            convertTime,
             ...mapActions('pipelines', [
                 'getResourceAuthorization',
                 'resetPipelineAuthorization'

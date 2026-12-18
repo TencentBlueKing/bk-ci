@@ -516,6 +516,9 @@ importers:
 
   devops-atomstore:
     dependencies:
+      '@blueking/bk-user-selector':
+        specifier: 0.0.39-beta.1
+        version: 0.0.39-beta.1(@blueking/bkui-library@0.0.0-beta.6)
       '@blueking/bkcharts':
         specifier: ^2.0.10
         version: 2.0.10
@@ -664,6 +667,9 @@ importers:
 
   devops-codelib:
     dependencies:
+      '@blueking/bk-user-selector':
+        specifier: 0.0.39-beta.1
+        version: 0.0.39-beta.1(@blueking/bkui-library@0.0.0-beta.6)
       lodash-es:
         specifier: ^4.18.1
         version: 4.18.1
@@ -1248,9 +1254,15 @@ importers:
 
   devops-nav:
     dependencies:
+      '@blueking/bk-user-display-name':
+        specifier: ^1.0.2
+        version: 1.0.2
       '@blueking/login-modal':
         specifier: 1.0.4
         version: 1.0.4
+      '@blueking/login-userinfo':
+        specifier: ^0.0.20
+        version: 0.0.20(vue@2.7.16)
       '@blueking/platform-config':
         specifier: ^1.0.4
         version: 1.0.5
@@ -1556,6 +1568,12 @@ importers:
 
   devops-pipeline:
     dependencies:
+      '@blueking/bk-user-display-name':
+        specifier: ^1.0.2
+        version: 1.0.2
+      '@blueking/bk-user-selector':
+        specifier: 0.0.39-beta.1
+        version: 0.0.39-beta.1(@blueking/bkui-library@0.0.0-beta.6)
       '@blueking/crontab':
         specifier: 0.0.2-beta.7
         version: 0.0.2-beta.7(@blueking/bkui-library@0.0.0-beta.6)(vue@2.7.16)
@@ -1586,6 +1604,9 @@ importers:
       clipboard:
         specifier: ^1.7.1
         version: 1.7.1
+      cron-parser-custom:
+        specifier: 2.13.0
+        version: 2.13.0
       dayjs:
         specifier: ^1.11.2
         version: 1.11.19
@@ -1794,6 +1815,9 @@ importers:
 
   devops-platform:
     dependencies:
+      '@blueking/bk-user-display-name':
+        specifier: ^1.0.2
+        version: 1.0.2
       '@blueking/xss-filter':
         specifier: 0.0.10
         version: 0.0.10
@@ -1906,6 +1930,9 @@ importers:
 
   devops-quality:
     dependencies:
+      '@blueking/bk-user-selector':
+        specifier: 0.0.39-beta.1
+        version: 0.0.39-beta.1(@blueking/bkui-library@0.0.0-beta.6)
       echarts:
         specifier: ^5.3.2
         version: 5.6.0
@@ -3361,6 +3388,18 @@ packages:
   '@blueking/babel-preset-bk@2.1.0':
     resolution: {integrity: sha512-MbHWtlDmW2d7YaA+RWN0QghOPd4jUaAB9gLZJ95psd7H1G7t5XoHmEllTPusRzjjwL4Q70DxljpR8PfaZLuALg==}
 
+  '@blueking/bk-user-display-name@1.0.2':
+    resolution:
+      integrity: sha512-HutBumyW9cQEPD1rby7kJfCdKOZ5T1HHE4icQhuoHGP9rtQoB9NYmEbFdgQvNLVu1EbH4cCtdaaiu8imTzTJlw==
+
+  '@blueking/bk-user-selector@0.0.39-beta.1':
+    resolution:
+      integrity: sha512-NC7JWGiDZ5vO1Q3SwhzeTTi/T+KHsq1F0dVSxI2yzr/g8PlaeXJtN5SmaK2CmMzIF2H2BioGKD82/A1kZ/JVbg==
+    engines:
+      node: '>=18.16.0'
+    peerDependencies:
+      '@blueking/bkui-library': ^0.0.0-beta.4
+
   '@blueking/bkcharts@2.0.10':
     resolution: {integrity: sha512-05jRbKssqMDYQD+4uuvhd65TNetUGLRhNMSXkXFJakS3/tcbjc9yVTLa4QUG1mymcQ6Yx+U1Y7yp/MSOEmSeTQ==}
     engines: {node: '>=12.16.3'}
@@ -3413,6 +3452,12 @@ packages:
 
   '@blueking/login-modal@1.0.4':
     resolution: {integrity: sha512-HMSIZl4QeRAPEVcD/FV2vysnZxJiDSVeLppVw65wvQnvNwos2JwqjoCSoS46Joe/JY/H0r89RgA2WIkneOekNg==}
+
+  '@blueking/login-userinfo@0.0.20':
+    resolution:
+      integrity: sha512-B5rJLszakZetbqke9bhDAupbQXx8HYv/N+9Z4YnPCQAhidPoNLzl5AcmX9PhyO800CNjPDD5ENvhG7iKmwOJVg==
+    peerDependencies:
+      vue: ^3
 
   '@blueking/platform-config@1.0.5':
     resolution: {integrity: sha512-z88WCgnPJ1V5XzFMcftEEwDVz3Cvfn7VWv+mRlfh+LfBBDJyUrwX4uhkMYr06kP+35NPIky8ZdETFb2VWDoMyg==}
@@ -15262,6 +15307,10 @@ packages:
   sortablejs@1.10.2:
     resolution: {integrity: sha512-YkPGufevysvfwn5rfdlGyrGjt7/CRHwvRPogD/lC+TnvcN29jDpCifKP+rBqf+LRldfXSTh+0CGLcSg0VIxq3A==}
 
+  sortablejs@1.15.7:
+    resolution:
+      integrity: sha512-Kk8wLQPlS+yi1ZEf48a4+fzHa4yxjC30M/Sr2AnQu+f/MPwvvX9XjZ6OWejiz8crBsLwSq8GHqaxaET7u6ux0A==
+
   sorted-array-functions@1.3.0:
     resolution: {integrity: sha512-2sqgzeFlid6N4Z2fUQ1cvFmTOLRi/sEDzSQ0OKYchqgoPmQBVyM3959qYx3fpS6Esef80KjmpgPeEr028dP3OA==}
 
@@ -18488,6 +18537,14 @@ snapshots:
       - supports-color
       - vue
 
+  '@blueking/bk-user-display-name@1.0.2': {}
+
+  '@blueking/bk-user-selector@0.0.39-beta.1(@blueking/bkui-library@0.0.0-beta.6)':
+    dependencies:
+      '@blueking/bkui-library': 0.0.0-beta.6
+      lodash: 4.18.1
+      sortablejs: 1.15.7
+
   '@blueking/bkcharts@2.0.10': {}
 
   '@blueking/bkcharts@3.7.0-beta.2(@octokit/core@7.0.6)(bufferutil@4.1.0)(chart.js@4.5.1)(encoding@0.1.13)(tslib@2.8.1)(utf-8-validate@5.0.10)(webpack-cli@6.0.1(webpack-bundle-analyzer@4.10.2(bufferutil@4.1.0)(utf-8-validate@5.0.10))(webpack-dev-server@5.2.2)(webpack@5.76.3))':
@@ -18718,6 +18775,12 @@ snapshots:
       - webpack-command
 
   '@blueking/login-modal@1.0.4': {}
+
+  '@blueking/login-userinfo@0.0.20(vue@2.7.16)':
+    dependencies:
+      js-cookie: 3.0.5
+      tippy.js: 6.3.7
+      vue: 2.7.16
 
   '@blueking/platform-config@1.0.5':
     dependencies:
@@ -33604,6 +33667,8 @@ snapshots:
       is-plain-obj: 1.1.0
 
   sortablejs@1.10.2: {}
+
+  sortablejs@1.15.7: {}
 
   sorted-array-functions@1.3.0: {}
 

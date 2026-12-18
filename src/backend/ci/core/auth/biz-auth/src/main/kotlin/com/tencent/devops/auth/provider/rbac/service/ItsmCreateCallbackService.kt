@@ -13,6 +13,7 @@ import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.event.dispatcher.trace.TraceEventDispatcher
 import com.tencent.devops.common.redis.RedisLock
 import com.tencent.devops.common.redis.RedisOperation
+import com.tencent.devops.common.service.tenant.TenantUtils
 import com.tencent.devops.model.auth.tables.records.TAuthItsmCallbackRecord
 import com.tencent.devops.project.api.service.ServiceProjectApprovalResource
 import com.tencent.devops.project.api.service.ServiceProjectResource
@@ -284,7 +285,11 @@ class ItsmCreateCallbackService(
                 "No verified approval record found for ticket ${callbackRecord.sn}"
             }
 
-            val currentTicketStatus = itsmService.getItsmTicketStatus(callbackRecord.sn)
+            val currentTicketStatus = if (TenantUtils.disableEsb()) {
+                itsmService.getItsmTicketStatusV2(callbackRecord.sn)
+            } else {
+                itsmService.getItsmTicketStatus(callbackRecord.sn)
+            }
             require(currentTicketStatus == ITSM_STATUS_FINISHED) {
                 "ITSM ticket ${callbackRecord.sn} status is $currentTicketStatus, expected $ITSM_STATUS_FINISHED"
             }
@@ -333,7 +338,8 @@ class ItsmCreateCallbackService(
                 permissionGradeManagerService.verifyProjectManager(
                     managerId = resolvedManagerId,
                     projectName = projectName,
-                    applicant = callbackRecord.applicant
+                    applicant = callbackRecord.applicant,
+                    tenantId = TenantUtils.iamTenantId(callbackRecord.englishName)
                 )
             }
             resolvedManagerId
@@ -392,7 +398,10 @@ class ItsmCreateCallbackService(
         }
 
         executeStep(callbackRecord, "op.deleteManager:$deleteManagerId") {
-            permissionGradeManagerService.deleteGradeManager(deleteManagerId.toString())
+            permissionGradeManagerService.deleteGradeManager(
+                gradeManagerId = deleteManagerId.toString(),
+                tenantId = TenantUtils.iamTenantId(projectCode)
+            )
             redisOperation.delete(managerCacheKey)
         }
     }
@@ -412,7 +421,8 @@ class ItsmCreateCallbackService(
             val createdRoleId = permissionGradeManagerService.handleItsmCreateCallback(
                 sn = callbackRecord.sn,
                 callBackId = callbackRecord.callbackId,
-                currentStatus = currentStatus
+                currentStatus = currentStatus,
+                tenantId = TenantUtils.iamTenantId(projectCode)
             )
             check(createdRoleId > 0) { "IAM returned invalid roleId=$createdRoleId" }
             logger.info("itsm create|sn=${callbackRecord.sn}|project=$projectCode|roleId=$createdRoleId")
@@ -488,7 +498,8 @@ class ItsmCreateCallbackService(
     ) {
         executeStep(callbackRecord, "iam.reject") {
             val isCancelled = permissionGradeManagerService.rejectCancelApplication(
-                callBackId = callbackRecord.callbackId
+                callBackId = callbackRecord.callbackId,
+                tenantId = TenantUtils.iamTenantId(callbackRecord.englishName)
             )
             logger.info("itsm create|sn=${callbackRecord.sn}|iamCancelled=$isCancelled")
         }
@@ -556,7 +567,8 @@ class ItsmCreateCallbackService(
     ) {
         executeStep(callbackRecord, "update.iam.reject") {
             val isCancelled = permissionGradeManagerService.rejectCancelApplication(
-                callBackId = callbackRecord.callbackId
+                callBackId = callbackRecord.callbackId,
+                tenantId = TenantUtils.iamTenantId(callbackRecord.englishName)
             )
             logger.info("itsm update|sn=${callbackRecord.sn}|iamCancelled=$isCancelled")
         }

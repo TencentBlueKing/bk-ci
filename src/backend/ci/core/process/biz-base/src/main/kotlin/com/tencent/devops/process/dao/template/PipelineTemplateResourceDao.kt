@@ -467,7 +467,7 @@ class PipelineTemplateResourceDao {
                     if (version != null) conditions.add(VERSION.eq(version))
                     if (!versions.isNullOrEmpty()) conditions.add(VERSION.`in`(versions))
                 }
-                if (type != null) conditions.add(TYPE.eq(type!!.value))
+                if (type != null) conditions.add(TYPE.eq(type!!.name))
                 if (settingVersion != null) conditions.add(SETTING_VERSION.eq(settingVersion))
                 if (number != null) conditions.add(NUMBER.eq(number))
                 if (versionName != null && versionName!!.isNotBlank()) conditions.add(VERSION_NAME.eq(versionName))

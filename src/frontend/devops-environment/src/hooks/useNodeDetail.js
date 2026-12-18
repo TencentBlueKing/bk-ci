@@ -2,7 +2,7 @@ import { computed, ref, reactive } from 'vue'
 import { convertTime } from '@/utils/util'
 import useInstance from './useInstance'
 import { fetchNodeRelations, invalidateNodeRelationsCache } from './useNodeRelations'
-import { SERVICE_RESOURCE_TYPE } from '@/store/constants'
+import { SERVICE_RESOURCE_TYPE, isCreateResourceType } from '@/store/constants'
 
 const currentNode = ref({})
 const agentOfflineData = reactive({
@@ -19,7 +19,7 @@ export default function useNodeDetail () {
     const projectId = computed(() => proxy.$route.params?.projectId)
     const nodeDetailLoaded = ref(false) // 节点详情 + 所属环境是否都加载完成
 
-    const isCreateResType = () => proxy.$route.params?.resType === SERVICE_RESOURCE_TYPE.CREATE
+    const isCreateResType = () => isCreateResourceType(proxy.$route.params?.resType)
 
     /**
      * 按详情 envIds 拉所属环境（创作流 / 流水线概览共用）

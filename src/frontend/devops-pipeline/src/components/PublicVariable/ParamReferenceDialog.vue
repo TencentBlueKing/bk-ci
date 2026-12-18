@@ -47,7 +47,15 @@
                     prop="modifier"
                     width="120"
                     show-overflow-tooltip
-                />
+                >
+                    <template slot-scope="{ row }">
+                        <bk-user-display-name
+                            v-if="row.modifier"
+                            :user-id="row.modifier"
+                        />
+                        <span v-else>--</span>
+                    </template>
+                </bk-table-column>
                 <bk-table-column
                     :label="$t('publicVar.lastModifiedDate')"
                     prop="updateTime"

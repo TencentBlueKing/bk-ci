@@ -121,7 +121,13 @@
                 >
                     <li>
                         <span class="pac-disable-info-label">{{ $t('disabledByLabel') }}</span>
-                        <span class="pac-disable-info-value">{{ pacDisabledByUser }}</span>
+                        <span class="pac-disable-info-value">
+                            <bk-user-display-name
+                                v-if="lockUser"
+                                :user-id="lockUser"
+                            />
+                            <template v-else>{{ pacDisabledByUser }}</template>
+                        </span>
                     </li>
                     <li>
                         <span class="pac-disable-info-label">{{ $t('disabledAtLabel') }}</span>

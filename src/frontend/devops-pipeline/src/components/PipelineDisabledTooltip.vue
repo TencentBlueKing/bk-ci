@@ -23,11 +23,17 @@
             </p>
             <p
                 v-for="item in group.items"
-                :key="`${item.value}-${Date.now()}`"
+                :key="`${item.label}-${item.value}`"
                 class="disabled-tooltip-item"
             >
                 <span class="item-label">{{ item.label }}</span>
-                <span class="item-value">{{ item.value }}</span>
+                <span class="item-value">
+                    <bk-user-display-name
+                        v-if="item.isUser && item.value"
+                        :user-id="item.value"
+                    />
+                    <template v-else>{{ item.value || '--' }}</template>
+                </span>
             </p>
         </div>
     </div>
@@ -63,7 +69,7 @@
             // 页面（UI）禁用明细
             pageDisabledItems () {
                 return [
-                    { label: this.$t('disabledByLabel'), value: this.pipelineInfo?.lockUser || '--' },
+                    { label: this.$t('disabledByLabel'), value: this.pipelineInfo?.lockUser, isUser: true },
                     { label: this.$t('disabledAtLabel'), value: convertTime(this.pipelineInfo?.lockTime) },
                     { label: this.$t('disableReasonLabel'), value: this.pipelineInfo?.lockReason || '--' }
                 ]
@@ -71,7 +77,7 @@
             // YAML 声明禁用明细（正式版本，数据来自详情接口，切换版本时不会被覆盖）
             yamlDisabledItems () {
                 return [
-                    { label: this.$t('submitterLabel'), value: this.pipelineInfo?.yamlLockUser || '--' },
+                    { label: this.$t('submitterLabel'), value: this.pipelineInfo?.yamlLockUser, isUser: true },
                     { label: this.$t('submitTimeLabel'), value: convertTime(this.pipelineInfo?.yamlLockTime) }
                 ]
             },

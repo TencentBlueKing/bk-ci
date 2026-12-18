@@ -256,7 +256,8 @@
         ALLNODE,
         SERVICE_RESOURCE_TYPE,
         NODE_SOURCE,
-        CREATE_NODE_SOURCE_FILTERS
+        CREATE_NODE_SOURCE_FILTERS,
+        isCreateResourceType
     } from '@/store/constants'
 
     export default {
@@ -339,7 +340,7 @@
                 return this.$route.params.resType
             },
             isCreateResType () {
-                return this.currentResType === SERVICE_RESOURCE_TYPE.CREATE
+                return isCreateResourceType(this.currentResType)
             },
             currentResourceType () {
                 return this.isCreateResType ? CREATIVE_NODE_RESOURCE_TYPE : NODE_RESOURCE_TYPE
@@ -453,7 +454,9 @@
                 })
                 this.isLoading = false
                 const nodeType = this.$route.params.nodeType
-                const validNodeTypes = ['allNode', 'THIRDPARTY', 'CMDB', ...CREATE_NODE_SOURCE_FILTERS]
+                const validNodeTypes = this.isCreateResType
+                    ? ['allNode', ...CREATE_NODE_SOURCE_FILTERS]
+                    : ['allNode', 'THIRDPARTY', 'CMDB']
                 const isValidNodeType = validNodeTypes.includes(nodeType) || this.getTagValues().includes(nodeType)
                 if (this.$route.name === 'nodeList' && !isValidNodeType) {
                     this.handleNodeClick(ALLNODE)

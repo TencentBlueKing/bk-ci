@@ -73,7 +73,7 @@
                                     >
                                         <a
                                             target="_blank"
-                                            :href="`/console/pipeline/${versionDetail.projectCode}`"
+                                            :href="pipelineTestUrl"
                                         > {{ $t('store.测试') }} </a>
                                     </span>
                                 </div>
@@ -190,7 +190,10 @@
                         </div>
                         <div class="detail-form-item">
                             <div class="info-label"> {{ $t('store.发布者：') }} </div>
-                            <div class="info-value">{{ versionDetail.publisher }}</div>
+                            <bk-user-display-name
+                                class="info-value"
+                                :user-id="versionDetail.publisher"
+                            />
                         </div>
                         <div class="detail-form-item">
                             <div class="info-label"> {{ $t('store.发布类型：') }} </div>
@@ -344,6 +347,9 @@
                     { name: this.versionDetail.atomCode, to: { name: 'statisticData', params: { code: this.versionDetail.atomCode, type: 'atom' } } },
                     { name: this.curTitle }
                 ]
+            },
+            pipelineTestUrl () {
+                return `${window.getRoutePrefix()}/pipeline/${this.versionDetail.projectCode}`
             },
             mavenLang () {
                 return this.$i18n.locale === 'en-US' ? 'en' : this.$i18n.locale

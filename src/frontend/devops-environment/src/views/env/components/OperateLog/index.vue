@@ -16,9 +16,9 @@
             >
                 <bk-option
                     v-for="member in projectMemberList"
-                    :key="member.name"
+                    :key="member.id"
                     :id="member.id"
-                    :name="member.id"
+                    :name="member.name || member.id"
                 />
             </bk-select>
         </div>
@@ -37,14 +37,22 @@
                     :label="$t('environment.operateUser')"
                     prop="operator"
                     width="200"
-                />
+                >
+                    <template slot-scope="{ row }">
+                        <bk-user-display-name
+                            v-if="row.operator"
+                            :user-id="row.operator"
+                        />
+                        <span v-else>--</span>
+                    </template>
+                </bk-table-column>
                 <bk-table-column
                     :label="$t('environment.operateTime')"
                     prop="createTime"
                     width="250"
                 >
                     <template slot-scope="{ row }">
-                        {{ formatTime(row.createTime) }}
+                        <time-display :value="row.createTime" />
                     </template>
                 </bk-table-column>
                 <bk-table-column
@@ -79,9 +87,13 @@
     import useEnvDetail from '@/hooks/useEnvDetail'
     import useInstance from '@/hooks/useInstance'
     import usePagination from '@/hooks/usePagination'
+    import TimeDisplay from '../../../../../../common-lib/time-display'
 
     export default {
         name: 'OperateLog',
+        components: {
+            TimeDisplay
+        },
         setup () {
             const { proxy } = useInstance()
             const {
@@ -150,15 +162,6 @@
                 }
             }
 
-            /**
-             * 格式化时间显示
-             * @param {String} time - ISO 8601 格式的时间字符串
-             */
-            const formatTime = (time) => {
-                if (!time) return '--'
-                return time.replace('T', ' ').replace(/\.\d+Z$/, '').replace(/Z$/, '')
-            }
-
             const formatOperateContent = (row) => {
                 const message = String(row?.operateMessage || '').trim()
                 if (message) return message
@@ -222,7 +225,6 @@
                 memberLoading,
                 selectedOperator,
                 nodeStatusField,
-                formatTime,
                 formatOperateContent,
                 handleOperatorChange,
                 handleOperatorClear,

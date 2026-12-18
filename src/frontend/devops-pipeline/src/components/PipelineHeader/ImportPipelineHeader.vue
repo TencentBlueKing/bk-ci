@@ -71,6 +71,7 @@
         methods: {
             ...mapActions('atom', [
                 'setPipelineEditing',
+                'clearPipelineSnapshot',
                 'saveDraftPipeline',
                 'setSaveStatus',
                 'updateContainer',
@@ -102,6 +103,7 @@
                     theme: 'success'
                 })
                 this.setPipelineEditing(false)
+                this.clearPipelineSnapshot()
 
                 await this.requestTemplateSummary({
                     projectId: this.$route.params.projectId,
@@ -122,6 +124,7 @@
                 const { data: { pipelineId } } = await this.saveDraftPipeline(params)
 
                 this.setPipelineEditing(false)
+                this.clearPipelineSnapshot()
 
                 this.$bkMessage({
                     theme: 'success',

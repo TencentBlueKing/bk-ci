@@ -36,6 +36,7 @@ import com.tencent.devops.artifactory.constant.REPO_NAME_PIPELINE
 import com.tencent.devops.artifactory.constant.REPO_NAME_PLUGIN
 import com.tencent.devops.artifactory.constant.REPO_NAME_REPORT
 import com.tencent.devops.artifactory.constant.REPO_NAME_STATIC
+import com.tencent.devops.artifactory.constant.normalizeBkRepoPlatformProjectId
 import com.tencent.devops.artifactory.pojo.FileChecksums
 import com.tencent.devops.artifactory.pojo.FileDetail
 import com.tencent.devops.artifactory.pojo.FileInfo
@@ -56,9 +57,10 @@ object BkRepoUtils {
         val normalizedPath = path.trim().removePrefix("/").removePrefix("./")
         val roads = normalizedPath.split("/")
         if (roads.size < 3) throw InvalidParamException("invalid path $path")
-        val projectId = roads[0]
+        val rawProjectId = roads[0]
         val repoName = checkRepoName(roads[1])
-        val artifactUri = normalizedPath.removePrefix("$projectId/$repoName")
+        val artifactUri = normalizedPath.removePrefix("$rawProjectId/$repoName")
+        val projectId = normalizeBkRepoPlatformProjectId(rawProjectId)
         val fileName = roads.last()
         return ArtifactInfo(projectId, repoName, artifactUri, fileName)
     }

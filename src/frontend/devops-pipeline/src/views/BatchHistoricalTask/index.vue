@@ -151,7 +151,15 @@
                 <bk-table-column
                     :label="$t('submitter')"
                     prop="creator"
-                />
+                >
+                    <template slot-scope="{ row }">
+                        <bk-user-display-name
+                            v-if="row.creator"
+                            :user-id="row.creator"
+                        />
+                        <span v-else>--</span>
+                    </template>
+                </bk-table-column>
                 <bk-table-column
                     :label="$t('updateTime')"
                     prop="updateTime"

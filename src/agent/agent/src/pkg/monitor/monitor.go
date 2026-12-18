@@ -51,6 +51,10 @@ var perInputTimeout = 3 * time.Second
 // 后重新进入主循环，不让采集因为一次偶发崩溃而永久哑火。IP 变更会触发
 // ctx 取消来让 runGatherLoop 退出、主循环重新起新的一轮。
 func Collect() {
+	if config.GAgentConfig != nil && !config.GAgentConfig.CollectorOn {
+		logs.Info("monitor|agent collector off")
+		return
+	}
 	logs.Info("monitor|start")
 
 	ipChan := config.EBus.Subscribe(config.IpEvent, eBusID, 1)

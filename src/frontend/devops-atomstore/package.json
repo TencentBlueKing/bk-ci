@@ -4,6 +4,7 @@
   "private": true,
   "description": "",
   "dependencies": {
+    "@blueking/bk-user-selector": "0.0.39-beta.1",
     "@blueking/bkcharts": "^2.0.10",
     "@blueking/search-select": "0.0.1-beta.2",
     "clipboard": "^2.0.4",

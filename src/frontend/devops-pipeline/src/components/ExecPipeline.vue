@@ -28,18 +28,29 @@
                                 v-if="item.timeCost"
                                 class="exec-count-time-cost"
                             >{{ item.timeCost }}</span>
-                            <span class="exec-count-select-option-user">{{ item.user }}</span>
+                            <span class="exec-count-select-option-user">
+                                <bk-user-display-name
+                                    v-if="item.user"
+                                    :user-id="item.user"
+                                />
+                            </span>
                         </p>
                     </bk-option>
                 </bk-select>
                 <span class="exec-status-label">
                     {{ $t("details.times", [statusLabel]) }}
-                    <span
+                    <bk-popover
                         v-if="execDetail.status === 'CANCELED' && !execDetail.buildEndInfo"
-                        v-bk-tooltips="`${$t('details.canceller')}：${cancelUserId}`"
-                        class="devops-icon icon-info-circle"
+                        placement="top"
                     >
-                    </span>
+                        <span class="devops-icon icon-info-circle"></span>
+                        <div slot="content">
+                            {{ $t('details.canceller') }}：<bk-user-display-name
+                                v-if="cancelUserId"
+                                :user-id="cancelUserId"
+                            /><template v-else>--</template>
+                        </div>
+                    </bk-popover>
                 </span>
                 <span v-if="!isRunning"> {{ $t("details.totalCost") }}：{{ sumCost }} </span>
             </div>
@@ -60,7 +71,7 @@
                     </span>
                     <!-- <p v-bk-tooltips="step.popup" class="time-step-divider"></p> -->
                     <p class="constant-width-num">
-                        {{ step.description }}
+                        <time-display :value="step.timeValue" />
                     </p>
                 </li>
             </ul>
@@ -297,7 +308,8 @@
     import MiniMap from '@/components/MiniMap'
     import { errorTypeMap } from '@/utils/pipelineConst'
     import { resolveReviewUsers } from '@/utils/reviewUsers'
-    import { convertMillSec, convertTime } from '@/utils/util'
+    import { convertMillSec } from '@/utils/util'
+    import TimeDisplay from '../../../common-lib/time-display'
     import BkPipeline, { loadI18nMessages } from 'bkui-pipeline/vue2'
     import simplebar from 'simplebar-vue'
     import 'simplebar-vue/dist/simplebar.min.css'
@@ -326,7 +338,8 @@
             CompleteLog,
             Logo,
             MiniMap,
-            BkPipeline
+            BkPipeline,
+            TimeDisplay
         },
         props: {
             execDetail: {
@@ -463,7 +476,7 @@
                 return [
                     {
                         title: this.$t('details.triggerTime'),
-                        description: convertTime(this.execDetail?.queueTime),
+                        timeValue: this.execDetail?.queueTime,
                         popup: {
                             ...this.timeDetailConf,
                             content: '.queue-time-detail-popup'
@@ -471,7 +484,7 @@
                     },
                     {
                         title: this.$t('details.startTime'),
-                        description: convertTime(this.execDetail?.startTime),
+                        timeValue: this.execDetail?.startTime,
                         popup: {
                             ...this.timeDetailConf,
                             content: '.time-detail-popup'
@@ -479,7 +492,7 @@
                     },
                     {
                         title: this.$t('details.endTime'),
-                        description: convertTime(this.execDetail?.endTime),
+                        timeValue: this.execDetail?.endTime,
                         popup: {
                             disabled: true
                         }

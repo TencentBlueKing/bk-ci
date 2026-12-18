@@ -839,7 +839,7 @@ export default defineComponent({
               <div class={styles.execPipelineUiWrapper}>
                 {filteredPipeline.value && (
                   <BkPipeline
-                    ref={bkPipelineRef}
+                    ref={bkPipelineRef as any}
                     editable={false}
                     isCreativeStream={true}
                     isExecDetail={true}

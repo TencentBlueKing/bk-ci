@@ -16,6 +16,7 @@
                 @change="authTypeChange(codelib)"
             >
                 <bk-radio
+                    v-if="supportOAuth"
                     class="mr20"
                     value="OAUTH"
                 >
@@ -225,7 +226,14 @@
 <script>
     import dialogMixin from './mixin.js'
     export default {
-        mixins: [dialogMixin]
+        mixins: [dialogMixin],
+        computed: {
+            supportOAuth () {
+                return this.providerConfig?.credentialTypeList?.some(
+                    item => item.credentialType === 'OAUTH' || item.authType === 'OAUTH'
+                )
+            }
+        }
     }
 </script>
 

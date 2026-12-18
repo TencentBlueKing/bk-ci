@@ -44,7 +44,10 @@
                             {{ task.updateTime }}
                         </span>
                         <span class="creator">
-                            {{ task.creator }}
+                            <bk-user-display-name
+                                v-if="task.creator"
+                                :user-id="task.creator"
+                            />
                         </span>
                         <bk-button
                             text
