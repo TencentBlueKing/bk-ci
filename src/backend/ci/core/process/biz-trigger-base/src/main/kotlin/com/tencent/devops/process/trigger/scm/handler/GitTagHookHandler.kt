@@ -28,9 +28,31 @@
 package com.tencent.devops.process.trigger.scm.handler
 
 import com.tencent.devops.common.api.pojo.I18Variable
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_ACTION
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_EVENT
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_EVENT_URL
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_REF
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_REPO
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_REPO_GROUP
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_REPO_ID
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_REPO_NAME
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_REPO_URL
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_SHA
+import com.tencent.devops.common.pipeline.utils.PIPELINE_GIT_TAG_DESC
 import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.GIT_TAG_DELETE_EVENT_DESC
 import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.GIT_TAG_PUSH_EVENT_DESC
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_BRANCH
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_COMMIT_ID
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_TAG_CREATE_FROM
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_TAG_NAME
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_TAG_USERNAME
+import com.tencent.devops.common.webhook.pojo.code.CI_BRANCH
+import com.tencent.devops.common.webhook.pojo.code.PIPELINE_REPO_NAME
+import com.tencent.devops.common.webhook.pojo.code.PIPELINE_START_WEBHOOK_USER_ID
+import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_BRANCH
+import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_COMMIT_MESSAGE
+import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_EVENT_TYPE
+import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_REVISION
 import com.tencent.devops.common.webhook.pojo.code.WebHookParams
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilterResponse
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
@@ -45,6 +67,7 @@ import com.tencent.devops.process.trigger.scm.condition.WebhookFactParam
 import com.tencent.devops.scm.api.enums.EventAction
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
 import com.tencent.devops.scm.api.pojo.webhook.git.GitTagHook
+import org.apache.commons.lang3.StringUtils
 import org.springframework.stereotype.Service
 
 /**
@@ -73,11 +96,50 @@ class GitTagHookHandler : ScmHookHandler {
         return (webhook as GitTagHook).ref.name
     }
 
+    override fun outputs(webhook: Webhook): Map<String, Any> {
+        val outputs = mutableMapOf<String, Any>()
+        with(webhook as GitTagHook) {
+            // 删除标签时没有提交点, 与历史逻辑保持一致输出空值
+            val tagVersion = if (action == EventAction.DELETE) "" else commit?.sha ?: ""
+            outputs[PIPELINE_WEBHOOK_REVISION] = tagVersion
+            outputs[PIPELINE_REPO_NAME] = repo.fullName
+            outputs[PIPELINE_WEBHOOK_EVENT_TYPE] = eventType
+            outputs[PIPELINE_WEBHOOK_COMMIT_MESSAGE] = ref.name
+            outputs[PIPELINE_WEBHOOK_BRANCH] = ref.name
+
+            outputs[BK_REPO_GIT_WEBHOOK_TAG_NAME] = ref.name
+            outputs[BK_REPO_GIT_WEBHOOK_TAG_USERNAME] = sender.name
+            // 提供者扩展变量中有创建来源时会覆盖
+            outputs[BK_REPO_GIT_WEBHOOK_TAG_CREATE_FROM] = ""
+            outputs[BK_REPO_GIT_WEBHOOK_BRANCH] = ref.name
+            outputs[BK_REPO_GIT_WEBHOOK_COMMIT_ID] = tagVersion
+
+            outputs[PIPELINE_GIT_REPO_ID] = repo.id
+            outputs[PIPELINE_GIT_REPO_URL] = repo.httpUrl
+            outputs[PIPELINE_GIT_REPO] = repo.fullName
+            outputs[PIPELINE_GIT_REPO_NAME] = repo.name
+            outputs[PIPELINE_GIT_REPO_GROUP] = repo.group
+            outputs[PIPELINE_GIT_REF] = "refs/tags/${ref.name}"
+            outputs[PIPELINE_GIT_SHA] = tagVersion
+            outputs[CI_BRANCH] = ref.name
+            outputs[PIPELINE_GIT_EVENT] = if (action == EventAction.DELETE) "delete" else "tag_push"
+            outputs[PIPELINE_GIT_EVENT_URL] = ref.linkUrl
+            outputs[PIPELINE_GIT_ACTION] = action.value
+            // 与历史逻辑保持一致, tag事件触发人取的是sender.name
+            outputs[PIPELINE_START_WEBHOOK_USER_ID] = sender.name
+            description?.takeIf { it.isNotEmpty() }?.let {
+                outputs[PIPELINE_GIT_TAG_DESC] = StringUtils.substring(it, 0, ScmHookHandlerUtils.TAG_DESC_MAX_LENGTH)
+            }
+        }
+        return outputs
+    }
+
     override fun evaluate(
         projectId: String,
         pipelineId: String,
         webHookParams: WebHookParams,
-        webhook: Webhook
+        webhook: Webhook,
+        eventId: Long?
     ): WebhookMatchResult {
         val factParam = with(webhook as GitTagHook) {
             WebhookFactParam(
