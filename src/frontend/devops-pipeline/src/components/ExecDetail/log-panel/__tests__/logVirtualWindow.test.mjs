@@ -18,31 +18,49 @@ function loadLogLinesViewOptions (extraDependencies = {}) {
     return new Function(...names, script)(...names.map(name => dependencies[name]))
 }
 
-function mountVirtualTailView ({ tallBeforeLocate = false } = {}) {
+function mountVirtualTailView ({ tallBeforeLocate = false, selection = null } = {}) {
     const options = loadLogLinesViewOptions()
     const logs = Array.from({ length: 1000 }, (_, index) => mkLog(8893 + index))
     let renderedHeight = 16
     let renderedRows = []
     let scrollTop = 0
     const box = {
+        ownerDocument: {
+            getSelection: () => selection,
+            addEventListener (name, handler) {
+                this[name] = handler
+            },
+            removeEventListener (name) {
+                delete this[name]
+            }
+        },
         clientHeight: 400,
         clientWidth: 400,
         scrollWidth: 400,
         clientTop: 0,
         scrollLeft: 0,
-        get scrollHeight () { return Math.max(this.clientHeight, renderedHeight) },
-        get scrollTop () { return scrollTop },
-        set scrollTop (value) { scrollTop = Math.max(0, Math.min(value, this.scrollHeight - this.clientHeight)) },
+        get scrollHeight () {
+            return Math.max(this.clientHeight, renderedHeight)
+        },
+        get scrollTop () {
+            return scrollTop
+        },
+        set scrollTop (value) {
+            scrollTop = Math.max(0, Math.min(value, this.scrollHeight - this.clientHeight))
+        },
         getBoundingClientRect: () => ({ top: 0, height: 400 }),
         querySelectorAll: () => renderedRows
     }
     const View = Vue.extend({
         ...options,
-        beforeMount () { this.$refs.box = box },
+        beforeMount () {
+            this.$refs.box = box
+        },
         render (h) {
             // The mock geometry changes only when Vue renders the virtual rows and spacers.
             let top = 8 + this.padTop
-            renderedRows = this.visibleRows.map(({ line, key }) => {
+            renderedRows = this.visibleRows.map(({ line, key, gapHeight = 0 }) => {
+                top += gapHeight
                 const height = tallBeforeLocate && line.lineNo === 9099 ? 1200 : line.lineNo >= 9892 ? 180 : 20
                 const rowTop = top
                 top += height
@@ -109,6 +127,50 @@ test('manual history scrolling invalidates the initial tail and stays put on app
         assert.equal(box.scrollTop, previousTop - 300)
     } finally {
         vm.$destroy()
+    }
+})
+
+test('a backwards log selection survives row moves, distant scrolling and history prepends until cleared', async () => {
+    const text = key => ({ parentElement: { closest: () => ({ dataset: { lineKey: key } }) } })
+    const anchorNode = text('9891')
+    const focusNode = text('9889')
+    const selection = {
+        anchorNode, anchorOffset: 6, focusNode, focusOffset: 2, isCollapsed: true,
+        setBaseAndExtent (anchorNode, anchorOffset, focusNode, focusOffset) {
+            Object.assign(this, { anchorNode, anchorOffset, focusNode, focusOffset })
+        }
+    }
+    const { vm, box, logs, settle } = mountVirtualTailView({ selection })
+    box.contains = node => box.querySelectorAll().some(row => row.dataset.lineKey === node.parentElement?.closest().dataset.lineKey)
+    try {
+        await settle()
+        selection.isCollapsed = false
+        box.ownerDocument.selectionchange()
+        await settle()
+        const top = box.scrollTop
+        vm.logs = [...logs, mkLog(9893)]
+        await settle()
+        assert.equal(box.scrollTop, top, 'live output must not move the text under the pointer')
+        // Simulate the browser resetting the live range when Vue moves a keyed row.
+        vm.$once('hook:beforeUpdate', () => {
+            Object.assign(selection, { anchorNode: box, anchorOffset: 0, focusNode: box, focusOffset: 0 })
+        })
+        vm.onPan(0, true)
+        await settle()
+        assert.deepEqual([selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset], [anchorNode, 6, focusNode, 2])
+        vm.logs = [mkLog(8892), ...vm.logs]
+        await settle()
+        assert.deepEqual(vm.visibleRows.slice(-3).map(row => row.key), ['9889', '9890', '9891'])
+        assert.ok(vm.visibleRows.length < 100, 'unselected gap stays virtual')
+        assert.equal(box.scrollHeight, vm.heightIndex.total() + 16)
+
+        selection.isCollapsed = true
+        box.ownerDocument.selectionchange()
+        await settle()
+        assert.ok(vm.visibleRows.every(row => row.line.lineNo < 9000))
+    } finally {
+        vm.$destroy()
+        assert.equal(box.ownerDocument.selectionchange, undefined)
     }
 })
 

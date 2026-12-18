@@ -37,6 +37,7 @@
                 :id="'real-log-' + row.line.lineNo"
                 :key="row.key"
                 class="lp-line"
+                :style="row.gapHeight ? { marginTop: row.gapHeight + 'px' } : null"
                 :class="[
                     logLineClass(row.line),
                     {
@@ -200,6 +201,7 @@
                 activeLocate: null,
                 pendingLocateScrollTop: null,
                 sourceLocateLineNo: '',
+                selectionKeys: null,
                 renderLines: shallowRef([])
             }
         },
@@ -229,15 +231,34 @@
                 if (!this.useVirtual) {
                     return { start: 0, end: this.renderLines.length, padTop: 0, padBottom: 0, total: 0, version }
                 }
-                return {
-                    version,
-                    ...resolveVirtualWindowFromIndex(this.heightIndex, {
-                        scrollTop: this.scrollTop,
-                        clientHeight: this.clientHeight || 400,
-                        scrollDelta: this.scrollDelta,
-                        dynamicOverscan: true
-                    })
+                const range = resolveVirtualWindowFromIndex(this.heightIndex, {
+                    scrollTop: this.scrollTop,
+                    clientHeight: this.clientHeight || 400,
+                    scrollDelta: this.scrollDelta,
+                    dynamicOverscan: true
+                })
+                range.version = version
+                if (!this.selectionKeys) return range
+                const [anchor, focus] = this.selectionKeys.map(key => this.heightIndex.indexOfKey(key))
+                const start = Math.min(anchor, focus)
+                const end = Math.max(anchor, focus) + 1
+                if (start < 0 || (start >= range.start && end <= range.end)) return range
+
+                // Keep the native selection in the DOM, but not the gap to a distant viewport.
+                const gapStart = Math.min(range.end, end)
+                const gapEnd = Math.max(range.start, start)
+                if (gapStart < gapEnd) {
+                    range.gap = {
+                        start: gapStart,
+                        end: gapEnd,
+                        height: this.heightIndex.prefix(gapEnd) - this.heightIndex.prefix(gapStart)
+                    }
                 }
+                range.start = Math.min(range.start, start)
+                range.end = Math.max(range.end, end)
+                range.padTop = this.heightIndex.prefix(range.start)
+                range.padBottom = range.total - this.heightIndex.prefix(range.end)
+                return range
             },
             minimapScrollMetrics () {
                 return {
@@ -260,15 +281,19 @@
             },
             visibleLines () {
                 if (!this.useVirtual) return this.renderLines
+                const { gap } = this.virtualWindow
+                if (gap) return this.renderLines.slice(this.windowStart, gap.start).concat(this.renderLines.slice(gap.end, this.windowEnd))
                 return this.renderLines.slice(this.windowStart, this.windowEnd)
             },
             visibleRows () {
                 const base = Number(this.displayBase)
                 const displayBase = Number.isFinite(base) ? base : 1
                 const start = this.useVirtual ? this.windowStart : 0
+                const gap = this.virtualWindow.gap
                 return this.visibleLines.map((line, offset) => {
                     const index = Number(line.displayLineNo) - displayBase
-                    return { line, key: resolveLineKey(line, Number.isFinite(index) ? index : start + offset) }
+                    const gapHeight = gap && start + offset === gap.start ? gap.height : 0
+                    return { line, key: resolveLineKey(line, Number.isFinite(index) ? index : start + offset), gapHeight }
                 })
             },
             padTop () {
@@ -370,6 +395,7 @@
             }, { immediate: true })
         },
         mounted () {
+            this.$refs.box?.ownerDocument?.addEventListener('selectionchange', this.onSelectionChange)
             const layout = this.followIntent ? this.beginLayoutUpdate() : null
             this.$nextTick(() => {
                 const el = this.$refs.box
@@ -390,7 +416,26 @@
                 this.$emit('locate-ready')
             })
         },
+        beforeUpdate () {
+            // Vue 2 may move even retained keyed rows, which resets the browser's live Range.
+            if (!this.selectionKeys || !this.useVirtual) return
+            const selection = this.getLogSelection()
+            if (!selection) return
+            const { anchorNode, anchorOffset, focusNode, focusOffset } = selection
+            this._selectionBeforePatch = { anchorNode, anchorOffset, focusNode, focusOffset }
+        },
         updated () {
+            if (this._selectionBeforePatch) {
+                const { anchorNode, anchorOffset, focusNode, focusOffset } = this._selectionBeforePatch
+                this._selectionBeforePatch = null
+                const box = this.$refs.box
+                const selection = box.ownerDocument.getSelection()
+                if (selection && box.contains(anchorNode) && box.contains(focusNode)
+                    && (selection.anchorNode !== anchorNode || selection.anchorOffset !== anchorOffset
+                        || selection.focusNode !== focusNode || selection.focusOffset !== focusOffset)) {
+                    selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset)
+                }
+            }
             if (!this.measurePending) {
                 this.measurePending = true
                 this.$nextTick(() => {
@@ -400,6 +445,7 @@
             }
         },
         beforeDestroy () {
+            this.$refs.box?.ownerDocument?.removeEventListener('selectionchange', this.onSelectionChange)
             this.layoutToken += 1
             this.layoutDestroyed = true
             this.cancelLocateCalibration()
@@ -411,6 +457,21 @@
             this._resizeFrame = null
         },
         methods: {
+            getLogSelection () {
+                const box = this.$refs.box
+                const selection = box?.ownerDocument?.getSelection()
+                return selection && !selection.isCollapsed && selection.anchorNode !== box && selection.focusNode !== box
+                    && box.contains(selection.anchorNode) && box.contains(selection.focusNode)
+                    ? selection : null
+            },
+            onSelectionChange () {
+                const selection = this.getLogSelection()
+                const lineKey = node => (node.closest ? node : node.parentElement)?.closest('.lp-line')?.dataset.lineKey
+                const anchor = selection && lineKey(selection.anchorNode)
+                const focus = selection && lineKey(selection.focusNode)
+                if (!anchor || !focus) this.selectionKeys = null
+                else if (anchor !== this.selectionKeys?.[0] || focus !== this.selectionKeys?.[1]) this.selectionKeys = [anchor, focus]
+            },
             groupIssueCount (line, level) {
                 const count = line?._logGroup?.issueCounts?.[level]
                 return Number.isFinite(Number(count)) ? Number(count) : 0
@@ -481,7 +542,8 @@
                 const interactionToken = this.layoutInteractionToken || 0
                 const previousRestore = this._layoutRestore
                 const canInheritRestore = previousRestore && previousRestore.interactionToken === interactionToken
-                const anchor = anchorOverride || (this.activeLocate || this._pendingPanGeneration || (this.followIntent && !this.userScrollPending)
+                const follow = this.followIntent && !this.selectionKeys
+                const anchor = anchorOverride || (this.activeLocate || this._pendingPanGeneration || (follow && !this.userScrollPending)
                     ? null
                     : canInheritRestore
                         ? previousRestore.anchor
@@ -502,7 +564,7 @@
                     this._layoutRestore = null
                 }
                 this.pendingAnchor = anchor
-                return { token, interactionToken, follow: this.followIntent, anchor, restore }
+                return { token, interactionToken, follow, anchor, restore }
             },
             isCurrentLayout (layout) {
                 return isCurrentLayoutUpdate({
