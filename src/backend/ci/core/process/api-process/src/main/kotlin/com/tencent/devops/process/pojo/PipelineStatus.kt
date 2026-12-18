@@ -68,5 +68,21 @@ data class PipelineStatus(
     @get:Schema(title = "触发方式", required = false)
     var trigger: String? = null,
     @get:Schema(title = "最后一次构建各阶段状态", required = true)
-    var latestBuildStageStatus: List<BuildStageStatus>? = null
+    var latestBuildStageStatus: List<BuildStageStatus>? = null,
+    @get:Schema(title = "最后构建号别名", required = false)
+    val latestBuildNumAlias: String? = null,
+    @get:Schema(title = "最后构建信息", required = false)
+    val lastBuildMsg: String? = null,
+    @get:Schema(title = "最后构建触发人", required = false)
+    val latestBuildUserId: String? = null,
+    @get:Schema(title = "启动类型", required = false)
+    val startType: String? = null,
+    @get:Schema(title = "webhook仓库别名", required = false)
+    val webhookAliasName: String? = null,
+    @get:Schema(title = "webhook提交信息", required = false)
+    val webhookMessage: String? = null,
+    @get:Schema(title = "webhook仓库地址", required = false)
+    val webhookRepoUrl: String? = null,
+    @get:Schema(title = "webhook类型", required = false)
+    val webhookType: String? = null
 )

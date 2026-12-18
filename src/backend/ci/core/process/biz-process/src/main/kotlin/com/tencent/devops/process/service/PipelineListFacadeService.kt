@@ -1324,7 +1324,8 @@ class PipelineListFacadeService @Autowired constructor(
         userId: String,
         projectId: String,
         pipelines: Set<String>,
-        channelCode: ChannelCode? = ChannelCode.getRequestChannelCode()
+        channelCode: ChannelCode? = ChannelCode.getRequestChannelCode(),
+        queryByWeb: Boolean = false
     ): List<Pipeline> {
         val watcher = Watcher(id = "getPipelineStatus|$projectId|$userId|${pipelines.size}")
         try {
@@ -1344,7 +1345,8 @@ class PipelineListFacadeService @Autowired constructor(
                 pipelineInfoRecords = buildPipelineRecords,
                 favorPipelines = favorPipelines,
                 authPipelines = pipelinesPermissions,
-                projectId = projectId
+                projectId = projectId,
+                queryByWeb = queryByWeb
             )
             sortPipelines(pipelineList, PipelineSortType.UPDATE_TIME)
             watcher.stop()
@@ -1510,7 +1512,7 @@ class PipelineListFacadeService @Autowired constructor(
             dslContext = dslContext,
             projectId = projectId,
             buildIds = lastBuildMap.keys
-        ).map { it.pipelineId to it }.toMap()
+        ).filter { lastBuildMap[it.buildId] == it.pipelineId }.associateBy { it.pipelineId }
 
         // 根据LastBuild获取运行中的构建任务个数
         val buildTaskCountList = pipelineBuildTaskDao.countGroupByBuildId(
@@ -1653,7 +1655,7 @@ class PipelineListFacadeService @Autowired constructor(
                 if (webhookInfo != null) {
                     it.webhookAliasName = webhookInfo.webhookAliasName ?: getProjectName(webhookInfo.webhookRepoUrl)
                     it.webhookRepoUrl = webhookInfo.webhookRepoUrl
-                    it.webhookType = it.webhookType
+                    it.webhookType = lastBuild.webhookType
                     val eventType = try {
                         webhookInfo.webhookEventType?.let { e -> CodeEventType.valueOf(e) }
                     } catch (e: Exception) {
