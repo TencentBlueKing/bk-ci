@@ -660,8 +660,10 @@ test('plugin download uses the build status and keeps the selected round', async
     const onlineLink = '/api/build/log/download?tag=task&executeCount=4'
     const archivedLink = '/artifacts/build.log'
     const cases = [
-        { mode: 'LOCAL', buildStatus: 'RUNNING', message: 'history.uploadLog', theme: 'primary', link: '' },
+        { mode: 'LOCAL', buildStatus: 'RUNNING', message: 'history.localLogPendingArchive', theme: 'primary', link: '' },
         { mode: 'LOCAL', buildStatus: 'SUCCEED', message: 'history.archiveLogFailed', theme: 'warning', link: onlineLink },
+        { mode: 'ARCHIVING', buildStatus: 'RUNNING', message: 'history.archivingLog', theme: 'primary', link: '' },
+        { mode: 'ARCHIVING', buildStatus: 'SUCCEED', message: 'history.archiveLogFailed', theme: 'warning', link: onlineLink },
         { mode: 'ARCHIVE_FAILED', buildStatus: 'RUNNING', message: 'history.archiveLogFailed', theme: 'warning', link: onlineLink },
         { mode: 'ARCHIVE_FAILED', buildStatus: 'FAILED', message: 'history.archiveLogFailed', theme: 'warning', link: onlineLink },
         { mode: 'ARCHIVED', buildStatus: 'SUCCEED', link: archivedLink }

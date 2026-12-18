@@ -840,6 +840,8 @@
   },
   "history": {
     "uploadLog": "日志正在上传中，请稍后再试",
+    "archivingLog": "当前插件日志正在归档上传至制品库，请稍后再试",
+    "localLogPendingArchive": "当前插件日志已降级保存至构建机本地，插件结束后将自动归档上传，请稍后再试",
     "archiveLogFailed": "日志归档失败，完整日志未能写入制品库。将下载已上报的在线日志（可能不完整），如需查看完整原始日志请导出构建机 agent.log",
     "logEmpty": "日志为空",
     "logClear": "日志被清除",
