@@ -300,7 +300,7 @@ class WebhookGrayCompareService @Autowired constructor(
         scmType: ScmType,
         request: WebhookRequest
     ): Map<String, Map<String, Any>> {
-        val summary = scmWebhookParseService.getSummary(scmType.name) ?: run {
+        val summary = scmWebhookParseService.getScmConfigSummary(scmType.name) ?: run {
             logger.warn("scm config not found|scmCode:${scmType.name}")
             return emptyMap()
         }
