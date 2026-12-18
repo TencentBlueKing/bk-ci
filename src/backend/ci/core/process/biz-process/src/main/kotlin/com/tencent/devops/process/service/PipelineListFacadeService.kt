@@ -1512,7 +1512,7 @@ class PipelineListFacadeService @Autowired constructor(
             dslContext = dslContext,
             projectId = projectId,
             buildIds = lastBuildMap.keys
-        ).filter { lastBuildMap[it.buildId] == it.pipelineId }.associateBy { it.pipelineId }
+        ).map { it.pipelineId to it }.toMap()
 
         // 根据LastBuild获取运行中的构建任务个数
         val buildTaskCountList = pipelineBuildTaskDao.countGroupByBuildId(
@@ -1655,7 +1655,7 @@ class PipelineListFacadeService @Autowired constructor(
                 if (webhookInfo != null) {
                     it.webhookAliasName = webhookInfo.webhookAliasName ?: getProjectName(webhookInfo.webhookRepoUrl)
                     it.webhookRepoUrl = webhookInfo.webhookRepoUrl
-                    it.webhookType = lastBuild.webhookType
+                    it.webhookType = it.webhookType
                     val eventType = try {
                         webhookInfo.webhookEventType?.let { e -> CodeEventType.valueOf(e) }
                     } catch (e: Exception) {

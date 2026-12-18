@@ -111,12 +111,9 @@ class WebsocketService @Autowired constructor(
                 clearPage = WebsocketPageUtils.buildNormalPage(oldPage)
             }
 
-            if (clearPage != null) {
-                WsRedisUtils.cleanPageSessionBySessionId(redisOperation, clearPage, sessionId)
-            }
+            (clearPage ?: redisPage)?.let { WsRedisUtils.cleanPageSessionBySessionId(redisOperation, it, sessionId) }
             if (clearPage == null || clearPage == redisPage) {
                 WsRedisUtils.cleanSessionPageBySessionId(redisOperation, sessionId)
-                redisPage?.let { WsRedisUtils.cleanPageSessionBySessionId(redisOperation, it, sessionId) }
                 sessionRegistry.pageChanged(sessionId, null)
             }
         } finally {
@@ -202,9 +199,6 @@ class WebsocketService @Autowired constructor(
     fun clearLongSessionPage() {
         longSessionList.clear()
     }
-
-    @Deprecated("Session expiry is managed by LegacySessionRegistry")
-    fun createTimeoutSession(sessionId: String, userId: String) = Unit
 
     fun getMaxSession(): Int? {
         return cacheMaxSession

@@ -50,12 +50,6 @@ class LegacySessionRegistry(private val redisOperation: RedisOperation) {
 
     fun isManaged(sessionId: String): Boolean = redisOperation.get(ownerKey(sessionId)) != null
 
-    fun isOwner(sessionId: String, userId: String, socketId: String? = null): Boolean {
-        val connection = connections[sessionId] ?: return false
-        return connection.userId == userId && connection.socket.isOpen &&
-            (socketId == null || connection.socket.id == socketId)
-    }
-
     fun logout(sessionId: String, userId: String): Boolean {
         val connection = connections[sessionId] ?: return false
         if (connection.userId != userId) return false

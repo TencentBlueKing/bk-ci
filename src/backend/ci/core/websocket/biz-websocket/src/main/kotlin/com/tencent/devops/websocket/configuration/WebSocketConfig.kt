@@ -97,9 +97,6 @@ class WebSocketConfig @Autowired constructor(
 
     override fun configureWebSocketTransport(registration: WebSocketTransportRegistration) {
         registration.addDecoratorFactory(wsHandlerDecoratorFactory())
-        registration.setSendTimeLimit(15000)
-        registration.setSendBufferSizeLimit(1024 * 1024)
-        registration.setTimeToFirstMessage(60000)
         super.configureWebSocketTransport(registration)
     }
 

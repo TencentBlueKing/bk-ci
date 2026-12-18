@@ -56,14 +56,11 @@ class UserPipelineRealtimeResourceImpl(
                 lastBuildFinishCount = pipeline.lastBuildFinishCount,
                 trigger = pipeline.trigger,
                 latestBuildStageStatus = pipeline.latestBuildStageStatus,
-                latestBuildNumAlias = pipeline.latestBuildNumAlias,
                 lastBuildMsg = pipeline.lastBuildMsg,
                 latestBuildUserId = pipeline.latestBuildUserId,
                 startType = pipeline.startType,
                 webhookAliasName = pipeline.webhookAliasName,
-                webhookMessage = pipeline.webhookMessage,
-                webhookRepoUrl = pipeline.webhookRepoUrl,
-                webhookType = pipeline.webhookType
+                webhookMessage = pipeline.webhookMessage
             )
         })
     }

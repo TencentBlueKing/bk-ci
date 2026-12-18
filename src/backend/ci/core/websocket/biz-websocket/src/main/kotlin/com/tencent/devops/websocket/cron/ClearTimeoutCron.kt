@@ -27,10 +27,8 @@
 
 package com.tencent.devops.websocket.cron
 
-import com.tencent.devops.common.event.dispatcher.SampleEventDispatcher
 import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.common.service.utils.LogUtils
-import com.tencent.devops.websocket.event.ClearSessionEvent
 import com.tencent.devops.websocket.keys.WebsocketKeys
 import com.tencent.devops.websocket.lock.WebsocketCronLock
 import com.tencent.devops.websocket.servcie.WebsocketService
@@ -42,8 +40,7 @@ import java.util.LinkedList
 @Component
 class ClearTimeoutCron(
     private val redisOperation: RedisOperation,
-    private val websocketService: WebsocketService,
-    private val transferDispatch: SampleEventDispatcher
+    private val websocketService: WebsocketService
 ) {
 
     companion object {
@@ -51,12 +48,11 @@ class ClearTimeoutCron(
     }
 
     /**
-     * 每分钟一次，计算session是否已经超时，若超时，剔除该session关联的所有websocket redis信息。
+     * 滚动升级期间仅淘汰旧超时桶的过期记录，不按旧记录删除已被新连接接管的会话。
      */
     @Scheduled(cron = "0 */30 * * * ?")
     fun newClearTimeoutCache() {
         longSessionLog()
-        logger.info("websocket cron get redis lock")
         val websocketCronLock = WebsocketCronLock(redisOperation)
         try {
             websocketCronLock.lock()
@@ -87,8 +83,6 @@ class ClearTimeoutCron(
                 redisDataArray.forEach {
                     try {
                         val timeout: Long = it.substringAfter("&").toLong()
-                        val userId = it.substringAfter("#").substringBefore("&")
-                        val sessionId = it.substringBefore("#")
                         if (nowTime <= timeout) {
                             newRedisData.add(it)
                         }
@@ -113,14 +107,4 @@ class ClearTimeoutCron(
         LogUtils.costTime("websocket cron", nowTime, warnThreshold = 60000, errorThreshold = 5 * 60000)
     }
 
-    fun clearSessionByMq(userId: String, sessionId: String) {
-        transferDispatch.dispatch(
-            ClearSessionEvent(
-                userId = userId,
-                sessionId = sessionId,
-                page = null,
-                transferData = mutableMapOf()
-            )
-        )
-    }
 }
