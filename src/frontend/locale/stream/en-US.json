@@ -142,7 +142,7 @@
         "showLog": "show Debug Log",
         "hideLog": "Hide Debug Log",
         "downloadLog": "Download Log",
-        "archiveLogFailed": "Log archive failed. The full log was not saved to the artifact repository. Downloading the online log, which may be incomplete.",
+        "archiveLogFailed": "Log archive failed. The full log was not saved to the artifact repository. Downloading the online log (may be incomplete); export agent.log from the build machine to view raw logs.",
         "uploadLog": "The log is uploading, please try again later",
         "logEmpty": "The log is error",
         "logClosed": "The log is closed",

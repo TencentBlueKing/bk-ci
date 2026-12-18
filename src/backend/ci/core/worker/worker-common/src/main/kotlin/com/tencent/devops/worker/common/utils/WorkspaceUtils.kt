@@ -186,7 +186,7 @@ object WorkspaceUtils {
     }
 
     @Suppress("LongParameterList")
-    fun getBuildLogProperty(
+    fun buildLogProperty(
         pipelineLogDir: File,
         pipelineId: String,
         buildId: String,
@@ -196,8 +196,6 @@ object WorkspaceUtils {
     ): TaskBuildLogProperty {
         val childPath = getBuildLogChildPath(pipelineId, buildId, elementId, executeCount)
         val logFile = File(pipelineLogDir, childPath)
-        logFile.parentFile.mkdirs()
-        logFile.createNewFile()
         return TaskBuildLogProperty(
             elementId = elementId,
             childPath = childPath,
@@ -205,6 +203,28 @@ object WorkspaceUtils {
             logFile = logFile,
             logStorageMode = logStorageMode
         )
+    }
+
+    @Suppress("LongParameterList")
+    fun getBuildLogProperty(
+        pipelineLogDir: File,
+        pipelineId: String,
+        buildId: String,
+        elementId: String,
+        executeCount: Int,
+        logStorageMode: LogStorageMode
+    ): TaskBuildLogProperty {
+        val property = buildLogProperty(
+            pipelineLogDir = pipelineLogDir,
+            pipelineId = pipelineId,
+            buildId = buildId,
+            elementId = elementId,
+            executeCount = executeCount,
+            logStorageMode = logStorageMode
+        )
+        property.logFile.parentFile.mkdirs()
+        property.logFile.createNewFile()
+        return property
     }
 
     private fun getBuildLogChildPath(

@@ -136,6 +136,7 @@ object LoggerService {
     private val consecutiveFailures = AtomicInteger(0)
     private val nextRetryAt = AtomicLong(0)
     private val localLogWriters = ConcurrentHashMap<String, BufferedWriter>()
+    private val localLogFailureTracker = LocalLogFailureTracker()
 
     /**
      * 每个插件的日志存储属性映射
@@ -414,13 +415,17 @@ object LoggerService {
                 }
                 offset += LOG_MESSAGE_LENGTH_LIMIT
             }
-        } else if (elementId2LogProperty[ctx.elementId]?.logStorageMode != LogStorageMode.LOCAL) {
-            markTaskExceededLineLimit(ctx.elementId, logMessage)
+        } else {
+            val mode = elementId2LogProperty[ctx.elementId]?.logStorageMode
+            if (mode != LogStorageMode.LOCAL && mode != LogStorageMode.ARCHIVE_FAILED) {
+                markTaskExceededLineLimit(ctx.elementId, logMessage)
+            }
         }
     }
 
     private fun markTaskExceededLineLimit(taskId: String, logMessage: LogMessage) {
-        if (elementId2LogProperty[taskId]?.logStorageMode == LogStorageMode.LOCAL) {
+        val mode = elementId2LogProperty[taskId]?.logStorageMode
+        if (mode == LogStorageMode.LOCAL || mode == LogStorageMode.ARCHIVE_FAILED) {
             return
         }
         logger.warn(
@@ -566,6 +571,7 @@ object LoggerService {
                 logger.warn("Fail to sync archive-failed mode after archive abort", ignore)
             }
         } finally {
+            logRemainingLocalLogFailures()
             logger.info("Remove temp log files in [$pipelineLogDir].")
             pipelineLogDir?.let { FileUtils.deleteRecursivelyOnExit(it) }
         }
@@ -785,11 +791,16 @@ object LoggerService {
     }
 
     private fun saveLocalLog(taskId: String, taskExecuteCount: Int, logMessage: LogMessage) {
+        val key = writerKey(taskId, taskExecuteCount)
+        if (localLogFailureTracker.recordSuppressed(key)) {
+            return
+        }
+        var targetFilePath = elementId2LogProperty[taskId]?.logFile?.absolutePath ?: ""
         try {
             // 必要的本地保存
             var logProperty = elementId2LogProperty[taskId]
             if (null == logProperty) {
-                logProperty = WorkspaceUtils.getBuildLogProperty(
+                val property = WorkspaceUtils.buildLogProperty(
                     pipelineLogDir = pipelineLogDir!!,
                     pipelineId = buildVariables?.pipelineId!!,
                     buildId = buildVariables?.buildId!!,
@@ -797,8 +808,14 @@ object LoggerService {
                     executeCount = taskExecuteCount,
                     logStorageMode = AgentEnv.getLogMode()
                 )
-                logger.info("Create new build log file(${logProperty.logFile.absolutePath})")
-                elementId2LogProperty[taskId] = logProperty
+                elementId2LogProperty[taskId] = property
+                targetFilePath = property.logFile.absolutePath
+                property.logFile.parentFile.mkdirs()
+                property.logFile.createNewFile()
+                logger.info("Create new build log file(${property.logFile.absolutePath})")
+                logProperty = property
+            } else {
+                targetFilePath = logProperty.logFile.absolutePath
             }
             val dateTime = localLogTimeFormatter.format(Instant.ofEpochMilli(logMessage.timestamp))
             val writer = writerFor(taskId, taskExecuteCount, logProperty.logFile)
@@ -806,7 +823,50 @@ object LoggerService {
                 writer.write("$dateTime : ${logMessage.message}\n")
             }
         } catch (ignored: Exception) {
-            logger.warn("Fail to save the logs($logMessage)", ignored)
+            handleLocalLogFailure(key, taskId, targetFilePath, ignored)
+        }
+    }
+
+    private fun handleLocalLogFailure(key: String, taskId: String, filePath: String, error: Exception) {
+        closeQuietly(localLogWriters.remove(key))
+        val firstFailure = localLogFailureTracker.recordFailure(
+            key = key,
+            taskId = taskId,
+            filePath = filePath,
+            error = error
+        )
+        if (firstFailure) {
+            logger.warn(
+                "Fail to save local log for Task[$taskId] ($filePath), " +
+                    "subsequent write errors will be summarized on task finish",
+                error
+            )
+        }
+    }
+
+    private fun closeQuietly(writer: BufferedWriter?) {
+        if (writer == null) {
+            return
+        }
+        try {
+            synchronized(writer) {
+                writer.close()
+            }
+        } catch (_: Exception) {
+            // ignore close error on already broken writer
+        }
+    }
+
+    private fun logLocalLogFailureSummary(summary: LocalLogFailureSummary) {
+        logger.warn(
+            "Task[${summary.taskId}] local log saving failed ${summary.failureCount} times " +
+                "(file=${summary.filePath}, firstError=${summary.firstErrorSummary})"
+        )
+    }
+
+    private fun logRemainingLocalLogFailures() {
+        localLogFailureTracker.consumeAllSummaries().forEach { summary ->
+            logLocalLogFailureSummary(summary)
         }
     }
 
@@ -822,14 +882,8 @@ object LoggerService {
     }
 
     private fun flushAllLocalLogWriters() {
-        localLogWriters.values.forEach { writer ->
-            try {
-                synchronized(writer) {
-                    writer.flush()
-                }
-            } catch (ignored: Exception) {
-                logger.warn("Fail to flush local log writer", ignored)
-            }
+        localLogWriters.forEach { (key, writer) ->
+            flushSingleLocalLogWriter(key, writer)
         }
     }
 
@@ -842,13 +896,22 @@ object LoggerService {
             if (!key.startsWith(prefix)) {
                 return@forEach
             }
-            try {
-                synchronized(writer) {
-                    writer.flush()
-                }
-            } catch (ignored: Exception) {
-                logger.warn("Fail to flush local log writer $key", ignored)
+            flushSingleLocalLogWriter(key, writer)
+        }
+    }
+
+    private fun flushSingleLocalLogWriter(key: String, writer: BufferedWriter) {
+        if (localLogFailureTracker.isFailed(key)) {
+            return
+        }
+        try {
+            synchronized(writer) {
+                writer.flush()
             }
+        } catch (ignored: Exception) {
+            val taskId = key.substringBefore(':')
+            val filePath = elementId2LogProperty[taskId]?.logFile?.absolutePath ?: ""
+            handleLocalLogFailure(key, taskId, filePath, ignored)
         }
     }
 
@@ -965,6 +1028,9 @@ object LoggerService {
     }
 
     private fun appendArchiveFailureNotice(property: TaskBuildLogProperty, notice: String) {
+        if (!property.logFile.exists()) {
+            return
+        }
         try {
             val dateTime = localLogTimeFormatter.format(Instant.now())
             property.logFile.appendText("$dateTime : $LOG_WARN_FLAG$notice\n")
@@ -1037,6 +1103,12 @@ object LoggerService {
             }
             flushUntilIdleOrLocal(tag, disableAllOnGiveUp = false)
             flushLocalLogWriter(tag)
+            if (subTag == null && !tag.isNullOrBlank()) {
+                val failureKey = writerKey(tag, executeCount ?: this.executeCount)
+                val failureSummary = localLogFailureTracker.consumeSummary(failureKey)
+                failureSummary?.let { logLocalLogFailureSummary(it) }
+                checkLocalLogAvailabilityOnTaskFinish(tag, failureSummary)
+            }
             logger.info("Start to finish the log, property: ${elementId2LogProperty[tag]}")
             val result = logResourceApi.finishLog(
                 tag = tag,
@@ -1050,6 +1122,25 @@ object LoggerService {
             }
         } catch (ignored: Exception) {
             logger.warn("Fail to finish the logs", ignored)
+        }
+    }
+
+    private fun checkLocalLogAvailabilityOnTaskFinish(
+        taskId: String,
+        failureSummary: LocalLogFailureSummary?
+    ) {
+        val property = elementId2LogProperty[taskId] ?: return
+        if (property.logStorageMode != LogStorageMode.LOCAL) {
+            return
+        }
+        if (!property.logFile.exists()) {
+            logger.warn(
+                "Task[$taskId] local log file(${property.logFile.absolutePath}) " +
+                    "does not exist on task finish, mark ARCHIVE_FAILED immediately"
+            )
+            markArchiveFailed(property, "local log file does not exist")
+        } else if (failureSummary != null && property.logFile.length() == 0L) {
+            markArchiveFailed(property, "local log write failed: ${failureSummary.firstErrorSummary}")
         }
     }
 
