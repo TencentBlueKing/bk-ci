@@ -42,6 +42,8 @@ import {
 
 import { ORDER_ENUM, PIPELINE_SORT_FILED, pipelineTabIdMap, VERSION_STATUS_ENUM } from '@/utils/pipelineConst'
 
+const buildDescriptionKeys = ['lastBuildMsg', 'latestBuildUserId', 'startType', 'webhookAliasName', 'webhookMessage']
+
 export default {
     data () {
         return {
@@ -661,12 +663,33 @@ export default {
                 statusCls: stage.status
             })) : null
         },
-        updatePipelineStatus (data, isCurrent = () => true) {
+        async fillBuildDescription (pipelineId, row, buildId) {
+            const projectId = this.$route.params.projectId
+            const data = await this.$store.dispatch('pipelines/requestPipelineRuntimeStatus', {
+                projectId, pipelineIds: [pipelineId]
+            })
+            const status = data?.[pipelineId]
+            if (this.$route.params.projectId !== projectId || this.pipelineMap[pipelineId] !== row) return
+            if (this.deniedPipelineIds?.has(pipelineId) || row.latestBuildId !== buildId || status?.latestBuildId !== buildId) return
+            // 回查期间可能已收到终态，只补展示字段，不回写运行状态。
+            for (const key of buildDescriptionKeys) {
+                if (row[key] == null && status[key] != null) this.$set(row, key, status[key])
+            }
+        },
+        updatePipelineStatus (data, isCurrent) {
             Object.keys(data || {}).forEach(pipelineId => {
                 const row = this.pipelineMap[pipelineId]
-                if (!row || this.deniedPipelineIds?.has(pipelineId) || !isCurrent(row)) return
+                if (!row || this.deniedPipelineIds?.has(pipelineId) || (isCurrent && !isCurrent(row))) return
                 const patch = pipelineStatusPatch(row, data[pipelineId], this.getLatestBuildStageStatus)
                 if (!patch) return
+                // 旧 STOMP 推送不含构建描述，同一构建的空字段不能覆盖已补齐的值。
+                if (!isCurrent && patch.latestBuildId && buildDescriptionKeys.every(key => patch[key] == null)) {
+                    if (patch.latestBuildId !== row.latestBuildId) {
+                        this.fillBuildDescription(pipelineId, row, patch.latestBuildId).catch(console.error)
+                    } else {
+                        buildDescriptionKeys.forEach(key => delete patch[key])
+                    }
+                }
                 Object.keys(patch).forEach(key => this.$set(row, key, patch[key]))
                 Object.assign(row, {
                     latestBuildStartDate: this.getLatestBuildFromNow(row.latestBuildStartTime),
