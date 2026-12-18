@@ -1049,6 +1049,10 @@ class PipelineContainerService @Autowired constructor(
     ) {
         target.startTime = null
         target.endTime = null
+        // 换机标记只对原执行轮次有效，重试开机时不能带入新一轮。
+        if (target.taskAtom == VmOperateTaskGenerator.START_VM_TASK_ATOM) {
+            target.taskParams.remove("RETRY_THIRD_AGENT_ENV")
+        }
         target.executeCount = executeCount
         target.status = initialStatus ?: BuildStatus.QUEUE // 如未指定状态，则默认进入排队状态
         if (target.status != BuildStatus.SKIP) { // 排队要准备执行，要清除掉上次失败状态
