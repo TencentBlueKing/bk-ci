@@ -125,13 +125,13 @@ class PipelineYamlSyncDao {
         dslContext: DSLContext,
         projectId: String,
         repoHashId: String,
-        syncStatus: String
+        syncStatus: String? = null
     ): Int {
         with(TPipelineYamlSync.T_PIPELINE_YAML_SYNC) {
             return dslContext.selectCount().from(this)
                 .where(PROJECT_ID.eq(projectId))
                 .and(REPO_HASH_ID.eq(repoHashId))
-                .and(SYNC_STATUS.eq(syncStatus))
+                .let { if (syncStatus == null) it else it.and(SYNC_STATUS.eq(syncStatus)) }
                 .fetchOne(0, Int::class.java) ?: 0
         }
     }
