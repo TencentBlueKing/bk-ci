@@ -378,6 +378,21 @@ object LoggerService {
         }
     }
 
+    /**
+     * 在向 Engine 上报 completeTask 之前先排空当前插件的在线缓冲日志并刷盘，
+     * 避免 Engine 侧先调用 stopLog 标记 finished=true 而最后一批日志仍在 Worker 缓冲区。
+     * 状态收口与异步归档仍由 finally 中的 [finishTask] 负责。
+     */
+    fun flushTask() {
+        val ctx = effectiveContext()
+        try {
+            flushUntilIdleOrLocal(ctx.elementId, disableAllOnGiveUp = false)
+            flushLocalLogWriter(ctx.elementId)
+        } catch (ignored: Exception) {
+            logger.warn("Fail to flush task[${ctx.elementId}] logs before completeTask", ignored)
+        }
+    }
+
     fun finishTask() {
         val ctx = effectiveContext()
         finishLog(ctx.elementId, ctx.containerHashId, ctx.executeCount)

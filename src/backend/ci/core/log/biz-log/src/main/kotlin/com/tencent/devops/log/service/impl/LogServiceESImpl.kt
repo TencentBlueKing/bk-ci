@@ -60,6 +60,7 @@ import com.tencent.devops.log.service.LogService
 import com.tencent.devops.log.service.LogStatusService
 import com.tencent.devops.log.service.LogStorageDegradeSwitcher
 import com.tencent.devops.log.service.LogTagService
+import com.tencent.devops.log.service.LogVisibilityTracker
 import com.tencent.devops.common.log.constant.Constants
 import com.tencent.devops.log.util.ESIndexUtils
 import com.tencent.devops.log.util.IndexNameUtils
@@ -114,7 +115,8 @@ class LogServiceESImpl(
     private val buildLogPrintService: BuildLogPrintService,
     private val logBulkAggregator: LogBulkAggregator,
     private val logStorageDegradeSwitcher: LogStorageDegradeSwitcher,
-    private val logBulkProperties: LogBulkProperties
+    private val logBulkProperties: LogBulkProperties,
+    private val logVisibilityTracker: LogVisibilityTracker? = null
 ) : LogService {
 
     companion object {
@@ -177,6 +179,7 @@ class LogServiceESImpl(
             prepareIndex(event.buildId)
             val result = writeLogsByAggregator(event.buildId, logMessage)
             if (result.success) {
+                logVisibilityTracker?.recordBuildWrite(event.buildId)
                 logStorageDegradeSwitcher.recordSuccess(result.elapseMs, trafficKey)
                 logStorageBean.batchWrite(result.elapseMs, true)
                 logStorageBean.directWrite(true)
@@ -241,6 +244,7 @@ class LogServiceESImpl(
                 }
             }
             success = true
+            logVisibilityTracker?.recordBuildWrite(event.buildId)
         } finally {
             val elapse = System.currentTimeMillis() - currentEpoch
             logStorageBean.batchWrite(elapse, success)
@@ -253,6 +257,7 @@ class LogServiceESImpl(
     }
 
     private fun dispatchToStorage(event: LogOriginEvent, logMessage: List<LogMessageWithLineNo>) {
+        logVisibilityTracker?.recordBuildWrite(event.buildId)
         buildLogPrintService.dispatchEvent(
             event = LogStorageEvent(
                 buildId = event.buildId,

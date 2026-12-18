@@ -41,6 +41,7 @@ import com.tencent.devops.log.service.LogService
 import com.tencent.devops.log.service.LogStatusService
 import com.tencent.devops.log.service.LogStorageDegradeSwitcher
 import com.tencent.devops.log.service.LogTagService
+import com.tencent.devops.log.service.LogVisibilityTracker
 import com.tencent.devops.log.service.impl.LogServiceESImpl
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.AutoConfigureAfter
@@ -71,7 +72,8 @@ class LogESAutoConfiguration {
         @Autowired buildLogPrintService: BuildLogPrintService,
         @Autowired logBulkAggregator: LogBulkAggregator,
         @Autowired logStorageDegradeSwitcher: LogStorageDegradeSwitcher,
-        @Autowired logBulkProperties: LogBulkProperties
+        @Autowired logBulkProperties: LogBulkProperties,
+        @Autowired logVisibilityTracker: LogVisibilityTracker
     ): LogService {
         return LogServiceESImpl(
             logClient = logESClient,
@@ -84,7 +86,8 @@ class LogESAutoConfiguration {
             redisOperation = redisOperation,
             logBulkAggregator = logBulkAggregator,
             logStorageDegradeSwitcher = logStorageDegradeSwitcher,
-            logBulkProperties = logBulkProperties
+            logBulkProperties = logBulkProperties,
+            logVisibilityTracker = logVisibilityTracker
         )
     }
 }
