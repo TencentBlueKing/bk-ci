@@ -120,17 +120,49 @@ export const FlowTable = defineComponent({
 
     // ---- WebSocket real-time status updates from parent (devops-nav) ----
     const WS_ID = 'flowList'
-    websocketRegister.installWsMessage(
-      (data) => {
-        if (data && typeof data === 'object' && !Array.isArray(data)) {
-          contentStore.updatePipelineStatusFromWs(data)
-        } else {
-          loadContentDataWithGroupId(props.groupId)
-        }
+    const refreshStatuses = async (dirtyTopics?: string[] | null) => {
+      if (isRecycleBin.value) return
+      const currentProjectId = projectId.value
+      const allIds = flowTableList.value
+        .filter((item) => !item.delete)
+        .map((item) => item.pipelineId)
+      const targetIds = dirtyTopics?.length
+        ? dirtyTopics
+            .map((topic) => topic.split(':')[2])
+            .filter((id): id is string => typeof id === 'string' && allIds.includes(id))
+        : allIds
+      if (!currentProjectId || !targetIds.length) return
+      return contentStore.silentRefreshPipelineStatus(currentProjectId, targetIds)
+    }
+    const refreshVisible = () => refreshStatuses().catch(console.error)
+    websocketRegister.installWsMessage((data) => {
+      if (data && typeof data === 'object' && !Array.isArray(data)) {
+        contentStore.updatePipelineStatusFromWs(data)
+      } else {
+        refreshVisible()
+      }
+    }, WS_ID)
+    websocketRegister.registerOnReconnect(refreshVisible, WS_ID)
+    websocketRegister.registerRealtimeRefresh(refreshStatuses, WS_ID)
+    watch(
+      () => [
+        projectId.value,
+        isRecycleBin.value ? 'recycle' : 'list',
+        ...flowTableList.value
+          .filter((item) => !item.delete)
+          .map((item) => item.pipelineId)
+          .sort(),
+      ].join(':'),
+      () => {
+        const topics = isRecycleBin.value
+          ? []
+          : flowTableList.value
+              .filter((item) => !item.delete)
+              .map((item) => `ps:${projectId.value}:${item.pipelineId}`)
+        websocketRegister.setTopics(WS_ID, topics)
       },
-      WS_ID,
+      { immediate: true },
     )
-    websocketRegister.registerOnReconnect(() => loadContentDataWithGroupId(props.groupId), WS_ID)
     onUnmounted(() => websocketRegister.unInstallWsMessage(WS_ID))
 
     onMounted(async () => {
