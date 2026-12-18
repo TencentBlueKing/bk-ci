@@ -202,6 +202,13 @@ class RbacPipelinePermissionService(
         )
     }
 
+    override fun filterRealtimePipelines(
+        userId: String,
+        projectId: String,
+        permission: AuthPermission,
+        pipelineIds: List<String>
+    ): List<String> = filterPipelines(userId, projectId, setOf(permission), pipelineIds)[permission].orEmpty()
+
     override fun filterPipelines(
         userId: String,
         projectId: String,

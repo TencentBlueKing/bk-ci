@@ -4,6 +4,7 @@ import {
   deleteContent,
   disableContent,
   getContentTableData,
+  getFlowRealtimeStatus,
   getRecycleTableData,
   restoreContent,
   getMatchDynamicView,
@@ -27,6 +28,7 @@ import { convertTime } from '@/utils/util'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { beginStatusRequest, loadStatusBatches, pipelineStatusPatch } from '../../../common-lib/websocket/pipelineStatus'
 
 // 操作列弹窗类型枚举
 export enum DialogType {
@@ -201,8 +203,9 @@ export const useFlowHomeContentStore = defineStore('flowContentList', () => {
     currentTimestamp,
     latestBuildStartTime,
   }: ContentTableItem) {
-    if (latestBuildStatus === STATUS.RUNNING) {
-      return `${t('flow.content.execedTimes')}${convertMStoStringByRule(currentTimestamp - latestBuildStartTime)}(${Math.floor((lastBuildFinishCount / lastBuildTotalCount) * 100)}%)`
+    if (latestBuildStatus === STATUS.RUNNING && latestBuildStartTime && currentTimestamp) {
+      const percent = lastBuildTotalCount ? Math.floor((lastBuildFinishCount / lastBuildTotalCount) * 100) : 0
+      return `${t('flow.content.execedTimes')}${convertMStoStringByRule(currentTimestamp - latestBuildStartTime)}(${percent}%)`
     }
     return ''
   }
@@ -268,7 +271,7 @@ export const useFlowHomeContentStore = defineStore('flowContentList', () => {
     latestBuildStartTime,
     latestBuildNum,
   }: ContentTableItem) {
-    if (latestBuildNum) {
+    if (latestBuildNum && latestBuildEndTime && latestBuildStartTime) {
       const duration = convertMStoStringByRule(latestBuildEndTime - latestBuildStartTime)
       return t('flow.content.totalTime', [duration])
     }
@@ -335,7 +338,7 @@ export const useFlowHomeContentStore = defineStore('flowContentList', () => {
   /**
    * 获取最近执行stage进度数据
    */
-  function getLatestBuildStageStatus(item: ContentTableItem) {
+  function getLatestBuildStageStatus(item: Partial<ContentTableItem>) {
     return item.latestBuildStageStatus
       ? item.latestBuildStageStatus.slice(1).map((stage: StageStatusInfo) => {
           const supportedStatuses = [
@@ -393,13 +396,16 @@ export const useFlowHomeContentStore = defineStore('flowContentList', () => {
   /**
    * 加载内容表格数据
    */
+  let listRequestGeneration = 0
   async function fetchFlowList(params: ContentTableParams,  isRecycleBin = false) {
+    const generation = ++listRequestGeneration
     tableLoading.value = true
     try {
       const response = isRecycleBin
         ? await getRecycleTableData(params)
         : await getContentTableData(params)
 
+      if (generation !== listRequestGeneration) return response
       flowTableList.value = response.records.map(processContentItem)
       pagination.value = {
         count: response.count,
@@ -412,7 +418,7 @@ export const useFlowHomeContentStore = defineStore('flowContentList', () => {
       console.error('Failed to load content table data:', error)
       throw error
     } finally {
-      tableLoading.value = false
+      if (generation === listRequestGeneration) tableLoading.value = false
     }
   }
 
@@ -537,28 +543,42 @@ export const useFlowHomeContentStore = defineStore('flowContentList', () => {
     }
   }
 
-  /**
-   * Update pipeline statuses in-place from a WebSocket push.
-   * The payload is a map of { [pipelineId]: statusFields }.
-   * Raw fields are merged first, then derived display fields are recalculated.
-   */
-  function updatePipelineStatusFromWs(data: Record<string, Partial<ContentTableItem>>) {
+  function updatePipelineStatusFromWs(
+    data: Record<string, Partial<ContentTableItem>>,
+    isCurrent: (row: ContentTableItem) => boolean = () => true,
+  ) {
     if (!data || typeof data !== 'object') return
-    Object.keys(data).forEach((pipelineId) => {
-      const existing = flowTableList.value.find((f) => f.pipelineId === pipelineId)
-      if (!existing) return
-
-      const wsItem = data[pipelineId] as ContentTableItem
-      Object.assign(existing, {
-        ...wsItem,
-        latestBuildStartDate: wsItem.latestBuildStartTime
-          ? convertTime(wsItem.latestBuildStartTime)
-          : existing.latestBuildStartDate,
-        duration: calcDuration(wsItem),
-        progress: calcProgress(wsItem),
-        latestBuildStageStatus: getLatestBuildStageStatus(wsItem),
+    flowTableList.value.forEach((row) => {
+      if (row.delete || !isCurrent(row)) return
+      const patch = pipelineStatusPatch<ContentTableItem>(row, data[row.pipelineId], getLatestBuildStageStatus)
+      if (!patch) return
+      Object.assign(row, patch)
+      Object.assign(row, {
+        latestBuildStartDate: row.latestBuildStartTime ? convertTime(row.latestBuildStartTime) : '--',
+        duration: calcDuration(row),
+        progress: calcProgress(row),
+        disabled: isDisabledPipeline(row),
+        tooltips: disabledTips(row),
+        flowAction: getFlowActions(row, Boolean(row.onlyDraftVersion)),
       })
     })
+  }
+
+  /**
+   * Silently refresh runtime statuses for specified pipelines without triggering tableLoading.
+   */
+  async function silentRefreshPipelineStatus(projectId: string, pipelineIds: string[]) {
+    if (!projectId || !pipelineIds.length) return
+    const generation = listRequestGeneration
+    const rows = flowTableList.value
+    const ids = new Set(pipelineIds)
+    const isCurrent = beginStatusRequest<ContentTableItem>(rows.filter((row) => ids.has(row.pipelineId)))
+    const data = await loadStatusBatches<Partial<ContentTableItem>>(pipelineIds, (batch) =>
+      getFlowRealtimeStatus(projectId, batch),
+    )
+    if (generation === listRequestGeneration && rows === flowTableList.value && route.params.projectId === projectId) {
+      updatePipelineStatusFromWs(data, isCurrent)
+    }
   }
 
   return {
@@ -586,5 +606,6 @@ export const useFlowHomeContentStore = defineStore('flowContentList', () => {
     getProjectTagList,
     updateCollect,
     updatePipelineStatusFromWs,
+    silentRefreshPipelineStatus,
   }
 })

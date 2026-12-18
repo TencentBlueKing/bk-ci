@@ -265,6 +265,7 @@
     import { FETCH_ERROR } from '@/store/constants'
     import { convertTime } from '@/utils/util'
     import webSocketMessage from '@/utils/webSocketMessage'
+    import { watchRealtime } from '../../../../common-lib/websocket/bridge'
     import { mapActions, mapGetters, mapState } from 'vuex'
 
     const PANELS = {
@@ -562,6 +563,7 @@
             },
             detailRequestKey () {
                 this.loadPipelineExecDetail()
+                this.startRealtimeDetail()
             },
             '$route.params.type': {
                 handler (newVal) {
@@ -592,6 +594,7 @@
         },
         mounted () {
             this.loadPipelineExecDetail()
+            this.startRealtimeDetail()
             webSocketMessage.installWsMessage((data) => this.handleRealtimeDetail(data))
             webSocketMessage.registeOnReconnect(() => {
                 this.loadPipelineExecDetail()
@@ -622,6 +625,8 @@
         },
 
         beforeDestroy () {
+            this.realtimeDetail?.dispose()
+            this.realtimeDetail = null
             this.detailRequestId += 1
             this.setPipelineDetail(null)
             this.resetAtomModalMap()
@@ -630,6 +635,26 @@
         },
 
         methods: {
+            startRealtimeDetail () {
+                this.realtimeDetail?.dispose()
+                this.realtimeDetail = null
+                this.detailRefreshPending = false
+                const params = { ...this.routerParams }
+                const { projectId, pipelineId, buildNo, executeCount, archiveFlag } = params
+                if (!projectId || !pipelineId || !buildNo || String(archiveFlag) === 'true') return
+                const attempt = Number(executeCount) > 0 ? `attempt:${Number(executeCount)}` : 'latest'
+                this.realtimeDetail = watchRealtime({
+                    topics: [`pr:${projectId}:${pipelineId}:${buildNo}:${attempt}`],
+                    immediate: false,
+                    load: () => {
+                        if (this.pendingDetailKey) {
+                            this.detailRefreshPending = true
+                            return
+                        }
+                        return this.loadPipelineExecDetail({ rethrow: true })
+                    }
+                })
+            },
             captureExecutionDetailContext () {
                 const key = this.getDetailRequestKey(this.routerParams)
                 const round = this.execDetail?.executeCount
@@ -666,7 +691,7 @@
                     params.archiveFlag
                 ].map(value => value ?? '').join('|')
             },
-            loadPipelineExecDetail () {
+            loadPipelineExecDetail ({ rethrow = false } = {}) {
                 const params = { ...this.routerParams }
                 const requestId = ++this.detailRequestId
                 const requestKey = this.getDetailRequestKey(params)
@@ -716,12 +741,17 @@
                         } else if (!preserveDetail) {
                             this.detailLoadFailed = true
                         }
+                        if (rethrow) throw error
                         return null
                     })
                     .finally(() => {
                         if (!isCurrentRequest()) return
                         this.pendingDetailKey = ''
                         this.pendingRealtimeDetail = null
+                        if (this.detailRefreshPending) {
+                            this.detailRefreshPending = false
+                            if (!this.hasNoPermission && !this.detailLoadFailed) this.realtimeDetail?.refresh()
+                        }
                     })
             },
             handleRealtimeDetail (data) {

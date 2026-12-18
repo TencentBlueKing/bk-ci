@@ -432,7 +432,7 @@
 
         mounted () {
             webSocketMessage.installWsMessage((data) => this.$refs.pipelineBox?.updatePipelineStatus?.(data))
-            webSocketMessage.registeOnReconnect(() => this.$refs.pipelineBox?.refresh?.())
+            webSocketMessage.registeOnReconnect(() => this.$refs.pipelineBox?.refreshPipelineStatus?.())
             bus.$off(ADD_TO_PIPELINE_GROUP, this.handleAddToGroup)
             bus.$on(ADD_TO_PIPELINE_GROUP, this.handleAddToGroup)
             this.updateTableHeight()
