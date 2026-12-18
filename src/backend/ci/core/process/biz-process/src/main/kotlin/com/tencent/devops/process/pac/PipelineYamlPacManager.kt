@@ -8,6 +8,7 @@ import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.ENABLE_PAC_E
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlDiff
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlPacDisableReq
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlPacEnableReq
+import com.tencent.devops.process.pojo.pipeline.PipelineYamlSyncInfo
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileActionType
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileType
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerEvent
@@ -19,6 +20,7 @@ import com.tencent.devops.process.trigger.pac.PipelineYamlSyncService
 import com.tencent.devops.process.trigger.pac.PipelineYamlVersionFailureService
 import com.tencent.devops.process.trigger.pac.common.YamlFileUtils
 import com.tencent.devops.scm.api.enums.ContentKind
+import com.tencent.devops.scm.utils.code.git.GitUtils
 import org.slf4j.LoggerFactory
 import org.slf4j.MDC
 import org.springframework.beans.factory.annotation.Autowired
@@ -98,6 +100,22 @@ class PipelineYamlPacManager @Autowired constructor(
                         committer = commit.committer?.name ?: ""
                     )
                     yamlDiffs.add(yamlFileEvent)
+                }
+                pipelineYamlSyncService.initPacSyncDetail(
+                    projectId = projectId,
+                    repoHashId = repoHashId,
+                    syncFileInfoList = yamlDiffs.map {
+                        PipelineYamlSyncInfo(
+                            filePath = it.filePath,
+                            fileUrl = webUrl?.let { url ->
+                                "$url/blob/${commit.sha}/${GitUtils.urlEncodePath(it.filePath)}"
+                            }
+                        )
+                    }
+                )
+                if (yamlDiffs.isEmpty()) {
+                    logger.warn("enable pac, not found ci yaml file|$projectId|$repoHashId")
+                    return
                 }
                 val directories = yamlDiffs.filter {
                     it.fileType == YamlFileType.PIPELINE
