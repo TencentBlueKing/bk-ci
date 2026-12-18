@@ -839,7 +839,9 @@
   },
   "history": {
     "uploadLog": "The log is uploading, please try again later",
-    "archiveLogFailed": "Log archive failed. The full log was not saved to the artifact repository. Downloading the online log, which may be incomplete.",
+    "archivingLog": "The plugin log is being archived to the artifact repository, please try again later",
+    "localLogPendingArchive": "The plugin log is degraded to local disk on the build machine and will be archived automatically after the plugin finishes, please try again later",
+    "archiveLogFailed": "Log archive failed. The full log was not saved to the artifact repository. Downloading the online log (may be incomplete); export agent.log from the build machine to view raw logs.",
     "logEmpty": "Log is empty",
     "logClear": "Log is cleared",
     "logClose": "Log is closed",

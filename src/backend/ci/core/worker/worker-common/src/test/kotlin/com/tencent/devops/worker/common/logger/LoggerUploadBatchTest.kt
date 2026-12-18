@@ -41,7 +41,8 @@ class LoggerUploadBatchTest {
     }
 
     @Test
-    fun parseRecognizesArchiveFailed() {
+    fun parseRecognizesArchivingAndArchiveFailed() {
+        assertEquals(LogStorageMode.ARCHIVING, LogStorageMode.parse("ARCHIVING"))
         assertEquals(LogStorageMode.ARCHIVE_FAILED, LogStorageMode.parse("ARCHIVE_FAILED"))
         assertEquals(LogStorageMode.UPLOAD, LogStorageMode.parse("UNKNOWN"))
     }

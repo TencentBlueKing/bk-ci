@@ -938,11 +938,20 @@
                 }
                 return this.getLogStatus(context).then(response => {
                     const mode = response?.data?.logMode || response?.data?.mode
-                    if (mode === 'LOCAL' && (!context.tag || isLogArchivePendingBuildStatus(this.buildStatus))) {
-                        this.$bkMessage({ theme: 'primary', message: this.$t('history.uploadLog'), limit: 1 })
+                    const isPendingArchive = !context.tag || isLogArchivePendingBuildStatus(this.buildStatus)
+                    if (mode === 'ARCHIVING' && isPendingArchive) {
+                        this.$bkMessage({ theme: 'primary', message: this.$t('history.archivingLog'), limit: 1 })
                         return
                     }
-                    if (context.tag && (mode === 'ARCHIVE_FAILED' || mode === 'LOCAL')) {
+                    if (mode === 'LOCAL' && isPendingArchive) {
+                        this.$bkMessage({
+                            theme: 'primary',
+                            message: this.$t('history.localLogPendingArchive'),
+                            limit: 1
+                        })
+                        return
+                    }
+                    if (context.tag && (mode === 'ARCHIVE_FAILED' || mode === 'LOCAL' || mode === 'ARCHIVING')) {
                         this.$bkMessage({
                             theme: 'warning',
                             message: this.$t('history.archiveLogFailed'),

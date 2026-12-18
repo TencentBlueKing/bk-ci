@@ -456,10 +456,17 @@
                     const logMode = data.logMode || ''
                     if (logMode === 'ARCHIVED') {
                         downloadLink = await this.getDownloadLogFromArtifactory(pluginData)
-                    } else if (logMode === 'LOCAL' && this.buildStillRunning) {
-                        this.$bkMessage({ theme: 'primary', message: this.$t('history.uploadLog'), limit: 1 })
+                    } else if (logMode === 'ARCHIVING' && this.buildStillRunning) {
+                        this.$bkMessage({ theme: 'primary', message: this.$t('history.archivingLog'), limit: 1 })
                         return
-                    } else if (logMode === 'ARCHIVE_FAILED' || logMode === 'LOCAL') {
+                    } else if (logMode === 'LOCAL' && this.buildStillRunning) {
+                        this.$bkMessage({
+                            theme: 'primary',
+                            message: this.$t('history.localLogPendingArchive'),
+                            limit: 1
+                        })
+                        return
+                    } else if (logMode === 'ARCHIVE_FAILED' || logMode === 'LOCAL' || logMode === 'ARCHIVING') {
                         this.$bkMessage({
                             theme: 'warning',
                             message: this.$t('history.archiveLogFailed'),

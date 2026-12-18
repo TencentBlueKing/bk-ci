@@ -34,6 +34,8 @@ enum class LogStorageMode {
     UPLOAD,
     @Schema(title = "本地保存")
     LOCAL,
+    @Schema(title = "归档上传中")
+    ARCHIVING,
     @Schema(title = "仓库已归档")
     ARCHIVED,
     @Schema(title = "仓库归档失败")
@@ -43,6 +45,7 @@ enum class LogStorageMode {
         fun parse(modeName: String?): LogStorageMode {
             return when (modeName) {
                 LOCAL.name -> LOCAL
+                ARCHIVING.name -> ARCHIVING
                 ARCHIVED.name -> ARCHIVED
                 ARCHIVE_FAILED.name -> ARCHIVE_FAILED
                 else -> UPLOAD
