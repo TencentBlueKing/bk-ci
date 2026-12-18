@@ -1701,7 +1701,7 @@ test('search entered before or during latest loading backfills after success, wh
         'isPermissionError', 'latestDisplayBase', 'normalizeLogPanelResponse', 'serializeLogLevels', 'shouldBackfillSmallLog',
         'shouldApplyLogSearchScroll', 'shouldContinueSearchBackfill', 'resolveCleanResponseMessage', 'resolveCleanStatusFallbackKey', 'resolveCleanStatusText',
         'resolveDirectJobDownloadUrl', 'resolveLocateLogTarget', 'resolveLogHighlightState', 'resolveNextLogMatchIndex',
-        'shouldContinueAutoBackfillAfterBefore', 'resolveLogLoadErrorKey', 'shouldReloadOnLevelsChange', 'shouldRetryBeforeLoad', 'shouldScheduleBeforeRetry',
+        'resolveLogLoadErrorKey', 'shouldReloadOnLevelsChange', 'shouldRetryBeforeLoad', 'shouldScheduleBeforeRetry',
         'shouldShowStatusEmptyLine', 'shouldUseDirectJobDownload', 'withDisplayLineNumbers', 'countNewLogPanelLines', 'mergeLogPanelLines', 'nextAfterCursor',
         'createLogPanelFormatStressLogs', 'createLogPanelSearchStressLogs', 'filterLogPanelDevMockLogs', 'buildLogStructure', 'isLogStructureFilterEligible',
         'projectLogStructure', 'resolveLogGroupAncestors'
@@ -2378,7 +2378,37 @@ test('slow history pages preserve the current reading anchor and an in-flight mi
     }
 })
 
-test('panning to the loaded top can request history even without a native scroll event', async () => {
+test('a stationary viewport near the top does not chain successful history requests', async () => {
+    const requests = []
+    const page = lineNo => logPage({ logs: [logRow(lineNo)], startLineNo: lineNo, hasBefore: true })
+    const panel = createRenderedStepLogPanel({
+        getLogPanelLatest: async () => page(100),
+        getLogPanelBefore: ({ endLineNo }) => new Promise(resolve => requests.push({ endLineNo, resolve }))
+    })
+    panel.$refs.linesView = {
+        getScrollTop: () => 20,
+        getScrollHeight: () => 400,
+        hasPendingScrollInput: () => false,
+        captureAnchor: () => null,
+        preserveScrollOnPrepend () {}
+    }
+    try {
+        await panel.reload()
+        panel.onStickBottomChange(false)
+        const before = panel.loadBefore()
+        requests[0].resolve(page(99))
+        await before
+        await Vue.nextTick()
+        assert.equal(panel.beforeCursor, 99)
+        assert.deepEqual(requests.map(req => req.endLineNo), [100])
+        panel.loadBefore()
+        assert.deepEqual(requests.map(req => req.endLineNo), [100, 99])
+    } finally {
+        panel.$destroy()
+    }
+})
+
+test('panning to the loaded top requests history once even with native scroll echoes', async () => {
     const options = loadComponentOptions('../LogLinesView.vue', {
         ...adapter, ...virtualWindow, markRaw, shallowRef, LogErrorMinimap: {}
     })
@@ -2394,6 +2424,21 @@ test('panning to the loaded top can request history even without a native scroll
         await Vue.nextTick()
         assert.equal(view.$refs.box.scrollTop, 0)
         assert.equal(requests, 1)
+        view.onScroll()
+        assert.equal(requests, 1, 'a scroll echo must not request another page')
+        view.$refs.box.scrollTop = 30
+        view.onScroll()
+        view.$refs.box.scrollTop = 20
+        view.onScroll()
+        assert.equal(requests, 1, 'layout adjustments near the top are not user input')
+        view.onNativeInteraction({ type: 'keydown', key: 'ArrowUp' })
+        view.$refs.box.scrollTop = 10
+        view.onScroll()
+        view.onScroll()
+        assert.equal(requests, 2, 'a new upward scroll can request one more page')
+        view.onPan(0)
+        await Vue.nextTick()
+        assert.equal(requests, 3, 'dragging back to zero still requests history')
     } finally {
         view.$destroy()
     }
@@ -4742,12 +4787,6 @@ test('resolveConclusionDisplayMessage prefers message then statusMessageKey', ()
     assert.equal(adapter.resolveConclusionDisplayMessage({}, translate), '')
 })
 
-test('continues auto backfill only after before succeeds with new logs', () => {
-    assert.equal(adapter.shouldContinueAutoBackfillAfterBefore({ succeeded: true, addedCount: 100 }), true)
-    assert.equal(adapter.shouldContinueAutoBackfillAfterBefore({ succeeded: true, addedCount: 0 }), false)
-    assert.equal(adapter.shouldContinueAutoBackfillAfterBefore({ succeeded: false, addedCount: 100 }), false)
-})
-
 test('builds a failed conclusion from reliable model fields', () => {
     const model = adapter.buildConclusion({
         status: 'FAILED',
@@ -6988,7 +7027,7 @@ test('plugin location scrolls only to a matched summary, and falls back only to 
         'normalizeLogLevels', 'isPermissionError', 'latestDisplayBase', 'normalizeLogPanelResponse', 'serializeLogLevels', 'shouldBackfillSmallLog',
         'shouldApplyLogSearchScroll', 'shouldContinueSearchBackfill', 'resolveCleanResponseMessage', 'resolveCleanStatusFallbackKey', 'resolveCleanStatusText',
         'resolveDirectJobDownloadUrl', 'resolveLocateLogTarget', 'resolveLogHighlightState', 'resolveNextLogMatchIndex',
-        'shouldContinueAutoBackfillAfterBefore', 'resolveLogLoadErrorKey', 'shouldReloadOnLevelsChange', 'shouldRetryBeforeLoad', 'shouldScheduleBeforeRetry',
+        'resolveLogLoadErrorKey', 'shouldReloadOnLevelsChange', 'shouldRetryBeforeLoad', 'shouldScheduleBeforeRetry',
         'shouldShowStatusEmptyLine', 'shouldUseDirectJobDownload', 'withDisplayLineNumbers', 'countNewLogPanelLines', 'mergeLogPanelLines', 'nextAfterCursor',
         'createLogPanelFormatStressLogs', 'createLogPanelSearchStressLogs', 'filterLogPanelDevMockLogs', 'buildLogStructure', 'isLogStructureFilterEligible',
         'projectLogStructure', 'resolveLogGroupAncestors'

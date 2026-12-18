@@ -201,10 +201,6 @@ export function shouldReloadOnLevelsChange ({ suppressLevelsReload = false } = {
     return !suppressLevelsReload
 }
 
-export function shouldContinueAutoBackfillAfterBefore ({ succeeded = false, addedCount = 0 } = {}) {
-    return succeeded && addedCount > 0
-}
-
 export function resolveCleanResponseMessage (resultMessage) {
     return String(resultMessage ?? '')
 }

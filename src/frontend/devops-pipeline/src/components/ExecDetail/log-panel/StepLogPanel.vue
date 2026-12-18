@@ -150,7 +150,6 @@
         resolveLocateLogTarget,
         resolveLogHighlightState,
         resolveNextLogMatchIndex,
-        shouldContinueAutoBackfillAfterBefore,
         resolveLogLoadErrorKey,
         shouldReloadOnLevelsChange,
         shouldRetryBeforeLoad,
@@ -794,10 +793,6 @@
                             nextCursor: this.beforeCursor ?? this.startLineNo
                         })
                         if (continueSearch) this.continueSearchBackfill()
-                        else if (!searchActive && !searchBackfillAtStart && shouldContinueAutoBackfillAfterBefore({ succeeded: beforeSucceeded, addedCount })) {
-                            const atTop = !this.bottomFollow && shouldScheduleBeforeRetry({ scrollTop: view?.getScrollTop() ?? 0 })
-                            if (atTop) this.loadBefore()
-                        }
                     })
                 })
             },

@@ -128,7 +128,7 @@
 
 <script>
     import { markRaw, shallowRef } from 'vue'
-    import { getLogIssueLevel, getLogText, renderLogHtml, resolveLogLineNumberColumnWidth, shouldShowLogMinimap, withDisplayLineNumbers } from './logPanelAdapter'
+    import { BEFORE_SCROLL_THRESHOLD, getLogIssueLevel, getLogText, renderLogHtml, resolveLogLineNumberColumnWidth, shouldShowLogMinimap, withDisplayLineNumbers } from './logPanelAdapter'
     import { parseLargeVariableLogLine } from './logLargeVariable'
     import { resolveLogMinimapTextColumns } from './logMinimapPreview'
 
@@ -866,7 +866,6 @@
                 if (this._pendingWheel) {
                     this.clientHeight = el.clientHeight
                     this.updateViewport()
-                    if (this._pendingWheel.top < 40) this.$emit('reach-top')
                     if (this.userScrollPending) {
                         this.updateFollowIntentFromScroll()
                         this.scheduleUserScrollEnd()
@@ -881,8 +880,9 @@
                 this.scrollDelta = el.scrollTop - this.scrollTop
                 this.scrollTop = el.scrollTop
                 this.clientHeight = el.clientHeight
-                if (el.scrollTop < 40) this.$emit('reach-top')
                 if (this.userScrollPending) {
+                    // Wheel and minimap commits handle their own top edge; ignore scroll echoes and layout corrections.
+                    if (this.scrollDelta < 0 && this.scrollTop < BEFORE_SCROLL_THRESHOLD) this.$emit('reach-top')
                     this.updateFollowIntentFromScroll()
                     this.scheduleUserScrollEnd()
                 }
@@ -962,6 +962,7 @@
                             this._pendingWheel = null
                             return
                         }
+                        const previousTop = box.scrollTop
                         box.scrollTop = transaction.anchor
                             ? scrollTopForAnchor(this.heightIndex, transaction.anchor, { paddingTop: this.lineOrigin() })
                             : transaction.top
@@ -971,7 +972,7 @@
                         this.scrollDelta = 0
                         this.clientHeight = box.clientHeight
                         this.updateViewport()
-                        if (box.scrollTop < 40) this.$emit('reach-top')
+                        if (this.scrollTop < previousTop && this.scrollTop < BEFORE_SCROLL_THRESHOLD) this.$emit('reach-top')
                         this.updateFollowIntentFromScroll()
                         this.scheduleUserScrollEnd()
                     })
@@ -1057,7 +1058,7 @@
                 this.$nextTick(() => {
                     if (generation !== this._panGeneration || this.$refs.box !== el) return
                     this._pendingPanGeneration = 0
-                    const alreadyAtTop = el.scrollTop === 0
+                    const previousTop = el.scrollTop
                     el.scrollTop = atBottom
                         ? Math.max(0, el.scrollHeight - el.clientHeight)
                         : nextScrollTop
@@ -1071,8 +1072,7 @@
                     } else {
                         this._stableAnchor = this.captureAnchor()
                     }
-                    // Staying at zero does not dispatch a native scroll event.
-                    if (normalizedRatio === 0 && alreadyAtTop) this.$emit('reach-top')
+                    if (normalizedRatio === 0 || (this.scrollTop < previousTop && this.scrollTop < BEFORE_SCROLL_THRESHOLD)) this.$emit('reach-top')
                 })
             },
             lineOrigin () {
