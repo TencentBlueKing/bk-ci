@@ -13,6 +13,7 @@
         >
             <bk-radio-group
                 v-model="codelib.authType"
+                :disabled="enablePac && isEditMode"
                 @change="authTypeChange(codelib)"
             >
                 <bk-radio
@@ -24,11 +25,13 @@
                 <bk-radio
                     class="mr20"
                     value="SSH"
+                    :disabled="enablePac || !!codelib.enablePac"
                 >
                     SSH
                 </bk-radio>
                 <bk-radio
                     value="HTTP"
+                    :disabled="enablePac || !!codelib.enablePac"
                 >
                     {{ $t('codelib.用户名+密码') }}
                 </bk-radio>
@@ -65,7 +68,7 @@
                     :clearable="false"
                 >
                     <bk-option
-                        v-for="user in oauthUserList"
+                        v-for="user in oauthUserOptions"
                         :key="user.username"
                         :id="user.username"
                         :name="user.username"
@@ -84,7 +87,7 @@
                     v-bind="selectComBindData"
                 >
                     <bk-option
-                        v-for="option in oAuth.project"
+                        v-for="option in oauthProjectList"
                         :key="option.httpUrl"
                         :id="option.httpUrl"
                         :name="option.httpUrl"
@@ -101,12 +104,14 @@
                 <bk-input
                     v-model.trim="codelib.aliasName"
                     :maxlength="60"
+                    :disabled="enablePac"
                     :placeholder="$t('codelib.aliasNameEnter')"
                 >
                 </bk-input>
             </bk-form-item>
             
             <bk-form-item
+                v-if="!isEditMode"
                 :label="$t('codelib.PACmode')"
             >
                 <div class="pac-item">
@@ -173,6 +178,7 @@
                 <bk-input
                     v-model.trim="codelib.aliasName"
                     :maxlength="60"
+                    :disabled="enablePac"
                     :placeholder="$t('codelib.aliasNameEnter')"
                 >
                 </bk-input>
