@@ -119,7 +119,7 @@ class ExternalTriggerScmResourceImpl @Autowired constructor(
         request: HttpServletRequest,
         body: String
     ): Result<Boolean> {
-        logger.info("scm webhook|$scmType|$providerCode|$scmCode|$body")
+        logger.info("receive scm webhook|$scmType|$providerCode|$scmCode|$body")
         simpleDispatcher.dispatch(
             ScmWebhookRequestEvent(
                 scmCode = scmCode,
