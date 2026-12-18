@@ -32,6 +32,9 @@ import com.tencent.devops.scm.api.pojo.webhook.Webhook
 import java.time.LocalDateTime
 
 interface ScmWebhookEventSubscriber {
+    /**
+     * @param webhook 合并增量数据后的webhook, 代码库授权获取不到增量数据时为本地解析的webhook
+     */
     fun onEvent(
         eventId: Long,
         eventTime: LocalDateTime?,

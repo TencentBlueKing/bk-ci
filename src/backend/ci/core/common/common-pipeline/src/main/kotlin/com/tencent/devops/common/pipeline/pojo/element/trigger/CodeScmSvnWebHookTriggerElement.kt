@@ -46,13 +46,18 @@ data class CodeScmSvnWebHookTriggerElement(
     @get:Schema(title = "插件用户ID", required = false)
     override var stepId: String? = null,
     @get:Schema(title = "数据", required = true)
-    val data: CodeScmSvnWebHookTriggerData
+    val data: CodeScmSvnWebHookTriggerData,
+    @get:Schema(title = "插件的唯一标识", required = false)
+    @get:JvmName("getAutoAtomCode")
+    var atomCode: String? = null
 ) : WebHookTriggerElement(name, id, status) {
     companion object {
         const val classType = "codeScmSvnWebHookTrigger"
     }
 
     override fun getClassType() = classType
+
+    override fun getAtomCode() = atomCode?.takeIf { it.isNotBlank() } ?: classType
 
     override fun findFirstTaskIdByStartType(startType: StartType): String {
         return if (startType.name == StartType.WEB_HOOK.name) {
@@ -98,5 +103,7 @@ data class CodeScmSvnWebHookTriggerInput(
     @get:Schema(title = "新版的svn原子的类型")
     val repositoryType: TriggerRepositoryType? = null,
     @get:Schema(title = "新版的svn代码库名")
-    val repositoryName: String? = null
+    val repositoryName: String? = null,
+    @get:Schema(title = "代码源标识", required = false)
+    val scmCode: String? = null
 )

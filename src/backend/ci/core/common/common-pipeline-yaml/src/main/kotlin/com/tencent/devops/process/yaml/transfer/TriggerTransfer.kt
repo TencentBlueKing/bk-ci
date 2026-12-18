@@ -33,6 +33,7 @@ import com.tencent.devops.common.api.enums.TriggerRepositoryType
 import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.pipeline.enums.ChannelCode
+import com.tencent.devops.common.pipeline.enums.TapdEventType
 import com.tencent.devops.common.pipeline.pojo.element.Element
 import com.tencent.devops.common.pipeline.pojo.element.ElementAdditionalOptions
 import com.tencent.devops.common.pipeline.pojo.element.RunCondition
@@ -46,6 +47,9 @@ import com.tencent.devops.common.pipeline.pojo.element.trigger.CodeSVNWebHookTri
 import com.tencent.devops.common.pipeline.pojo.element.trigger.CodeScmGitWebHookTriggerData
 import com.tencent.devops.common.pipeline.pojo.element.trigger.CodeScmGitWebHookTriggerElement
 import com.tencent.devops.common.pipeline.pojo.element.trigger.CodeScmGitWebHookTriggerInput
+import com.tencent.devops.common.pipeline.pojo.element.trigger.CodeScmSvnWebHookTriggerData
+import com.tencent.devops.common.pipeline.pojo.element.trigger.CodeScmSvnWebHookTriggerElement
+import com.tencent.devops.common.pipeline.pojo.element.trigger.CodeScmSvnWebHookTriggerInput
 import com.tencent.devops.common.pipeline.pojo.element.trigger.CodeTGitWebHookTriggerData
 import com.tencent.devops.common.pipeline.pojo.element.trigger.CodeTGitWebHookTriggerElement
 import com.tencent.devops.common.pipeline.pojo.element.trigger.CodeTGitWebHookTriggerInput
@@ -58,7 +62,6 @@ import com.tencent.devops.common.pipeline.pojo.element.trigger.TimerTriggerEleme
 import com.tencent.devops.common.pipeline.pojo.element.trigger.enums.CodeEventType
 import com.tencent.devops.common.pipeline.pojo.element.trigger.enums.PathFilterType
 import com.tencent.devops.common.pipeline.pojo.element.trigger.enums.TimerNodeType
-import com.tencent.devops.common.pipeline.enums.TapdEventType
 import com.tencent.devops.common.webhook.enums.code.tgit.TGitMrEventAction
 import com.tencent.devops.common.webhook.enums.code.tgit.TGitPushActionType
 import com.tencent.devops.process.yaml.transfer.VariableDefault.nullIfDefault
@@ -222,8 +225,8 @@ class TriggerTransfer @Autowired(required = false) constructor(
         aspectWrapper: PipelineTransferAspectWrapper,
         defaultName: String
     ): List<TriggerOn> {
-        val res = mutableMapOf<String, TriggerOn>()
-        val indexName = mutableMapOf<String, Int>()
+        val res = mutableMapOf<Triple<String?, String, Int>, TriggerOn>()
+        val indexName = mutableMapOf<Triple<String?, String, CodeEventType?>, Int>()
         elements.forEach { git ->
             val name = when (git.repositoryType) {
                 TriggerRepositoryType.ID -> git.repositoryHashId ?: ""
@@ -239,12 +242,13 @@ class TriggerTransfer @Autowired(required = false) constructor(
                 /* self 或其他状况为 null*/
                 else -> null
             }
-            /*由于存在多个相同代码库并且配置了相同触发条件的触发器，所以需要设计存储多个触发器*/
-            val index = indexName.getOrPut("$name-${git.eventType}") { 0 }
-            val nowExist = res.getOrPut("$name-$index") {
+            // 仅合并同一代码源、同一仓库的不同事件，重复事件按序号分开。
+            val eventKey = Triple(git.scmCode, name, git.eventType)
+            val index = indexName[eventKey] ?: 0
+            val nowExist = res.getOrPut(Triple(git.scmCode, name, index)) {
                 TriggerOn(repoName = repoName, scmCode = git.scmCode)
             }
-            indexName["$name-${git.eventType}"] = index + 1
+            indexName[eventKey] = index + 1
             when (git.eventType) {
                 CodeEventType.PUSH -> nowExist.push = PushRule(
                     id = git.id,
@@ -947,8 +951,15 @@ class TriggerTransfer @Autowired(required = false) constructor(
         }
     }
 
+    private fun getScmTriggerAtomCode(scmCode: String?): String? {
+        // 旧版 YAML 转换用 SCM_GIT 作为未指定代码源时的占位值。
+        if (scmCode.isNullOrBlank() || scmCode == ScmType.SCM_GIT.name) return null
+        return "code${scmCode.replaceFirstChar { it.uppercase() }}WebHookTrigger"
+    }
+
     @Suppress("ComplexMethod")
     fun yaml2TriggerScmGit(triggerOn: TriggerOn, elementQueue: MutableList<Element>) {
+        val atomCode = getScmTriggerAtomCode(triggerOn.scmCode)
         val repositoryType = if (triggerOn.repoName.isNullOrBlank()) {
             TriggerRepositoryType.SELF
         } else {
@@ -958,6 +969,7 @@ class TriggerTransfer @Autowired(required = false) constructor(
             elementQueue.add(
                 CodeScmGitWebHookTriggerElement(
                     stepId = push.id,
+                    atomCode = atomCode,
                     name = push.name ?: "Git通用事件触发",
                     data = CodeScmGitWebHookTriggerData(
                         input = CodeScmGitWebHookTriggerInput(
@@ -989,6 +1001,7 @@ class TriggerTransfer @Autowired(required = false) constructor(
             elementQueue.add(
                 CodeScmGitWebHookTriggerElement(
                     stepId = mr.id,
+                    atomCode = atomCode,
                     name = mr.name ?: "Git通用事件触发",
                     data = CodeScmGitWebHookTriggerData(
                         input = CodeScmGitWebHookTriggerInput(
@@ -1031,18 +1044,24 @@ class TriggerTransfer @Autowired(required = false) constructor(
         }
         triggerOn.push?.let { push ->
             elementQueue.add(
-                CodeSVNWebHookTriggerElement(
+                CodeScmSvnWebHookTriggerElement(
                     stepId = push.id,
+                    atomCode = getScmTriggerAtomCode(triggerOn.scmCode),
                     name = push.name ?: "SVN通用事件触发",
-                    relativePath = push.paths.nonEmptyOrNull()?.join(),
-                    excludePaths = push.pathsIgnore.nonEmptyOrNull()?.join(),
-                    includeUsers = push.users,
-                    excludeUsers = push.usersIgnore.nonEmptyOrNull(),
-                    pathFilterType = push.pathFilterType?.let { PathFilterType.valueOf(it) }
-                        ?: PathFilterType.NamePrefixFilter,
-                    // todo action
-                    repositoryType = repositoryType,
-                    repositoryName = triggerOn.repoName
+                    data = CodeScmSvnWebHookTriggerData(
+                        input = CodeScmSvnWebHookTriggerInput(
+                            scmCode = triggerOn.scmCode,
+                            relativePath = push.paths.nonEmptyOrNull()?.join(),
+                            excludePaths = push.pathsIgnore.nonEmptyOrNull()?.join(),
+                            includeUsers = push.users?.joinToString(separator = ","),
+                            excludeUsers = push.usersIgnore?.joinToString(separator = ","),
+                            pathFilterType = push.pathFilterType?.let { PathFilterType.valueOf(it) }
+                                ?: PathFilterType.NamePrefixFilter,
+                            // todo action
+                            repositoryType = repositoryType,
+                            repositoryName = triggerOn.repoName
+                        )
+                    )
                 ).checkTriggerElementEnable(push.enable)
             )
         }

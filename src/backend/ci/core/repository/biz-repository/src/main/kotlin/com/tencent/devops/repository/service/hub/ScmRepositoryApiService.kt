@@ -39,6 +39,7 @@ import com.tencent.devops.repository.sdk.github.pojo.CheckRunOutput
 import com.tencent.devops.repository.service.RepositoryOauthService
 import com.tencent.devops.repository.service.RepositoryScmConfigService
 import com.tencent.devops.repository.service.RepositoryService
+import com.tencent.devops.repository.service.RepositoryWebhookSecretService
 import com.tencent.devops.repository.service.ScmApiManager
 import com.tencent.devops.repository.service.github.IGithubService
 import com.tencent.devops.repository.service.oauth2.Oauth2TokenStoreManager
@@ -83,6 +84,7 @@ class ScmRepositoryApiService @Autowired constructor(
     private val repositoryService: RepositoryService,
     private val providerRepositoryFactory: ScmProviderRepositoryFactory,
     private val repositoryScmConfigService: RepositoryScmConfigService,
+    private val repositoryWebhookSecretService: RepositoryWebhookSecretService,
     private val scmApiManager: ScmApiManager,
     private val oauth2TokenStoreManager: Oauth2TokenStoreManager,
     private val serverRepositoryFactory: ScmServerRepositoryFactory,
@@ -335,7 +337,7 @@ class ScmRepositoryApiService @Autowired constructor(
     fun createHook(
         projectId: String,
         events: List<String>,
-        secret: String? = null,
+        externalId: String,
         authRepository: AuthRepository,
         scmType: ScmType,
         scmCode: String
@@ -346,12 +348,8 @@ class ScmRepositoryApiService @Autowired constructor(
             authRepository = authRepository
         ) { providerProperties, providerRepository ->
             // SVN 注册webhook时需要指定子路径
-            val subPath = if (providerRepository is SvnScmProviderRepository) {
-                providerRepository.url.substringAfter(
-                    providerRepository.projectIdOrPath.toString(),
-                    "/"
-                ).ifEmpty { "/" }
-            } else null
+            val svnRepo = providerRepository as? SvnScmProviderRepository
+            val subPath = svnRepo?.let { it.url.substringAfter(it.projectIdOrPath.toString(), "/").ifEmpty { "/" } }
             val existsEvents = existsHookEvents(
                 providerProperties = providerProperties,
                 providerRepository = providerRepository,
@@ -359,6 +357,13 @@ class ScmRepositoryApiService @Autowired constructor(
                 subPath = subPath
             )
             logger.info("create hook|projectId:$projectId|hookUrl:$hookUrl|events:$events|existsEvents:$existsEvents")
+            val secret = if (scmType == ScmType.SCM_GIT || scmType == ScmType.SCM_SVN) {
+                repositoryWebhookSecretService.getOrCreateSecret(
+                    scmCode = scmCode,
+                    externalId = svnRepo?.projectIdOrPath?.toString() ?: externalId,
+                    providerProperties = providerProperties
+                )
+            } else null
             val hooks = mutableListOf<Hook>()
             events.forEach { event ->
                 val hook = createHook(
@@ -591,7 +596,11 @@ class ScmRepositoryApiService @Autowired constructor(
             }
 
             ScmType.SCM_GIT, ScmType.SCM_SVN -> {
-                scmConfig.outerHookUrl.replace("{scmCode}", scmCode)
+                val providerCode = repositoryScmConfigService.get(scmCode).providerCode
+                scmConfig.outerHookUrl
+                    .replace("{scmType}", type.name)
+                    .replace("{providerCode}", providerCode)
+                    .replace("{scmCode}", scmCode)
             }
 
             else -> {

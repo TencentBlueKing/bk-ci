@@ -97,7 +97,7 @@ class TapdEventTriggerBuildService @Autowired constructor(
 
     private fun doTrigger(event: TapdWebhookTriggerEvent, context: WebhookTriggerContext) = with(event) {
         // 1. 反查触发事件（参考 webhook 那边），从 eventBody 取原始 body
-        val triggerEvent = pipelineTriggerEventService.getTriggerEvent(projectId, eventId) ?: run {
+        val triggerEvent = pipelineTriggerEventService.getTriggerEventWithoutRequestBody(projectId, eventId) ?: run {
             logger.info("tapd trigger event not found|$eventId|$projectId|$pipelineId")
             return@with
         }

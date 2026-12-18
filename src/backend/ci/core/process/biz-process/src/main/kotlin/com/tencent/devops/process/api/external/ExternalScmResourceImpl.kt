@@ -27,6 +27,7 @@
 
 package com.tencent.devops.process.api.external
 
+import com.tencent.devops.common.api.enums.ScmType
 import com.tencent.devops.common.api.exception.InvalidParamException
 import com.tencent.devops.common.api.exception.ParamBlankException
 import com.tencent.devops.common.api.pojo.Result
@@ -90,10 +91,14 @@ class ExternalScmResourceImpl @Autowired constructor(
     override fun webHookCodeTGitCommit(
         event: String,
         secret: String?,
+        sourceType: String?,
         traceId: String,
         body: String
     ): Result<Boolean> {
-        logger.info("tgit webhook secret|$secret")
+        // 工蜂的测试请求,应该忽略
+        if (sourceType == "Test") {
+            return Result(true)
+        }
         if (enableTGitWebhookSecret) {
             if (secret.isNullOrBlank()) {
                 logger.warn("the secret of tgit webhook can not be empty")
@@ -128,8 +133,38 @@ class ExternalScmResourceImpl @Autowired constructor(
         )
     }
 
-    override fun webHookScmCommit(scmCode: String, request: HttpServletRequest, body: String): Result<Boolean> {
-        logger.info("scm webhook|$body")
+    override fun webHookScmCommitOld(
+        scmCode: String,
+        request: HttpServletRequest,
+        body: String
+    ): Result<Boolean> {
+        return dispatchScmWebhook(scmCode = scmCode, request = request, body = body)
+    }
+
+    override fun webHookScmCommit(
+        scmType: String,
+        providerCode: String,
+        scmCode: String,
+        request: HttpServletRequest,
+        body: String
+    ): Result<Boolean> {
+        return dispatchScmWebhook(
+            scmCode = scmCode,
+            request = request,
+            body = body,
+            providerCode = providerCode,
+            scmType = ScmType.valueOf(scmType)
+        )
+    }
+
+    private fun dispatchScmWebhook(
+        scmCode: String,
+        request: HttpServletRequest,
+        body: String,
+        providerCode: String? = null,
+        scmType: ScmType? = null
+    ): Result<Boolean> {
+        logger.info("scm webhook|$scmType|$providerCode|$scmCode|$body")
         simpleDispatcher.dispatch(
             ScmWebhookRequestEvent(
                 scmCode = scmCode,
@@ -137,7 +172,9 @@ class ExternalScmResourceImpl @Autowired constructor(
                     headers = scmWebhookHeader(request),
                     queryParams = parseQueryString(request.queryString ?: ""),
                     body = body
-                )
+                ),
+                providerCode = providerCode,
+                scmType = scmType
             )
         )
         return Result(true)

@@ -38,10 +38,10 @@ import com.tencent.devops.common.api.util.OkhttpUtils
 import com.tencent.devops.common.api.util.PageUtil
 import com.tencent.devops.common.api.util.UUIDUtil
 import com.tencent.devops.common.auth.api.AuthPlatformApi
-import com.tencent.devops.common.security.util.BkCryptoUtil
 import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.repository.constant.RepositoryMessageCode
 import com.tencent.devops.repository.constant.RepositoryMessageCode.CREDENTIAL_TYPE_PREFIX
+import com.tencent.devops.repository.crypto.ScmCryptoHelper
 import com.tencent.devops.repository.dao.RepositoryDao
 import com.tencent.devops.repository.dao.RepositoryScmConfigDao
 import com.tencent.devops.repository.dao.RepositoryScmProviderDao
@@ -66,6 +66,7 @@ import com.tencent.devops.scm.api.enums.WebhookSecretType
 import com.tencent.devops.scm.spring.properties.HttpClientProperties
 import com.tencent.devops.scm.spring.properties.Oauth2ClientProperties
 import com.tencent.devops.scm.spring.properties.ScmProviderProperties
+import com.tencent.devops.scm.spring.properties.WebhookProperties
 import org.glassfish.jersey.media.multipart.FormDataContentDisposition
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
@@ -84,11 +85,9 @@ class RepositoryScmConfigService @Autowired constructor(
     private val repositoryDao: RepositoryDao,
     private val uploadFileService: RepositoryUploadFileService,
     private val authPlatformApi: AuthPlatformApi,
-    private val repositoryConfigVisibilityService: RepositoryConfigVisibilityService
+    private val repositoryConfigVisibilityService: RepositoryConfigVisibilityService,
+    private val crypto: ScmCryptoHelper
 ) {
-    @Value("\${aes.scm.props:#{null}}")
-    private val aesKey: String = ""
-
     @Value("\${scm.oauth.callbackUrl:#{null}}")
     private val oauthCallbackUrl: String = ""
 
@@ -341,6 +340,10 @@ class RepositoryScmConfigService @Autowired constructor(
 
     fun getProps(scmCode: String): ScmProviderProperties {
         return get(scmCode = scmCode).providerProps
+    }
+
+    fun getAppWebhookSecret(properties: ScmProviderProperties): String? {
+        return properties.webhookProperties?.encryptedSecret?.let(crypto::decryptSm4OrAes)
     }
 
     fun enable(userId: String, scmCode: String) {
@@ -624,11 +627,17 @@ class RepositoryScmConfigService @Autowired constructor(
                     else -> {}
                 }
             }
-            if (request.webhookEnabled) {
-                if (scmProvider.webhookSecretType == WebhookSecretType.APP.name && webhookSecret.isNullOrEmpty()
-                ) {
-                    throw IllegalArgumentException("webhookSecret can not empty")
+            if (scmProvider.webhookSecretType == WebhookSecretType.APP.name) {
+                val encrypted = when {
+                    webhookSecret == SECRET_MIXER || !request.webhookEnabled ->
+                        oldProviderProperties?.webhookProperties?.encryptedSecret
+                    webhookSecret.isNullOrBlank() -> null
+                    else -> crypto.encryptSm4ButAes(webhookSecret!!)
                 }
+                require(!request.webhookEnabled || !encrypted.isNullOrBlank()) { "webhookSecret can not be empty" }
+                providerPropertiesBuilder.webhookProperties = WebhookProperties(WebhookSecretType.APP, encrypted)
+            } else if (scmProvider.webhookSecretType == WebhookSecretType.REQUEST_HEADER.name) {
+                providerPropertiesBuilder.webhookProperties = WebhookProperties(WebhookSecretType.REQUEST_HEADER)
             }
             return providerPropertiesBuilder
         }
@@ -650,7 +659,7 @@ class RepositoryScmConfigService @Autowired constructor(
             }
             oldProviderProperties?.oauth2ClientProperties?.clientSecret
         } else {
-            BkCryptoUtil.encryptSm4ButAes(aesKey, clientSecret!!)
+            crypto.encryptSm4ButAes(clientSecret!!)
         }
         val redirectUri = String.format(oauthCallbackUrl, request.scmCode)
         return Oauth2ClientProperties(
@@ -683,7 +692,7 @@ class RepositoryScmConfigService @Autowired constructor(
 
     private fun Oauth2ClientProperties.decrypt() {
         clientSecret?.let {
-            clientSecret = BkCryptoUtil.decryptSm4OrAes(aesKey, it)
+            clientSecret = crypto.decryptSm4OrAes(it)
         }
     }
 

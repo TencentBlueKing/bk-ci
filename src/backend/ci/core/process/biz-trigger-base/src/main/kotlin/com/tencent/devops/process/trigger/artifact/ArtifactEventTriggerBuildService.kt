@@ -70,7 +70,7 @@ class ArtifactEventTriggerBuildService @Autowired constructor(
     }
 
     private fun doTrigger(event: ArtifactWebhookTriggerEvent, context: WebhookTriggerContext) = with(event) {
-        val triggerEvent = pipelineTriggerEventService.getTriggerEvent(projectId, eventId) ?: run {
+        val triggerEvent = pipelineTriggerEventService.getTriggerEventWithoutRequestBody(projectId, eventId) ?: run {
             logger.info("artifact trigger event not found|$eventId|$projectId|$pipelineId")
             return@with
         }

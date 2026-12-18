@@ -330,6 +330,7 @@ data class WebHookTriggerElementChanger(
     constructor(data: CodeScmSvnWebHookTriggerElement) : this(
         id = data.stepId,
         name = data.name,
+        scmCode = data.data.input.scmCode,
         repositoryHashId = data.data.input.repositoryHashId,
         pathFilterType = data.data.input.pathFilterType,
         includePaths = data.data.input.relativePath,

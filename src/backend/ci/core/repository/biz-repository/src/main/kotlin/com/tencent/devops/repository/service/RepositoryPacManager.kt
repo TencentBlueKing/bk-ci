@@ -105,6 +105,7 @@ class RepositoryPacManager @Autowired constructor(
         }
         repositoryApiService.createHook(
             projectId = projectId,
+            externalId = serverRepository.id.toString(),
             events = listOf(
                 ScmEventType.PUSH.value,
                 ScmEventType.PULL_REQUEST.value

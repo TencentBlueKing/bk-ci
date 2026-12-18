@@ -54,6 +54,7 @@ object PacMessageCode {
 
     // 分支[{0}]下的模版文件[{1}]在提交[{2}]生成模版版本失败：{3}
     const val ERROR_TEMPLATE_YAML_VERSION_GENERATE_FAILED = "2150400"
+    const val ERROR_PAC_WEBHOOK_DELTA_FAILED = "2150401" // 获取代码库变更信息失败：{0}
 
     const val BK_MERGE_PIPELINE_YAML_CREATE_TITLE = "bkMergePipelineYamlCreateTitle" // 新增流水线发布mr标题
     const val BK_MERGE_PIPELINE_YAML_UPDATE_TITLE = "bkMergePipelineYamlUpdateTitle" // 修改流水线发布mr标题
