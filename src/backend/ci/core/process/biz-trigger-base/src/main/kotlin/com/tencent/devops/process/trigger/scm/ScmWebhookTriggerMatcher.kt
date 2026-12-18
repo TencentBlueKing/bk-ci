@@ -29,6 +29,7 @@ package com.tencent.devops.process.trigger.scm
 
 import com.tencent.devops.common.api.constant.CommonMessageCode
 import com.tencent.devops.common.api.enums.RepositoryType
+import com.tencent.devops.common.pipeline.pojo.element.trigger.CodeGitWebHookTriggerElement
 import com.tencent.devops.common.pipeline.pojo.element.trigger.WebHookTriggerElement
 import com.tencent.devops.common.pipeline.pojo.element.trigger.enums.CodeEventType
 import com.tencent.devops.common.web.utils.I18nUtil
@@ -44,16 +45,22 @@ import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_REPO
 import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_REPO_TYPE
 import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_TYPE
 import com.tencent.devops.common.webhook.pojo.code.WebHookParams
+import com.tencent.devops.common.webhook.service.code.GitScmService
 import com.tencent.devops.common.webhook.service.code.loader.WebhookElementParamsRegistrar
 import com.tencent.devops.common.webhook.service.code.loader.WebhookStartParamsRegistrar
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
 import com.tencent.devops.process.trigger.enums.MatchStatus
 import com.tencent.devops.process.trigger.pojo.WebhookAtomResponse
 import com.tencent.devops.process.trigger.scm.handler.ScmHookHandlerManager
+import com.tencent.devops.process.trigger.scm.handler.ScmHookMatchContext
 import com.tencent.devops.process.utils.PIPELINE_BUILD_MSG
 import com.tencent.devops.process.utils.PIPELINE_START_TASK_ID
+import com.tencent.devops.repository.pojo.CodeGitRepository
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
+import com.tencent.devops.scm.api.pojo.webhook.git.GitPushHook
+import com.tencent.devops.scm.api.pojo.webhook.git.PullRequestHook
+import com.tencent.devops.scm.pojo.PushLineThresholdStatus
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 
@@ -62,7 +69,8 @@ import org.springframework.stereotype.Service
  */
 @Service
 class ScmWebhookTriggerMatcher @Autowired constructor(
-    private val scmHookHandlerManager: ScmHookHandlerManager
+    private val scmHookHandlerManager: ScmHookHandlerManager,
+    private val gitScmService: GitScmService
 ) {
 
     fun matches(
@@ -102,12 +110,49 @@ class ScmWebhookTriggerMatcher @Autowired constructor(
             }
             // 保存代码库关联时的url
             sourceRepoUrl = repository.url
+            // 开关统一由 skipPathsOnLimit 控制，后端按事件类型选择行数统计口径
+            val lineStatusProvider: (() -> PushLineThresholdStatus)? = if (
+                skipPathsOnLimit &&
+                element is CodeGitWebHookTriggerElement &&
+                repository is CodeGitRepository
+            ) {
+                when (webhook) {
+                    is GitPushHook -> {
+                        val pushProvider: () -> PushLineThresholdStatus = {
+                            gitScmService.getPushLineThresholdStatus(
+                                projectId = projectId,
+                                repo = repository,
+                                before = webhook.before,
+                                after = webhook.after
+                            )
+                        }
+                        pushProvider
+                    }
+
+                    is PullRequestHook -> {
+                        val mrId = webhook.pullRequest.id.toString().toLongOrNull()
+                        val mrProvider: () -> PushLineThresholdStatus = {
+                            gitScmService.getMergeRequestLineThresholdStatus(
+                                projectId = projectId,
+                                repo = repository,
+                                mrId = mrId
+                            )
+                        }
+                        mrProvider
+                    }
+
+                    else -> null
+                }
+            } else {
+                null
+            }
             scmHookHandlerManager.evaluate(
                 projectId = projectId,
                 pipelineId = pipelineId,
                 webHookParams = webHookParams,
                 webhook = webhook,
-                eventId = eventId
+                eventId = eventId,
+                context = ScmHookMatchContext(lineStatusProvider = lineStatusProvider)
             )
         }
         return if (matchResult.isMatch) {

@@ -57,6 +57,7 @@ import com.tencent.devops.scm.pojo.GitMrReviewInfo
 import com.tencent.devops.scm.pojo.GitTagInfo
 import com.tencent.devops.scm.pojo.LoginSession
 import com.tencent.devops.scm.pojo.RepoSessionRequest
+import com.tencent.devops.scm.pojo.PushLineThresholdStatus
 import com.tencent.devops.scm.pojo.TapdWorkItem
 import com.tencent.devops.ticket.api.ServiceCredentialResource
 import com.tencent.devops.ticket.pojo.enums.CredentialType
@@ -64,6 +65,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 
 @Suppress("ALL")
 @Service
@@ -73,7 +75,13 @@ class GitScmService @Autowired constructor(
 
     companion object {
         private val logger = LoggerFactory.getLogger(GitScmService::class.java)
+        private const val LINE_STATUS_CACHE_TTL = 10 * 60 * 1000L
+        private const val LINE_STATUS_UNKNOWN_TTL = 2 * 1000L
+        private const val LINE_STATUS_CACHE_MAX_SIZE = 10000
     }
+
+    // 进程内合并同一 Push 的并发统计请求；跨 Pod 由工蜂 compare 接口的限流与超时预算兜底
+    private val lineStatusCache = ConcurrentHashMap<String, Pair<Long, PushLineThresholdStatus>>()
 
     fun getMergeRequestReviewersInfo(
         projectId: String,
@@ -259,6 +267,156 @@ class GitScmService @Autowired constructor(
             logger.warn("fail to get change file list", ignore)
         }
         return changeSet
+    }
+
+    /**
+     * 查询本次 Push 两端快照差异是否达到大变更阈值。
+     * 未知结果只短暂抑制重复请求，绝不缓存为"未达标"，调用方据此回退原有路径过滤。
+     */
+    fun getPushLineThresholdStatus(
+        projectId: String,
+        repo: Repository,
+        before: String,
+        after: String
+    ): PushLineThresholdStatus = cachedLineStatus(
+        key = listOf(
+            "push",
+            projectId,
+            repo.aliasName,
+            before,
+            after,
+            PushLineThresholdStatus.LARGE_PUSH_LINE_THRESHOLD.toString()
+        ).joinToString("|")
+    ) { queryPushLineThresholdStatus(projectId, repo, before, after) }
+
+    /**
+     * 判断 MR 变更文件的行数是否达到阈值。
+     * 复用 MR 路径过滤本来就要查询的 changes 接口，统计缺失或调用失败时回退到原有路径过滤。
+     */
+    fun getMergeRequestLineThresholdStatus(
+        projectId: String,
+        repo: Repository,
+        mrId: Long?
+    ): PushLineThresholdStatus = cachedLineStatus(
+        key = listOf(
+            "mr",
+            projectId,
+            repo.aliasName,
+            mrId?.toString() ?: "",
+            PushLineThresholdStatus.LARGE_PUSH_LINE_THRESHOLD.toString()
+        ).joinToString("|")
+    ) { queryMergeRequestLineThresholdStatus(projectId, repo, mrId) }
+
+    private fun cachedLineStatus(
+        key: String,
+        query: () -> PushLineThresholdStatus
+    ): PushLineThresholdStatus {
+        val now = System.currentTimeMillis()
+        val cached = lineStatusCache[key]
+        val ttl = if (cached?.second == PushLineThresholdStatus.UNKNOWN) {
+            LINE_STATUS_UNKNOWN_TTL
+        } else {
+            LINE_STATUS_CACHE_TTL
+        }
+        if (cached != null && now - cached.first < ttl) {
+            return cached.second
+        }
+        if (cached != null) {
+            lineStatusCache.remove(key, cached)
+        }
+        if (lineStatusCache.size > LINE_STATUS_CACHE_MAX_SIZE) {
+            lineStatusCache.entries.removeIf { now - it.value.first > LINE_STATUS_CACHE_TTL }
+        }
+        return try {
+            lineStatusCache.computeIfAbsent(key) {
+                Pair(System.currentTimeMillis(), query())
+            }.second
+        } catch (ignore: Exception) {
+            logger.warn("fail to get line threshold status|$key", ignore)
+            PushLineThresholdStatus.UNKNOWN
+        }
+    }
+
+    /** 从工蜂 MR changes 响应计算三态结果，便于独立校验 */
+    internal fun mergeRequestLineStatus(info: GitMrChangeInfo?): PushLineThresholdStatus {
+        val files = info?.files ?: return PushLineThresholdStatus.UNKNOWN
+        var total = 0L
+        for (file in files) {
+            val additions = file.additions
+            val deletions = file.deletions
+            // 工蜂对修改量过大的 diff 会折叠或标记 too_large 且不给出行数，
+            // 这类文件本身已说明改动远超阈值，直接判定达标
+            if (file.isTooLarge == true || file.isCollapse == true) {
+                if ((additions ?: 0) + (deletions ?: 0) <= 0) {
+                    return PushLineThresholdStatus.REACHED
+                }
+            }
+            val a = additions ?: return PushLineThresholdStatus.UNKNOWN
+            val d = deletions ?: return PushLineThresholdStatus.UNKNOWN
+            if (a < 0 || d < 0) {
+                return PushLineThresholdStatus.UNKNOWN
+            }
+            total += a + d
+        }
+        return if (total >= PushLineThresholdStatus.LARGE_PUSH_LINE_THRESHOLD) {
+            PushLineThresholdStatus.REACHED
+        } else {
+            PushLineThresholdStatus.BELOW
+        }
+    }
+
+    private fun queryMergeRequestLineThresholdStatus(
+        projectId: String,
+        repo: Repository,
+        mrId: Long?
+    ): PushLineThresholdStatus {
+        val type = getType(repo)
+        // 仅工蜂 CODE_GIT 提供该能力，其他代码库保持原有路径过滤
+        if (mrId == null || type == null || type.second != ScmType.CODE_GIT) {
+            return PushLineThresholdStatus.UNKNOWN
+        }
+        return mergeRequestLineStatus(getMergeRequestChangeInfo(projectId, mrId, repo))
+    }
+
+    private fun queryPushLineThresholdStatus(
+        projectId: String,
+        repo: Repository,
+        before: String,
+        after: String
+    ): PushLineThresholdStatus {
+        val type = getType(repo)
+        // 仅工蜂 CODE_GIT 提供该能力，其他代码库保持原有路径过滤
+        if (type == null || type.second != ScmType.CODE_GIT) {
+            return PushLineThresholdStatus.UNKNOWN
+        }
+        return try {
+            val tokenType = if (type.first == RepoAuthType.OAUTH) {
+                TokenTypeEnum.OAUTH
+            } else {
+                TokenTypeEnum.PRIVATE_KEY
+            }
+            val token = getToken(
+                projectId = projectId,
+                credentialId = repo.credentialId,
+                userName = repo.userName,
+                authType = tokenType,
+                scmType = type.second,
+                repoUrl = repo.url
+            )
+            client.get(ServiceGitResource::class).getPushLineThresholdStatus(
+                token = token,
+                tokenType = tokenType,
+                gitProjectId = repo.projectName,
+                before = before,
+                after = after,
+                threshold = PushLineThresholdStatus.LARGE_PUSH_LINE_THRESHOLD,
+                perPage = 100,
+                maxPages = 100
+            ).data ?: PushLineThresholdStatus.UNKNOWN
+        } catch (ignore: Exception) {
+            logger.warn("fail to query push line threshold status", ignore)
+            PushLineThresholdStatus.UNKNOWN
+        }
     }
 
     fun getDefaultBranchLatestCommitInfo(

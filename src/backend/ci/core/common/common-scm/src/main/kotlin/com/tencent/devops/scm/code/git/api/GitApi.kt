@@ -53,6 +53,7 @@ import com.tencent.devops.scm.pojo.GitProjectInfo
 import com.tencent.devops.scm.pojo.GitServerError
 import com.tencent.devops.scm.pojo.GitTagInfo
 import com.tencent.devops.scm.pojo.LoginSession
+import com.tencent.devops.scm.pojo.PushLineThresholdStatus
 import com.tencent.devops.scm.pojo.TapdWorkItem
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Tag
@@ -61,6 +62,7 @@ import io.micrometer.core.instrument.Timer
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Request
 import okhttp3.RequestBody
+import okhttp3.Response
 import org.apache.commons.lang3.StringUtils
 import org.slf4j.LoggerFactory
 import org.springframework.beans.BeansException
@@ -582,6 +584,111 @@ open class GitApi {
         )
     }
 
+    /**
+     * 判断 Push 的 before/after 两端快照差异是否达到变更行数阈值。
+     * 两点比较并要求工蜂计算行数；统计缺失、分页不完整或调用失败时返回 UNKNOWN，由调用方回退原路径过滤。
+     */
+    fun getPushLineThresholdStatus(
+        host: String,
+        gitProjectId: String,
+        token: String,
+        before: String,
+        after: String,
+        threshold: Long = PushLineThresholdStatus.LARGE_PUSH_LINE_THRESHOLD,
+        perPage: Int = 100,
+        maxPages: Int = 100,
+        budgetMillis: Long = 15_000L
+    ): PushLineThresholdStatus {
+        if (before.isBlank() || after.isBlank() || isNullSha(before) || isNullSha(after)) {
+            return PushLineThresholdStatus.UNKNOWN
+        }
+        if (before == after) {
+            return PushLineThresholdStatus.BELOW
+        }
+        val url = "projects/${urlEncode(gitProjectId)}/repository/compare/changed_files/list"
+        val deadline = System.currentTimeMillis() + budgetMillis
+        var total = 0L
+        var page = 1
+        try {
+            while (page <= maxPages) {
+                // 触发线程与工蜂 compare 接口(每项目 5 QPS)都有限额，超出时间预算即按未知回退
+                if (System.currentTimeMillis() >= deadline) {
+                    logger.warn("Push line threshold query exceeds budget|$gitProjectId|page=$page")
+                    return PushLineThresholdStatus.UNKNOWN
+                }
+                val queryParam = "from=$before&to=$after&straight=true&calc_lines=true" +
+                    "&page=$page&per_page=$perPage"
+                val request = request(host, token, url, queryParam).get().build()
+                val result = OkhttpUtils.doHttp(request).use { readChangedLinesPage(it, page, perPage) }
+                if (result.status != null) {
+                    return result.status
+                }
+                total += result.lines
+                if (total >= threshold) {
+                    return PushLineThresholdStatus.REACHED
+                }
+                if (result.lastPage) {
+                    return PushLineThresholdStatus.BELOW
+                }
+                page = result.nextPage ?: return PushLineThresholdStatus.UNKNOWN
+            }
+        } catch (ignore: Exception) {
+            logger.warn("Fail to get push line threshold status|$gitProjectId", ignore)
+        }
+        return PushLineThresholdStatus.UNKNOWN
+    }
+
+    private fun readChangedLinesPage(response: Response, page: Int, perPage: Int): ChangedLinePage {
+        if (!response.isSuccessful) {
+            logger.warn("Fail to get push changed lines|code=${response.code}")
+            return ChangedLinePage(PushLineThresholdStatus.UNKNOWN)
+        }
+        val body = response.body?.string() ?: return ChangedLinePage(PushLineThresholdStatus.UNKNOWN)
+        val files = JsonUtil.getObjectMapper().readTree(body)
+        if (files == null || !files.isArray) {
+            return ChangedLinePage(PushLineThresholdStatus.UNKNOWN)
+        }
+        var lines = 0L
+        for (i in 0 until files.size()) {
+            val additions = files[i].get("additions")
+                ?: return ChangedLinePage(PushLineThresholdStatus.UNKNOWN)
+            val deletions = files[i].get("deletions")
+                ?: return ChangedLinePage(PushLineThresholdStatus.UNKNOWN)
+            if (!additions.isIntegralNumber || !deletions.isIntegralNumber ||
+                additions.asLong() < 0 || deletions.asLong() < 0
+            ) {
+                return ChangedLinePage(PushLineThresholdStatus.UNKNOWN)
+            }
+            lines += additions.asLong() + deletions.asLong()
+        }
+        val currentPage = response.header("X-Page")?.toIntOrNull() ?: page
+        if (currentPage != page) {
+            return ChangedLinePage(PushLineThresholdStatus.UNKNOWN)
+        }
+        val totalPages = response.header("X-Total-Pages")?.toIntOrNull()
+        val nextPage = response.header("X-Next-Page")?.toIntOrNull()
+        if (nextPage != null && nextPage <= page) {
+            return ChangedLinePage(PushLineThresholdStatus.UNKNOWN)
+        }
+        if (totalPages != null && page > totalPages) {
+            return ChangedLinePage(PushLineThresholdStatus.UNKNOWN)
+        }
+        return when {
+            nextPage != null -> ChangedLinePage(lines = lines, nextPage = nextPage)
+            // 有总页数时最后一页即使恰好满页也不再请求，避免把越界的空页误判为未知
+            totalPages != null -> if (page < totalPages) {
+                ChangedLinePage(PushLineThresholdStatus.UNKNOWN)
+            } else {
+                ChangedLinePage(lines = lines, lastPage = true)
+            }
+            // 无分页头时按本页是否已满判断是否还有下一页
+            files.size() >= perPage -> ChangedLinePage(lines = lines, nextPage = page + 1)
+            else -> ChangedLinePage(lines = lines, lastPage = true)
+        }
+    }
+
+    private fun isNullSha(sha: String) = sha.trim().trimStart('0').isBlank()
+
     fun getRepoMemberInfo(
         host: String,
         token: String,
@@ -751,3 +858,10 @@ open class GitApi {
         return JsonUtil.getObjectMapper().readValue(responseBody)
     }
 }
+
+private data class ChangedLinePage(
+    val status: PushLineThresholdStatus? = null,
+    val lines: Long = 0,
+    val nextPage: Int? = null,
+    val lastPage: Boolean = false
+)

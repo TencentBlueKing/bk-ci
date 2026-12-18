@@ -112,4 +112,8 @@ data class MrRule(
     @get:Schema(title = "labels-ignore")
     @JsonProperty("labels-ignore")
     val labelsIgnore: List<String>? = null,
+
+    @get:Schema(title = "skip-paths-on-limit")
+    @JsonProperty("skip-paths-on-limit")
+    val skipPathsOnLimit: Boolean? = null
 ) : Rule(id, name, enable)

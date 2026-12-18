@@ -121,7 +121,8 @@ class TriggerTransfer @Autowired(required = false) constructor(
                     repositoryName = triggerOn.repoName,
                     enableThirdFilter = !push.custom?.url.isNullOrBlank(),
                     thirdUrl = push.custom?.url,
-                    thirdSecretToken = push.custom?.credentials
+                    thirdSecretToken = push.custom?.credentials,
+                    skipPathsOnLimit = push.skipPathsOnLimit
                 ).checkTriggerElementEnable(push.enable).apply {
                     version = "2.*"
                 }
@@ -261,7 +262,8 @@ class TriggerTransfer @Autowired(required = false) constructor(
                     custom = if (git.enableThirdFilter == true) CustomFilter(
                         url = git.thirdUrl,
                         credentials = git.thirdSecretToken
-                    ) else null
+                    ) else null,
+                    skipPathsOnLimit = git.skipPathsOnLimit.nullIfDefault(false)
                 )
 
                 CodeEventType.TAG_PUSH -> nowExist.tag = TagRule(
@@ -300,7 +302,8 @@ class TriggerTransfer @Autowired(required = false) constructor(
                     ) else null,
                     skipWip = git.skipWip.nullIfDefault(false),
                     labels = git.includeLabels?.disjoin(),
-                    labelsIgnore = git.excludeLabels?.disjoin()
+                    labelsIgnore = git.excludeLabels?.disjoin(),
+                    skipPathsOnLimit = git.skipPathsOnLimit.nullIfDefault(false)
                 )
                 CodeEventType.MERGE_REQUEST_ACCEPT -> nowExist.mrMerged = MrRule(
                     id = git.id,
@@ -1145,7 +1148,8 @@ class TriggerTransfer @Autowired(required = false) constructor(
             thirdSecretToken = mr.custom?.credentials,
             skipWip = mr.skipWip,
             includeLabels = mr.labels.nonEmptyOrNull()?.join(),
-            excludeLabels = mr.labelsIgnore.nonEmptyOrNull()?.join()
+            excludeLabels = mr.labelsIgnore.nonEmptyOrNull()?.join(),
+            skipPathsOnLimit = mr.skipPathsOnLimit
         ).checkTriggerElementEnable(mr.enable).apply {
             version = elementVersion
         }
