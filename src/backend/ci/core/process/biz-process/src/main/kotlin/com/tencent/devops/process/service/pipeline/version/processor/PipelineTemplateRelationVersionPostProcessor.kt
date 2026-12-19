@@ -113,8 +113,9 @@ class PipelineTemplateRelationVersionPostProcessor @Autowired constructor(
             )
         )
         // 历史原因,如果是研发商店安装的模版,T_TEMPLATE_PIPELINE中的version存储的是原模版的version
+        // 约束模式下源模板版本理论上不会为空,历史数据缺失时回退到当前模板版本,避免实例更新直接抛出NPE
         val templateVersion = if (templateInstanceBasicInfo!!.templateMode == TemplateType.CONSTRAINT) {
-            templateInstanceBasicInfo.templateSrcTemplateVersion!!
+            templateInstanceBasicInfo.templateSrcTemplateVersion ?: templateInstanceBasicInfo.templateVersion
         } else {
             templateInstanceBasicInfo.templateVersion
         }

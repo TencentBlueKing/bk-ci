@@ -39,6 +39,7 @@ import com.tencent.devops.process.pojo.template.v2.PipelineTemplateYamlWebhookRe
 import com.tencent.devops.process.service.template.v2.PipelineTemplateGenerator
 import com.tencent.devops.process.service.template.v2.PipelineTemplateInfoService
 import com.tencent.devops.process.service.template.v2.PipelineTemplateModelInitializer
+import com.tencent.devops.process.service.template.v2.PipelineTemplateResourceService
 import com.tencent.devops.process.service.template.v2.version.PipelineTemplateVersionCreateContext
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -50,7 +51,8 @@ import org.springframework.stereotype.Service
 class PipelineTemplateYamlWebhookReqConverter(
     private val pipelineTemplateGenerator: PipelineTemplateGenerator,
     private val pipelineTemplateInfoService: PipelineTemplateInfoService,
-    private val pipelineTemplateModelInitializer: PipelineTemplateModelInitializer
+    private val pipelineTemplateModelInitializer: PipelineTemplateModelInitializer,
+    private val pipelineTemplateResourceService: PipelineTemplateResourceService
 ) : PipelineTemplateVersionReqConverter {
     override fun support(request: PipelineTemplateVersionReq): Boolean {
         return request is PipelineTemplateYamlWebhookReq
@@ -98,7 +100,7 @@ class PipelineTemplateYamlWebhookReqConverter(
                 yamlFileName
             }
 
-            val (newTemplateId, templateInfo) = if (templateId.isNullOrBlank()) {
+            val (newTemplateId, templateInfo, srcTemplateResource) = if (templateId.isNullOrBlank()) {
                 val newTemplateId = pipelineTemplateGenerator.generateTemplateId()
                 val templateInfo = PipelineTemplateInfoV2(
                     id = newTemplateId,
@@ -112,13 +114,23 @@ class PipelineTemplateYamlWebhookReqConverter(
                     updater = userId,
                     latestVersionStatus = status
                 )
-                Pair(newTemplateId, templateInfo)
+                Triple(newTemplateId, templateInfo, null)
             } else {
                 val templateInfo = pipelineTemplateInfoService.get(
                     projectId = projectId,
                     templateId = templateId
                 )
-                Pair(templateId, templateInfo)
+                // 约束模板通过YAML更新版本时,需要继承最近发布版本的源模板信息,
+                // 否则新版本会丢失源模板关联,导致该模板下的实例升级失败
+                val srcTemplateResource = if (templateInfo.mode == TemplateType.CONSTRAINT) {
+                    pipelineTemplateResourceService.getLatestReleasedResource(
+                        projectId = projectId,
+                        templateId = templateId
+                    )
+                } else {
+                    null
+                }
+                Triple(templateId, templateInfo, srcTemplateResource)
             }
             pipelineTemplateModelInitializer.initTemplateModel(templateModel)
             val pTemplateResourceWithoutVersion = PTemplateResourceWithoutVersion(
@@ -134,6 +146,10 @@ class PipelineTemplateYamlWebhookReqConverter(
                     templateModel
                 },
                 yaml = transferResult.yamlWithVersion?.yamlStr,
+                // 保证约束模板的版本始终携带源模板信息,避免实例升级时找不到来源版本
+                srcTemplateProjectId = srcTemplateResource?.srcTemplateProjectId,
+                srcTemplateId = srcTemplateResource?.srcTemplateId,
+                srcTemplateVersion = srcTemplateResource?.srcTemplateVersion,
                 description = description,
                 status = status,
                 creator = userId,
