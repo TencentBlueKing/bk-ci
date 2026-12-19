@@ -25,6 +25,7 @@ export interface Output {
   appVersion?: string // 应用版本
   shortUrl?: string // 短链接
   md5?: string // MD5值
+  registry?: string // 仓库域名（仅镜像制品返回）
   createTime: number // 创建时间戳（秒）
 
   // 前端补充字段

@@ -188,14 +188,23 @@
                                 <li
                                     v-for="row in block.block"
                                     :key="row.key"
-                                    :style="{ 'align-items': row.key === 'fullName' ? 'baseline' : 'center' }"
+                                    :style="{ 'align-items': wrapRowKeys.includes(row.key) ? 'baseline' : 'center' }"
                                 >
                                     <span class="pipeline-exec-output-block-row-label"> {{ row.name }}： </span>
                                     <span
                                         class="pipeline-exec-output-block-row-full_name"
-                                        v-if="row.key === 'fullName'"
+                                        v-if="wrapRowKeys.includes(row.key)"
                                     >
                                         {{ block.value[row.key] || "--" }}
+                                        <bk-button
+                                            v-if="row.copyable && block.value[row.key]"
+                                            class="pipeline-exec-output-block-row-copy"
+                                            text
+                                            theme="primary"
+                                            @click="copyImageInfo(row)"
+                                        >
+                                            {{ $t('copy') }}
+                                        </bk-button>
                                     </span>
                                     <span
                                         v-else
@@ -269,7 +278,7 @@
     import ThirdPartyReport from '@/components/Outputs/ThirdPartyReport'
     import ExtMenu from '@/components/pipelineList/extMenu'
     import { extForFile, repoTypeMap, repoTypeNameMap } from '@/utils/pipelineConst'
-    import { convertFileSize, convertTime } from '@/utils/util'
+    import { convertFileSize, convertTime, copyToClipboard } from '@/utils/util'
     import { mapActions, mapState } from 'vuex'
 
     export default {
@@ -300,7 +309,8 @@
                 isLoading: false,
                 artifactValue: [],
                 artifactFilterData: [],
-                qualityMetadata: {}
+                qualityMetadata: {},
+                wrapRowKeys: ['fullName', 'imageAddress', 'imageDigest']
             }
         },
         computed: {
@@ -394,7 +404,7 @@
                             let url = `${urlPrefix}/generic?repoName=${repoName}&path=${encodeURIComponent(fileName)}/default`
 
                             if (this.activeOutput.isImageOutput) {
-                                const imageVerion = this.activeOutput.fullName.slice(this.activeOutput.fullName.lastIndexOf(':') + 1)
+                                const imageVerion = this.getImageTag(this.activeOutput.fullName)
                                 url = `${urlPrefix}/docker/package?repoName=${repoName}&packageKey=${encodeURIComponent(`docker://${this.activeOutput.name}`)}&version=${imageVerion}`
                             }
                             window.open(url, '_blank')
@@ -421,7 +431,7 @@
                         }
                     ]
                 }
-                return [
+                const blocks = [
                     {
                         key: 'baseInfo',
                         title: this.$t('settings.baseInfo'),
@@ -432,16 +442,31 @@
                         key: 'meta',
                         title: this.$t('metaData'),
                         value: this.activeOutputDetail.nodeMetadata
-                    },
-                    {
+                    }
+                ]
+                // 镜像不展示校验和
+                if (!this.activeOutputDetail.isImageOutput) {
+                    blocks.push({
                         key: 'checkSum',
                         title: this.$t('details.checkSum'),
                         block: this.checkSumRows,
                         value: this.activeOutputDetail.checksums
-                    }
-                ]
+                    })
+                }
+                return blocks
             },
             baseInfoRows () {
+                if (this.activeOutputDetail.isImageOutput) {
+                    return [
+                        { key: 'name', name: this.$t('details.imageName') },
+                        { key: 'imageTag', name: this.$t('details.imageTag') },
+                        { key: 'imageAddress', name: this.$t('details.imageAddress'), copyable: true, successMsg: 'details.copyImageAddressSuccess' },
+                        { key: 'imageDigest', name: this.$t('details.imageDigest'), copyable: true, successMsg: 'details.copyImageDigestSuccess' },
+                        { key: 'size', name: this.$t('size') },
+                        { key: 'createdTime', name: this.$t('details.created') },
+                        { key: 'modifiedTime', name: this.$t('details.lastModified') }
+                    ]
+                }
                 return this.activeOutputDetail.folder
                     ? [
                         { key: 'name', name: this.$t('details.directoryName') },
@@ -825,7 +850,7 @@
                         path: output.fullPath
                     }
                     const res = await this.requestFileInfo(params)
-                    this.activeOutputDetail = {
+                    const detail = {
                         ...output,
                         ...res,
                         artifactoryTypeTxt: repoTypeMap[output.artifactoryType] ?? '--',
@@ -835,6 +860,9 @@
                         icon: !output.folder ? extForFile(res.name) : 'folder',
                         include: this.getInclude(output)
                     }
+                    this.activeOutputDetail = output.isImageOutput
+                        ? this.getImageDetail(output, detail, projectId)
+                        : detail
                 } catch (err) {
                     this.handleError(err, {
                         projectId,
@@ -843,6 +871,59 @@
                     })
                 } finally {
                     this.isLoading = false
+                }
+            },
+            /**
+             * 从镜像全名（name:tag）中取 Tag
+             */
+            getImageTag (fullName = '') {
+                const index = fullName.lastIndexOf(':')
+                return index > -1 ? fullName.slice(index + 1) : ''
+            },
+            /**
+             * 镜像拉取地址：域名/项目/仓库名/镜像名称:Tag
+             */
+            getImageAddress ({ registry, projectId, repoName, name, tag }) {
+                const domain = (registry || '').replace(/^https?:\/\//, '').replace(/\/+$/, '')
+                if (!domain || !projectId || !repoName || !name) return ''
+                return `${domain}/${projectId}/${repoName}/${name}${tag ? `:${tag}` : ''}`
+            },
+            /**
+             * 镜像详情：按镜像名称、Tag、镜像地址、摘要展示，不使用仓库内的包路径和校验和
+             */
+            getImageDetail (output, detail, projectId) {
+                const tag = this.getImageTag(output.fullName)
+                const sha256 = detail.checksums?.sha256
+                return {
+                    ...detail,
+                    name: output.name,
+                    fullName: output.fullName,
+                    fullPath: output.fullPath,
+                    icon: output.icon,
+                    size: output.size || '--',
+                    imageTag: tag,
+                    imageAddress: this.getImageAddress({
+                        registry: output.registry,
+                        projectId,
+                        repoName: output.repoName || repoTypeNameMap[output.artifactoryType],
+                        name: output.name,
+                        tag
+                    }),
+                    imageDigest: sha256 ? (sha256.startsWith('sha256:') ? sha256 : `sha256:${sha256}`) : ''
+                }
+            },
+            async copyImageInfo (row) {
+                try {
+                    await copyToClipboard(this.activeOutputDetail[row.key])
+                    this.$showTips({
+                        message: this.$t(row.successMsg),
+                        theme: 'success'
+                    })
+                } catch (err) {
+                    this.$showTips({
+                        message: this.$t('copyFailed'),
+                        theme: 'error'
+                    })
                 }
             },
             getFolderSize (payload) {
@@ -1118,6 +1199,13 @@
                         flex: 1;
                         line-height: 1.5;
                         word-break: break-all;
+                    }
+
+                    .pipeline-exec-output-block-row-copy {
+                        margin-left: 8px;
+                        height: auto;
+                        line-height: 1.5;
+                        vertical-align: baseline;
                     }
 
                     .pipeline-exec-output-block-row-value {
