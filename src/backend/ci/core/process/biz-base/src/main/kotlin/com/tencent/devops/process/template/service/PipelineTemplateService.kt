@@ -34,6 +34,7 @@ import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.pipeline.Model
 import com.tencent.devops.common.pipeline.container.VMBuildContainer
 import com.tencent.devops.common.pipeline.type.StoreDispatchType
+import com.tencent.devops.common.pipeline.type.docker.ImageType
 import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.process.engine.dao.template.TemplateDao
 import com.tencent.devops.process.pojo.template.TemplateDetailInfo
@@ -83,8 +84,13 @@ class PipelineTemplateService @Autowired constructor(
             templateModel.stages.forEach { stage ->
                 stage.containers.forEach imageInfo@{ container ->
                     if (container is VMBuildContainer && container.dispatchType is StoreDispatchType) {
-                        val imageCode = (container.dispatchType as StoreDispatchType).imageCode
-                        val imageVersion = (container.dispatchType as StoreDispatchType).imageVersion
+                        val dispatchType = container.dispatchType as StoreDispatchType
+                        // 第三方镜像跳过发布状态校验
+                        if (dispatchType.imageType == ImageType.THIRD) {
+                            return@imageInfo
+                        }
+                        val imageCode = dispatchType.imageCode
+                        val imageVersion = dispatchType.imageVersion
                         val image = imageCode + imageVersion
                         if (imageCode.isNullOrBlank() || imageVersion.isNullOrBlank()) {
                             return@imageInfo
