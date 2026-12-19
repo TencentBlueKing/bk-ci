@@ -52,6 +52,7 @@ import com.tencent.devops.process.engine.common.Timeout
 import com.tencent.devops.process.engine.common.VMUtils
 import com.tencent.devops.process.engine.control.lock.BuildIdLock
 import com.tencent.devops.process.engine.control.lock.ContainerIdLock
+import com.tencent.devops.process.engine.pojo.BuildInfo
 import com.tencent.devops.process.engine.pojo.PipelineBuildStage
 import com.tencent.devops.process.engine.pojo.event.PipelineBuildCancelEvent
 import com.tencent.devops.process.engine.pojo.event.PipelineBuildFinishEvent
@@ -62,6 +63,7 @@ import com.tencent.devops.process.engine.service.PipelineStageService
 import com.tencent.devops.process.engine.service.measure.MeasureService
 import com.tencent.devops.process.engine.service.record.ContainerBuildRecordService
 import com.tencent.devops.process.engine.service.record.PipelineBuildRecordService
+import com.tencent.devops.process.engine.service.record.StageBuildRecordService
 import com.tencent.devops.process.engine.utils.BuildUtils
 import com.tencent.devops.process.pojo.mq.PipelineAgentShutdownEvent
 import com.tencent.devops.process.pojo.mq.PipelineBuildLessShutdownEvent
@@ -85,6 +87,7 @@ class BuildCancelControl @Autowired constructor(
     private val pipelineStageService: PipelineStageService,
     private val pipelineBuildRecordService: PipelineBuildRecordService,
     private val containerBuildRecordService: ContainerBuildRecordService,
+    private val stageBuildRecordService: StageBuildRecordService,
     private val buildVariableService: BuildVariableService,
     private val buildLogPrinter: BuildLogPrinter,
     @Autowired(required = false)
@@ -154,6 +157,8 @@ class BuildCancelControl @Autowired constructor(
             }
 
             if (event.actionType == ActionType.TERMINATE) {
+                // 强制终止不走下面的 Pending Stage 分支，排队期的空状态也要在这里收口
+                cancelQueuedStageIfNeeded(event, buildInfo)
                 pipelineBuildRecordService.buildCancel(
                     projectId = event.projectId,
                     pipelineId = event.pipelineId,
@@ -205,6 +210,8 @@ class BuildCancelControl @Autowired constructor(
                     pendingStage.dispatchEvent(event)
                 }
             } else {
+                // 不派发 Stage 的 END：排队期发 END 会去启动 Finally。只把本轮已排上、还没启动的 Stage 写成取消。
+                cancelQueuedStageIfNeeded(event, buildInfo)
                 sendBuildFinishEvent(event)
             }
 
@@ -226,6 +233,74 @@ class BuildCancelControl @Autowired constructor(
             value = System.currentTimeMillis().toString(),
             expiredInSecond = Timeout.transMinuteTimeoutToSec(Timeout.MAX_MINUTES)
         )
+
+    /**
+     * 重试把待执行的 Stage/Job 重置成空状态后，若在启动前（例如还在等并发组锁）被取消，
+     * [cancelAllPendingTask] 会跳过空状态，详情上就没有取消态，重试按钮也不会出现。
+     * 只收口本轮执行次数下、序号最小的那个还在排队的 Stage 及其未结束 Job。
+     * 已成功的矩阵子 Job 不动。不派发 Stage 事件，Finally 不会被拉起。
+     * 第一次执行、构建已经在跑的取消不走这里。
+     */
+    private fun cancelQueuedStageIfNeeded(event: PipelineBuildCancelEvent, buildInfo: BuildInfo) {
+        val executeCount = buildInfo.executeCount ?: 1
+        // 第一次执行、以及 Job 已经跑起来的取消都保持原样：后者由 Pending Stage 派发 END 收口
+        if (!buildInfo.status.isReadyToRun() || executeCount <= 1) {
+            return
+        }
+        try {
+            // 触发器 Stage(seq=0)不算；只取本轮重置过、还在排队的序号最小的那个，后面的 Stage 和 Finally 不动
+            val stage = pipelineStageService.listStages(event.projectId, event.buildId)
+                .filter { it.seq > 0 && it.status.isReadyToRun() && it.executeCount == executeCount }
+                .minByOrNull { it.seq }
+                ?: return
+            LOG.info(
+                "ENGINE|${event.buildId}|CANCEL_QUEUED_STAGE|${stage.stageId}|executeCount=$executeCount"
+            )
+            // 含矩阵子容器。已成功的兄弟子 Job 执行次数还是上一轮、状态也不是排队，会被过滤掉
+            pipelineContainerService.listContainers(
+                projectId = event.projectId,
+                buildId = event.buildId,
+                stageId = stage.stageId,
+                containsMatrix = true
+            ).filter { it.status.isReadyToRun() && it.executeCount == executeCount }
+                .forEach { container ->
+                    // 不传结束时间：带结束时间会按 START_TIME 累加 COST，续上的 Job 起始时间还是上一轮的
+                    pipelineContainerService.updateContainerStatus(
+                        projectId = event.projectId,
+                        buildId = event.buildId,
+                        stageId = stage.stageId,
+                        containerId = container.containerId,
+                        buildStatus = BuildStatus.CANCELED
+                    )
+                    containerBuildRecordService.cancelNeverStartedContainer(
+                        projectId = event.projectId,
+                        pipelineId = event.pipelineId,
+                        buildId = event.buildId,
+                        containerId = container.containerId,
+                        executeCount = executeCount,
+                        matrixGroupFlag = container.matrixGroupFlag
+                    )
+                }
+            // 不用 updateStageStatus：它同样会按上一轮的 START_TIME 累加 COST。这里只改状态和结束时间
+            pipelineStageService.batchUpdate(
+                transactionContext = null,
+                stageList = listOf(stage.copy(status = BuildStatus.CANCELED, endTime = LocalDateTime.now()))
+            )
+            // 详情记录的状态决定重试按钮，refreshCanRetry 只认失败或取消
+            stageBuildRecordService.updateStageRecord(
+                projectId = event.projectId,
+                pipelineId = event.pipelineId,
+                buildId = event.buildId,
+                stageId = stage.stageId,
+                executeCount = executeCount,
+                stageVar = mutableMapOf(),
+                buildStatus = BuildStatus.CANCELED
+            )
+        } catch (ignored: Exception) {
+            // 收口失败不能挡住构建结束，否则构建会一直停在排队
+            LOG.error("ENGINE|${event.buildId}|CANCEL_QUEUED_STAGE_FAIL|$ignored", ignored)
+        }
+    }
 
     private fun sendBuildFinishEvent(event: PipelineBuildCancelEvent) {
         pipelineMQEventDispatcher.dispatch(
