@@ -623,7 +623,6 @@
         },
         methods: {
             ...mapActions('codelib', [
-                'editRepo',
                 'refreshGitOauth',
                 'refreshGithubOauth',
                 'closePac',
@@ -758,64 +757,14 @@
                         this.$bkInfo({
                             type: 'warning',
                             title: this.$t('codelib.PAC 模式需使用 OAUTH 授权'),
-                            subTitle: this.$t('codelib.确定重置授权为 OAUTH，同时开启 PAC 模式吗？'),
-                            confirmLoading: true,
-                            confirmFn: async () => {
-                                try {
-                                    const newRepoInfo = {
-                                        ...this.repoInfo
-                                    }
-                                    if (newRepoInfo.authType === 'SSH' && newRepoInfo['@type'] === 'codeGit') {
-                                        const urlMap = newRepoInfo.url.split(':')
-                                        const hostName = urlMap[0].split('@')[1]
-                                        const repoName = urlMap[1]
-                                        newRepoInfo.url = `https://${hostName}/${repoName}`
-                                    }
-                                    newRepoInfo.authType = 'OAUTH'
-                                    newRepoInfo.enablePac = true
-                                    await this.handleUpdateRepo(newRepoInfo)
-                                    setTimeout(async () => {
-                                        await this.handleEnablePac()
-                                    }, 500)
-                                    return true
-                                } catch (e) {
-                                    this.$bkMessage({
-                                        theme: 'error',
-                                        message: e || e.message
-                                    })
-                                }
+                            subTitle: this.$t('codelib.请先重置授权为 OAUTH，再开启 PAC 模式'),
+                            okText: this.$t('codelib.resetAuth'),
+                            confirmFn: () => {
+                                this.handleResetAuth()
                             }
                         })
                     }
                 }
-            },
-
-            /**
-             * 更新代码库
-             */
-            handleUpdateRepo (repo) {
-                this.editRepo({
-                    projectId: this.projectId,
-                    repositoryHashId: repo.repoHashId,
-                    params: repo
-                }).then(async () => {
-                    await this.fetchRepoDetail(repo.repoHashId)
-                    await this.refreshCodelibList()
-                }).catch((e) => {
-                    this.$bkMessage({
-                        theme: 'error',
-                        message: e || e.message
-                    })
-                }).finally(() => {
-                    const { id, page, limit } = this.$route.query
-                    this.$router.push({
-                        query: {
-                            id,
-                            page,
-                            limit
-                        }
-                    })
-                })
             },
 
             /**

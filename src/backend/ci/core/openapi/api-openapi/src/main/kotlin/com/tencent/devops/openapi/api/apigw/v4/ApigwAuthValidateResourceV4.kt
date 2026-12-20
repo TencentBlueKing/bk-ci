@@ -29,7 +29,11 @@ interface ApigwAuthValidateResourceV4 {
     @Path("/check_project_users")
     @Operation(
         summary = "判断是否某个项目中某个组角色的成员",
-        tags = ["v4_app_permission_project_check", "v4_user_permission_project_check"]
+        tags = [
+            "v4_app_permission_project_check",
+            "v4_user_permission_project_check",
+            "ai_user_permission_project_check"
+        ]
     )
     fun isProjectUser(
         @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)

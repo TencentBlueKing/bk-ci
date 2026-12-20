@@ -12,7 +12,7 @@ class ServiceRepositoryConfigResourceImpl @Autowired constructor(
     private val repositoryScmConfigService: RepositoryScmConfigService
 ) : ServiceRepositoryConfigResource {
 
-    override fun getSummary(scmCode: String): Result<RepositoryScmConfigSummary> {
+    override fun getScmConfigSummary(scmCode: String): Result<RepositoryScmConfigSummary> {
         val summary = repositoryScmConfigService.get(scmCode).let {
             RepositoryScmConfigSummary(
                 scmCode = it.scmCode,

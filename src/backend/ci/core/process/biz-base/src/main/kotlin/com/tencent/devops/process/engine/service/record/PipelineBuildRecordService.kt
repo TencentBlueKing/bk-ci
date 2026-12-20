@@ -49,13 +49,6 @@ import com.tencent.devops.common.pipeline.pojo.BuildEndInfo
 import com.tencent.devops.common.pipeline.pojo.BuildFormProperty
 import com.tencent.devops.common.pipeline.pojo.EndPosition
 import com.tencent.devops.common.pipeline.pojo.element.Element
-import com.tencent.devops.common.pipeline.pojo.element.trigger.CodeGitWebHookTriggerElement
-import com.tencent.devops.common.pipeline.pojo.element.trigger.CodeGithubWebHookTriggerElement
-import com.tencent.devops.common.pipeline.pojo.element.trigger.CodeGitlabWebHookTriggerElement
-import com.tencent.devops.common.pipeline.pojo.element.trigger.CodeP4WebHookTriggerElement
-import com.tencent.devops.common.pipeline.pojo.element.trigger.CodeSVNWebHookTriggerElement
-import com.tencent.devops.common.pipeline.pojo.element.trigger.CodeTGitWebHookTriggerElement
-import com.tencent.devops.common.pipeline.pojo.element.trigger.TapdWebHookTriggerElement
 import com.tencent.devops.common.pipeline.pojo.time.BuildRecordTimeCost
 import com.tencent.devops.common.pipeline.pojo.time.BuildTimestampType
 import com.tencent.devops.common.pipeline.utils.BuildEndPositionCollector
@@ -65,17 +58,18 @@ import com.tencent.devops.common.service.utils.CommonUtils
 import com.tencent.devops.common.service.utils.LogUtils
 import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.process.constant.ProcessMessageCode
-import com.tencent.devops.process.constant.ProcessMessageCode.BK_EVENT
-import com.tencent.devops.process.constant.ProcessMessageCode.BK_WAREHOUSE_EVENTS
+import com.tencent.devops.process.constant.ProcessMessageCode.BK_CI_DEFAULT_WEBHOOK_TRIGGER_ALIAS
 import com.tencent.devops.process.dao.BuildDetailDao
 import com.tencent.devops.process.dao.record.BuildRecordContainerDao
 import com.tencent.devops.process.dao.record.BuildRecordModelDao
 import com.tencent.devops.process.dao.record.BuildRecordStageDao
 import com.tencent.devops.process.dao.record.BuildRecordTaskDao
+import com.tencent.devops.process.dao.record.BuildRecordVarPath
 import com.tencent.devops.process.engine.atom.AtomUtils
 import com.tencent.devops.process.engine.common.BuildTimeCostUtils.generateBuildTimeCost
 import com.tencent.devops.process.engine.dao.PipelineBuildDao
 import com.tencent.devops.process.engine.dao.PipelineBuildSummaryDao
+import com.tencent.devops.process.engine.dao.PipelineBuildVarDao
 import com.tencent.devops.process.engine.dao.PipelineResourceDao
 import com.tencent.devops.process.engine.dao.PipelineResourceDraftVersionDao
 import com.tencent.devops.process.engine.dao.PipelineResourceVersionDao
@@ -96,6 +90,7 @@ import com.tencent.devops.process.pojo.task.PipelineFailTaskDetail
 import com.tencent.devops.process.service.StageTagService
 import com.tencent.devops.process.service.record.PipelineRecordModelService
 import com.tencent.devops.process.util.BuildMsgUtils
+import com.tencent.devops.process.utils.BuildVarOverflowUtils
 import com.tencent.devops.process.utils.PipelineVarUtil
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
@@ -124,6 +119,7 @@ class PipelineBuildRecordService @Autowired constructor(
     private val recordStageDao: BuildRecordStageDao,
     private val recordContainerDao: BuildRecordContainerDao,
     private val recordTaskDao: BuildRecordTaskDao,
+    private val pipelineBuildVarDao: PipelineBuildVarDao,
     private val buildDetailDao: BuildDetailDao,
     private val client: Client,
     private val pipelineInfoService: PipelineInfoService,
@@ -154,6 +150,15 @@ class PipelineBuildRecordService @Autowired constructor(
 
     companion object {
         val logger = LoggerFactory.getLogger(PipelineBuildRecordService::class.java)!!
+
+        /** 单次执行快照进 `MODEL_VAR` 的大变量引用串条数上限。 */
+        const val LARGE_VARIABLES_MAX = 200
+
+        // 取消原因的短期缓存键前缀，键内包含执行次数以区分重试轮次
+        private const val CANCEL_REASON_KEY_PREFIX = "pipeline:build:cancelReason"
+
+        // 缓存有效期，需覆盖父构建取消到子流水线级联取消之间的消息投递与消费耗时
+        private const val CANCEL_REASON_EXPIRE_SECONDS = 1800L
     }
 
     fun batchSave(
@@ -358,55 +363,18 @@ class PipelineBuildRecordService @Autowired constructor(
             queryDslContext = queryDslContext
         )
         watcher.start("parseTriggerInfo")
-        // TODO 临时解析旧触发器获取实际触发信息，后续触发器完善需要改回
         val triggerInfo = if (buildInfo.trigger == StartType.WEB_HOOK.name) {
-            triggerContainer.elements.find { it.status == BuildStatus.SUCCEED.name }?.let {
-                when (it) {
-                    is CodeGitWebHookTriggerElement -> {
-                        I18nUtil.getCodeLanMessage(
-                            messageCode = BK_EVENT,
-                            params = arrayOf("Git")
-                        )
-                    }
-                    is CodeTGitWebHookTriggerElement -> {
-                        I18nUtil.getCodeLanMessage(
-                            messageCode = BK_EVENT,
-                            params = arrayOf("Git")
-                        )
-                    }
-                    is CodeGithubWebHookTriggerElement -> {
-                        I18nUtil.getCodeLanMessage(
-                            messageCode = BK_EVENT,
-                            params = arrayOf("GitHub")
-                        )
-                    }
-                    is CodeGitlabWebHookTriggerElement -> {
-                        I18nUtil.getCodeLanMessage(
-                            messageCode = BK_EVENT,
-                            params = arrayOf("Gitlab")
-                        )
-                    }
-                    is CodeP4WebHookTriggerElement -> {
-                        I18nUtil.getCodeLanMessage(
-                            messageCode = BK_EVENT,
-                            params = arrayOf("P4")
-                        )
-                    }
-                    is CodeSVNWebHookTriggerElement -> {
-                        I18nUtil.getCodeLanMessage(
-                            messageCode = BK_EVENT,
-                            params = arrayOf("SVN")
-                        )
-                    }
-                    is TapdWebHookTriggerElement -> {
-                        I18nUtil.getCodeLanMessage(
-                            messageCode = BK_EVENT,
-                            params = arrayOf("TAPD")
-                        )
-                    }
-                    else -> null
-                }
-            } ?: I18nUtil.getCodeLanMessage(messageCode = BK_WAREHOUSE_EVENTS)
+            val classType = triggerContainer.elements
+                .find { it.status == BuildStatus.SUCCEED.name }
+                ?.getClassType()
+            val alias = classType?.let {
+                I18nUtil.getCodeLanMessage(messageCode = "$it.alias", defaultMessage = "")
+            }
+            if (alias.isNullOrBlank()) {
+                I18nUtil.getCodeLanMessage(messageCode = BK_CI_DEFAULT_WEBHOOK_TRIGGER_ALIAS)
+            } else {
+                alias
+            }
         } else {
             StartType.toReadableString(
                 buildInfo.trigger,
@@ -559,7 +527,7 @@ class PipelineBuildRecordService @Autowired constructor(
             templateInfo = pipelineInfo.templateInfo,
             recordList = recordList,
             artifactQuality = pipelineArtifactQualityService.buildArtifactQuality(
-                userId = userId,
+                userId = userId ?: buildInfo.startUser,
                 projectId = projectId,
                 artifactQualityList = buildInfo.artifactQualityList
             ),
@@ -647,7 +615,7 @@ class PipelineBuildRecordService @Autowired constructor(
         val positions = BuildEndPositionCollector.collectCancelPositions(model)
         // update() 在没有取消人时会写入 System，表示系统取消，不是真实操作人。
         // 阶段准入驳回走的就是这条路径，不能展示成「用户取消」。
-        val hasUser = !cancelUser.isNullOrBlank() && cancelUser != "System"
+        val hasUser = !cancelUser.isNullOrBlank() && cancelUser != BuildEndInfo.SYSTEM_CANCEL_USER
         val info = if (hasUser) {
             BuildEndInfo(
                 endType = BuildEndType.CANCEL_USER,
@@ -841,6 +809,47 @@ class PipelineBuildRecordService @Autowired constructor(
         BuildStatus.parse(status).isFinish() &&
             !BuildStatus.parse(status).isSkip()
 
+    /**
+     * 把本次执行结束时变量表里还在的大变量引用串快照进即将写回的 `MODEL_VAR`。
+     *
+     * 变量表是分区表、只留最近约四周，且每个 key 只有当前值；构建记录留存更久，
+     * 所以回显要靠这份快照，不能靠变量表。存的是引用串不是正文，文件在制品库里。
+     *
+     * 不按执行次数筛：重试只重跑失败的部分，上一次执行产出、这次没被覆盖的值
+     * 同样是本次执行结束时的状态。每次执行各有一行记录，互不覆盖。
+     *
+     * 只在构建结束、取消这两处本来就要整段写 `MODEL_VAR` 的地方调用：不额外加锁，
+     * 不多一次更新，构建运行期间的状态刷新完全不受影响。条数超过 [LARGE_VARIABLES_MAX]
+     * 时只留前面的并告警——`MODEL_VAR` 每次看构建详情都会整列读出，不能无上限地涨。
+     */
+    private fun appendPipelineLargeVariables(
+        modelVar: MutableMap<String, Any>,
+        dsl: DSLContext,
+        projectId: String,
+        buildId: String
+    ) {
+        val refs = try {
+            pipelineBuildVarDao.getOverflowVars(
+                dslContext = dsl,
+                projectId = projectId,
+                buildId = buildId,
+                referencePrefix = BuildVarOverflowUtils.OVERFLOW_PREFIX,
+                limit = LARGE_VARIABLES_MAX + 1
+            )
+        } catch (ignored: Exception) {
+            // 快照只是回显增强，查不到不能影响构建收尾
+            logger.warn("ENGINE|$buildId|LARGE_VAR|read overflow variables failed", ignored)
+            return
+        }
+        if (refs.isEmpty()) return
+        if (refs.size > LARGE_VARIABLES_MAX) {
+            logger.warn("ENGINE|$buildId|LARGE_VAR|too many references, keep $LARGE_VARIABLES_MAX")
+        }
+        modelVar[BuildRecordVarPath.BK_LARGE_VARIABLES] = refs.entries
+            .take(LARGE_VARIABLES_MAX)
+            .associate { it.key to it.value }
+    }
+
     fun buildCancel(
         projectId: String,
         pipelineId: String,
@@ -862,6 +871,7 @@ class PipelineBuildRecordService @Autowired constructor(
                 )
                 return@transaction
             }
+            val now = LocalDateTime.now()
             val runningStatusSet = enumValues<BuildStatus>().filter { it.isRunning() }.toSet()
             val recordStages = recordStageDao.getRecords(
                 context, projectId, pipelineId, buildId, executeCount
@@ -870,6 +880,8 @@ class PipelineBuildRecordService @Autowired constructor(
             recordStages.forEach nextStage@{ stage ->
                 if (!BuildStatus.parse(stage.status).isRunning()) return@nextStage
                 stage.status = buildStatus.name
+                // 终止后状态不再是运行中，随后的 buildEnd 按运行中过滤会漏掉这些记录，必须在这里补结束时间
+                if (stage.endTime == null) { stage.endTime = now }
                 // 第2层循环：刷新stage下运行中的container状态（包括矩阵）
                 val recordContainers = recordContainerDao.getRecords(
                     dslContext = context, projectId = projectId,
@@ -894,12 +906,14 @@ class PipelineBuildRecordService @Autowired constructor(
                         }
                     }
                     container.status = buildStatus.name
+                    if (container.endTime == null) { container.endTime = now }
                     // 第3层循环：刷新container下运行中的task状态
                     recordTasks.forEach nextTask@{ task ->
                         if (!BuildStatus.parse(task.status).isRunning()) {
                             return@nextTask
                         }
                         task.status = buildStatus.name
+                        if (task.endTime == null) { task.endTime = now }
                     }
                     recordTaskDao.batchSave(context, recordTasks)
                 }
@@ -910,6 +924,7 @@ class PipelineBuildRecordService @Autowired constructor(
             val modelVar = mutableMapOf<String, Any>()
             modelVar[Model::timeCost.name] = recordModel.generateBuildTimeCost(recordStages)
             buildEndInfo?.let { modelVar[BuildEndInfo.MODEL_VAR_KEY] = it }
+            appendPipelineLargeVariables(modelVar, context, projectId, buildId)
             recordModelDao.updateRecord(
                 context, projectId, pipelineId, buildId, executeCount, buildStatus,
                 recordModel.modelVar.plus(modelVar), null, LocalDateTime.now(),
@@ -1001,6 +1016,7 @@ class PipelineBuildRecordService @Autowired constructor(
             val modelVar = mutableMapOf<String, Any>()
             timeCost = recordModel.generateBuildTimeCost(recordStages)
             timeCost?.let { modelVar[Model::timeCost.name] = it }
+            appendPipelineLargeVariables(modelVar, context, projectId, buildId)
             recordModelDao.updateRecord(
                 context, projectId, pipelineId, buildId, executeCount, buildStatus,
                 recordModel.modelVar.plus(modelVar), null, LocalDateTime.now(),
@@ -1330,6 +1346,65 @@ class PipelineBuildRecordService @Autowired constructor(
         )
     }
 
+    /**
+     * 父构建取消子构建时要继续传递的操作人。
+     * 取消人在取消入口里先于取消事件同步落库，这里只查取消人列，不整行读 MODEL_VAR 解析终态详情。
+     * 系统取消没有真人操作，取消人列是 [BuildEndInfo.SYSTEM_CANCEL_USER] 占位或空，此时不往下传。
+     */
+    fun getInheritedCancelOperator(
+        projectId: String,
+        buildId: String,
+        executeCount: Int
+    ): String? {
+        return BuildEndInfo.confirmedOperator(
+            getBuildCancelUser(projectId = projectId, buildId = buildId, executeCount = executeCount)
+        )
+    }
+
+    /**
+     * 缓存构建本次取消动作的原因码，有效期为 [CANCEL_REASON_EXPIRE_SECONDS] 秒。
+     * 级联取消子流水线发生在父构建终态落库之前，子构建据此读取父构建的取消动作。
+     *
+     * @param reasonCode 终态原因国际化标识，由调用方保证非空
+     */
+    fun saveBuildCancelReasonCode(
+        projectId: String,
+        buildId: String,
+        executeCount: Int,
+        reasonCode: String
+    ) {
+        redisOperation.set(
+            key = "$CANCEL_REASON_KEY_PREFIX:$projectId:$buildId:$executeCount",
+            value = reasonCode,
+            expiredInSecond = CANCEL_REASON_EXPIRE_SECONDS
+        )
+    }
+
+    /**
+     * 读取构建的取消原因码。
+     * 优先读取短期缓存，未命中或已过期时读取已落库的终态详情。
+     *
+     * @return 终态原因国际化标识，两处来源均无值时返回 null
+     */
+    fun getBuildCancelReasonCode(
+        projectId: String,
+        pipelineId: String,
+        buildId: String,
+        executeCount: Int
+    ): String? {
+        redisOperation.get("$CANCEL_REASON_KEY_PREFIX:$projectId:$buildId:$executeCount")
+            ?.takeIf { it.isNotBlank() }
+            ?.let { return it }
+        val record = recordModelDao.getRecord(
+            dslContext = dslContext,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            buildId = buildId,
+            executeCount = executeCount
+        ) ?: return null
+        return parseBuildEndInfo(record.modelVar)?.reasonCode
+    }
+
     fun updateModelRecord(
         projectId: String,
         pipelineId: String,
@@ -1357,7 +1432,9 @@ class PipelineBuildRecordService @Autowired constructor(
                 dslContext = context, projectId = projectId, pipelineId = pipelineId,
                 buildId = buildId, executeCount = executeCount, cancelUser = null,
                 modelVar = recordModel.modelVar.plus(modelVar), buildStatus = buildStatus,
-                startTime = startTime, endTime = endTime, errorInfoList = null,
+                // 起始时间只写一次。局部重试建记录时已继承上一轮起始时间，这里再写会把流水线起点刷成现在
+                startTime = if (recordModel.startTime == null) startTime else null,
+                endTime = endTime, errorInfoList = null,
                 timestamps = timestamps?.let { mergeTimestamps(timestamps, recordModel.timestamps) }
             )
         }

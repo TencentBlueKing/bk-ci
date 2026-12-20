@@ -27,19 +27,20 @@
 
 package com.tencent.devops.process.api.external
 
+import com.tencent.devops.common.api.enums.ScmType
 import com.tencent.devops.common.api.exception.InvalidParamException
 import com.tencent.devops.common.api.exception.ParamBlankException
 import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.common.event.dispatcher.SampleEventDispatcher
 import com.tencent.devops.common.web.RestResource
 import com.tencent.devops.common.webhook.pojo.WebhookRequest
+import com.tencent.devops.process.trigger.event.GitWebhookEvent
+import com.tencent.devops.process.trigger.event.GitlabWebhookEvent
+import com.tencent.devops.process.trigger.event.P4WebhookEvent
 import com.tencent.devops.process.trigger.event.ScmWebhookRequestEvent
-import com.tencent.devops.process.webhook.CodeWebhookEventDispatcher
-import com.tencent.devops.process.webhook.pojo.event.commit.GitWebhookEvent
-import com.tencent.devops.process.webhook.pojo.event.commit.GitlabWebhookEvent
-import com.tencent.devops.process.webhook.pojo.event.commit.P4WebhookEvent
-import com.tencent.devops.process.webhook.pojo.event.commit.SvnWebhookEvent
-import com.tencent.devops.process.webhook.pojo.event.commit.TGitWebhookEvent
+import com.tencent.devops.process.trigger.event.SvnWebhookEvent
+import com.tencent.devops.process.trigger.event.TGitWebhookEvent
+import com.tencent.devops.process.trigger.scm.CodeWebhookEventDispatcher
 import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
@@ -90,10 +91,14 @@ class ExternalScmResourceImpl @Autowired constructor(
     override fun webHookCodeTGitCommit(
         event: String,
         secret: String?,
+        sourceType: String?,
         traceId: String,
         body: String
     ): Result<Boolean> {
-        logger.info("tgit webhook secret|$secret")
+        // 工蜂的测试请求,应该忽略
+        if (sourceType == "Test") {
+            return Result(true)
+        }
         if (enableTGitWebhookSecret) {
             if (secret.isNullOrBlank()) {
                 logger.warn("the secret of tgit webhook can not be empty")
@@ -129,7 +134,17 @@ class ExternalScmResourceImpl @Autowired constructor(
     }
 
     override fun webHookScmCommit(scmCode: String, request: HttpServletRequest, body: String): Result<Boolean> {
-        logger.info("scm webhook|$body")
+        return receiveScmWebhook(scmCode, null, null, request, body)
+    }
+
+    override fun receiveScmWebhook(
+        scmCode: String,
+        scmType: ScmType?,
+        providerCode: String?,
+        request: HttpServletRequest,
+        body: String
+    ): Result<Boolean> {
+        logger.info("scm webhook|$scmType|$providerCode|$scmCode|$body")
         simpleDispatcher.dispatch(
             ScmWebhookRequestEvent(
                 scmCode = scmCode,
@@ -137,7 +152,9 @@ class ExternalScmResourceImpl @Autowired constructor(
                     headers = scmWebhookHeader(request),
                     queryParams = parseQueryString(request.queryString ?: ""),
                     body = body
-                )
+                ),
+                providerCode = providerCode,
+                scmType = scmType
             )
         )
         return Result(true)

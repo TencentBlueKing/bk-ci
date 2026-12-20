@@ -615,7 +615,8 @@ class RbacPermissionResourceService(
                 resourceName = resourceInfo.resourceName,
                 iamResourceCode = resourceInfo.iamResourceCode
             )
-            createMode = AuthGroupCreateMode.CREATE
+            // 重建二级管理员后仍按开启权限管理建组；CREATE 只用于资源创建
+            createMode = AuthGroupCreateMode.ENABLE
             // 更新资源的二级管理员关联ID
             authResourceService.updateRelationId(
                 projectCode = projectId,

@@ -72,6 +72,10 @@ data class PipelineSetting(
     var successSubscriptionList: List<Subscription>? = null,
     @get:Schema(title = "订阅失败通知组", required = false)
     var failSubscriptionList: List<Subscription>? = null,
+    @get:Schema(title = "订阅取消通知组", required = false)
+    var cancelSubscriptionList: List<Subscription>? = null,
+    @get:Schema(title = "订阅发布新版本通知组", required = false)
+    var publishSubscriptionList: List<Subscription>? = null,
 
     // 运行控制、流水线禁用相关配置
     @get:Schema(title = "Lock 类型", required = false)
@@ -112,8 +116,50 @@ data class PipelineSetting(
     @get:Schema(title = "环境hashId", required = false)
     var envHashId: String? = null,
     @get:Schema(title = "环境名称", required = false)
-    var envName: String? = null
+    var envName: String? = null,
+    @get:Schema(title = "运行资源类型", required = false)
+    var runtimeResourceType: RuntimeResourceType? = null,
+    @get:Schema(title = "单体运行资源标识(avatar-id/desktop-id)", required = false)
+    var runtimeResourceId: String? = null,
+    @get:Schema(title = "运行资源级工作空间", required = false)
+    var runtimeResourceWorkspace: String? = null,
+    @get:Schema(title = "YAML是否禁用。null 表示请求未携带，保存时沿用已有值", required = false)
+    var yamlLocked: Boolean? = null
 ) {
+
+    /**
+     * 还原运行资源。环境类资源的标识仍沿用 [envHashId]/[envName]，
+     * 单体资源的标识存放在 [runtimeResourceId]。
+     */
+    fun runtimeResource(): RuntimeResource? = RuntimeResource.of(
+        runtimeResourceType = runtimeResourceType,
+        runtimeResourceId = runtimeResourceId,
+        envHashId = envHashId,
+        envName = envName,
+        workspace = runtimeResourceWorkspace
+    )
+
+    /** 按运行资源回写各存储字段，保证四选一互斥，不会残留上一次选择的标识 */
+    fun applyRuntimeResource(resource: RuntimeResource) {
+        runtimeResourceType = resource.type
+        runtimeResourceId = resource.workspaceName
+        envHashId = resource.envHashId
+        envName = resource.resourceName?.takeIf { resource.group }
+        runtimeResourceWorkspace = resource.workspace
+    }
+
+    /**
+     * 复制/分享流水线到目标环境：沿用工作空间，同时清掉单体资源标识，
+     * 避免「数字分身」等单体标识与环境标识同时残留。
+     */
+    fun applyTargetEnv(envHashId: String?) = applyRuntimeResource(
+        RuntimeResource(
+            // 源头是单体资源时无法推断目标环境属于分身还是云桌面，按只绑定环境的历史数据处理
+            type = runtimeResourceType?.takeIf { it.group },
+            resourceId = envHashId,
+            workspace = runtimeResourceWorkspace
+        )
+    )
 
     companion object {
 
@@ -143,6 +189,8 @@ data class PipelineSetting(
                 failSubscription = null,
                 successSubscriptionList = emptyList(),
                 failSubscriptionList = failSubscription?.let { listOf(it) },
+                cancelSubscriptionList = emptyList(),
+                publishSubscriptionList = emptyList(),
                 pipelineAsCodeSettings = PipelineAsCodeSettings.initDialect(
                     inheritedDialect = inheritedDialectSetting,
                     pipelineDialect = pipelineDialectSetting
@@ -167,6 +215,16 @@ data class PipelineSetting(
         ) {
             res = false
         }
+        if (!this.cancelSubscriptionList.isNullOrEmpty() &&
+            this.cancelSubscriptionList!!.any { it.types.isNotEmpty() }
+        ) {
+            res = false
+        }
+        if (!this.publishSubscriptionList.isNullOrEmpty() &&
+            this.publishSubscriptionList!!.any { it.types.isNotEmpty() }
+        ) {
+            res = false
+        }
         if (this.successSubscription?.types?.isNotEmpty() == true) {
             res = false
         }
@@ -176,9 +234,17 @@ data class PipelineSetting(
         return res
     }
 
-    // 校验流水线的并发组设置是否为空，即用户为配置或使用默认配置
+    // 校验流水线的并发设置是否为空，即用户未配置或使用默认配置
     fun concurrencySettingIsNull(): Boolean {
-        return this.runLockType != PipelineRunLockType.GROUP_LOCK
+        return when (runLockType) {
+            PipelineRunLockType.GROUP_LOCK -> false
+            PipelineRunLockType.MULTIPLE -> {
+                (maxConRunningQueueSize == null ||
+                    maxConRunningQueueSize == PIPELINE_SETTING_MAX_CON_QUEUE_SIZE_DEFAULT) &&
+                    waitQueueTimeMinute == PIPELINE_SETTING_WAIT_QUEUE_TIME_MINUTE_DEFAULT
+            }
+            else -> true
+        }
     }
 
     fun fixSubscriptions() {
@@ -198,9 +264,14 @@ data class PipelineSetting(
         successSubscriptionList = other.successSubscriptionList
         failSubscription = other.failSubscription
         failSubscriptionList = other.failSubscriptionList
+        cancelSubscriptionList = other.cancelSubscriptionList
+        publishSubscriptionList = other.publishSubscriptionList
     }
 
     fun copyConcurrencyGroup(other: PipelineSetting) {
+        runLockType = other.runLockType
+        waitQueueTimeMinute = other.waitQueueTimeMinute
+        maxQueueSize = other.maxQueueSize
         concurrencyGroup = other.concurrencyGroup
         concurrencyCancelInProgress = other.concurrencyCancelInProgress
         concurrencySubGroup = other.concurrencySubGroup
@@ -225,5 +296,21 @@ data class PipelineSetting(
      */
     fun applyConcurrencySubGroup(existing: String?) {
         concurrencySubGroup = ConcurrencySubGroupPolicy.normalize(concurrencySubGroup, existing)
+    }
+
+    /**
+     * disable-pipeline 只对开启 PAC 的流水线生效
+     */
+    fun fixYamlLocked(enablePac: Boolean) {
+        if (!enablePac) {
+            yamlLocked = false
+        }
+    }
+
+    /**
+     * YAML 是否禁用，存量数据通过 RUN_LOCK_TYPE = LOCK 表示 YAML 禁用
+     */
+    fun yamlDisabled(): Boolean {
+        return yamlLocked == true || runLockType == PipelineRunLockType.LOCK
     }
 }

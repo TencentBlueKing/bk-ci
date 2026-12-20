@@ -144,5 +144,9 @@ data class ProjectDiffVO(
     @get:Schema(title = "KPI产品名称")
     val kpiName: String? = null,
     @get:Schema(title = "审批中KPI产品名称")
-    val afterKpiName: String? = null
+    val afterKpiName: String? = null,
+    @get:Schema(title = "是否开启环境变量替换")
+    val enableEnvReplace: Boolean? = null,
+    @get:Schema(title = "审批中是否开启环境变量替换")
+    val afterEnableEnvReplace: Boolean? = false
 )

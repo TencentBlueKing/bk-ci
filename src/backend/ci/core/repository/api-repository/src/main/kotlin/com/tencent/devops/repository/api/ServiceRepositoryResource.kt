@@ -103,6 +103,21 @@ interface ServiceRepositoryResource {
         repositoryType: RepositoryType?
     ): Result<Repository>
 
+    @Operation(summary = "按类型获取代码库详情")
+    @GET
+    @Path("/{projectId}/getByType")
+    fun getByType(
+        @Parameter(description = "项目ID", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @Parameter(description = "代码库哈希 ID 或代码库名称", required = true)
+        @QueryParam("repositoryId")
+        repositoryId: String,
+        @Parameter(description = "代码库请求类型", required = true)
+        @QueryParam("repositoryType")
+        repositoryType: RepositoryType?
+    ): Result<Repository>
+
     @Operation(summary = "统计代码仓库个数")
     @GET
     @Path("/count")

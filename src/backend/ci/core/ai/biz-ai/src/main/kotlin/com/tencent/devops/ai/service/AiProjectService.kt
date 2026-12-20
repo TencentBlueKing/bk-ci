@@ -27,28 +27,29 @@
 
 package com.tencent.devops.ai.service
 
-import com.tencent.devops.common.redis.RedisOperation
+import com.tencent.devops.ai.dao.AiProjectDao
+import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
-import kotlin.collections.toTypedArray
+import java.time.LocalDateTime
 
 /**
  * AI 项目服务。
  *
- * 管理 AI 服务支持的项目列表，项目列表存储在 Redis 中。
+ * 管理 AI 服务支持的项目列表及项目最后活跃时间，持久化存储在 T_AI_PROJECT 表中。
  */
 @Service
 class AiProjectService @Autowired constructor(
-    private val redisOperation: RedisOperation
+    private val dslContext: DSLContext,
+    private val aiProjectDao: AiProjectDao
 ) {
 
     fun getProjectList(userId: String): List<String> {
         logger.info("[AiProject] Getting project list for user: {}", userId)
 
-        val projectIds = redisOperation.getSetMembers(PROJECT_LIST_KEY)
-            ?.toList()
-            ?: emptyList()
+        val projectIds = aiProjectDao.listEnabledProjectIds(dslContext)
 
         logger.info(
             "[AiProject] Retrieved project list for user {}: total={}",
@@ -61,9 +62,7 @@ class AiProjectService @Autowired constructor(
     fun getProjectListForOp(): List<String> {
         logger.info("[AiProject] Getting project list for op management")
 
-        val projectIds = redisOperation.getSetMembers(PROJECT_LIST_KEY)
-            ?.toList()
-            ?: emptyList()
+        val projectIds = aiProjectDao.listEnabledProjectIds(dslContext)
 
         logger.info("[AiProject] Retrieved project list for op: total={}", projectIds.size)
 
@@ -71,35 +70,89 @@ class AiProjectService @Autowired constructor(
     }
 
     fun updateProjectList(projectIds: List<String>) {
-        logger.info("[AiProject] Updating project list: {}", projectIds)
+        val normalized = normalizeProjectIds(projectIds)
+        logger.info("[AiProject] Updating project list: {}", normalized)
 
-        redisOperation.delete(PROJECT_LIST_KEY)
-        if (projectIds.isNotEmpty()) {
-            redisOperation.sadd(PROJECT_LIST_KEY, *projectIds.toTypedArray())
+        dslContext.transaction { configuration ->
+            val ctx = DSL.using(configuration)
+            aiProjectDao.disableNotIn(ctx, normalized)
+            aiProjectDao.batchUpsertEnabled(ctx, normalized)
         }
 
-        logger.info("[AiProject] Project list updated: total={}", projectIds.size)
+        logger.info("[AiProject] Project list updated: total={}", normalized.size)
     }
 
     fun batchAddProjects(projectIds: List<String>) {
-        logger.info("[AiProject] batch add project: {}", projectIds)
-        redisOperation.sadd(PROJECT_LIST_KEY, *projectIds.toTypedArray())
+        val normalized = normalizeProjectIds(projectIds)
+        logger.info("[AiProject] batch add project: {}", normalized)
+        if (normalized.isEmpty()) {
+            return
+        }
+        dslContext.transaction { configuration ->
+            val ctx = DSL.using(configuration)
+            aiProjectDao.batchUpsertEnabled(ctx, normalized)
+        }
     }
 
     fun addProject(projectId: String) {
-        logger.info("[AiProject] Adding project: {}", projectId)
-        redisOperation.sadd(PROJECT_LIST_KEY, projectId)
+        val normalized = projectId.trim()
+        if (normalized.isEmpty()) {
+            return
+        }
+        logger.info("[AiProject] Adding project: {}", normalized)
+        aiProjectDao.upsertEnabled(dslContext, normalized)
     }
 
     fun removeProject(projectId: String) {
-        logger.info("[AiProject] Removing project: {}", projectId)
-        redisOperation.removeSetMember(PROJECT_LIST_KEY, projectId)
+        val normalized = projectId.trim()
+        if (normalized.isEmpty()) {
+            return
+        }
+        logger.info("[AiProject] Removing project: {}", normalized)
+        aiProjectDao.disable(dslContext, normalized)
+    }
+
+    /**
+     * 刷新项目最后活跃时间。
+     *
+     * 通过 [ACTIVE_TIME_THROTTLE_MINUTES] 分钟窗口做条件更新节流，避免高频写库；
+     * 更新失败只记日志不阻断主流程。
+     */
+    fun touchLastActiveTime(
+        projectId: String,
+        activeTime: LocalDateTime = LocalDateTime.now()
+    ) {
+        val normalized = projectId.trim()
+        if (normalized.isEmpty()) {
+            return
+        }
+        runCatching {
+            aiProjectDao.touchLastActiveTime(
+                dslContext = dslContext,
+                projectId = normalized,
+                activeTime = activeTime,
+                minUpdateBefore = activeTime.minusMinutes(ACTIVE_TIME_THROTTLE_MINUTES)
+            )
+        }.onFailure { e ->
+            logger.warn(
+                "[AiProject] Failed to touch last active time for project {}: {}",
+                normalized, e.message
+            )
+        }
+    }
+
+    private fun normalizeProjectIds(projectIds: List<String>): List<String> {
+        return projectIds.asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .toList()
     }
 
     companion object {
         private val logger = LoggerFactory.getLogger(
             AiProjectService::class.java
         )
-        const val PROJECT_LIST_KEY = "ai:projects:list"
+        const val ACTIVE_TIME_THROTTLE_MINUTES = 5L
     }
 }
