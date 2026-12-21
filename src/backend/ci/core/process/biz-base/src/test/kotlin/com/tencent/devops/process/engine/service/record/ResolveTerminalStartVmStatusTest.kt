@@ -45,10 +45,10 @@ class ResolveTerminalStartVmStatusTest {
     }
 
     @Test
-    fun missingSetupBecomesContainerFailure() {
+    fun runningSetupBecomesContainerFailure() {
         assertEquals(
             BuildStatus.CANCELED.name,
-            resolveTerminalStartVmStatus(BuildStatus.CANCELED, matrixGroup = null, currentStartVmStatus = null)
+            resolveTerminalStartVmStatus(BuildStatus.CANCELED, matrixGroup = null, BuildStatus.RUNNING.name)
         )
         assertEquals(
             BuildStatus.HEARTBEAT_TIMEOUT.name,
@@ -57,6 +57,29 @@ class ResolveTerminalStartVmStatusTest {
                 matrixGroup = false,
                 BuildStatus.RUNNING.name
             )
+        )
+    }
+
+    @Test
+    fun unstartedSetupIsNotMarkedAsFailedOrCanceled() {
+        assertNull(
+            resolveTerminalStartVmStatus(BuildStatus.FAILED, matrixGroup = false, currentStartVmStatus = null)
+        )
+        assertNull(
+            resolveTerminalStartVmStatus(BuildStatus.FAILED, matrixGroup = false, currentStartVmStatus = "")
+        )
+        assertNull(
+            resolveTerminalStartVmStatus(
+                BuildStatus.FAILED,
+                matrixGroup = false,
+                currentStartVmStatus = BuildStatus.UNEXEC.name
+            )
+        )
+        assertNull(
+            resolveTerminalStartVmStatus(BuildStatus.CANCELED, matrixGroup = null, currentStartVmStatus = null)
+        )
+        assertNull(
+            resolveTerminalStartVmStatus(BuildStatus.SUCCEED, matrixGroup = false, currentStartVmStatus = null)
         )
     }
 

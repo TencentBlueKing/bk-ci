@@ -1641,20 +1641,29 @@ function isUnpositionedCancelTarget (positions, status) {
     return !positions.length && CANCEL_NOT_STARTED_STATUSES.has(normalized)
 }
 
+function matchesCancelContainer (position, context = {}) {
+    const extraIds = Array.isArray(context.containerIds) ? context.containerIds : []
+    const contextIds = [context.containerId, context.containerHashId, ...extraIds]
+        .filter(id => id !== null && id !== undefined && String(id) !== '')
+        .map(String)
+    const positionIds = [position?.containerId, position?.containerHashId]
+        .filter(id => id !== null && id !== undefined && String(id) !== '')
+        .map(String)
+    if (!contextIds.length) return !positionIds.length
+    return positionIds.some(id => contextIds.includes(id))
+}
+
 export function resolveCancelConclusion (buildEndInfo = {}, context = {}) {
     if (buildEndInfo?.endCategory !== 'CANCEL') return null
     const positions = Array.isArray(buildEndInfo.positions) ? buildEndInfo.positions : []
     const taskId = context.taskId === null || context.taskId === undefined ? '' : String(context.taskId)
-    const containerId = context.containerId === null || context.containerId === undefined ? '' : String(context.containerId)
-    const positionMatches = positions.some(position => {
-        const positionContainerId = position?.containerId || position?.containerHashId
+    const matchedPositions = positions.filter(position => {
         const positionTaskId = position?.taskId ?? position?.elementId
-        const containerMatches = containerId
-            ? String(positionContainerId ?? '') === containerId
-            : !positionContainerId
+        const containerMatches = matchesCancelContainer(position, context)
         const taskMatches = !taskId || String(positionTaskId ?? '') === taskId
         return containerMatches && taskMatches
     })
+    const positionMatches = matchedPositions.length > 0
     const fallbackMatches = context.status !== undefined
         && !isJobExecTimeoutCancel(buildEndInfo)
         && isUnpositionedCancelTarget(positions, context.status)
@@ -1681,6 +1690,7 @@ export function resolveCancelConclusion (buildEndInfo = {}, context = {}) {
         operator: String(buildEndInfo.operator || ''),
         reason: String(buildEndInfo.reason || ''),
         reasonCode: String(buildEndInfo.reasonCode || ''),
+        positionCount: matchedPositions.length,
         parentPipelineInfo: parent,
         parentBuildUrl
     }
@@ -1716,6 +1726,7 @@ export function resolveCancelDisplay (cancelConclusion, buildEndInfo = {}, trans
         return translated === `logPanel.status.${key}` ? '' : translated
     }
     const reason = cancelConclusion.reason || String(buildEndInfo.reason || '')
+    const reasonCode = cancelConclusion.reasonCode || String(buildEndInfo.reasonCode || '')
     const parent = cancelConclusion.parentPipelineInfo || buildEndInfo.parentPipelineInfo || {}
     const parentName = String(parent.pipelineName || '')
     const parentBuildNum = parent.buildNum === null || parent.buildNum === undefined ? '' : String(parent.buildNum)
@@ -1723,9 +1734,15 @@ export function resolveCancelDisplay (cancelConclusion, buildEndInfo = {}, trans
     const parentComplete = Boolean(parentName && parentBuildNum && parentOperator)
 
     if (cancelConclusion.type === 'user') {
+        const message = reasonCode === 'bkBuildCancelUserInFlightStopped'
+            && typeof cancelConclusion.positionCount === 'number'
+            ? (cancelConclusion.positionCount > 0
+                ? translate('logPanel.status.inFlightStopped', [cancelConclusion.positionCount])
+                : '')
+            : reason
         return {
             label: text('userCanceled'),
-            message: reason,
+            message,
             cancelUserId: cancelConclusion.operator,
             parentBuildUrl: cancelConclusion.parentBuildUrl || ''
         }

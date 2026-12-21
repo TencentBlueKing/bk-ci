@@ -6744,6 +6744,7 @@ test('cancel conclusions apply only to matching build-end positions and build pa
         operator: 'alice',
         reason: '',
         reasonCode: '',
+        positionCount: 1,
         parentPipelineInfo: {},
         parentBuildUrl: ''
     })
@@ -6987,6 +6988,124 @@ test('system and parent cancellations never show the recorded canceller', () => 
         $t: key => `t:${key}`
     })
     assert.equal(jobConclusion.label, 't:logPanel.status.systemCanceled')
+    assert.equal(jobConclusion.cancelUserId, '')
+})
+
+test('user cancel in-flight count is scoped to the current Job or step instead of whole build', () => {
+    const translate = (key, values) => `${key}:${values?.join('|') || ''}`
+    const buildEndInfo = {
+        endCategory: 'CANCEL',
+        endType: 'CANCEL_USER',
+        operator: 'alice',
+        reasonCode: 'bkBuildCancelUserInFlightStopped',
+        reason: '3 处在途均已停止',
+        reasonParams: ['3'],
+        positionCount: 3,
+        positions: [
+            { containerId: '1', containerHashId: 'c-1', taskId: 'e-1' },
+            { containerId: '2', containerHashId: 'c-2', taskId: 'e-2' },
+            { containerId: '2', containerHashId: 'c-2', taskId: 'e-3' }
+        ]
+    }
+    const job1Conclusion = adapter.resolveCancelConclusion(buildEndInfo, { containerId: '1', containerHashId: 'c-1', status: 'CANCELED' })
+    assert.equal(job1Conclusion.positionCount, 1)
+    assert.equal(adapter.resolveCancelDisplay(job1Conclusion, buildEndInfo, translate).message, 'logPanel.status.inFlightStopped:1')
+
+    const job2Conclusion = adapter.resolveCancelConclusion(buildEndInfo, { containerId: '', containerHashId: 'c-2', status: 'CANCELED' })
+    assert.equal(job2Conclusion.positionCount, 2)
+    assert.equal(adapter.resolveCancelDisplay(job2Conclusion, buildEndInfo, translate).message, 'logPanel.status.inFlightStopped:2')
+
+    const stepConclusion = adapter.resolveCancelConclusion(buildEndInfo, { containerId: '2', taskId: 'e-2', status: 'CANCELED' })
+    assert.equal(stepConclusion.positionCount, 1)
+    assert.equal(adapter.resolveCancelDisplay(stepConclusion, buildEndInfo, translate).message, 'logPanel.status.inFlightStopped:1')
+
+    const unpositionedJob = adapter.resolveCancelConclusion(buildEndInfo, { containerId: '3', status: 'CANCELED' })
+    assert.equal(unpositionedJob.positionCount, 0)
+    assert.equal(adapter.resolveCancelDisplay(unpositionedJob, buildEndInfo, translate).message, '')
+
+    const matrixGroup = adapter.resolveCancelConclusion(buildEndInfo, {
+        containerId: 'm-0',
+        containerIds: ['1', '2'],
+        status: 'CANCELED'
+    })
+    assert.equal(matrixGroup.positionCount, 3)
+    assert.equal(adapter.resolveCancelDisplay(matrixGroup, buildEndInfo, translate).message, 'logPanel.status.inFlightStopped:3')
+})
+
+test('parent pipeline cancellation keeps its own label and message even when agent termination error exists', () => {
+    const buildEndInfo = {
+        endCategory: 'CANCEL',
+        endType: 'CANCEL_PARENT_PIPELINE',
+        reasonCode: 'bkBuildCancelParentPipeline',
+        reason: '本次构建随父流水线取消而终止',
+        parentPipelineInfo: {
+            projectId: 'p1',
+            pipelineId: 'p-parent',
+            pipelineName: 'Main',
+            buildId: 'b-parent',
+            buildNum: 12,
+            operator: 'fayewang'
+        },
+        positions: [{ containerId: '1', taskId: 'task-1' }]
+    }
+    const agentLostStep = { id: 'task-1', status: 'TERMINATE', errorType: 4, errorCode: 2199502 }
+    const translate = (key, values) => `${key}:${values?.join('|') || ''}`
+
+    const pluginOptions = loadComponentOptions('../../plugin.vue', {
+        mapActions: () => ({}), mapState: () => ({}), detailContainer: {}, ReferenceVariable: {}, pluginLog: {},
+        AtomContent: {}, ProgressDetailPanel: {}, StepLogPanel: {}, LogPanelToolbar: {}, LogConclusionBar: {},
+        LogExecuteCountSelect: {}, LogParamsView: {}, Artifactory: {}, Report: {},
+        buildConclusion: adapter.buildConclusion,
+        isJobTimeoutTerminatedStep: adapter.isJobTimeoutTerminatedStep,
+        isSystemAgentTermination: adapter.isSystemAgentTermination,
+        hasCustomRunCondition: adapter.hasCustomRunCondition,
+        shouldShowLocateLog: adapter.shouldShowLocateLog
+    })
+    const pluginConclusion = pluginOptions.computed.logConclusionModel.call({
+        displayElement: agentLostStep,
+        displayContainer: { id: '1', containerId: '1', name: 'Job 1', status: 'CANCELED' },
+        displayExecDetail: { errorInfoList: [], cancelUserId: 'fayewang', buildEndInfo },
+        currentNodeError: null,
+        isHistoricalExecuteCount: false,
+        conclusionVisible: true,
+        actionsEnabled: true,
+        canReview: false,
+        devLogMock: null,
+        elapsedNow: 0,
+        $route: { params: { projectId: 'p1' }, query: {} },
+        $t: translate
+    })
+    assert.equal(pluginConclusion.label, 'logPanel.status.parentCanceled:')
+    assert.equal(pluginConclusion.message, 'logPanel.status.parentCanceledDetail:Main|12|fayewang')
+    assert.equal(pluginConclusion.cancelUserId, '')
+
+    const jobOptions = loadComponentOptions('../../job.vue', {
+        mapGetters: () => ({}), jobLog: {}, pluginLog: {}, detailContainer: {}, ContainerContent: {},
+        LogConclusionBar: {}, JobLogPanel: {}, LogPanelToolbar: {}, MacDebugDialog: {}, LogExecuteCountSelect: {},
+        convertMStoString: () => '', buildConclusion: adapter.buildConclusion,
+        resolveJobQueueDetail: () => null,
+        shouldShowLocateLog: adapter.shouldShowLocateLog,
+        canShowJobConclusion: () => true
+    })
+    const job = { id: '1', containerId: '1', status: 'TERMINATE', elements: [agentLostStep], timeCost: {} }
+    const jobConclusion = jobOptions.computed.logConclusionModel.call({
+        currentJob: job,
+        displayJob: job,
+        displayExecDetail: { errorInfoList: [], cancelUserId: 'fayewang', buildEndInfo },
+        jobErrorSummary: null,
+        jobFailureStep: null,
+        retryableStep: null,
+        isHistoricalExecuteCount: false,
+        conclusionVisible: true,
+        actionsEnabled: true,
+        queueDetailModel: null,
+        devLogMock: null,
+        elapsedNow: 0,
+        $route: { params: { projectId: 'p1' }, query: {} },
+        $t: translate
+    })
+    assert.equal(jobConclusion.label, 'logPanel.status.parentCanceled:')
+    assert.equal(jobConclusion.message, 'logPanel.status.parentCanceledDetail:Main|12|fayewang')
     assert.equal(jobConclusion.cancelUserId, '')
 })
 

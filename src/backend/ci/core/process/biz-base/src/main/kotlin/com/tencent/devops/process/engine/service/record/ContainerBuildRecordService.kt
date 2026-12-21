@@ -603,8 +603,9 @@ class ContainerBuildRecordService(
 }
 
 /**
- * 容器进入终态时，「准备 Job」仍停在非终态就补写。
- * 已经结束的开机结果保持不变；矩阵组没有开机步骤。
+ * 容器进入终态时，「准备 Job」仍停在运行/准备等非终态就补写。
+ * 已经结束的开机结果保持不变；从未执行过准备阶段（如无编译环境无开机步骤、尚未开机即驳回/失败/取消）
+ * 以及矩阵组不补写，避免未执行的「准备 Job」被错写成失败。
  * 成功收成 [BuildStatus.SUCCEED]，失败、取消、超时沿用容器终态。
  */
 internal fun resolveTerminalStartVmStatus(
@@ -615,7 +616,11 @@ internal fun resolveTerminalStartVmStatus(
     if (!containerStatus.isFinish() || matrixGroup == true) {
         return null
     }
-    if (BuildStatus.parse(currentStartVmStatus).isFinish()) {
+    if (currentStartVmStatus.isNullOrBlank()) {
+        return null
+    }
+    val current = BuildStatus.parse(currentStartVmStatus)
+    if (current.isFinish() || current == BuildStatus.UNKNOWN || current == BuildStatus.UNEXEC) {
         return null
     }
     return if (containerStatus.isSuccess() && !containerStatus.isSkip()) {

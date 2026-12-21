@@ -2973,6 +2973,7 @@
       "conditionSkipSummary": "Skipped {0} step(s) because the run condition was not met.",
       "skippedInRound": "This step was skipped in this execution",
       "userCanceled": "Canceled by user",
+      "inFlightStopped": "{0} in-flight position(s) stopped",
       "systemCanceledFallback": "The system canceled this build",
       "notExecutedLabel": "Not executed",
       "jobSelfTimeout": "This job exceeded its execution time limit ({0})"
