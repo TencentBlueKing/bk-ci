@@ -389,7 +389,8 @@
                     : null
                 const effectiveStatus = jobTimeoutEvidence ? 'EXEC_TIMEOUT' : job.status
                 const conditionSkipped = isJobConditionSkipped(job)
-                const conditionSkipCount = countConditionSkippedSteps(job.elements)
+                const jobFailed = ['FAILED', 'HEARTBEAT_TIMEOUT', 'EXEC_TIMEOUT'].includes(String(effectiveStatus || '').toUpperCase())
+                const conditionSkipCount = jobFailed ? 0 : countConditionSkippedSteps(job.elements)
                 const model = buildConclusion({ ...element, status: effectiveStatus }, job, {
                     projectId: this.$route.params.projectId,
                     now: this.elapsedNow,

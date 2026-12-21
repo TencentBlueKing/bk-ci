@@ -6732,6 +6732,57 @@ test('Job skipped by a run condition exposes a conclusion summary', () => {
     assert.match(job, /conditionSkipped\s*\?\s*this\.conditionSkipReason \|\| this\.\$t\('logPanel\.status\.conditionSkipped'\)/)
 })
 
+test('failed Job conclusion omits condition-skipped step count', () => {
+    const jobOptions = loadComponentOptions('../../job.vue', {
+        mapGetters: () => ({}),
+        pluginLog: {},
+        detailContainer: {},
+        ContainerContent: {},
+        LogConclusionBar: {},
+        JobLogPanel: {},
+        LogPanelToolbar: {},
+        MacDebugDialog: {},
+        LogExecuteCountSelect: {},
+        buildConclusion: adapter.buildConclusion,
+        isJobExecTimeoutCancel: adapter.isJobExecTimeoutCancel,
+        isSystemAgentTermination: adapter.isSystemAgentTermination,
+        resolveJobQueueDetail: () => null,
+        shouldShowLocateLog: adapter.shouldShowLocateLog
+    })
+    const skippedStep = { status: 'SKIP', additionalOptions: { runCondition: 'PRE_TASK_SUCCESS' } }
+    const compute = (status, elements, jobFailureStep = null) => jobOptions.computed.logConclusionModel.call({
+        displayJob: { id: 'job-1', status, elements, timeCost: {} },
+        displayExecDetail: { errorInfoList: [], cancelUserId: '' },
+        jobErrorSummary: null,
+        jobFailureStep,
+        isHistoricalExecuteCount: false,
+        conclusionVisible: true,
+        queueDetailModel: null,
+        devLogMock: null,
+        elapsedNow: 0,
+        actionsEnabled: true,
+        retryableStep: null,
+        conditionSkipReason: '',
+        $route: { params: { projectId: 'project-1' }, query: {} },
+        $t: key => key
+    })
+
+    const failedWithoutSkip = compute('FAILED', [{ status: 'FAILED' }], { name: 'A' })
+    for (const count of [0, 1, 2]) {
+        const elements = [{ status: 'FAILED' }, ...Array.from({ length: count }, () => ({ ...skippedStep }))]
+        const conclusion = compute('FAILED', elements, { name: 'A' })
+        assert.equal(conclusion.conditionSkipSummary, '')
+        assert.equal(conclusion.message, failedWithoutSkip.message)
+        assert.equal(conclusion.showNodeMessageDivider, failedWithoutSkip.showNodeMessageDivider)
+    }
+
+    assert.equal(compute('HEARTBEAT_TIMEOUT', [{ status: 'FAILED' }, { ...skippedStep }]).conditionSkipSummary, '')
+    assert.equal(
+        compute('SUCCEED', [{ status: 'SUCCEED' }, { ...skippedStep }]).conditionSkipSummary,
+        'logPanel.status.conditionSkipSummary'
+    )
+})
+
 test('cancel conclusions apply only to matching build-end positions and build parent links', () => {
     const base = {
         endCategory: 'CANCEL',
