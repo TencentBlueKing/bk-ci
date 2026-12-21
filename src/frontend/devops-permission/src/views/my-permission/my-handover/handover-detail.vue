@@ -243,9 +243,23 @@
   // 处理结束（含提交后保持打开）：展示每条结果，授权人列名恢复为「授权人」
   const showOutcome = computed(() => props.data?.handoverStatus !== 'PENDING' || isSubmitted.value);
   const authorizerLabel = computed(() => (showOutcome.value ? t('授权人') : t('当前授权人')));
-  // 是否存在驳回（含全部驳回），有驳回才展示审批意见
+  /**
+   * 批量决策块中被单条决策覆盖的行数（含受影响授权的强制同意）
+   */
+  const getBatchOverriddenCount = (batchKey: string) => {
+    const prefix = `${batchKey}:`;
+    return Object.keys(decisions.value).filter(key => key.startsWith(prefix)).length;
+  }
+  /**
+   * 批量决策值是否仍对该块有效：行级有效决策为「单条优先，批量兜底」，
+   */
+  const isBatchEffective = (batchKey: string) => {
+    const source = detailSourceList.value.find((item: any) => `${item.type}:${item.resourceType}` === batchKey);
+    if (!source) return true;
+    return getBatchOverriddenCount(batchKey) < (source.count ?? 0);
+  }
   const hasRejectDecision = computed(() => Object.values(decisions.value).includes('REJECT')
-    || Object.values(batchDecision.value).includes('REJECT'));
+    || Object.keys(batchDecision.value).some((batchKey) => batchDecision.value[batchKey] === 'REJECT' && isBatchEffective(batchKey)));
   // 全部明细（授权 + 用户组）是否都已选择：跨分页累计判断，批量值视为全选
   const allDecided = computed(() => {
     const sources = detailSourceList.value.filter(item => (item.count ?? 0) > 0);
@@ -516,8 +530,10 @@
       const decisionValues = new Set<string>();
       sources.forEach((source: any) => {
         const batchKey = `${source.type}:${source.resourceType}`;
-        if (batchDecision.value[batchKey]) {
-          decisionValues.add(batchDecision.value[batchKey]);
+        const batchValue = batchDecision.value[batchKey];
+        // 批量值仅对该块中未被单条决策覆盖的行生效；整块被覆盖（如受影响授权强制同意）时不计入
+        if (batchValue && isBatchEffective(batchKey)) {
+          decisionValues.add(batchValue);
         }
         // 逐条覆盖一并纳入，避免整单提交时丢失批量之外的例外项（含受影响授权的强制同意）
         const prefix = `${batchKey}:`;
