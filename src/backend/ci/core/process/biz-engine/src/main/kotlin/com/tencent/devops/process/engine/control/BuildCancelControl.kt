@@ -235,11 +235,14 @@ class BuildCancelControl @Autowired constructor(
         )
 
     /**
-     * 重试把待执行的 Stage/Job 重置成空状态后，若在启动前（例如还在等并发组锁）被取消，
+     * 重试把待执行的 Stage/Job 重置成空状态后，若在启动前（例如还在等并发组 GROUP_LOCK）被取消，
      * [cancelAllPendingTask] 会跳过空状态，详情上就没有取消态，重试按钮也不会出现。
      * 只收口本轮执行次数下、序号最小的那个还在排队的 Stage 及其未结束 Job。
-     * 已成功的矩阵子 Job 不动。不派发 Stage 事件，Finally 不会被拉起。
-     * 第一次执行、构建已经在跑的取消不走这里。
+     * 已成功的矩阵子 Job 不动。
+     *
+     * 不派发 Stage 事件：与上方「排队的则不再获取 Pending Stage，防止 Final Stage 被执行」同一口径。
+     * 构建级还在 QUEUE 时本轮业务 Stage 从未真正跑起来，第一次执行排队取消也不跑 Finally；
+     * 这里只补写取消态，不改变这条既有行为。构建已是 RUNNING 时取消不进本方法，仍走 Pending Stage，Finally 正常执行。
      */
     private fun cancelQueuedStageIfNeeded(event: PipelineBuildCancelEvent, buildInfo: BuildInfo) {
         val executeCount = buildInfo.executeCount ?: 1
