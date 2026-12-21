@@ -3,7 +3,8 @@
     <div
       :class="{
         'slider-content': true,
-        'is-approval': showApproval
+        'is-approval': showApproval,
+        'has-reject': showApproval && hasRejectDecision
       }"
     >
       <div class="header-wrapper">
@@ -659,7 +660,10 @@
       padding: 20px;
       overflow: auto;
       &.is-approval {
-        height: calc(100vh - 240px);
+        height: calc(100vh - 100px);
+        &.has-reject {
+          height: calc(100vh - 240px);
+        }
       }
       &::-webkit-scrollbar-thumb {
         background-color: #c4c6cc !important;

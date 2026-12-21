@@ -64,7 +64,14 @@ async function fetchProjectMembers (query) {
 }
 
 function handleChange (list) {
-  searchValue.value = list;
+  // 只允许选择一个：再次选择时保留最新一个，替换之前的选中
+  if (list?.length > 1) {
+    const latest = list[list.length - 1];
+    value.value = [latest];
+    searchValue.value = [latest];
+  } else {
+    searchValue.value = list;
+  }
   emits('change', { list: searchValue.value, userList: userList.value })
 }
 

@@ -232,7 +232,6 @@ import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import { convertTime } from '@/utils/util'
 import { Message, InfoBox } from 'bkui-vue';
-import { Success, Spinner } from 'bkui-vue/lib/icon';
 import ProjectUserSelector from '@/components/project-user-selector'
 const { t } = useI18n();
 const route = useRoute();

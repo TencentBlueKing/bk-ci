@@ -338,6 +338,8 @@
     "X个环境节点授权失效": "{0} environment node authorizations have expired",
     "请确认是否同步移交授权。": "Please confirm whether to also transfer the authorization.",
     "移出以上用户组，将导致": "Removing from the above user group will result in",
+    "移出该用户组，将导致": "Removing from this user group will result in",
+    "移交该用户组，将导致": "Transferring this user group will cause",
     "请填写交接人，完成交接后才能成功移出。": "Please fill in the handover person, and only after completing the handover can you successfully remove.",
     "确认交接": "Confirm handover",
     "升级后，该项目下的流水线引用变量时仅支持X模式。": "After the upgrade, the pipelines under this project only support the {'${{xxx}}'} mode when referencing variables.",

@@ -278,6 +278,7 @@ export default defineStore('userGroupTable', () => {
             count: sourceItem.isAll ? sourceItem.count! : tableData.length 
           },
           ...sourceItem,
+          activeFlag: false,
           tableData: tableData,
           count: sourceItem.isAll ? sourceItem.count! : tableData.length,
           ...(!sourceItem.isAll && { groupIds: tableData.map(item => ({ id: item.groupId, memberType: item.memberType })) }),

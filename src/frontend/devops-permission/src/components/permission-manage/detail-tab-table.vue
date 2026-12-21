@@ -26,6 +26,7 @@
         v-if="showOutcome"
         :label="t('结果')"
         width="220"
+        :show-overflow-tooltip="false"
       >
         <template v-slot="{ row }">
           <span :class="['outcome-tag', `is-${normalizeOutcome(row.detailStatus)}`]">
@@ -34,6 +35,7 @@
           <p
             v-if="normalizeOutcome(row.detailStatus) === 'failed' && row.failedMessage"
             class="outcome-reason"
+            v-bk-tooltips="row.failedMessage"
           >
             {{ row.failedMessage }}
           </p>
