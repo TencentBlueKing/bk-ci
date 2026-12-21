@@ -143,6 +143,7 @@ object EnvReplaceBatScriptUtil {
         "    call :bkEnvPrepareDump\r\n" +
         "    if errorlevel 1 goto bkEnvCommitFail\r\n" +
         "    set \"BK_SENTINEL=BKENVEND_%RANDOM%%RANDOM%%RANDOM%\"\r\n" +
+        "    if not defined %BK_VALUE_REF% goto bkEnvEmptyValue\r\n" +
         "    set \"%BK_VALUE_REF%${'\u0001'}=%BK_SENTINEL%\"\r\n" +
         "    cmd /d /u /v:off /c \"set %BK_VALUE_REF%\">\"%BK_DUMP%\"\r\n" +
         "    cmd /d /v:off /c \"set %BK_VALUE_REF%\">\"%BK_ANSI%\"\r\n" +
@@ -160,6 +161,13 @@ object EnvReplaceBatScriptUtil {
         "    >nul findstr /b /c:\"2:\" \"%BK_HITS%\"\r\n" +
         "    if errorlevel 1 goto bkEnvWriteRec\r\n" +
         "    set \"BK_DO_SET=1\"\r\n" +
+        "    goto bkEnvWriteRec\r\n" +
+        ":bkEnvEmptyValue\r\n" +
+        "    set \"%BK_VALUE_REF%${'\u0001'}=%BK_SENTINEL%\"\r\n" +
+        "    cmd /d /u /v:off /c \"echo %BK_VALUE_REF%=& echo %BK_VALUE_REF%${'\u0001'}=%BK_SENTINEL%\">\"%BK_DUMP%\"\r\n" +
+        "    cmd /d /v:off /c \"echo %BK_VALUE_REF%=& echo %BK_VALUE_REF%${'\u0001'}=%BK_SENTINEL%\">\"%BK_ANSI%\"\r\n" +
+        "    set \"BK_DO_SET=1\"\r\n" +
+        "    set \"BK_SET_MODE=env\"\r\n" +
         "    goto bkEnvWriteRec\r\n" +
         ":bkEnvFile\r\n" +
         "    if not exist \"%BK_SRC_FILE%\" goto bkEnvCommitFail\r\n" +

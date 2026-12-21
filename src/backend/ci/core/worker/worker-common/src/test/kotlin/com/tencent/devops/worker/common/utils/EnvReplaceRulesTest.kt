@@ -168,6 +168,12 @@ class EnvReplaceRulesTest {
         assertEquals("", ScriptEnvUtils.extractWindowsSetDump(empty, sentinel))
         val missing = utf16SetDump("FOO\u0001=$sentinel\r\nPATHEXT=.COM\r\n")
         assertEquals(null, ScriptEnvUtils.extractWindowsSetDump(missing, sentinel))
+        val markerFirst = utf16SetDump(
+            "SRC\u0001=$sentinel\r\n" +
+                "SRC=a&b\r\n" +
+                "SRC_EXTRA=nope\r\n"
+        )
+        assertEquals("a&b", ScriptEnvUtils.extractWindowsSetDump(markerFirst, sentinel))
         val withBom = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + dump
         assertEquals("a&b\"c", ScriptEnvUtils.extractWindowsSetDump(withBom, sentinel))
     }

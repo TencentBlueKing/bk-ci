@@ -169,6 +169,94 @@ class EnvReplaceShellUtilTest {
     }
 
     @Test
+    fun setEnvWorksWhenWrapperRunsUnderSh() {
+        val value = " it's a&b\nline2%\n"
+        listOf(
+            "setEnv OUT \"\$GREETING\"\nprintf '%s' \"\$OUT\"\n",
+            "#!/bin/sh\nsetEnv OUT \"\$GREETING\"\nprintf '%s' \"\$OUT\"\n"
+        ).forEachIndexed { index, script ->
+            val buildId = "env_replace_setenv_sh_$index"
+            val workspace = newWorkspace(buildId)
+            val file = EnvReplaceShellUtil.getCommandFile(
+                buildId = buildId,
+                script = script,
+                dir = workspace,
+                buildEnvs = emptyList(),
+                runtimeVariables = mapOf("GREETING" to value),
+                workspace = workspace
+            )
+            val process = ProcessBuilder(file.absolutePath)
+                .directory(workspace)
+                .also {
+                    it.environment().putAll(
+                        EnvReplaceShellUtil.startupShellEnv(
+                            runtimeVariables = mapOf("GREETING" to value),
+                            workspace = workspace,
+                            wrapperFile = file
+                        )
+                    )
+                }
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.readBytes().toString(Charsets.UTF_8)
+            assertTrue(process.waitFor(20, TimeUnit.SECONDS))
+            assertEquals(0, process.exitValue(), output)
+            assertEquals(value, output)
+            assertEquals(value, ScriptEnvUtils.getEnv(buildId, workspace)["OUT"])
+            workspace.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun setEnvWorksOnAvailableShellsWithAndWithoutShebang() {
+        val value = " it's a&b\nline2%\rX\n"
+        val shells = listOf("sh", "dash", "bash", "zsh", "ksh", "ksh93", "mksh", "posh", "yash")
+            .mapNotNull { name ->
+                listOf("/bin/$name", "/usr/bin/$name").firstOrNull { File(it).canExecute() }
+            }
+            .distinct()
+        assertTrue(shells.any { it.endsWith("/sh") || it.endsWith("/bash") }, shells.toString())
+        shells.forEach { shell ->
+            listOf("", "#!$shell\n").forEachIndexed { index, shebang ->
+                val buildId = "env_replace_shell_${File(shell).name}_$index"
+                val workspace = newWorkspace(buildId)
+                val file = EnvReplaceShellUtil.getCommandFile(
+                    buildId = buildId,
+                    script = shebang +
+                        "setEnv OUT \"\$GREETING\"\n" +
+                        "format_multiple_lines \"a%b\"\n" +
+                        "printf '%s' \"\$OUT\"\n",
+                    dir = workspace,
+                    buildEnvs = emptyList(),
+                    runtimeVariables = mapOf("GREETING" to value),
+                    workspace = workspace
+                )
+                val process = ProcessBuilder(file.absolutePath)
+                    .directory(workspace)
+                    .also {
+                        it.environment().putAll(
+                            EnvReplaceShellUtil.startupShellEnv(
+                                runtimeVariables = mapOf("GREETING" to value),
+                                workspace = workspace,
+                                wrapperFile = file
+                            )
+                        )
+                    }
+                    .redirectErrorStream(true)
+                    .start()
+                val output = process.inputStream.readBytes().toString(Charsets.UTF_8)
+                assertTrue(process.waitFor(20, TimeUnit.SECONDS), shell)
+                assertEquals(0, process.exitValue(), "$shell $shebang $output")
+                assertEquals(value, output, "$shell $shebang")
+                assertEquals(value, ScriptEnvUtils.getEnv(buildId, workspace)["OUT"], "$shell $shebang")
+                val multi = File(workspace, ScriptEnvUtils.getMultipleLineFile(buildId)).readText()
+                assertTrue(multi.contains("a%25b"), "$shell $shebang $multi")
+                workspace.deleteRecursively()
+            }
+        }
+    }
+
+    @Test
     fun setEnvRejectsKeyContainingNewline() {
         val buildId = "env_replace_bad_key"
         val workspace = newWorkspace(buildId)
@@ -180,7 +268,7 @@ class EnvReplaceShellUtilTest {
             runtimeVariables = emptyMap(),
             workspace = workspace
         )
-        val process = ProcessBuilder("bash", file.absolutePath)
+        val process = ProcessBuilder(file.absolutePath)
             .directory(workspace)
             .redirectErrorStream(true)
             .start()
