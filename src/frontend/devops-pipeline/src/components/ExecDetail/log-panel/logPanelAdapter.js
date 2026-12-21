@@ -62,14 +62,6 @@ export function shouldApplyLogSearchScroll ({ generation, currentGeneration, sea
     return matchIds.some(lineNo => String(lineNo) === String(target))
 }
 
-export function shouldContinueSearchBackfill ({ searching = false, stopped = false, hasBefore = false, succeeded = false, addedCount = 0, previousCursor, nextCursor } = {}) {
-    if (!searching || stopped || !hasBefore || !succeeded) return false
-    if (Number(addedCount) > 0) return true
-    const previous = Number(previousCursor)
-    const next = Number(nextCursor)
-    return Number.isSafeInteger(previous) && Number.isSafeInteger(next) && next < previous
-}
-
 export function serializeLogLevels (levels = []) {
     const normalized = normalizeLogLevels(levels)
     return normalized.length === LOG_LEVEL_ORDER.length ? LOG_LEVEL_ORDER.join(',') : normalized.join(',')
@@ -188,13 +180,6 @@ export function latestDisplayBase (matchedTotal, pageLength) {
     return Number.isFinite(total)
         ? Math.max(1, total - pageLength + 1)
         : 1
-}
-
-export function shouldBackfillSmallLog (session = {}) {
-    if (!session.finished || session.hasAfter || !session.hasBefore) return false
-    const { matchedTotal, loadedCount } = session
-    if (!isSafeNonNegativeInteger(matchedTotal) || !isSafeNonNegativeInteger(loadedCount)) return false
-    return loadedCount < matchedTotal
 }
 
 export function shouldReloadOnLevelsChange ({ suppressLevelsReload = false } = {}) {

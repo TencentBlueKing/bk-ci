@@ -986,17 +986,6 @@ test('deferred search scrolls are ignored after the query, target, or log genera
     assert.equal(canScroll({ ...current, matchIds: [20] }), false)
 })
 
-test('search backfill continues only with active search, usable history, and page progress', () => {
-    const shouldContinue = adapter.shouldContinueSearchBackfill
-    assert.equal(shouldContinue({ searching: true, hasBefore: true, succeeded: true, addedCount: 5 }), true)
-    assert.equal(shouldContinue({ searching: true, hasBefore: true, succeeded: true, addedCount: 0, previousCursor: 50, nextCursor: 40 }), true)
-    assert.equal(shouldContinue({ searching: true, hasBefore: false, succeeded: true, addedCount: 5 }), false)
-    assert.equal(shouldContinue({ searching: false, hasBefore: true, succeeded: true, addedCount: 5 }), false)
-    assert.equal(shouldContinue({ searching: true, hasBefore: true, succeeded: false, addedCount: 5 }), false)
-    assert.equal(shouldContinue({ searching: true, stopped: true, hasBefore: true, succeeded: true, addedCount: 5 }), false)
-    assert.equal(shouldContinue({ searching: true, hasBefore: true, succeeded: true, addedCount: 0, previousCursor: 50, nextCursor: 50 }), false)
-})
-
 test('toolbar search preserves debounce, clear, Enter, and IME behavior; panel isolates search pagination', () => {
     const toolbar = readFileSync(new URL('../LogPanelToolbar.vue', import.meta.url), 'utf8')
     const step = readFileSync(new URL('../StepLogPanel.vue', import.meta.url), 'utf8')
@@ -1007,10 +996,8 @@ test('toolbar search preserves debounce, clear, Enter, and IME behavior; panel i
     assert.match(toolbar, /@compositionstart="onSearchCompositionStart"[\s\S]*@compositionend="onSearchCompositionEnd"/)
     assert.match(toolbar, /v-if="searchInput"[\s\S]*class="search-clear"[\s\S]*@click\.stop="clearSearch"/)
     assert.match(toolbar, /onSearchEnter \(\) \{[\s\S]*const searchChanged[\s\S]*if \(!searchChanged\) this\.\$emit\('move', 1\)/)
-    assert.match(step, /'controls\.search' \(value, previousValue\)[\s\S]*this\.updateMatches\(true\)[\s\S]*this\.continueSearchBackfill/)
-    assert.match(step, /continueSearchBackfill \(\) \{[\s\S]*!this\.controls\.search[\s\S]*!this\.hasBefore[\s\S]*this\.loadBefore\(\)/)
+    assert.match(step, /'controls\.search' \(value, previousValue\)[\s\S]*this\.updateMatches\(true\)[\s\S]*this\.loadSearchHistoryPage/)
     assert.match(step, /this\.controls\.current = 0[\s\S]*this\.controls\.total = 0[\s\S]*this\.highlightedLogId = ''/)
-    assert.match(step, /shouldContinueSearchBackfill\(\{[\s\S]*searching: searchActive[\s\S]*hasBefore: this\.hasBefore[\s\S]*succeeded: beforeSucceeded/)
     assert.match(step, /shouldApplyLogSearchScroll\(\{[\s\S]*currentGeneration: this\.generation[\s\S]*currentSearch: String\(this\.controls\.search \|\| ''\)[\s\S]*currentTarget: this\.highlightedLogId[\s\S]*matchIds: this\.matchIds/)
     assert.match(step, /moveMatch \(step\)[\s\S]*const generation = this\.generation[\s\S]*shouldApplyLogSearchScroll/)
     assert.match(step, /const search = String\(this\.controls\.search \|\| ''\)[\s\S]*if \(!latestSucceeded \|\| generation !== this\.generation \|\| search !== String\(this\.controls\.search \|\| ''\)\)/)
@@ -1698,8 +1685,8 @@ test('latest request clears stale pagination and only successful current-search 
 test('search entered before or during latest loading backfills after success, while failed latest never follows stale cursors', async () => {
     const names = [
         'mapActions', 'markRaw', 'shallowRef', 'LogGroupBar', 'LogLinesView', 'findLogMatchIds', 'formatLogTime', 'getLogIssueLevel',
-        'isPermissionError', 'latestDisplayBase', 'normalizeLogPanelResponse', 'serializeLogLevels', 'shouldBackfillSmallLog',
-        'shouldApplyLogSearchScroll', 'shouldContinueSearchBackfill', 'resolveCleanResponseMessage', 'resolveCleanStatusFallbackKey', 'resolveCleanStatusText',
+        'isPermissionError', 'latestDisplayBase', 'normalizeLogPanelResponse', 'serializeLogLevels',
+        'shouldApplyLogSearchScroll', 'resolveCleanResponseMessage', 'resolveCleanStatusFallbackKey', 'resolveCleanStatusText',
         'resolveDirectJobDownloadUrl', 'resolveLocateLogTarget', 'resolveLogHighlightState', 'resolveNextLogMatchIndex',
         'resolveLogLoadErrorKey', 'shouldReloadOnLevelsChange', 'shouldRetryBeforeLoad', 'shouldScheduleBeforeRetry',
         'shouldShowStatusEmptyLine', 'shouldUseDirectJobDownload', 'withDisplayLineNumbers', 'countNewLogPanelLines', 'mergeLogPanelLines', 'nextAfterCursor',
@@ -1720,7 +1707,7 @@ test('search entered before or during latest loading backfills after success, wh
         let beforeCalls = 0
         const vm = {
             tag: 'step', jobId: '', executeCount: 1, archiveFlag: '', controls: { levels: ['INFO'], search: initialSearch, current: 0, total: 0 }, selectedSubTag: '',
-            retryContext: '', beforeRetries: 0, afterRetries: 0, generation: 0, searchBackfillStopped: false, logs: [], highlightedLogId: '',
+            retryContext: '', beforeRetries: 0, afterRetries: 0, generation: 0, searchHistoryPending: Boolean(initialSearch), logs: [], highlightedLogId: '',
             hasBefore: true, hasAfter: true, finished: false, startLineNo: 101, endLineNo: 500, maxLineNo: 500, maxTimestamp: 500, beforeCursor: 101,
             tailIdentity: {}, displayBase: 0, matchedTotal: null, bottomFollow: true, loadingInitial: false, loadingBefore: false,
             permissionDenied: false, cleanStatus: '', serverMessage: '', errorMessage: '', devMockState: '', projectId: 'p', pipelineId: 'pipe', buildId: 'build',
@@ -1739,16 +1726,15 @@ test('search entered before or during latest loading backfills after success, wh
             loadBefore () {
                 beforeCalls += 1
             },
-            continueSearchBackfill () {
-                return options.methods.continueSearchBackfill.call(this)
-            },
-            scrollToBottom () {},
-            maybeAutoBackfill () {}
+            updateMatches () {},
+            scrollToBottom () {}
         }
+        vm.loadSearchHistoryPage = options.methods.loadSearchHistoryPage.bind(vm)
         options.methods.reload.call(vm)
-        if (initialSearch) options.methods.continueSearchBackfill.call(vm)
-        vm.controls.search = 'needle'
-        if (!initialSearch) options.methods.continueSearchBackfill.call(vm)
+        if (!initialSearch) {
+            vm.controls.search = 'needle'
+            options.watch['controls.search'].call(vm, 'needle', initialSearch)
+        }
         resolveLatest(latestResponse)
         await new Promise(resolve => setTimeout(resolve, 0))
         callbacks.forEach(callback => callback())
@@ -1899,45 +1885,28 @@ test('log panel header and job directory opt into prototype outline status icons
     assert.equal(compute({ status: 'SUCCEED', outline: false }).outlineColorStyle, null)
 })
 
-test('backfills completed logs until the reliable total is loaded, without a size cap', () => {
-    assert.equal(adapter.shouldBackfillSmallLog({
-        finished: true,
-        hasAfter: false,
-        hasBefore: true,
-        matchedTotal: 3000,
-        loadedCount: 1000
-    }), true)
-    assert.equal(adapter.shouldBackfillSmallLog({
-        finished: true,
-        hasAfter: false,
-        hasBefore: true,
-        matchedTotal: 50000,
-        loadedCount: 1000
-    }), true)
-})
-
-test('rejects invalid matchedTotal and fully loaded sessions', () => {
-    assert.equal(adapter.shouldBackfillSmallLog({
-        finished: true,
-        hasAfter: false,
-        hasBefore: true,
-        matchedTotal: null,
-        loadedCount: 0
-    }), false)
-    assert.equal(adapter.shouldBackfillSmallLog({
-        finished: true,
-        hasAfter: false,
-        hasBefore: true,
-        matchedTotal: -1,
-        loadedCount: 0
-    }), false)
-    assert.equal(adapter.shouldBackfillSmallLog({
-        finished: true,
-        hasAfter: false,
-        hasBefore: true,
-        matchedTotal: 100,
-        loadedCount: 100
-    }), false)
+test('opening and reloading completed logs never requests Before based on matchedTotal', async () => {
+    const requests = []
+    let matchedTotal
+    const panel = createRenderedStepLogPanel({
+        getLogPanelLatest: async () => logPage({
+            logs: [logRow(100)], startLineNo: 100, hasBefore: true, matchedTotal
+        }),
+        getLogPanelBefore: async ({ endLineNo }) => {
+            requests.push(endLineNo)
+            return logPage()
+        }
+    })
+    try {
+        for (matchedTotal of [3000, 50000, null, 1, 0]) {
+            await panel.reload()
+            await Vue.nextTick()
+            assert.equal(panel.beforeCursor, 100)
+            assert.deepEqual(requests, [])
+        }
+    } finally {
+        panel.$destroy()
+    }
 })
 
 test('formats timestamps with date and milliseconds', () => {
@@ -2225,7 +2194,7 @@ test('StepLogPanel history Before response keeps the user at the tail and restor
         }
         const vm = {
             loadingBefore: false, hasBefore: true, logs: [{ lineNo: 50, timestamp: 50 }], startLineNo: 50, beforeCursor: null,
-            generation: 2, bottomFollow: false, highlightedLogId: null, searchBackfillStopped: false, beforeTimer: null,
+            generation: 2, bottomFollow: false, highlightedLogId: null, searchHistoryPending: false, beforeTimer: null,
             controls: { search: '' }, $refs: { linesView: view },
             getLogPanelBefore: () => new Promise(resolve => {
                 resolveBefore = resolve
@@ -2238,8 +2207,6 @@ test('StepLogPanel history Before response keeps the user at the tail and restor
         })
         vm.requestParams = () => ({ tag: 'step-a' })
         vm.applyResponse = () => {}
-        vm.maybeAutoBackfill = () => {}
-        vm.continueSearchBackfill = () => {}
         const settle = async () => {
             resolveBefore(logPage())
             await new Promise(resolve => setImmediate(resolve))
@@ -3476,13 +3443,6 @@ test('computes latest display base from reliable total', () => {
 
 test('does not interpret before or after matchedTotal zero as an empty result', () => {
     assert.equal(adapter.latestDisplayBase(0, 0), 1)
-    assert.equal(adapter.shouldBackfillSmallLog({
-        finished: false,
-        hasAfter: true,
-        hasBefore: true,
-        matchedTotal: 0,
-        loadedCount: 1000
-    }), false)
 })
 
 test('does not reload while legacy levels migration is suppressed', () => {
@@ -4445,6 +4405,116 @@ test('StepLogPanel keeps the replay counter out of business logs and retains fol
         assert.equal(counterNodes().length, 0)
     } finally {
         vm.$destroy()
+    }
+})
+
+test('reopening with a retained keyword waits for explicit search navigation before fetching history', async () => {
+    const requests = []
+    const page = lineNo => logPage({
+        logs: [logRow(lineNo)], startLineNo: lineNo, hasBefore: lineNo > 1, matchedTotal: 3
+    })
+    const controls = Vue.observable({ levels: ['INFO'], search: 'needle', current: 0, total: 0 })
+    const panel = createRenderedStepLogPanel({
+        getAIStatus: async () => ({ data: false }),
+        getLogPanelLatest: async () => page(3),
+        getLogPanelBefore: async ({ endLineNo }) => {
+            requests.push(endLineNo)
+            return page(endLineNo - 1)
+        }
+    }, { controls })
+    try {
+        panel.$mount()
+        await new Promise(resolve => setImmediate(resolve))
+        assert.equal(controls.search, 'needle')
+        assert.deepEqual(requests, [])
+        panel.moveMatch(1)
+        await new Promise(resolve => setImmediate(resolve))
+        assert.deepEqual(requests, [3])
+        panel.moveMatch(1)
+        await new Promise(resolve => setImmediate(resolve))
+        assert.deepEqual(requests, [3, 2])
+    } finally {
+        panel.$destroy()
+    }
+})
+
+test('one search action requests one Before page, and Enter can search the next page when there is no hit', async () => {
+    const requests = []
+    const page = (lineNo, text) => logPage({
+        logs: [logRow(lineNo, lineNo, text)], startLineNo: lineNo, hasBefore: lineNo > 1, matchedTotal: 300
+    })
+    const controls = Vue.observable({ levels: ['INFO'], search: '', current: 0, total: 0 })
+    const vm = createRenderedStepLogPanel({
+        getLogPanelLatest: async () => page(300, 'latest'),
+        getLogPanelBefore: async ({ endLineNo }) => {
+            requests.push(endLineNo)
+            return page(endLineNo - 1, endLineNo === 299 ? 'needle' : 'older')
+        }
+    }, { controls })
+    const settle = () => new Promise(resolve => setImmediate(resolve))
+    try {
+        await vm.reload()
+        await settle()
+        assert.deepEqual(requests, [], 'an untouched panel requests only Latest')
+        controls.search = 'needle'
+        await settle()
+        assert.deepEqual(requests, [300], 'a successful page without a hit must not fetch another page by itself')
+        assert.equal(controls.total, 0)
+        assert.equal(vm.hasBefore, true)
+        vm.moveMatch(1)
+        await settle()
+        assert.deepEqual(requests, [300, 299], 'explicit navigation can request the next page')
+        assert.deepEqual(vm.matchIds, [298])
+        vm.moveMatch(1)
+        await settle()
+        assert.deepEqual(requests, [300, 299], 'navigation among loaded hits stays local')
+        await vm.loadBefore()
+        await settle()
+        assert.deepEqual(requests, [300, 299, 298], 'manual history loads one page even with a keyword active')
+    } finally {
+        vm.$destroy()
+    }
+})
+
+test('a search entered during a Before request is consumed once unless cleared before the response', async () => {
+    const page = lineNo => logPage({
+        logs: [logRow(lineNo)], startLineNo: lineNo, hasBefore: true
+    })
+    const settle = () => new Promise(resolve => setImmediate(resolve))
+    for (const clearSearch of [false, true]) {
+        const requests = []
+        const controls = Vue.observable({ levels: ['INFO'], search: '', current: 0, total: 0 })
+        const vm = createRenderedStepLogPanel({
+            getLogPanelLatest: async () => page(100),
+            getLogPanelBefore: ({ endLineNo }) => new Promise(resolve => {
+                requests.push({ endLineNo, resolve })
+            })
+        }, { controls })
+        try {
+            await vm.reload()
+            const first = vm.loadBefore()
+            controls.search = 'needle'
+            await settle()
+            assert.deepEqual(requests.map(request => request.endLineNo), [100])
+            if (clearSearch) {
+                controls.search = ''
+                await settle()
+            }
+            requests[0].resolve(page(90))
+            await first
+            await settle()
+            if (clearSearch) {
+                assert.deepEqual(requests.map(request => request.endLineNo), [100])
+            } else {
+                assert.deepEqual(requests.map(request => request.endLineNo), [100, 90])
+                vm.moveMatch(1)
+                requests[1].resolve(page(80))
+                await settle()
+                assert.deepEqual(requests.map(request => request.endLineNo), [100, 90], 'Enter while loading does not queue a duplicate')
+            }
+        } finally {
+            vm.$destroy()
+        }
     }
 })
 
@@ -7024,8 +7094,8 @@ test('LogPanelToolbar wrap toggle preserves disabled behavior and is reflected b
 test('plugin location scrolls only to a matched summary, and falls back only to a structured ERROR without one', () => {
     const dependencies = Object.fromEntries([
         'mapActions', 'markRaw', 'shallowRef', 'LogGroupBar', 'LogLinesView', 'findLogMatchIds', 'formatLogTime',
-        'normalizeLogLevels', 'isPermissionError', 'latestDisplayBase', 'normalizeLogPanelResponse', 'serializeLogLevels', 'shouldBackfillSmallLog',
-        'shouldApplyLogSearchScroll', 'shouldContinueSearchBackfill', 'resolveCleanResponseMessage', 'resolveCleanStatusFallbackKey', 'resolveCleanStatusText',
+        'normalizeLogLevels', 'isPermissionError', 'latestDisplayBase', 'normalizeLogPanelResponse', 'serializeLogLevels',
+        'shouldApplyLogSearchScroll', 'resolveCleanResponseMessage', 'resolveCleanStatusFallbackKey', 'resolveCleanStatusText',
         'resolveDirectJobDownloadUrl', 'resolveLocateLogTarget', 'resolveLogHighlightState', 'resolveNextLogMatchIndex',
         'resolveLogLoadErrorKey', 'shouldReloadOnLevelsChange', 'shouldRetryBeforeLoad', 'shouldScheduleBeforeRetry',
         'shouldShowStatusEmptyLine', 'shouldUseDirectJobDownload', 'withDisplayLineNumbers', 'countNewLogPanelLines', 'mergeLogPanelLines', 'nextAfterCursor',

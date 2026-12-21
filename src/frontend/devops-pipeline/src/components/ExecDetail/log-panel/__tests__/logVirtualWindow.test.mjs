@@ -307,7 +307,7 @@ test('a history prepend during scrolling does not pull distant unmeasured wraps 
     }
 })
 
-test('only one history page is prefetched and on-demand pages preserve the reading position between wheel events', async () => {
+test('opening a log skips history until reaching the top and on-demand pages preserve the reading position between wheel events', async () => {
     const requests = []
     const page = startLineNo => ({
         startLineNo, finished: true, hasAfter: false, hasBefore: true, matchedTotal: 9892,
@@ -345,7 +345,12 @@ test('only one history page is prefetched and on-demand pages preserve the readi
         await panel.reload()
         await settle()
         assert.equal(box.scrollTop, box.scrollHeight - box.clientHeight)
+        assert.equal(requests.length, 0, 'opening a completed log with more pages must not request history')
+        vm.onPan(0, true)
+        await settle()
         assert.deepEqual(requests.map(request => request.end), [8893])
+        vm.onPan(1, true)
+        await settle()
         requests[0].resolve(page(7893))
         await settle()
         assert.equal(box.scrollTop, box.scrollHeight - box.clientHeight)
