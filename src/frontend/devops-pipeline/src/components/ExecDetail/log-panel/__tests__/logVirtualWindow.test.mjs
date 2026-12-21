@@ -309,9 +309,9 @@ test('a history prepend during scrolling does not pull distant unmeasured wraps 
 
 test('opening a log skips history until reaching the top and on-demand pages preserve the reading position between wheel events', async () => {
     const requests = []
-    const page = startLineNo => ({
+    const page = (startLineNo, length = 1000) => ({
         startLineNo, finished: true, hasAfter: false, hasBefore: true, matchedTotal: 9892,
-        logs: Array.from({ length: 1000 }, (_, i) => mkLog(startLineNo + i, { timestamp: startLineNo + i, level: 'INFO' }))
+        logs: Array.from({ length }, (_, i) => mkLog(startLineNo + i, { timestamp: startLineNo + i, level: 'INFO' }))
     })
     const Step = Vue.extend(loadPanelOptions('../StepLogPanel.vue', {
         ...logStructure, ...logTail, LogGroupBar: {}, LogLinesView: {}, LargeVariableDialog: {}, LogAiDialog: {},
@@ -391,13 +391,35 @@ test('opening a log skips history until reaching the top and on-demand pages pre
         wheel(-box.scrollHeight)
         await settle()
         assert.deepEqual(requests.map(request => request.end), [8893, 7893, 6893], 'reaching the top still loads a page')
+        assert.equal(box.scrollTop, 0)
+        const first = vm.captureAnchor()
+        // Another tick hits the old top after the rows render but before the prepend scroll commits.
+        vm.$once('hook:updated', () => wheel(-60))
         requests[2].resolve(page(5893))
         await settle()
         assert.equal(requests.length, 3)
+        const restoredTop = box.scrollTop
+        assert.ok(restoredTop > 0, 'the previous page must be scrollable above the old first row')
+        assert.equal(vm.findLineRow(first.lineKey)?.getBoundingClientRect().top, first.viewportTop)
+        wheel(-60)
+        await settle()
+        assert.equal(box.scrollTop, restoredTop - 60)
+        wheel(-box.scrollHeight)
+        await settle()
+        assert.deepEqual(requests.map(request => request.end), [8893, 7893, 6893, 5893])
+        requests[3].resolve(page(5892, 1))
+        await settle()
+        assert.equal(box.scrollTop, 0, 'one row fits in the space vacated by the loading indicator')
+        assert.equal(requests.length, 4, 'a stationary top must not load another page')
+        wheel(-60)
+        await settle()
+        assert.equal(requests[4]?.end, 5892, 'an explicit upward wheel still works at zero')
+        requests[4].resolve(page(4892))
+        await settle()
         vm.onPan(1)
         await settle()
         assert.equal(panel.bottomFollow, true)
-        assert.equal(requests.length, 3, 'returning to the tail must not restart prefetching')
+        assert.equal(requests.length, 5, 'returning to the tail must not restart prefetching')
     } finally {
         panel.$destroy()
         vm.$destroy()

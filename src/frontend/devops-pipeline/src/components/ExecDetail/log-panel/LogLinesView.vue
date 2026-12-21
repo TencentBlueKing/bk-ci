@@ -905,6 +905,12 @@
                 this.cancelPendingPan()
                 const el = this.$refs.box
                 if (!el) return
+                const verticalWheel = !event.shiftKey && Math.abs(event.deltaX || 0) <= Math.abs(event.deltaY)
+                if (verticalWheel && !event.ctrlKey && !event.metaKey && event.deltaY < 0 && !this._pendingWheel && el.scrollTop === 0) {
+                    // A wheel tick at the old top must not cancel the prepend anchor before its DOM commit.
+                    if (!this.loadingBefore && this.scrollTop === 0) this.$emit('reach-top')
+                    return
+                }
                 const accepted = shouldInterceptLogWheel({
                     virtualized: this.useVirtual,
                     cancelable: event.cancelable,
@@ -915,7 +921,7 @@
                     deltaY: event.deltaY
                 })
                 if (!accepted) {
-                    if (!event.shiftKey && event.deltaY && Math.abs(event.deltaX) <= Math.abs(event.deltaY)) this.onUserScrollInput('wheel', event)
+                    if (verticalWheel && event.deltaY) this.onUserScrollInput('wheel', event)
                     this.cancelPendingWheel()
                     return
                 }
