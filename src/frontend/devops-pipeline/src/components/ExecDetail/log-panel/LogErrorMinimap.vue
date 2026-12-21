@@ -45,19 +45,27 @@
                     :data-index="row.index"
                     type="button"
                     class="lp-minimap-line"
-                    :class="[lineClass(row.line), { 'is-sampled': minimapLayout.isSampled }]"
+                    :class="[lineClass(row.line, row.issueLevel), { 'is-sampled': minimapLayout.isSampled }]"
                     :style="previewRowStyle(row)"
                     :aria-label="lineAriaLabel(row.line)"
                     :title="lineAriaLabel(row.line)"
                     @click.stop="onPreviewClick($event, row.line)"
                 >
                     <span
+                        v-if="!hasCanvasPreview"
                         class="lp-minimap-bar"
                         :style="previewBarStyle(row)"
                         aria-hidden="true"
                     ></span>
                 </button>
             </div>
+            <canvas
+                ref="previewCanvas"
+                class="lp-minimap-canvas"
+                aria-hidden="true"
+                @contextlost="onPreviewContextLost"
+                @contextrestored="schedulePreviewDraw"
+            ></canvas>
             <i
                 v-for="mark in issueMarks"
                 :key="mark.key"
@@ -85,6 +93,7 @@
 
 <script>
     import { getLogIssueLevel, resolveLogMinimapCoordinates, resolveLogMinimapKeyboardRatio, resolveLogMinimapLayout, resolveLogMinimapMarkTop, resolveLogMinimapPanRatio, resolveLogMinimapPreviewRowGeometry, resolveLogMinimapTarget, resolveLogMinimapVisualMetrics } from './logPanelAdapter'
+    import { createLogMinimapPreviewCache, paintLogMinimapPreview, resolveLogMinimapColor } from './logMinimapPreview'
 
     export default {
         name: 'LogErrorMinimap',
@@ -95,12 +104,15 @@
             viewport: { type: Object, default: null },
             heightIndex: { type: Object, default: null },
             indexVersion: { type: Number, default: 0 },
+            paginationVersion: { type: Number, default: 0 },
             lineOrigin: { type: Number, default: 0 },
             contentHeight: { type: Number, default: 0 },
             scrollMetrics: { type: Object, default: () => ({}) },
+            textColumns: { type: Number, default: 1 },
+            wrap: { type: Boolean, default: true }
         },
         data () {
-            return { trackHeight: 0, resizeObserver: null }
+            return { trackHeight: 0, resizeObserver: null, hasCanvasPreview: false }
         },
         computed: {
             errorCount () {
@@ -147,37 +159,38 @@
             }
         },
         watch: {
+            previewRows: 'schedulePreviewDraw',
+            textColumns: 'schedulePreviewDraw',
+            wrap: 'schedulePreviewDraw',
             logs () {
-                this.cancelTrackDrag()
-                this.clearDragResetTimer()
+                const gesture = this._trackGesture
+                if (gesture) this.syncGestureLayout(gesture)
+                else {
+                    this.cancelTrackDrag()
+                    this.clearDragResetTimer()
+                }
             },
             indexVersion () {
                 const gesture = this._trackGesture
-                if (!gesture) return
-                const currentKeys = this.heightIndex?.keys || null
-                if (gesture.logsRef !== this.logs
-                    || gesture.indexRef !== this.heightIndex
-                    || gesture.keysRef !== currentKeys) {
-                    this.cancelTrackDrag()
-                    return
-                }
-                gesture.needsRebase = true
+                if (gesture) this.syncGestureLayout(gesture)
             }
         },
         mounted () {
+            this._previewCache = createLogMinimapPreviewCache()
             this.measureTrack()
+            window.addEventListener('resize', this.measureTrack)
             if (typeof ResizeObserver !== 'undefined') {
                 this.resizeObserver = new ResizeObserver(this.measureTrack)
                 this.resizeObserver.observe(this.$refs.track)
-            } else {
-                window.addEventListener('resize', this.measureTrack)
             }
         },
         beforeDestroy () {
+            if (this._previewFrame !== undefined) cancelAnimationFrame(this._previewFrame)
+            this._previewCache = null
             this.cancelTrackDrag(false)
             this.clearDragResetTimer()
             if (this.resizeObserver) this.resizeObserver.disconnect()
-            else window.removeEventListener('resize', this.measureTrack)
+            window.removeEventListener('resize', this.measureTrack)
         },
         methods: {
             previewRowStyle (row) {
@@ -186,8 +199,7 @@
             },
             previewBarStyle (row) {
                 const metrics = resolveLogMinimapVisualMetrics(this.coordinates.scale, row.firstVisualHeight ?? row.sourceHeight ?? row.heightPx)
-                const level = this.levelOf(row.line)
-                const color = level === 'error' ? '#d25050' : level === 'warn' ? '#e18732' : 'rgba(240, 241, 245, 0.45)'
+                const color = resolveLogMinimapColor(row.line, row.issueLevel)
                 return {
                     '--lp-bar-period': `${metrics.period}px`,
                     '--lp-bar-thickness': `${metrics.thickness}px`,
@@ -197,15 +209,60 @@
                 }
             },
             measureTrack () {
-                const trackHeight = this.$refs.track?.clientHeight || 0
+                const track = this.$refs.track
+                const trackHeight = track?.clientHeight || 0
                 if (trackHeight !== this.trackHeight) this.cancelTrackDrag()
                 this.trackHeight = trackHeight
+                this._previewWidth = track?.clientWidth || 0
+                this.schedulePreviewDraw()
             },
-            levelOf (line) {
-                return getLogIssueLevel(line) || String(line.level || 'info').toLowerCase()
+            schedulePreviewDraw () {
+                if (!this._previewCache || this._previewFrame !== undefined) return
+                this._previewFrame = requestAnimationFrame(() => {
+                    this._previewFrame = undefined
+                    this.drawPreview()
+                })
             },
-            lineClass (line) {
-                return 'is-' + this.levelOf(line)
+            onPreviewContextLost () {
+                this._previewContext = null
+                this.hasCanvasPreview = false
+            },
+            drawPreview () {
+                const canvas = this.$refs.previewCanvas
+                const width = this._previewWidth
+                const height = this.trackHeight
+                if (!canvas || !width || !height) return
+                if (!this._previewContext) {
+                    try {
+                        this._previewContext = canvas.getContext('2d')
+                    } catch (error) {
+                        return
+                    }
+                }
+                const context = this._previewContext
+                if (!context || context.isContextLost?.()) return
+                const dpr = window.devicePixelRatio || 1
+                const pixelWidth = Math.round(width * dpr)
+                const pixelHeight = Math.round(height * dpr)
+                if (canvas.width !== pixelWidth) canvas.width = pixelWidth
+                if (canvas.height !== pixelHeight) canvas.height = pixelHeight
+                context.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0)
+                context.clearRect(0, 0, width, height)
+                const deferred = paintLogMinimapPreview(context, this.previewRows, this.coordinates, {
+                    width,
+                    height,
+                    textColumns: this.textColumns,
+                    wrap: this.wrap,
+                    cache: this._previewCache
+                })
+                this.hasCanvasPreview = true
+                if (deferred) this.schedulePreviewDraw()
+            },
+            levelOf (line, issueLevel) {
+                return (issueLevel ?? getLogIssueLevel(line)) || String(line.level || 'info').toLowerCase()
+            },
+            lineClass (line, issueLevel) {
+                return 'is-' + this.levelOf(line, issueLevel)
             },
             issueMarkTop (mark) {
                 return resolveLogMinimapMarkTop(mark, this.coordinates)
@@ -287,20 +344,45 @@
             onTrackMove (event) {
                 const gesture = this._trackGesture
                 if (!gesture) return
-                if (!this.prepareGestureMove(gesture)) return
                 if (Math.abs(event.clientY - gesture.downY) >= 3) {
                     this._dragged = true
                     this._suppressTrackClick = true
                 }
-                if (this._dragged) this.panFromTrackPointer(event.clientY, gesture)
-                gesture.lastY = event.clientY
+                if (this._dragged) this.scheduleTrackPan(event.clientY)
             },
-            onTrackUp () {
-                const dragged = this._dragged
+            onTrackUp (event) {
+                if (this._dragged) {
+                    if (Number.isFinite(event?.clientY)) this._pendingPanY = event.clientY
+                    this.flushTrackPan()
+                }
+                if (!this._trackGesture) return
                 this.unbindDrag()
-                window.removeEventListener('blur', this.onDragCancel)
                 this._trackGesture = null
-                if (dragged) this.resetDragClickSuppression()
+                if (this._dragged) this.resetDragClickSuppression()
+            },
+            scheduleTrackPan (clientY) {
+                this._pendingPanY = clientY
+                if (this._panFrame !== undefined) return
+                const gesture = this._trackGesture
+                this._panFrame = requestAnimationFrame(() => {
+                    if (this._trackGesture !== gesture) return
+                    this._panFrame = undefined
+                    this.flushTrackPan()
+                })
+            },
+            flushTrackPan () {
+                const gesture = this._trackGesture
+                const clientY = this._pendingPanY
+                this.cancelScheduledPan()
+                if (!gesture || clientY === undefined || !this.prepareGestureMove(gesture)) return
+                if (clientY === gesture.committedY) return
+                gesture.committedY = clientY
+                this.panFromTrackPointer(clientY, gesture)
+            },
+            cancelScheduledPan () {
+                if (this._panFrame !== undefined) cancelAnimationFrame(this._panFrame)
+                this._panFrame = undefined
+                this._pendingPanY = undefined
             },
             onDragCancel () {
                 this.cancelTrackDrag()
@@ -309,33 +391,63 @@
                 if (event.key === 'Escape') this.cancelTrackDrag()
             },
             startTrackGesture (kind, clientY) {
+                if (this._trackGesture) this.unbindDrag()
+                this.clearDragResetTimer()
+                this.cancelScheduledPan()
                 const heightIndex = this.heightIndex
+                const coordinates = this.coordinates
+                const trackRect = this.$refs.track?.getBoundingClientRect?.()
+                const thumbOffset = kind === 'thumb' && trackRect
+                    ? clientY - trackRect.top - coordinates.viewportTopPx
+                    : 0
+                const topEdge = trackRect && trackRect.top + thumbOffset
                 this._trackGesture = {
-                    kind,
                     downY: clientY,
                     anchorY: clientY,
-                    lastY: clientY,
+                    committedY: clientY,
                     startRatio: this.currentPanRatio(),
-                    dragRange: this.coordinates.dragRange,
+                    dragRange: coordinates.dragRange,
+                    topEdge,
+                    bottomEdge: kind === 'thumb' ? topEdge + coordinates.dragRange : trackRect?.bottom,
                     logsRef: this.logs,
                     indexRef: heightIndex,
                     keysRef: heightIndex?.keys || null,
+                    paginationVersion: this.paginationVersion,
                     needsRebase: false
                 }
             },
+            syncGestureLayout (gesture) {
+                const keys = this.heightIndex?.keys || null
+                // Page responses update the same log stream; a replacement or unrelated rebuild cancels the gesture.
+                const invalidated = gesture.logsRef !== this.logs
+                    ? gesture.paginationVersion === this.paginationVersion
+                    : gesture.keysRef !== keys
+                if (gesture.indexRef !== this.heightIndex || invalidated) {
+                    this.cancelTrackDrag()
+                    return false
+                }
+                gesture.logsRef = this.logs
+                gesture.keysRef = keys
+                gesture.paginationVersion = this.paginationVersion
+                gesture.needsRebase = true
+                return true
+            },
             prepareGestureMove (gesture) {
                 const currentKeys = this.heightIndex?.keys || null
-                if (gesture.logsRef !== this.logs
+                if ((gesture.logsRef !== this.logs
                     || gesture.indexRef !== this.heightIndex
-                    || gesture.keysRef !== currentKeys
-                    || !this.coordinates?.interactive
+                    || gesture.keysRef !== currentKeys) && !this.syncGestureLayout(gesture)) return false
+                if (!this.coordinates?.interactive
                     || !(Number(this.coordinates.dragRange) > 0)) {
                     this.cancelTrackDrag()
                     return false
                 }
                 if (gesture.needsRebase) {
                     gesture.startRatio = this.currentPanRatio()
-                    gesture.anchorY = gesture.lastY
+                    // Pending pointer positions have not affected the viewport yet.
+                    gesture.anchorY = gesture.committedY
+                    if (gesture.startRatio === 1 && gesture.anchorY > gesture.bottomEdge) gesture.anchorY = gesture.bottomEdge
+                    if (gesture.startRatio === 0 && gesture.anchorY < gesture.topEdge) gesture.anchorY = gesture.topEdge
                     gesture.dragRange = this.coordinates.dragRange
                     gesture.needsRebase = false
                 }
@@ -343,14 +455,24 @@
             },
             panFromTrackPointer (clientY, gesture) {
                 if (!gesture.dragRange) return
-                const ratio = resolveLogMinimapPanRatio({
+                let ratio = resolveLogMinimapPanRatio({
                     trackHeight: gesture.dragRange,
                     viewportHeight: 0,
                     currentRatio: gesture.startRatio,
                     deltaY: clientY - gesture.anchorY,
                     tallContent: true
                 })
-                this.emitPanRatio(ratio)
+                // A rebase can shift the relative mapping, but the track edges must stay reachable.
+                if (clientY >= gesture.bottomEdge && ratio < 1) {
+                    ratio = gesture.startRatio = 1
+                    gesture.anchorY = gesture.bottomEdge
+                } else if (clientY <= gesture.topEdge && ratio > 0) {
+                    ratio = gesture.startRatio = 0
+                    gesture.anchorY = gesture.topEdge
+                }
+                if (ratio === 1 && gesture.lastRatio === 1 && this.currentPanRatio() === 1) return
+                gesture.lastRatio = ratio
+                this.$emit('pan', ratio, true)
             },
             resetDragClickSuppression () {
                 this.clearDragResetTimer()
@@ -363,6 +485,7 @@
             cancelTrackDrag (suppressClick = true) {
                 const hasPointerGesture = Boolean(this._trackGesture || this._onMove || this._onUp)
                 const shouldSuppressClick = suppressClick && (hasPointerGesture || this._suppressTrackClick)
+                this.cancelScheduledPan()
                 this.unbindDrag()
                 this.clearDragResetTimer()
                 this._trackGesture = null
@@ -387,12 +510,10 @@
                 window.addEventListener('blur', this.onDragCancel)
             },
             onThumbMove (event) {
-                const gesture = this._trackGesture
-                if (!gesture || !this.prepareGestureMove(gesture)) return
+                if (!this._trackGesture) return
                 this._dragged = true
                 this._suppressTrackClick = true
-                this.panFromTrackPointer(event.clientY, gesture)
-                gesture.lastY = event.clientY
+                this.scheduleTrackPan(event.clientY)
             },
             unbindDrag () {
                 if (this._onMove) document.removeEventListener('mousemove', this._onMove)
@@ -416,7 +537,7 @@
     height: 100%;
     padding: 4px 0;
     border-left: 1px solid #4d4f56;
-    background: #2c2d34;
+    background: var(--lp-content-bg, #2c2d34);
     cursor: pointer;
     overflow: hidden;
 }
@@ -480,6 +601,15 @@
 }
 .lp-minimap-lines {
     transform-origin: top left;
+    pointer-events: none;
+}
+.lp-minimap-canvas {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
     pointer-events: none;
 }
 .lp-minimap-line {
