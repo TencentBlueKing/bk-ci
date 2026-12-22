@@ -311,6 +311,25 @@ class ApigwBuildResourceV4Impl @Autowired constructor(
         )
     }
 
+    override fun genBuildDetailUrl(
+        appCode: String?,
+        apigwType: String?,
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        buildId: String,
+        expireDays: Int?
+    ): Result<String> {
+        return client.get(ServiceBuildResource::class).genBuildDetailUrl(
+            userId = userId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            buildId = buildId,
+            channelCode = apiGatewayUtil.getChannelCode(),
+            expireDays = expireDays
+        )
+    }
+
     override fun batchGetBuildStatus(
         appCode: String?,
         apigwType: String?,

@@ -250,6 +250,36 @@ interface ApigwBuildResourceV4 {
     ): Result<BuildHistoryWithVars>
 
     @Operation(
+        summary = "生成流水线构建详情短链接",
+        tags = ["v4_app_build_detail_short_url", "v4_user_build_detail_short_url"]
+    )
+    @POST
+    @Path("/build_detail_short_url")
+    fun genBuildDetailUrl(
+        @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_DEVOPS_APP_CODE)
+        appCode: String?,
+        @Parameter(description = "apigw Type", required = true)
+        @PathParam("apigwType")
+        apigwType: String?,
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_DEVOPS_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_DEVOPS_USER_ID)
+        userId: String,
+        @Parameter(description = "项目ID(项目英文名)", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @Parameter(description = "流水线ID", required = true)
+        @QueryParam("pipelineId")
+        pipelineId: String,
+        @Parameter(description = "构建ID", required = true)
+        @QueryParam("buildId")
+        buildId: String,
+        @Parameter(description = "短链有效期（天），取值 1～15，默认 15")
+        @QueryParam("expireDays")
+        expireDays: Int?
+    ): Result<String>
+
+    @Operation(
         summary = "批量获取构建详情",
         tags = ["v4_app_batch_get_build_status", "v4_user_batch_get_build_status"]
     )

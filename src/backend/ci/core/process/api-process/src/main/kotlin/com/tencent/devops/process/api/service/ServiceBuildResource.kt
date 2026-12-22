@@ -692,6 +692,18 @@ interface ServiceBuildResource {
         channelCode: ChannelCode
     ): Result<BuildHistoryWithVars>
 
+    @Operation(summary = "生成流水线构建详情短链接")
+    @POST
+    @Path("/{projectId}/{pipelineId}/{buildId}/detailShortUrl")
+    fun genBuildDetailUrl(
+        @HeaderParam(AUTH_HEADER_USER_ID) userId: String,
+        @PathParam("projectId") projectId: String,
+        @PathParam("pipelineId") pipelineId: String,
+        @PathParam("buildId") buildId: String,
+        @QueryParam("channelCode") channelCode: ChannelCode,
+        @QueryParam("expireDays") expireDays: Int?
+    ): Result<String>
+
     @Operation(summary = "获取构建详情（平台调用，不鉴权）")
     @GET
     @Path("/{projectId}/{pipelineId}/{buildId}/nopermission/status")
