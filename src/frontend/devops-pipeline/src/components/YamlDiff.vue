@@ -42,7 +42,8 @@
                 // 跳转后计数固定为跳转目标，用户滚动后才按视口重算
                 stickyIndex: null,
                 // 跳转后忽略滚动事件的截止时间
-                suppressRecalcUntil: 0
+                suppressRecalcUntil: 0,
+                pendingDiff: false
             }
         },
         watch: {
@@ -114,10 +115,11 @@
                 this.diffBlocks = []
                 this.stickyIndex = null
                 this.suppressRecalcUntil = 0
-                this.emitDiffState(DEFAULT_DIFF_STATE)
+                this.pendingDiff = true
             },
             // 将连续的增删改合并为一处差异块；中间隔着未改行则拆分为两处
             updateDiffBlocks () {
+                this.pendingDiff = false
                 const lineChanges = this.editor.getLineChanges() || []
                 const blocks = []
                 lineChanges.forEach(change => {
@@ -204,7 +206,9 @@
             // 按视口重算当前序号并上报；跳转窗口期内与布局未就绪时跳过
             updateCurrentDiffIndex () {
                 if (!this.editor || !this.diffBlocks.length) {
-                    this.emitDiffState(DEFAULT_DIFF_STATE)
+                    if (!this.pendingDiff) {
+                        this.emitDiffState(DEFAULT_DIFF_STATE)
+                    }
                     return
                 }
                 if (Date.now() < this.suppressRecalcUntil) {

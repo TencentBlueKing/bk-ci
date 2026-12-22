@@ -246,7 +246,9 @@
                     currentIndex: 0,
                     hasPrev: false,
                     hasNext: false
-                }
+                },
+                // initDiff/版本切换请求代际：快速连续切换时丢弃过期响应，防止旧结果覆盖新选择
+                initDiffRequestId: 0
             }
         },
         computed: {
@@ -354,20 +356,20 @@
                 }
             },
             async initDiff (version) {
+                const requestId = ++this.initDiffRequestId
                 this.activeVersion = this.version
-                // 如果存在 draftVersion，传递父草稿版本号，VersionSelector 会自动选中最新的子草稿
-                // 注意：草稿版本需要转换为 "draft-{draftVersion}" 格式，以匹配 VersionSelector 中转换后的版本格式
-                this.currentVersion = this.draftVersion ? `draft-${this.draftVersion}` : this.latestVersion
+                // 实例对比模板：右侧模板版本以当前选择为准（重选版本/勾选「使用模板设置」后不回退到最新版），
+                // 仅首次打开（currentVersion 尚未设置）回退到 latestVersion；其余场景保持既有行为（草稿或最新版）
+                const selectedVersion = ['string', 'number'].includes(typeof version)
+                    ? version
+                    : (this.currentVersion !== '' && this.currentVersion != null && !String(this.currentVersion).startsWith('draft-')
+                        ? this.currentVersion
+                        : this.latestVersion)
+                this.currentVersion = this.instanceCompareWithTemplate
+                    ? selectedVersion
+                    : (this.draftVersion ? `draft-${this.draftVersion}` : this.latestVersion)
                 this.showVersionDiffDialog = true
                 this.isLoadYaml = true
-                // 重置差异块跳转状态，等待 YamlDiff 重新计算后上报
-                this.diffNavState = {
-                    count: 0,
-                    currentIndex: 0,
-                    hasPrev: false,
-                    hasNext: false
-                }
-                
                 // 处理特殊的差异对比模式（CONFLICT 或 PUBLISHED）
                 if (this.diffMode && this.currentEditingData) {
                     // CONFLICT冲突状态：对比最后保存的草稿 vs 当前编辑内容
@@ -377,6 +379,7 @@
                         this.fetchPipelineYaml(this.version, draftVersion),
                         this.fetchCurrentEditingYaml()
                     ])
+                    if (requestId !== this.initDiffRequestId) return
                     this.activeYaml = activeYaml
                     this.currentYaml = currentYaml
                     this.isLoadYaml = false
@@ -389,15 +392,17 @@
                             projectId: this.$route.params.projectId,
                             templateId: this.$route.params.templateId,
                             pipelineId: this.pipelineId,
-                            templateVersion: ['string', 'number'].includes(typeof version) ? version : this.latestVersion,
+                            templateVersion: selectedVersion,
                             pipelineVersion: this.activeVersion,
                             useTemplateSettings: this.useTemplateSettings
                         })
+                        if (requestId !== this.initDiffRequestId) return
                         this.activeYaml = baseVersionYaml
                         this.currentYaml = comparedVersionYaml
                         this.instanceName = instanceName
                         this.templateVersionName = templateVersionName
                     } catch (error) {
+                        if (requestId !== this.initDiffRequestId) return
                         this.$bkMessage({
                             theme: 'error',
                             message: error.message,
@@ -410,9 +415,11 @@
                             this.fetchPipelineYaml(this.activeVersion),
                             this.fetchPipelineYaml(this.latestVersion, this.draftVersion || undefined)
                         ])
+                        if (requestId !== this.initDiffRequestId) return
                         this.activeYaml = activeYaml
                         this.currentYaml = currentYaml
                     } catch (error) {
+                        if (requestId !== this.initDiffRequestId) return
                         this.$bkMessage({
                             theme: 'error',
                             message: error.message,
@@ -420,17 +427,22 @@
                         })
                     }
                 }
-                this.isLoadYaml = false
+                if (requestId === this.initDiffRequestId) {
+                    this.isLoadYaml = false
+                }
             },
             async diffActiveVersion (versionId, versionData) {
                 // versionId 是唯一标识（草稿时为 "draft-1"，发布时为版本号）
                 if (versionId !== this.activeVersion) {
+                    const requestId = ++this.initDiffRequestId
                     this.activeVersion = versionId
                     this.isLoadYaml = true
                     // 如果是草稿，传递 initialVersion 和 draftVersion；否则只传 versionId
                     const version = versionData.isDraftVersion ? versionData.initialVersion : versionId
                     const draftVersion = versionData.isDraftVersion ? (versionData.draftVersion || undefined) : undefined
-                    this.activeYaml = await this.fetchPipelineYaml(version, draftVersion)
+                    const activeYaml = await this.fetchPipelineYaml(version, draftVersion)
+                    if (requestId !== this.initDiffRequestId) return
+                    this.activeYaml = activeYaml
                     this.isLoadYaml = false
                 }
             },
@@ -439,12 +451,15 @@
                 if (this.instanceCompareWithTemplate) {
                     this.initDiff(versionId)
                 } else {
+                    const requestId = ++this.initDiffRequestId
                     this.currentVersion = versionId
                     this.isLoadYaml = true
                     // 草稿传 initialVersion + draftVersion；非草稿只传 versionId（同 diffActiveVersion）
                     const version = versionData.isDraftVersion ? versionData.initialVersion : versionId
                     const draftVersion = versionData.isDraftVersion ? (versionData.draftVersion || undefined) : undefined
-                    this.currentYaml = await this.fetchPipelineYaml(version, draftVersion)
+                    const currentYaml = await this.fetchPipelineYaml(version, draftVersion)
+                    if (requestId !== this.initDiffRequestId) return
+                    this.currentYaml = currentYaml
                     this.isLoadYaml = false
                 }
             }
