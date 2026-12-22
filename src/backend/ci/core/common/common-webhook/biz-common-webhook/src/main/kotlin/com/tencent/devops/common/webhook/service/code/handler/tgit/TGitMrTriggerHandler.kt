@@ -314,7 +314,7 @@ class TGitMrTriggerHandler(
             } else {
                 emptySet()
             }
-            val skipPathFilter = skipPathsOnLimit && changeFiles.size == CHANGE_FILE_LIMIT
+            val skipPathFilter = skipPathsOnLimit && changeFiles.size >= CHANGE_FILE_LIMIT
             val pathFilter = if (skipPathFilter) {
                 null
             } else {
