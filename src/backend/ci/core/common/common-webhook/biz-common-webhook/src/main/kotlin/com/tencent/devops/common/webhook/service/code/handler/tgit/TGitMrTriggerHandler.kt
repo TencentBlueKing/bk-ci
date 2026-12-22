@@ -90,6 +90,7 @@ import com.tencent.devops.common.webhook.service.code.filter.KeywordSkipFilter
 import com.tencent.devops.common.webhook.service.code.filter.KeywordSkipFilter.Companion.KEYWORD_SKIP_CI
 import com.tencent.devops.common.webhook.service.code.filter.KeywordSkipFilter.Companion.KEYWORD_SKIP_WIP
 import com.tencent.devops.common.webhook.service.code.filter.ListContainsFilter
+import com.tencent.devops.common.webhook.service.code.filter.SkipPathsOnLimitFilter
 import com.tencent.devops.common.webhook.service.code.filter.ThirdFilter
 import com.tencent.devops.common.webhook.service.code.filter.UserFilter
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
@@ -305,38 +306,46 @@ class TGitMrTriggerHandler(
                 },
                 includeItemKey = MATCH_LABEL
             )
+            val mrId = if (repository is CodeGitlabRepository) {
+                event.object_attributes.iid
+            } else {
+                event.object_attributes.id
+            }
             // 只有开启路径匹配时才查询mr change file list
             val changeFiles = if (tryGetChangeFilePath(this)) {
-                val mrId = if (repository is CodeGitlabRepository) {
-                    event.object_attributes.iid
-                } else {
-                    event.object_attributes.id
-                }
                 eventCacheService.getMergeRequestChangeInfo(projectId, mrId, repository)
             } else {
                 null
             }?.toList() ?: emptyList()
             // 懒加载请求修改的路径,只有前面所有匹配通过,再去查询
-            val pathFilter = object : WebhookFilter {
-                override fun doFilter(response: WebhookFilterResponse): Boolean {
-                    return PathFilterFactory.newPathFilter(
-                        PathFilterConfig(
-                            pathFilterType = pathFilterType,
-                            pipelineId = pipelineId,
-                            triggerOnPath = changeFiles,
-                            includedPaths = convert(includePaths),
-                            excludedPaths = convert(excludePaths),
-                            includedFailedReason = I18Variable(
-                                code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_NOT_MATCH_V2,
-                                params = listOf()
-                            ).toJsonStr(),
-                            excludedFailedReason = I18Variable(
-                                code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_IGNORED_V2,
-                                params = listOf()
-                            ).toJsonStr()
-                        )
-                    ).doFilter(response)
-                }
+            val pathFilter = SkipPathsOnLimitFilter(
+                delegate = object : WebhookFilter {
+                    override fun doFilter(response: WebhookFilterResponse): Boolean {
+                        return PathFilterFactory.newPathFilter(
+                            PathFilterConfig(
+                                pathFilterType = pathFilterType,
+                                pipelineId = pipelineId,
+                                triggerOnPath = changeFiles,
+                                includedPaths = convert(includePaths),
+                                excludedPaths = convert(excludePaths),
+                                includedFailedReason = I18Variable(
+                                    code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_NOT_MATCH_V2,
+                                    params = listOf()
+                                ).toJsonStr(),
+                                excludedFailedReason = I18Variable(
+                                    code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_IGNORED_V2,
+                                    params = listOf()
+                                ).toJsonStr()
+                            )
+                        ).doFilter(response)
+                    }
+                },
+                enabled = skipPathsOnLimit
+            ) {
+                eventCacheService.getMergeRequestSkipStatus(
+                    projectId = projectId,
+                    repo = repository
+                )
             }
             val commitMessageFilter = CommitMessageFilter(
                 includeCommitMsg,

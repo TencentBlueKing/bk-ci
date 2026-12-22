@@ -68,6 +68,7 @@ import com.tencent.devops.common.webhook.service.code.filter.ContainsFilter
 import com.tencent.devops.common.webhook.service.code.filter.PathFilterFactory
 import com.tencent.devops.common.webhook.service.code.filter.KeywordSkipFilter
 import com.tencent.devops.common.webhook.service.code.filter.KeywordSkipFilter.Companion.KEYWORD_SKIP_CI
+import com.tencent.devops.common.webhook.service.code.filter.SkipPathsOnLimitFilter
 import com.tencent.devops.common.webhook.service.code.filter.ThirdFilter
 import com.tencent.devops.common.webhook.service.code.filter.UserFilter
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
@@ -79,6 +80,7 @@ import com.tencent.devops.common.webhook.util.WebhookUtils.convert
 import com.tencent.devops.common.webhook.service.code.filter.CommitMessageFilter
 import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.repository.pojo.Repository
+import com.tencent.devops.scm.pojo.SkipPathsOnLimitStatus
 import com.tencent.devops.scm.pojo.WebhookCommit
 import com.tencent.devops.scm.utils.code.git.GitUtils
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry
@@ -251,25 +253,35 @@ class TGitPushTriggerHandler(
             } else {
                 getPushChangeFiles(event)
             }
-            val pathFilter = object : WebhookFilter {
-                override fun doFilter(response: WebhookFilterResponse): Boolean {
-                    return PathFilterFactory.newPathFilter(
-                        PathFilterConfig(
-                            pathFilterType = pathFilterType,
-                            pipelineId = pipelineId,
-                            triggerOnPath = eventPaths.toList(),
-                            includedPaths = convert(includePaths),
-                            excludedPaths = convert(excludePaths),
-                            includedFailedReason = I18Variable(
-                                code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_NOT_MATCH_V2,
-                                params = listOf()
-                            ).toJsonStr(),
-                            excludedFailedReason = I18Variable(
-                                code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_IGNORED_V2,
-                                params = listOf()
-                            ).toJsonStr()
-                        )
-                    ).doFilter(response)
+            val pathFilter = SkipPathsOnLimitFilter(
+                delegate = object : WebhookFilter {
+                    override fun doFilter(response: WebhookFilterResponse): Boolean {
+                        return PathFilterFactory.newPathFilter(
+                            PathFilterConfig(
+                                pathFilterType = pathFilterType,
+                                pipelineId = pipelineId,
+                                triggerOnPath = eventPaths.toList(),
+                                includedPaths = convert(includePaths),
+                                excludedPaths = convert(excludePaths),
+                                includedFailedReason = I18Variable(
+                                    code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_NOT_MATCH_V2,
+                                    params = listOf()
+                                ).toJsonStr(),
+                                excludedFailedReason = I18Variable(
+                                    code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_IGNORED_V2,
+                                    params = listOf()
+                                ).toJsonStr()
+                            )
+                        ).doFilter(response)
+                    }
+                },
+                enabled = skipPathsOnLimit
+            ) {
+                // 回调的 truncated_diff_files 直接表示变更文件数超过上限，无需再查工蜂接口
+                if (event.truncatedDiffFiles == true) {
+                    SkipPathsOnLimitStatus.REACHED
+                } else {
+                    SkipPathsOnLimitStatus.UNKNOWN
                 }
             }
             val actionFilter = ContainsFilter(

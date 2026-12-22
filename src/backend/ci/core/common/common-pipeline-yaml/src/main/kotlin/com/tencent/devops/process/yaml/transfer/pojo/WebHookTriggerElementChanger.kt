@@ -121,7 +121,9 @@ data class WebHookTriggerElementChanger(
     @get:Schema(title = "用于包含的label", required = false)
     val includeLabels: String? = null,
     @get:Schema(title = "用于排除的label", required = false)
-    val excludeLabels: String? = null
+    val excludeLabels: String? = null,
+    @get:Schema(title = "变更文件数超过1000个时跳过路径过滤", required = false)
+    val skipPathsOnLimit: Boolean? = false
 ) {
     constructor(data: CodeGitWebHookTriggerElement) : this(
         id = data.stepId,
@@ -160,7 +162,8 @@ data class WebHookTriggerElementChanger(
         skipWip = data.skipWip,
         includeTagAction = data.includeTagAction,
         includeLabels = data.includeLabels,
-        excludeLabels = data.excludeLabels
+        excludeLabels = data.excludeLabels,
+        skipPathsOnLimit = data.skipPathsOnLimit
     )
 
     constructor(data: CodeTGitWebHookTriggerElement) : this(

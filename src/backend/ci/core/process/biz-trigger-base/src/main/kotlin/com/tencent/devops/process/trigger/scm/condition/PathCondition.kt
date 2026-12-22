@@ -30,12 +30,16 @@ package com.tencent.devops.process.trigger.scm.condition
 import com.tencent.devops.common.api.pojo.I18Variable
 import com.tencent.devops.common.webhook.pojo.code.PathFilterConfig
 import com.tencent.devops.common.webhook.service.code.filter.PathFilterFactory
+import com.tencent.devops.common.webhook.service.code.filter.SkipPathsOnLimitFilter
 import com.tencent.devops.common.webhook.util.WebhookUtils
 import com.tencent.devops.common.webhook.util.WebhookUtils.convert
 import com.tencent.devops.process.constant.TriggerMessageCode
+import com.tencent.devops.scm.pojo.SkipPathsOnLimitStatus
 
 class PathCondition(
-    val pathType: PathType = PathType.DEFAULT
+    val pathType: PathType = PathType.DEFAULT,
+    private val skipEnabled: Boolean = false,
+    private val skipStatusProvider: (() -> SkipPathsOnLimitStatus)? = null
 ) : WebhookCondition {
     override fun match(context: WebhookConditionContext): Boolean {
         with(context.webhookParams) {
@@ -71,7 +75,18 @@ class PathCondition(
                     ).toJsonStr()
                 )
             )
-            return pathFilter.doFilter(context.response)
+            val pathMatched = pathFilter.doFilter(context.response)
+            // 仅当上游为 Git事件触发插件构造了状态提供者时才可能豁免，其它插件一律走原路径规则
+            if (!SkipPathsOnLimitFilter.shouldBypass(
+                    enabled = skipEnabled && skipStatusProvider != null,
+                    delegateMatched = pathMatched,
+                    statusProvider = skipStatusProvider ?: { SkipPathsOnLimitStatus.UNKNOWN }
+                )
+            ) {
+                return pathMatched
+            }
+            SkipPathsOnLimitFilter.clearPathResult(context.response)
+            return true
         }
     }
 }

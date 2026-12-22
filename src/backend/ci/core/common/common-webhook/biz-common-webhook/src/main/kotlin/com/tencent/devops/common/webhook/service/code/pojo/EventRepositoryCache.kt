@@ -9,6 +9,7 @@ import com.tencent.devops.scm.pojo.GitCommitReviewInfo
 import com.tencent.devops.scm.pojo.GitMrInfo
 import com.tencent.devops.scm.pojo.GitMrReviewInfo
 import com.tencent.devops.scm.pojo.GitTagInfo
+import com.tencent.devops.scm.pojo.SkipPathsOnLimitStatus
 import com.tencent.devops.scm.pojo.TapdWorkItem
 import com.tencent.devops.scm.pojo.WebhookCommit
 
@@ -19,6 +20,7 @@ data class EventRepositoryCache(
     var gitMrReviewInfo: GitMrReviewInfo? = null,
     var gitMrInfo: GitMrInfo? = null,
     var gitMrChangeFiles: Set<String>? = null,
+    var gitMrSkipStatus: SkipPathsOnLimitStatus? = null,
     var gitCommitReviewInfo: GitCommitReviewInfo? = null,
     var gitCompareChangeFiles: Set<String>? = null,
     var gitDefaultBranchLatestCommitInfo: Pair<String?, GitCommit?>? = null,
