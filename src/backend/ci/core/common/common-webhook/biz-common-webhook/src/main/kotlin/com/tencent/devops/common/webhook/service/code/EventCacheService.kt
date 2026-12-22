@@ -57,7 +57,7 @@ class EventCacheService @Autowired constructor(
         }
     }
 
-    fun getMergeRequestChangeInfo(projectId: String, mrId: Long?, repo: Repository): List<String> {
+    fun getMergeRequestChangeInfo(projectId: String, mrId: Long?, repo: Repository): Set<String> {
         val eventCache = EventCacheUtil.getOrInitRepoCache(projectId = projectId, repo = repo)
         return eventCache?.gitMrChangeFiles ?: run {
             val mrChangeInfo = gitScmService.getMergeRequestChangeInfo(
@@ -65,8 +65,13 @@ class EventCacheService @Autowired constructor(
                 mrId = mrId,
                 repo = repo
             )
-            // 保留接口返回的文件数，判断是否达到上限后再对路径去重。
-            val changeFiles = mrChangeInfo?.files.orEmpty().map { if (it.deletedFile) it.oldPath else it.newPath }
+            val changeFiles = mrChangeInfo?.files?.map {
+                if (it.deletedFile) {
+                    it.oldPath
+                } else {
+                    it.newPath
+                }
+            }?.toSet() ?: emptySet()
             eventCache?.gitMrChangeFiles = changeFiles
             changeFiles
         }

@@ -18,7 +18,7 @@ import com.tencent.devops.scm.pojo.WebhookCommit
 data class EventRepositoryCache(
     var gitMrReviewInfo: GitMrReviewInfo? = null,
     var gitMrInfo: GitMrInfo? = null,
-    var gitMrChangeFiles: List<String>? = null,
+    var gitMrChangeFiles: Set<String>? = null,
     var gitCommitReviewInfo: GitCommitReviewInfo? = null,
     var gitCompareChangeFiles: Set<String>? = null,
     var gitDefaultBranchLatestCommitInfo: Pair<String?, GitCommit?>? = null,

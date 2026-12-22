@@ -304,7 +304,7 @@ class TGitMrTriggerHandler(
                 },
                 includeItemKey = MATCH_LABEL
             )
-            val files = if (tryGetChangeFilePath(this)) {
+            val changeFiles = if (tryGetChangeFilePath(this)) {
                 val mrId = if (repository is CodeGitlabRepository) {
                     event.object_attributes.iid
                 } else {
@@ -312,10 +312,9 @@ class TGitMrTriggerHandler(
                 }
                 eventCacheService.getMergeRequestChangeInfo(projectId, mrId, repository)
             } else {
-                emptyList()
+                emptySet()
             }
-            val skipPathFilter = skipPathsOnLimit && files.size == CHANGE_FILE_LIMIT
-            val changeFiles = files.toSet()
+            val skipPathFilter = skipPathsOnLimit && changeFiles.size == CHANGE_FILE_LIMIT
             val pathFilter = if (skipPathFilter) {
                 null
             } else {
