@@ -41,10 +41,8 @@ import com.tencent.devops.common.webhook.service.code.filter.NotContainsFilter
 import com.tencent.devops.common.webhook.service.code.filter.UserFilter
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilterResponse
 import com.tencent.devops.common.webhook.util.WebhookUtils
-import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_CURRENT_OWNER
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_EVENT_FROM
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_LABEL
-import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_OWNER
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_PRIORITY
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_PRIORITY_LABEL
 import com.tencent.devops.process.constant.TriggerMessageCode.BK_REPO_TRIGGER_LABEL_IGNORED_V2
@@ -59,8 +57,9 @@ import com.tencent.devops.process.constant.TriggerMessageCode.BK_TAPD_TRIGGER_PR
 import com.tencent.devops.process.trigger.enums.MatchStatus
 import com.tencent.devops.process.trigger.event.TapdWebhookTriggerEvent
 import com.tencent.devops.process.trigger.pojo.WebhookAtomResponse
+import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.getCurrentOwner
 import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.getCurrentStatus
-import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.getCurrentStatusName
+import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.getCurrentStatusId
 import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.getHookField
 import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.isStatusMappingFailed
 import org.springframework.stereotype.Service
@@ -96,7 +95,7 @@ class TapdEventTriggerMatcher {
                 matchStatus = MatchStatus.CONDITION_NOT_MATCH,
                 failedReason = I18Variable(
                     code = BK_TAPD_STATUS_MAPPING_FAILED,
-                    params = listOf(body.getCurrentStatus())
+                    params = listOf(body.getCurrentStatusId())
                 ).toJsonStr()
             )
         }
@@ -133,9 +132,7 @@ class TapdEventTriggerMatcher {
         val triggerPriority = body.getHookField(TAPD_KEY_PRIORITY_LABEL).ifBlank {
             body.getHookField(TAPD_KEY_PRIORITY)
         }
-        val triggerOwner = body.getHookField(TAPD_KEY_OWNER).ifBlank {
-            body.getHookField(TAPD_KEY_CURRENT_OWNER)
-        }
+        val triggerOwner = body.getCurrentOwner()
 
         val eventFromFilter = ContainsFilter(
             pipelineId = taskId,
@@ -208,7 +205,7 @@ class TapdEventTriggerMatcher {
             ).toJsonStr()
         )
         // 状态过滤：排除优先，空监听等价监听全部状态；triggerOn 与配置值均为中文状态名
-        val currentStatus = body.getCurrentStatusName()
+        val currentStatus = body.getCurrentStatus()
         // 表单中状态为中文名，多个用英文逗号分隔；先拆分再去空白并解析流水线变量
         val includedStatuses = WebhookUtils.convert(input.includeStatuses).parseEnv(variables)
         val excludedStatuses = WebhookUtils.convert(input.excludeStatuses).parseEnv(variables)
@@ -234,21 +231,19 @@ class TapdEventTriggerMatcher {
             ).toJsonStr()
         )
         // 当前处理人过滤
-        val finalTriggerOwner = triggerOwner.split(";").firstOrNull() ?: ""
-        val ownerFilter = UserFilter(
+        val triggerOwners = triggerOwner.split(';').map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        val ownerFilter = ListContainsFilter(
             filterName = "tapdOwner",
             pipelineId = taskId,
-            triggerOnUser = finalTriggerOwner,
-            includedUsers = input.includeOwner?.parseEnv(variables) ?: listOf(),
-            excludedUsers = input.excludeOwner?.parseEnv(variables) ?: listOf(),
-            includedFailedReason = I18Variable(
-                code = BK_REPO_TRIGGER_OWNER_NOT_MATCH_V2,
-                params = listOf(finalTriggerOwner)
-            ).toJsonStr(),
-            excludedFailedReason = I18Variable(
-                code = BK_REPO_TRIGGER_OWNER_IGNORED_V2,
-                params = listOf(finalTriggerOwner)
-            ).toJsonStr()
+            triggerOn = triggerOwners,
+            included = input.includeOwner?.parseEnv(variables).orEmpty(),
+            excluded = input.excludeOwner?.parseEnv(variables).orEmpty(),
+            includeFailedReason = {
+                I18Variable(code = BK_REPO_TRIGGER_OWNER_NOT_MATCH_V2, params = listOf(triggerOwner)).toJsonStr()
+            },
+            excludedFailedReason = { owner ->
+                I18Variable(code = BK_REPO_TRIGGER_OWNER_IGNORED_V2, params = listOf(owner)).toJsonStr()
+            }
         )
         listOf(
             eventFromFilter, actionFilter, userFilter,
