@@ -249,6 +249,7 @@
                                 :latest-version="currentVersion"
                                 :pipeline-id="row.pipelineId"
                                 :template-id="row.templateId"
+                                :from-template-version-name="row.fromTemplateVersionName"
                                 instance-compare-with-template
                             />
                         </template>
