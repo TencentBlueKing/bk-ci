@@ -591,7 +591,11 @@ class ScmRepositoryApiService @Autowired constructor(
             }
 
             ScmType.SCM_GIT, ScmType.SCM_SVN -> {
-                scmConfig.outerHookUrl.replace("{scmCode}", scmCode)
+                val providerCode = repositoryScmConfigService.get(scmCode).providerCode
+                scmConfig.outerHookUrl
+                    .replace("{scmType}", type.name)
+                    .replace("{providerCode}", providerCode)
+                    .replace("{scmCode}", scmCode)
             }
 
             else -> {

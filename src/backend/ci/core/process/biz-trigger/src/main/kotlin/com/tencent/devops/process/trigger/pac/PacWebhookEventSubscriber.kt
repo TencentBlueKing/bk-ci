@@ -52,7 +52,7 @@ import java.time.LocalDateTime
  * PAC流水线webhook事件监听者
  */
 @Service
-class PacScmWebhookEventSubscriber(
+class PacWebhookEventSubscriber(
     private val pipelineYamlViewResourceClient: PipelineYamlViewResourceClient,
     private val pipelineYamlService: PipelineYamlService,
     private val webhookTriggerManager: WebhookTriggerManager,
@@ -61,7 +61,7 @@ class PacScmWebhookEventSubscriber(
 ) : ScmWebhookEventSubscriber {
 
     companion object {
-        private val logger = LoggerFactory.getLogger(PacScmWebhookEventSubscriber::class.java)
+        private val logger = LoggerFactory.getLogger(PacWebhookEventSubscriber::class.java)
     }
 
     override fun onEvent(
@@ -79,6 +79,7 @@ class PacScmWebhookEventSubscriber(
             eventId = eventId
         )
         try {
+            // yaml变更依赖增量数据中的变更文件和默认分支
             val yamlDiffs = webhookYamlDiffConverterManager.convert(
                 eventId = eventId,
                 repository = repository,

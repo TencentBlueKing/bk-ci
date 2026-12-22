@@ -61,6 +61,9 @@ import com.tencent.devops.process.constant.ProcessMessageCode.BK_PIPELINE_TIMER_
 import com.tencent.devops.process.constant.ProcessMessageCode.BUILD_MSG_YAML_BRANCH_TIME
 import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_PIPELINE_TIMER_BRANCH_UNKNOWN
 import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_PIPELINE_TIMER_YAML_BRANCH_VERSION
+import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_PIPELINE_LOCK
+import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_PIPELINE_TIMER_SCM_NO_CHANGE
+import com.tencent.devops.process.constant.ProcessMessageCode.ERROR_START_BUILD_PROJECT_UNENABLE
 import com.tencent.devops.process.engine.pojo.PipelineTimer
 import com.tencent.devops.process.engine.service.PipelineRepositoryService
 import com.tencent.devops.process.trigger.event.PipelineTimerBuildEvent
@@ -237,13 +240,28 @@ class PipelineTimerBuildListener @Autowired constructor(
      *
      * 定时触发按分钟级频率重复执行，同一个故障（构建节点不可用、没有节点操作权限等）会一直复现。
      * 若每次都落一条触发记录，列表会被同一条原因刷满，真正有用的其它失败反而被淹没，
-     * 所以连续出现同一个失败原因时只记第一条，直到重新触发成功才重置。创作流和普通流水线同样适用。
-     * 推送是另一条口径：故障没修好就该持续提醒，但不能变成打扰，按天限一次。
+     * 所以同一个失败原因每天最多记一条，原因变化或重新触发成功后立即重置。创作流和普通流水线同样适用。
+     * 推送同样按天限一次：故障没修好就该持续提醒，但不能变成打扰。
      *
      * [scope] 是去重的细分维度：一次定时触发会启动多次构建时（创作流按运行节点、代码库定时按分支），
      * 各自的成败相互独立，必须分开计标记，否则会互相覆盖。只启动一次的场景传 null。
      */
     private fun PipelineTimerBuildEvent.recordTriggerFailed(
+        taskId: String,
+        scope: String?,
+        reasonDetail: PipelineTriggerReasonDetail
+    ) {
+        saveTriggerFailedEvent(taskId = taskId, scope = scope, reasonDetail = reasonDetail)
+        if (!reasonDetail.isSkipNotify()) {
+            notifyTriggerFailed(taskId = taskId, scope = scope, reasonDetail = reasonDetail)
+        }
+    }
+
+    /**
+     * 只写触发失败记录、不推送，去重口径见 [recordTriggerFailed]。
+     * 代码库定时、分支 YAML 定时的汇总失败传 scope = null，与按分支启动构建的标记互不覆盖。
+     */
+    private fun PipelineTimerBuildEvent.saveTriggerFailedEvent(
         taskId: String,
         scope: String?,
         reasonDetail: PipelineTriggerReasonDetail
@@ -260,8 +278,13 @@ class PipelineTimerBuildListener @Autowired constructor(
                 reasonDetail = reasonDetail
             )
         }
-        notifyTriggerFailed(taskId = taskId, scope = scope, reasonDetail = reasonDetail)
     }
+
+    /**
+     * 项目禁用、流水线禁用、代码没有变更是用户主动设置或预期内的跳过，不是故障，只留记录不推送
+     */
+    private fun PipelineTriggerReasonDetail.isSkipNotify() =
+        this is PipelineTriggerFailedErrorCode && errorCode in SKIP_NOTIFY_ERROR_CODES
 
     /**
      * 触发成功后清掉失败标记，下次再失败重新记一条，避免故障修好又复发时漏记。
@@ -515,10 +538,9 @@ class PipelineTimerBuildListener @Autowired constructor(
                 "yaml-branch timer file missing|${event.projectId}|${event.pipelineId}|$yamlBranch",
                 ignored
             )
-            saveTriggerEvent(
-                projectId = event.projectId,
-                userId = event.userId,
-                pipelineId = event.pipelineId,
+            event.saveTriggerFailedEvent(
+                taskId = pipelineTimer.taskId,
+                scope = null,
                 reasonDetail = when (ignored) {
                     is ErrorCodeException -> PipelineTriggerFailedErrorCode(
                         errorCode = ignored.errorCode,
@@ -536,10 +558,9 @@ class PipelineTimerBuildListener @Autowired constructor(
             return
         }
         if (version == null) {
-            saveTriggerEvent(
-                projectId = event.projectId,
-                userId = event.userId,
-                pipelineId = event.pipelineId,
+            event.saveTriggerFailedEvent(
+                taskId = pipelineTimer.taskId,
+                scope = null,
                 reasonDetail = PipelineTriggerFailedMsg(
                     I18nUtil.getCodeLanMessage(
                         messageCode = ERROR_PIPELINE_TIMER_YAML_BRANCH_VERSION,
@@ -574,10 +595,9 @@ class PipelineTimerBuildListener @Autowired constructor(
                 version = version
             )
             if (branchMessages.isNotEmpty()) {
-                saveTriggerEvent(
-                    projectId = event.projectId,
-                    userId = event.userId,
-                    pipelineId = event.pipelineId,
+                event.saveTriggerFailedEvent(
+                    taskId = pipelineTimer.taskId,
+                    scope = null,
                     reasonDetail = PipelineTriggerFailedMsg(
                         JsonUtil.toJson(
                             branchMessages.map { (messageCode, branches) ->
@@ -589,8 +609,11 @@ class PipelineTimerBuildListener @Autowired constructor(
                         )
                     )
                 )
+            } else {
+                event.clearTriggerFailedMark(taskId = pipelineTimer.taskId, scope = null)
             }
         } else {
+            event.clearTriggerFailedMark(taskId = pipelineTimer.taskId, scope = null)
             timerTrigger(
                 event = event,
                 params = startParams,
@@ -668,12 +691,13 @@ class PipelineTimerBuildListener @Autowired constructor(
                 }
             )
             if (messages.isNotEmpty()) {
-                saveTriggerEvent(
-                    projectId = projectId,
-                    userId = event.userId,
-                    pipelineId = pipelineId,
+                event.saveTriggerFailedEvent(
+                    taskId = pipelineTimer.taskId,
+                    scope = null,
                     reasonDetail = PipelineTriggerFailedMsg(JsonUtil.toJson(messages))
                 )
+            } else {
+                event.clearTriggerFailedMark(taskId = pipelineTimer.taskId, scope = null)
             }
         }
     }
@@ -850,10 +874,17 @@ class PipelineTimerBuildListener @Autowired constructor(
         private const val TIMER_TRIGGER_FAILED_KEY_PREFIX = "process:timer:trigger:failed:"
         private const val TIMER_TRIGGER_NOTIFY_KEY_PREFIX = "process:timer:trigger:notify:"
 
-        /** 失败标记只用于去重，留够排查周期即可，过期后至多多记一条 */
-        private const val FAILED_MARK_EXPIRED_SECOND = 7 * 24 * 60 * 60L
+        /** 同一个失败原因的记录间隔：标记过期后再失败会重新记一条 */
+        private const val FAILED_MARK_EXPIRED_SECOND = 24 * 60 * 60L
 
         /** 同一个故障的推送间隔：故障不修就每天提醒一次 */
         private const val NOTIFY_INTERVAL_SECOND = 24 * 60 * 60L
+
+        /** 项目禁用在调度时已拦截，这里兜底项目缓存未刷新的窗口期 */
+        private val SKIP_NOTIFY_ERROR_CODES = setOf(
+            ERROR_START_BUILD_PROJECT_UNENABLE,
+            ERROR_PIPELINE_LOCK,
+            ERROR_PIPELINE_TIMER_SCM_NO_CHANGE
+        )
     }
 }
