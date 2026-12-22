@@ -214,6 +214,7 @@
   "execDetail": {
     "progress": "Progress",
     "log": "Log",
+    "decision": "Decision",
     "setting": "Configuration",
     "report": "Report",
     "artifactory": "artifactory",

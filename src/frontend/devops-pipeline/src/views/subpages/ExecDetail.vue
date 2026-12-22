@@ -160,6 +160,21 @@
                     <i class="devops-icon icon-angle-double-up"></i>
                 </span>
             </p>
+            <div v-if="interactPendingSteps.length" class="ai-interact-pending-bar">
+                <span class="pending-bar-label">
+                    当前构建有 {{ interactPendingSteps.length }} 个 AI 步骤等待人工决策：
+                </span>
+                <button
+                    v-for="step in interactPendingSteps"
+                    :key="step.sessionId"
+                    type="button"
+                    :class="['pending-step-chip', { 'is-high-risk': step.hasHighRisk }]"
+                    @click="openInteractStep(step)"
+                >
+                    <span>{{ step.taskName || step.taskId }}</span>
+                    <span class="chip-count">({{ step.pendingCardCount }})</span>
+                </button>
+            </div>
             <header class="exec-detail-switcher">
                 <span
                     v-for="panel in panels"
@@ -248,6 +263,7 @@
     import { getBuildRunningInfoConfig, PENDING_ITEM_TYPE } from '@/components/ExecDetail/buildRunningInfoConfig'
     import job from '@/components/ExecDetail/job'
     import plugin from '@/components/ExecDetail/plugin'
+    import { getBuildPendingSessions } from '@/components/ExecDetail/interact/api'
     import stage from '@/components/ExecDetail/stage'
     import Summary from '@/components/ExecDetail/Summary'
     import ExecPipeline from '@/components/ExecPipeline'
@@ -308,6 +324,9 @@
                 pendingDetailKey: '',
                 pendingRealtimeDetail: null,
                 loadedDetailKey: '',
+                interactPendingSteps: [],
+                interactPendingTimer: null,
+                locatedTaskQueryKey: '',
                 linkUrl: WEB_URL_PREFIX + location.pathname,
                 show: false,
                 summaryVisible: true,
@@ -558,6 +577,8 @@
             execDetail (val) {
                 if (val) {
                     this.$updateTabTitle?.(`#${val.buildNum}  ${val.buildMsg} | ${val.pipelineName}`)
+                    this.tryLocateTaskFromQuery(val)
+                    this.refreshInteractPending(val)
                 }
             },
             detailRequestKey () {
@@ -623,6 +644,7 @@
 
         beforeDestroy () {
             this.detailRequestId += 1
+            this.stopInteractPendingPoll()
             this.setPipelineDetail(null)
             this.resetAtomModalMap()
             this.isLoading = false
@@ -630,6 +652,102 @@
         },
 
         methods: {
+            findElementPosByTaskId (detail, taskId) {
+                const stages = detail?.model?.stages || []
+                for (let sIdx = 0; sIdx < stages.length; sIdx++) {
+                    const containers = stages[sIdx]?.containers || []
+                    for (let cIdx = 0; cIdx < containers.length; cIdx++) {
+                        const container = containers[cIdx]
+                        const groupList = Array.isArray(container?.groupContainers)
+                            ? container.groupContainers
+                            : null
+                        if (groupList && groupList.length) {
+                            for (let gIdx = 0; gIdx < groupList.length; gIdx++) {
+                                const els = groupList[gIdx]?.elements || []
+                                const eIdx = els.findIndex(el => el?.id === taskId)
+                                if (eIdx >= 0) {
+                                    return {
+                                        stageIndex: sIdx,
+                                        containerIndex: cIdx,
+                                        containerGroupIndex: gIdx,
+                                        elementIndex: eIdx
+                                    }
+                                }
+                            }
+                        }
+                        const elements = container?.elements || []
+                        const eIdx = elements.findIndex(el => el?.id === taskId)
+                        if (eIdx >= 0) {
+                            return {
+                                stageIndex: sIdx,
+                                containerIndex: cIdx,
+                                elementIndex: eIdx
+                            }
+                        }
+                    }
+                }
+                return null
+            },
+            tryLocateTaskFromQuery (detail) {
+                const { taskId, stageIndex } = this.$route?.query || {}
+                if (!taskId || stageIndex !== undefined || !detail?.id) return
+                const queryKey = `${detail.id}|${taskId}`
+                if (this.locatedTaskQueryKey === queryKey) return
+                const pos = this.findElementPosByTaskId(detail, taskId)
+                if (!pos) return
+                this.locatedTaskQueryKey = queryKey
+                this.togglePropertyPanel({
+                    isShow: true,
+                    editingElementPos: pos
+                })
+            },
+            openInteractStep (step) {
+                if (!step?.taskId || !this.execDetail) return
+                const pos = this.findElementPosByTaskId(this.execDetail, step.taskId)
+                if (!pos) return
+                const nextQuery = {
+                    ...this.$route.query,
+                    taskId: step.taskId,
+                    tab: 'decision'
+                }
+                if (step.executeCount) nextQuery.executeCount = String(step.executeCount)
+                this.$router.replace({ query: nextQuery }).catch(() => {})
+                this.togglePropertyPanel({
+                    isShow: true,
+                    editingElementPos: pos
+                })
+            },
+            stopInteractPendingPoll () {
+                if (this.interactPendingTimer) {
+                    clearTimeout(this.interactPendingTimer)
+                    this.interactPendingTimer = null
+                }
+            },
+            async refreshInteractPending (detail) {
+                this.stopInteractPendingPoll()
+                const buildId = detail?.id
+                if (!buildId) {
+                    this.interactPendingSteps = []
+                    return
+                }
+                try {
+                    const data = await getBuildPendingSessions(buildId)
+                    if (this._isBeingDestroyed || this._isDestroyed) return
+                    if (this.execDetail?.id !== buildId) return
+                    this.interactPendingSteps = Array.isArray(data?.steps) ? data.steps : []
+                } catch (_) {
+                    // 静默兜底，避免影响构建详情主流程
+                } finally {
+                    if (!this._isBeingDestroyed && !this._isDestroyed
+                        && this.execDetail?.id === buildId
+                        && ['RUNNING', 'QUEUE'].includes(this.execDetail?.status)) {
+                        this.interactPendingTimer = setTimeout(() => {
+                            this.interactPendingTimer = null
+                            this.refreshInteractPending(this.execDetail)
+                        }, 8000)
+                    }
+                }
+            },
             captureExecutionDetailContext () {
                 const key = this.getDetailRequestKey(this.routerParams)
                 const round = this.execDetail?.executeCount
@@ -1297,6 +1415,44 @@
         padding: 1px;
         border-radius: 50%;
         margin-left: 3px;
+      }
+    }
+  }
+  .ai-interact-pending-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 24px;
+    background: #fff4e5;
+    border-bottom: 1px solid #ffd8a8;
+    font-size: 12px;
+    color: #9c5700;
+    .pending-bar-label {
+      font-weight: 600;
+    }
+    .pending-step-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 10px;
+      border-radius: 12px;
+      border: 1px solid #ff9c01;
+      background: #fff;
+      color: #c26a00;
+      font-size: 12px;
+      cursor: pointer;
+      &:hover {
+        background: #ff9c01;
+        color: #fff;
+      }
+      &.is-high-risk {
+        border-color: #ea3636;
+        color: #ea3636;
+        &:hover {
+          background: #ea3636;
+          color: #fff;
+        }
       }
     }
   }

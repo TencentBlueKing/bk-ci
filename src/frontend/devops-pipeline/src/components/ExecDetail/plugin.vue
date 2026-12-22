@@ -24,7 +24,13 @@
                         @keydown.enter="selectTab(tab.name)"
                         @keydown.space.prevent="selectTab(tab.name)"
                         @click="selectTab(tab.name)"
-                    >{{ tabLabel(tab.name) }}</span>
+                    >
+                        {{ tabLabel(tab.name) }}
+                        <span
+                            v-if="tab.name === 'decision' && interactPendingCount > 0"
+                            class="decision-tab-badge"
+                        >{{ interactPendingCount }}</span>
+                    </span>
                 </template>
             </span>
             <div
@@ -164,6 +170,7 @@
                     :ref="key"
                     @toggle="(show) => toggleTab(key, show)"
                     @complete="completeLoading(key)"
+                    @pending-change="(count) => key === 'decision' && handleInteractPendingChange(count)"
                     @retry="key === 'progress' && fetchProgress()"
                 ></component>
             </template>
@@ -176,6 +183,7 @@
     import { mapActions } from 'vuex'
     import Artifactory from './Artifactory'
     import Report from './Report'
+    import InteractDecisionPanel from './interact/InteractDecisionPanel.vue'
     import detailContainer from './detailContainer'
     import ProgressDetailPanel from '@/components/ProgressDetailPanel'
     import { convertMStoString } from '@/utils/util'
@@ -283,9 +291,12 @@
                 progressRequestId: 0,
                 progressTimer: null,
                 conditionSkipReason: '',
+                interactPendingCount: 0,
+                autoSwitchedDecisionKey: '',
                 tabList: [
                     { name: 'progress', show: true },
                     { name: 'log', show: true },
+                    { name: 'decision', show: false, completeLoading: false },
                     { name: 'artifactory', show: false, completeLoading: false },
                     { name: 'setting', show: true },
                     { name: 'report', show: false, completeLoading: false }
@@ -605,6 +616,15 @@
                             taskId: this.currentElement.id
                         }
                     },
+                    decision: {
+                        component: InteractDecisionPanel,
+                        bindData: {
+                            buildId: this.execDetail.id,
+                            taskId: this.currentElement.id,
+                            executeCount: this.activeExecuteCount,
+                            elementStatus: this.currentElement.status
+                        }
+                    },
                     report: {
                         component: Report,
                         bindData: {
@@ -674,6 +694,13 @@
                     })
                 ].filter(Boolean)
 
+                const decisionTab = this.tabList.find(tab => tab.name === 'decision')
+                if (decisionTab) {
+                    const logIdx = orderedTabs.findIndex(tab => tab.name === 'log')
+                    if (logIdx >= 0) orderedTabs.splice(logIdx + 1, 0, decisionTab)
+                    else orderedTabs.push(decisionTab)
+                }
+
                 const reportTab = this.tabList.find(tab => tab.name === 'report')
                 if (reportTab) {
                     orderedTabs.push(reportTab)
@@ -738,9 +765,11 @@
                 this.realLogControls = { levels: ['INFO', 'WARN', 'ERROR'], levelAll: false, search: '', current: 0, total: 0, showTime: false, wrap: true }
                 this.selectedExecuteCount = null
                 this.settingView = 'config'
+                this.interactPendingCount = 0
                 this.tabList = [
                     { name: 'progress', show: true },
                     { name: 'log', show: true },
+                    { name: 'decision', show: false, completeLoading: false },
                     { name: 'artifactory', show: false, completeLoading: false },
                     { name: 'setting', show: true },
                     { name: 'report', show: false, completeLoading: false }
@@ -1054,6 +1083,27 @@
                 const tab = this.tabList.find(tab => tab.name === key)
                 if (!tab) return
                 tab.show = show
+                if (key === 'decision' && show) {
+                    const targetKey = `${this.execDetail?.id || ''}|${this.currentElement?.id || ''}`
+                    const preferDecision = this.$route?.query?.tab === 'decision'
+                        || this.interactPendingCount > 0
+                    if (preferDecision && this.autoSwitchedDecisionKey !== targetKey) {
+                        this.autoSwitchedDecisionKey = targetKey
+                        this.currentTab = 'decision'
+                    }
+                }
+            },
+
+            handleInteractPendingChange (count) {
+                this.interactPendingCount = Number(count) || 0
+                if (this.interactPendingCount > 0) {
+                    const targetKey = `${this.execDetail?.id || ''}|${this.currentElement?.id || ''}`
+                    const decisionTab = this.tabList.find(tab => tab.name === 'decision')
+                    if (decisionTab?.show && this.autoSwitchedDecisionKey !== targetKey) {
+                        this.autoSwitchedDecisionKey = targetKey
+                        this.currentTab = 'decision'
+                    }
+                }
             },
 
             completeLoading (key) {
@@ -1132,5 +1182,20 @@
         .bk-form-item.is-required .bk-label, .bk-form-inline-item.is-required .bk-label {
             margin-right: 10px;
         }
+    }
+    .decision-tab-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 16px;
+        height: 16px;
+        padding: 0 4px;
+        margin-left: 4px;
+        border-radius: 8px;
+        background: #ff9c01;
+        color: #fff;
+        font-size: 11px;
+        line-height: 16px;
+        font-weight: 600;
     }
 </style>

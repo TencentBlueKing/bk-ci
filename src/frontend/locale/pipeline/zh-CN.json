@@ -214,6 +214,7 @@
   "execDetail": {
     "progress": "进度",
     "log": "日志",
+    "decision": "人机交互",
     "setting": "配置",
     "report": "报告",
     "artifactory": "制品",
