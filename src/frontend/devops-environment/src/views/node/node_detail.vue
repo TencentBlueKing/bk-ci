@@ -489,9 +489,10 @@
                 })
             }
 
-            // 刷新节点详情（带上列表行，避免丢失 createWorkspaceSource）
+            // 刷新节点详情（带上列表行，避免丢失 createWorkspaceSource），并通知列表同步最新状态
             const handleRefresh = async () => {
                 await fetchNodeDetail(props.listNode)
+                proxy.$emit('refresh')
             }
 
             const openActionConfirm = async (mode) => {
