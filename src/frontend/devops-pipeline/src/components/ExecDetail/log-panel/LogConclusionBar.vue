@@ -9,7 +9,7 @@
                 <strong class="lp-status-label">{{ conclusion.label }}</strong>
                 <span
                     v-if="conclusion.elapsed"
-                    class="lp-meta"
+                    class="lp-meta lp-elapsed"
                 >{{ $t('duration') }} {{ displayElapsed }}</span>
                 <template v-if="conclusion.node">
                     <span class="lp-vdiv"></span>
@@ -318,6 +318,7 @@
     .is-canceled .lp-status-label, .is-canceled .lp-msg, .is-queue .lp-status-label, .is-pause .lp-status-label, .is-pause .lp-msg, .is-waiting .lp-status-label, .is-waiting .lp-msg { color: #f0aa50; }
     .is-canceled .lp-canceller { color: #f0aa50; }
     .lp-meta { color: #83828c; display: inline-block; min-width: 0; max-width: 26%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .lp-elapsed { flex-shrink: 0; max-width: none; }
     .lp-queue-meta { display: inline-flex; align-items: center; gap: 8px; color: #83828c; white-space: nowrap; }
     .lp-queue-position { display: inline-flex; align-items: center; gap: 4px; }
     .lp-queue-position-label { color: #83828c; }

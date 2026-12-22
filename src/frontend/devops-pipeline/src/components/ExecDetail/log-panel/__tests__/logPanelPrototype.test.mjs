@@ -358,6 +358,12 @@ test('Job failed-step conclusion keeps the failed step and node divider without 
     assert.match(bar, /<div class="lp-status-body">\s*<slot name="prefix-actions"><\/slot>\s*<strong class="lp-status-label">/)
 })
 
+test('log conclusion keeps the elapsed time untruncated beside a long error', () => {
+    const bar = readFileSync(new URL('../LogConclusionBar.vue', import.meta.url), 'utf8')
+    assert.ok(/v-if="conclusion\.elapsed"\s+class="lp-meta lp-elapsed"/.test(bar))
+    assert.ok(/\.lp-elapsed\s*\{[^}]*flex-shrink:\s*0;[^}]*max-width:\s*none;/.test(bar))
+})
+
 test('execute-count selector is only exposed in the conclusion bar', () => {
     const job = readFileSync(new URL('../../job.vue', import.meta.url), 'utf8')
     const plugin = readFileSync(new URL('../../plugin.vue', import.meta.url), 'utf8')
