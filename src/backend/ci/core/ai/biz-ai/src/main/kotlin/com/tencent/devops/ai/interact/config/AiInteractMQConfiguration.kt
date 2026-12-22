@@ -43,7 +43,7 @@ import org.springframework.scheduling.annotation.EnableScheduling
  * 交互式 AI 插件通道事件消费与定时巡检配置。
  *
  * 订阅蓝盾构建结束广播：当流水线被取消或 Job 先超时结束时，
- * 立即关闭对应活跃交互会话、作废未决卡片并吊销远程 Token，零修改 process 引擎。
+ * 立即关闭对应活跃交互会话并作废未决卡片，零修改 process 引擎。
  */
 @Configuration
 @EnableScheduling

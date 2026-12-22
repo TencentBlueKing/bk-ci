@@ -52,18 +52,15 @@ object AiInteractConstants {
     const val MAX_CARDS_PER_ROUND = 10
 
     const val CHANNEL_PLATFORM_CARD = "PLATFORM_CARD"
-    const val CHANNEL_EMBED_IFRAME = "EMBED_IFRAME"
 }
 
 enum class AiInteractAgentMode {
-    LOCAL,
-    REMOTE
+    LOCAL
 }
 
 enum class AiInteractPresentationMode {
     FORM,
-    CHAT,
-    EMBED
+    CHAT
 }
 
 enum class AiInteractSessionStatus {
@@ -82,10 +79,7 @@ enum class AiInteractCardType {
     SINGLE_CHOICE,
     CONFIRM,
     FREE_TEXT,
-    PLAN_REVIEW,
-
-    /** 协议预留枚举，本期不实现 */
-    FILE_REVIEW
+    PLAN_REVIEW
 }
 
 enum class AiInteractRiskLevel {

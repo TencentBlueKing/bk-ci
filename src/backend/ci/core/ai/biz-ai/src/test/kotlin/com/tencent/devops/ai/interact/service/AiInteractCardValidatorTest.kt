@@ -79,7 +79,7 @@ class AiInteractCardValidatorTest {
     }
 
     @Test
-    fun `should reject raw script tag and reserved FILE_REVIEW card type`() {
+    fun `should reject raw script tag`() {
         val xssEx = assertThrows(ErrorCodeException::class.java) {
             validator.validateAndNormalizeCards(
                 listOf(
@@ -93,37 +93,23 @@ class AiInteractCardValidatorTest {
             )
         }
         assertEquals(AiMessageCode.INTERACT_CARD_SCHEMA_INVALID, xssEx.errorCode)
-
-        val fileReviewEx = assertThrows(ErrorCodeException::class.java) {
-            validator.validateAndNormalizeCards(
-                listOf(
-                    AiInteractCardSpec(
-                        cardId = "card-fr",
-                        cardType = AiInteractCardType.FILE_REVIEW,
-                        title = "代码审查",
-                        schema = emptyMap()
-                    )
-                )
-            )
-        }
-        assertEquals(AiMessageCode.INTERACT_CARD_SCHEMA_INVALID, fileReviewEx.errorCode)
     }
 
     @Test
-    fun `should block high risk CONFIRM via iframe or REVISE and allow explicit APPROVE`() {
+    fun `should block high risk CONFIRM via non-platform channel or REVISE and allow explicit APPROVE`() {
         val schema = mapOf("confirmLabel" to "确认发布", "rejectLabel" to "取消", "allowRevise" to false)
 
-        val iframeEx = assertThrows(ErrorCodeException::class.java) {
+        val externalEx = assertThrows(ErrorCodeException::class.java) {
             validator.validateAnswer(
                 cardType = AiInteractCardType.CONFIRM,
                 riskLevel = AiInteractRiskLevel.HIGH,
                 schema = schema,
                 answer = mapOf("decision" to "APPROVE"),
-                channel = AiInteractConstants.CHANNEL_EMBED_IFRAME
+                channel = "EXTERNAL_CHAT"
             )
         }
-        assertEquals(403, iframeEx.statusCode)
-        assertEquals(AiMessageCode.INTERACT_HIGH_RISK_APPROVAL_REQUIRED, iframeEx.errorCode)
+        assertEquals(403, externalEx.statusCode)
+        assertEquals(AiMessageCode.INTERACT_HIGH_RISK_APPROVAL_REQUIRED, externalEx.errorCode)
 
         val reviseEx = assertThrows(ErrorCodeException::class.java) {
             validator.validateAnswer(

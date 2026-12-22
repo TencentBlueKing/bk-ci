@@ -53,7 +53,6 @@ class AiInteractSessionDao {
         executeCount: Int,
         agentMode: String,
         presentationMode: String,
-        embedUrl: String?,
         maxRounds: Int,
         waitTimeoutSec: Int,
         leaseSec: Int,
@@ -76,7 +75,6 @@ class AiInteractSessionDao {
                 EXECUTE_COUNT,
                 AGENT_MODE,
                 PRESENTATION_MODE,
-                EMBED_URL,
                 STATUS,
                 CURRENT_ROUND,
                 MAX_ROUNDS,
@@ -99,7 +97,6 @@ class AiInteractSessionDao {
                 executeCount,
                 agentMode,
                 presentationMode,
-                embedUrl,
                 AiInteractSessionStatus.RUNNING.name,
                 0,
                 maxRounds,
@@ -225,7 +222,6 @@ class AiInteractSessionDao {
         dslContext: DSLContext,
         sessionId: String,
         presentationMode: String,
-        embedUrl: String?,
         leaseSec: Int,
         leaseExpiresAt: LocalDateTime,
         approversJson: String?,
@@ -234,7 +230,6 @@ class AiInteractSessionDao {
         with(TAiInteractSession.T_AI_INTERACT_SESSION) {
             return dslContext.update(this)
                 .set(PRESENTATION_MODE, presentationMode)
-                .set(EMBED_URL, embedUrl)
                 .set(LEASE_SEC, leaseSec)
                 .set(LEASE_EXPIRES_AT, leaseExpiresAt)
                 .set(APPROVERS_JSON, approversJson)

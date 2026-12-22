@@ -80,6 +80,7 @@ class AiInteractServiceTest {
     private val eventDao = mockk<AiInteractEventDao>(relaxed = true)
     private val validator = AiInteractCardValidator()
     private val streamHub = mockk<AiInteractStreamHub>(relaxed = true)
+    private val notifier = mockk<AiInteractNotifier>(relaxed = true)
     private val redisOperation = mockk<RedisOperation>(relaxed = true)
     private val client = mockk<Client>(relaxed = true)
     private val projectAuth = mockk<ServiceProjectAuthResource>()
@@ -111,6 +112,7 @@ class AiInteractServiceTest {
             eventDao = eventDao,
             cardValidator = validator,
             streamHub = streamHub,
+            notifier = notifier,
             redisOperation = redisOperation,
             client = client,
             commonConfig = commonConfig
@@ -151,7 +153,6 @@ class AiInteractServiceTest {
                 executeCount = 2,
                 agentMode = AiInteractAgentMode.LOCAL.name,
                 presentationMode = AiInteractPresentationMode.FORM.name,
-                embedUrl = null,
                 maxRounds = AiInteractConstants.DEFAULT_MAX_ROUNDS,
                 waitTimeoutSec = AiInteractConstants.DEFAULT_WAIT_TIMEOUT_SEC,
                 leaseSec = AiInteractConstants.DEFAULT_LEASE_SEC,

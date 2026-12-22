@@ -33,6 +33,7 @@ dependencies {
     api(project(":core:ai:api-ai"))
     api(project(":core:ai:model-ai"))
     api(project(":core:auth:api-auth"))
+    api(project(":core:notify:api-notify"))
     api(project(":core:process:api-process"))
     api(project(":core:artifactory:api-artifactory"))
     api(project(":core:log:api-log"))

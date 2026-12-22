@@ -89,6 +89,7 @@ class AiInteractService @Autowired constructor(
     private val eventDao: AiInteractEventDao,
     private val cardValidator: AiInteractCardValidator,
     private val streamHub: AiInteractStreamHub,
+    private val notifier: AiInteractNotifier,
     private val redisOperation: RedisOperation,
     private val client: Client,
     private val commonConfig: CommonConfig?
@@ -576,7 +577,6 @@ class AiInteractService @Autowired constructor(
                 dslContext = dslContext,
                 sessionId = existing.sessionId,
                 presentationMode = req.mode.name,
-                embedUrl = req.embedUrl,
                 leaseSec = leaseSec,
                 leaseExpiresAt = leaseExpiresAt,
                 approversJson = approversJson,
@@ -612,7 +612,6 @@ class AiInteractService @Autowired constructor(
             executeCount = executeCount,
             agentMode = agentMode.name,
             presentationMode = req.mode.name,
-            embedUrl = req.embedUrl,
             maxRounds = maxRounds,
             waitTimeoutSec = waitTimeoutSec,
             leaseSec = leaseSec,
@@ -730,12 +729,52 @@ class AiInteractService @Autowired constructor(
             )
         }
         streamHub.publishNotify(session.sessionId, seq)
+        notifyWaitingEnter(session, nextRoundNo)
         return AiInteractEventReportResp(
             seq = seq,
             roundNo = nextRoundNo,
             sessionStatus = AiInteractSessionStatus.WAITING,
             expireAtEpochMs = toEpochMs(expireAt)
         )
+    }
+
+    private fun notifyWaitingEnter(
+        session: TAiInteractSessionRecord,
+        roundNo: Int
+    ) {
+        runCatching {
+            val advanced = cardDao.advanceNotifyStage(
+                dslContext = dslContext,
+                sessionId = session.sessionId,
+                roundNo = roundNo,
+                expectedStage = 0,
+                targetStage = AiInteractNotifyStage.WAITING_ENTER.code
+            )
+            if (advanced <= 0) return
+            val cards = cardDao.listBySessionAndRound(dslContext, session.sessionId, roundNo)
+            if (cards.isEmpty()) return
+            val decisionUrl = buildDecisionUrl(
+                projectId = session.projectId,
+                pipelineId = session.pipelineId,
+                buildId = session.buildId,
+                taskId = session.taskId,
+                executeCount = session.executeCount,
+                sessionId = session.sessionId
+            )
+            notifier.notify(
+                session = session,
+                roundNo = roundNo,
+                cards = cards,
+                stage = AiInteractNotifyStage.WAITING_ENTER,
+                decisionUrl = decisionUrl
+            )
+        }.onFailure {
+            logger.warn(
+                "[AiInteract] Immediate WAITING_ENTER notify failed (scheduler fallback active): " +
+                    "sessionId={}, roundNo={}, error={}",
+                session.sessionId, roundNo, it.message
+            )
+        }
     }
 
     private fun handleDoneEvent(
@@ -911,7 +950,6 @@ class AiInteractService @Autowired constructor(
             executeCount = session.executeCount,
             agentMode = AiInteractAgentMode.valueOf(session.agentMode),
             presentationMode = AiInteractPresentationMode.valueOf(session.presentationMode),
-            embedUrl = session.embedUrl,
             status = parseSessionStatus(session.status),
             currentRound = session.currentRound,
             maxRounds = session.maxRounds,

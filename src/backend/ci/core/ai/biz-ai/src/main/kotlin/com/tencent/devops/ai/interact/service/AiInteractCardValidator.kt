@@ -71,8 +71,6 @@ class AiInteractCardValidator {
                 AiInteractCardType.CONFIRM -> normalizeConfirmSchema(card.schema, card.riskLevel)
                 AiInteractCardType.FREE_TEXT -> normalizeFreeTextSchema(card.schema)
                 AiInteractCardType.PLAN_REVIEW -> normalizePlanReviewSchema(card.schema)
-                AiInteractCardType.FILE_REVIEW ->
-                    throw invalidSchema("FILE_REVIEW cardType is reserved and not supported in v1")
             }
             card.copy(cardId = cardId, title = title, schema = normalizedSchema)
         }
@@ -100,8 +98,6 @@ class AiInteractCardValidator {
             AiInteractCardType.CONFIRM -> validateConfirmAnswer(riskLevel, schema, answer)
             AiInteractCardType.FREE_TEXT -> validateFreeTextAnswer(schema, answer)
             AiInteractCardType.PLAN_REVIEW -> validatePlanReviewAnswer(schema, answer)
-            AiInteractCardType.FILE_REVIEW ->
-                throw invalidAnswer("FILE_REVIEW cardType is not supported in v1")
         }
     }
 

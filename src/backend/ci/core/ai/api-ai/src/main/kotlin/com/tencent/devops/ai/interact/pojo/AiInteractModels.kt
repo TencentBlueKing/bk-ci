@@ -43,10 +43,8 @@ data class AiInteractSessionRegisterReq(
     val pipelineId: String? = null,
     @get:Schema(title = "步骤名称（用于通知和界面展示）")
     val taskName: String? = null,
-    @get:Schema(title = "展示形态：FORM/CHAT/EMBED")
+    @get:Schema(title = "展示形态：FORM/CHAT")
     val mode: AiInteractPresentationMode = AiInteractPresentationMode.FORM,
-    @get:Schema(title = "EMBED 形态嵌入页地址")
-    val embedUrl: String? = null,
     @get:Schema(title = "心跳租约秒数（默认90）")
     val leaseSec: Int = AiInteractConstants.DEFAULT_LEASE_SEC,
     @get:Schema(title = "允许最大决策轮次（默认10）")
@@ -213,7 +211,6 @@ data class AiInteractSessionDetailVO(
     val executeCount: Int,
     val agentMode: AiInteractAgentMode,
     val presentationMode: AiInteractPresentationMode,
-    val embedUrl: String? = null,
     val status: AiInteractSessionStatus,
     val currentRound: Int,
     val maxRounds: Int,
