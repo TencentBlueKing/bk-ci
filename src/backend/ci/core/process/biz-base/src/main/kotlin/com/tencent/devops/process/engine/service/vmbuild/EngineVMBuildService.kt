@@ -35,7 +35,6 @@ import com.tencent.devops.common.api.pojo.ErrorInfo
 import com.tencent.devops.common.api.pojo.ErrorType
 import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.api.util.MessageUtil
-import com.tencent.devops.common.api.util.ObjectReplaceEnvVarUtil
 import com.tencent.devops.common.api.util.UUIDUtil
 import com.tencent.devops.common.api.util.timestamp
 import com.tencent.devops.common.api.util.timestampmilli
@@ -77,6 +76,7 @@ import com.tencent.devops.process.engine.common.Timeout.transMinuteTimeoutToMill
 import com.tencent.devops.process.engine.common.Timeout.transMinuteTimeoutToSec
 import com.tencent.devops.process.engine.common.VMUtils
 import com.tencent.devops.process.engine.control.BuildingHeartBeatUtils
+import com.tencent.devops.process.engine.control.CancelTaskSignalService
 import com.tencent.devops.process.engine.control.ControlUtils
 import com.tencent.devops.process.engine.control.lock.ContainerIdLock
 import com.tencent.devops.process.engine.pojo.BuildInfo
@@ -103,11 +103,13 @@ import com.tencent.devops.process.pojo.BuildTask
 import com.tencent.devops.process.pojo.BuildTaskResult
 import com.tencent.devops.process.pojo.BuildVariables
 import com.tencent.devops.process.pojo.task.TaskBuildEndParam
+import com.tencent.devops.process.service.BuildVarExprOverflowHelper
 import com.tencent.devops.process.service.BuildVariableService
 import com.tencent.devops.process.service.PipelineAsCodeService
 import com.tencent.devops.process.service.PipelineContextService
 import com.tencent.devops.process.service.ProjectCacheService
 import com.tencent.devops.process.util.TaskUtils
+import com.tencent.devops.process.utils.BuildVarOverflowUtils
 import com.tencent.devops.process.utils.NODE_OS
 import com.tencent.devops.process.utils.PIPELINE_BUILD_REMARK
 import com.tencent.devops.process.utils.PIPELINE_DIALECT
@@ -153,6 +155,7 @@ class EngineVMBuildService @Autowired(required = false) constructor(
     private val pipelineAsCodeService: PipelineAsCodeService,
     private val pipelineBuildTaskService: PipelineBuildTaskService,
     private val buildingHeartBeatUtils: BuildingHeartBeatUtils,
+    private val cancelTaskSignalService: CancelTaskSignalService,
     private val redisOperation: RedisOperation,
     private val pipelineProgressRateService: PipelineProgressRateService,
     private val projectCacheService: ProjectCacheService
@@ -160,6 +163,10 @@ class EngineVMBuildService @Autowired(required = false) constructor(
 
     @Value("\${pipeline.vmStarted.terminateOnContainerRestart:false}")
     private val terminateOnContainerRestart: Boolean = false
+
+    // 升级部署保持 false；全新部署建议在配置中设为 true
+    @Value("\${pipeline.script.envReplaceDefaultEnabled:false}")
+    private val envReplaceDefaultEnabled: Boolean = false
 
     companion object {
         private val LOG = LoggerFactory.getLogger(EngineVMBuildService::class.java)
@@ -226,6 +233,8 @@ class EngineVMBuildService @Autowired(required = false) constructor(
             projectId = projectId, pipelineId = buildInfo.pipelineId
         )
         val loggingLineLimit = projectCacheService.getLoggingLineLimit(projectId)
+        val enableEnvReplace = projectCacheService.getEnableEnvReplaceOverride(projectId)
+            ?: envReplaceDefaultEnabled
         Preconditions.checkNotNull(model) { NotFoundException("Build Model ($buildId) is not exist") }
 
         model!!.stages.forEachIndexed { index, s ->
@@ -305,7 +314,8 @@ class EngineVMBuildService @Autowired(required = false) constructor(
                         timeoutMills = timeoutMills,
                         containerType = c.getClassType(),
                         pipelineAsCodeSettings = asCodeSettings,
-                        loggingLineLimit = loggingLineLimit
+                        loggingLineLimit = loggingLineLimit,
+                        enableEnvReplace = enableEnvReplace
                     )
                 }
             }
@@ -705,7 +715,13 @@ class EngineVMBuildService @Autowired(required = false) constructor(
     /**
      * 构建机请求执行任务
      */
-    fun buildClaimTask(projectId: String, buildId: String, vmSeqId: String, vmName: String): BuildTask {
+    fun buildClaimTask(
+        projectId: String,
+        buildId: String,
+        vmSeqId: String,
+        vmName: String,
+        replaceVarOnWorker: Boolean = false
+    ): BuildTask {
         val containerIdLock = ContainerIdLock(redisOperation, buildId, vmSeqId)
         try {
             containerIdLock.lock()
@@ -746,7 +762,13 @@ class EngineVMBuildService @Autowired(required = false) constructor(
                 return BuildTask(buildId, vmSeqId, BuildTaskStatus.WAIT, buildInfo.executeCount)
             }
 
-            return claim(task = task, buildId = buildId, userId = task.starter, vmSeqId = vmSeqId)
+            return claim(
+                task = task,
+                buildId = buildId,
+                userId = task.starter,
+                vmSeqId = vmSeqId,
+                replaceVarOnWorker = replaceVarOnWorker
+            )
         } finally {
             containerIdLock.unlock()
         }
@@ -770,7 +792,8 @@ class EngineVMBuildService @Autowired(required = false) constructor(
         task: PipelineBuildTask,
         buildId: String,
         userId: String,
-        vmSeqId: String
+        vmSeqId: String,
+        replaceVarOnWorker: Boolean
     ): BuildTask {
         LOG.info("ENGINE|$buildId|BC_ING|${task.projectId}|j($vmSeqId)|[${task.taskId}-${task.taskName}]")
         return when {
@@ -888,6 +911,9 @@ class EngineVMBuildService @Autowired(required = false) constructor(
                     )
                 }
                 val dialect = PipelineDialectUtil.getPipelineDialect(buildVariable[PIPELINE_DIALECT])
+                // 表达式方言始终在 worker 端替换；传统方言仅当构建机声明支持时也交给构建机替换，
+                // 老版本构建机仍由引擎替换，保证不会漏替换或重复替换
+                val replaceOnEngine = !dialect.supportUseExpression() && !replaceVarOnWorker
                 BuildTask(
                     buildId = buildId,
                     vmSeqId = vmSeqId,
@@ -899,10 +925,14 @@ class EngineVMBuildService @Autowired(required = false) constructor(
                     executeCount = task.executeCount,
                     type = task.taskType,
                     params = task.taskParams.map {
-                        // 表达式在worker端替换
-                        val obj = if (!dialect.supportUseExpression()) {
-                            ObjectReplaceEnvVarUtil.replaceEnvVar(
-                                it.value, buildVariable
+                        val obj = if (replaceOnEngine) {
+                            BuildVarExprOverflowHelper.replaceEnvVarWithOverflow(
+                                value = it.value,
+                                variables = buildVariable,
+                                buildVariableService = buildVariableService,
+                                projectId = task.projectId,
+                                pipelineId = task.pipelineId,
+                                buildId = buildId
                             )
                         } else {
                             it.value
@@ -913,7 +943,8 @@ class EngineVMBuildService @Autowired(required = false) constructor(
                     }.toMap(),
                     buildVariable = buildVariable,
                     containerType = task.containerType,
-                    signToken = signToken
+                    signToken = signToken,
+                    replaceVarOnWorker = if (!dialect.supportUseExpression() && replaceVarOnWorker) true else null
                 )
             }
         }
@@ -1024,6 +1055,9 @@ class EngineVMBuildService @Autowired(required = false) constructor(
             errorCode = result.errorCode,
             errorMsg = result.message,
             atomVersion = result.elementVersion,
+            // 大变量引用串随插件执行记录一起留痕，供按执行次数回看内容（见 TaskBuildRecordService.taskEnd）
+            largeVariables = BuildVarOverflowUtils.recordableOverflowRefs(result.buildResult, result.sensitiveKeys)
+                .takeIf { it.isNotEmpty() },
             outputValues = RecordTaskOutputUtils.resolveDeclaredOutputValues(
                 taskParams = task?.taskParams,
                 buildResult = result.buildResult,
@@ -1306,16 +1340,8 @@ class EngineVMBuildService @Autowired(required = false) constructor(
     ): HeartBeatInfo {
         LOG.info("ENGINE|$projectId|$buildId|HEART_BEAT|j($vmSeqId)|$vmName|$executeCount")
         buildingHeartBeatUtils.addHeartBeat(buildId = buildId, vmSeqId = vmSeqId, time = System.currentTimeMillis())
-        var cancelTaskIds: MutableSet<String>? = null
-        val key = TaskUtils.getCancelTaskIdRedisKey(buildId, vmSeqId)
-        loop@ while (true) {
-            // 获取redis队列中被取消的task任务
-            val cancelTaskId = redisOperation.rightPop(key) ?: break@loop
-            if (cancelTaskIds == null) {
-                cancelTaskIds = mutableSetOf()
-            }
-            cancelTaskIds.add(cancelTaskId)
-        }
+        // 心跳 2 秒一次，不能每次都去空查杀进程队列，由索引判断有信号时才真正读队列
+        val cancelTaskIds = cancelTaskSignalService.drainCancelTaskIds(buildId = buildId, vmSeqId = vmSeqId)
         pipelineProgressRateService.reportProgressRate(
             projectId = projectId,
             buildId = buildId,

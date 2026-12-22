@@ -421,7 +421,7 @@ class CodeGitRepositoryService @Autowired constructor(
                             resourceType = AuthResourceType.CODE_REPERTORY.value,
                             resourceName = repository.aliasName,
                             resourceCode = HashUtil.encodeOtherLongId(repositoryId),
-                            handoverFrom = userId,
+                            handoverFrom = userName,
                             handoverTime = LocalDateTime.now().timestampmilli()
                         )
                     )

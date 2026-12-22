@@ -18,7 +18,10 @@
                         <bk-radio-button value="BUILD">{{ $t('environment.viewBuild') }}</bk-radio-button>
                     </template>
                 </bk-radio-group>
-                <span class="stats-text">
+                <span
+                    class="stats-text"
+                    v-if="statsLoaded && !isLoading"
+                >
                     <i18n :path="statsConfig.path">
                         <span
                             v-for="(value, idx) in statsConfig.values"
@@ -98,7 +101,10 @@
                                         @click.stop
                                     >{{ task.pipelineName }}</a>
                                 </span>
-                                <span class="task-sub">
+                                <span
+                                    v-if="task.buildCount"
+                                    class="task-sub"
+                                >
                                     <i18n :path="isCreateResType ? 'environment.creationTaskUsedCount' : 'environment.pipelineBuildUsedCount'">
                                         <span>{{ task.buildCount || 0 }}</span>
                                     </i18n>
@@ -581,6 +587,8 @@
             const jobCount = ref(0)
             const buildCount = ref(0)
             const isLoading = ref(false)
+            // 统计数据是否已加载过，避免加载完成前展示默认的 0
+            const statsLoaded = ref(false)
             const isLoadingMore = ref(false)
             const taskList = ref([])
             const dateRange = ref([])
@@ -1032,6 +1040,7 @@
                         pipelineCount.value = res.pipelineCount
                         jobCount.value = res.jobCount
                         buildCount.value = res.buildCount
+                        statsLoaded.value = true
                     }
                     const newTasks = (res.result.records || []).map((task, idx) => mapListRecord(currentView.value, task, idx))
                     // 第二页起沿用首页的总数，任务结束等导致结果变少后总数会偏大，是否还有下一页以本页是否取满为准
@@ -1152,6 +1161,7 @@
                 isCreateResType,
                 isEnvDetail,
                 statsConfig,
+                statsLoaded,
                 currentView,
                 isLoading,
                 isLoadingMore,

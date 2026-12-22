@@ -4,12 +4,18 @@ import Vue, { markRaw, shallowRef } from 'vue'
 import { readFileSync } from 'node:fs'
 import * as adapter from '../logPanelAdapter.js'
 import { withDisplayLineNumbers } from '../logPanelAdapter.js'
+import * as logStructure from '../logLineStructure.js'
+import * as logTail from '../logPanelTail.js'
 import * as vw from '../logVirtualWindow.js'
 
 const mkLog = (lineNo, extra = {}) => ({ lineNo, message: `line-${lineNo}`, ...extra })
 
 function loadLogLinesViewOptions (extraDependencies = {}) {
-    const source = readFileSync(new URL('../LogLinesView.vue', import.meta.url), 'utf8')
+    return loadPanelOptions('../LogLinesView.vue', extraDependencies)
+}
+
+function loadPanelOptions (path, extraDependencies) {
+    const source = readFileSync(new URL(path, import.meta.url), 'utf8')
     const script = source.match(/<script>([\s\S]*?)<\/script>/)[1]
         .replace(/^\s*import[\s\S]*?\sfrom\s+['"][^'"]+['"];?\s*$/gm, '')
         .replace(/export default\s*\{/, 'return {')
@@ -18,31 +24,50 @@ function loadLogLinesViewOptions (extraDependencies = {}) {
     return new Function(...names, script)(...names.map(name => dependencies[name]))
 }
 
-function mountVirtualTailView ({ tallBeforeLocate = false } = {}) {
+function mountVirtualTailView ({ tallBeforeLocate = false, selection = null } = {}) {
     const options = loadLogLinesViewOptions()
     const logs = Array.from({ length: 1000 }, (_, index) => mkLog(8893 + index))
     let renderedHeight = 16
     let renderedRows = []
     let scrollTop = 0
     const box = {
+        ownerDocument: {
+            getSelection: () => selection,
+            addEventListener (name, handler) {
+                this[name] = handler
+            },
+            removeEventListener (name) {
+                delete this[name]
+            }
+        },
         clientHeight: 400,
         clientWidth: 400,
         scrollWidth: 400,
         clientTop: 0,
         scrollLeft: 0,
-        get scrollHeight () { return Math.max(this.clientHeight, renderedHeight) },
-        get scrollTop () { return scrollTop },
-        set scrollTop (value) { scrollTop = Math.max(0, Math.min(value, this.scrollHeight - this.clientHeight)) },
+        get scrollHeight () {
+            return Math.max(this.clientHeight, renderedHeight)
+        },
+        get scrollTop () {
+            return scrollTop
+        },
+        set scrollTop (value) {
+            scrollTop = Math.max(0, Math.min(value, this.scrollHeight - this.clientHeight))
+        },
         getBoundingClientRect: () => ({ top: 0, height: 400 }),
         querySelectorAll: () => renderedRows
     }
     const View = Vue.extend({
         ...options,
-        beforeMount () { this.$refs.box = box },
+        beforeMount () {
+            this.$refs.box = box
+        },
         render (h) {
             // The mock geometry changes only when Vue renders the virtual rows and spacers.
-            let top = 8 + this.padTop
-            renderedRows = this.visibleRows.map(({ line, key }) => {
+            box.lineOrigin = 8 + (this.loadingBefore ? 28 : 0)
+            let top = box.lineOrigin + this.padTop
+            renderedRows = this.visibleRows.map(({ line, key, gapHeight = 0 }) => {
+                top += gapHeight
                 const height = tallBeforeLocate && line.lineNo === 9099 ? 1200 : line.lineNo >= 9892 ? 180 : 20
                 const rowTop = top
                 top += height
@@ -109,6 +134,50 @@ test('manual history scrolling invalidates the initial tail and stays put on app
         assert.equal(box.scrollTop, previousTop - 300)
     } finally {
         vm.$destroy()
+    }
+})
+
+test('a backwards log selection survives row moves, distant scrolling and history prepends until cleared', async () => {
+    const text = key => ({ parentElement: { closest: () => ({ dataset: { lineKey: key } }) } })
+    const anchorNode = text('9891')
+    const focusNode = text('9889')
+    const selection = {
+        anchorNode, anchorOffset: 6, focusNode, focusOffset: 2, isCollapsed: true,
+        setBaseAndExtent (anchorNode, anchorOffset, focusNode, focusOffset) {
+            Object.assign(this, { anchorNode, anchorOffset, focusNode, focusOffset })
+        }
+    }
+    const { vm, box, logs, settle } = mountVirtualTailView({ selection })
+    box.contains = node => box.querySelectorAll().some(row => row.dataset.lineKey === node.parentElement?.closest().dataset.lineKey)
+    try {
+        await settle()
+        selection.isCollapsed = false
+        box.ownerDocument.selectionchange()
+        await settle()
+        const top = box.scrollTop
+        vm.logs = [...logs, mkLog(9893)]
+        await settle()
+        assert.equal(box.scrollTop, top, 'live output must not move the text under the pointer')
+        // Simulate the browser resetting the live range when Vue moves a keyed row.
+        vm.$once('hook:beforeUpdate', () => {
+            Object.assign(selection, { anchorNode: box, anchorOffset: 0, focusNode: box, focusOffset: 0 })
+        })
+        vm.onPan(0, true)
+        await settle()
+        assert.deepEqual([selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset], [anchorNode, 6, focusNode, 2])
+        vm.logs = [mkLog(8892), ...vm.logs]
+        await settle()
+        assert.deepEqual(vm.visibleRows.slice(-3).map(row => row.key), ['9889', '9890', '9891'])
+        assert.ok(vm.visibleRows.length < 100, 'unselected gap stays virtual')
+        assert.equal(box.scrollHeight, vm.heightIndex.total() + 16)
+
+        selection.isCollapsed = true
+        box.ownerDocument.selectionchange()
+        await settle()
+        assert.ok(vm.visibleRows.every(row => row.line.lineNo < 9000))
+    } finally {
+        vm.$destroy()
+        assert.equal(box.ownerDocument.selectionchange, undefined)
     }
 })
 
@@ -214,6 +283,147 @@ test('prepend during a pending wheel preserves the same source row and offset as
     const expected = await wheelFromSamePosition(false)
     assert.equal(expected.lineNo, '9470')
     assert.deepEqual(await wheelFromSamePosition(true), expected)
+})
+
+test('a history prepend during scrolling does not pull distant unmeasured wraps into the wheel buffer', async () => {
+    const { vm, logs, settle } = mountVirtualTailView({ tallBeforeLocate: true })
+    try {
+        await settle()
+        vm.onPan(0.3, true)
+        await settle()
+        vm.onWheel({ cancelable: true, deltaX: 0, deltaY: -313, deltaMode: 0, preventDefault () {} })
+        await settle()
+        const reading = vm.captureAnchor()
+        assert.equal(vm.findLineRow('9099'), undefined)
+        vm.displayBase = 7893
+        vm.logs = [...Array.from({ length: 1000 }, (_, index) => mkLog(7893 + index)), ...logs]
+        await settle()
+        const after = vm.captureAnchor()
+        assert.equal(after.lineKey, reading.lineKey)
+        assert.ok(Math.abs(after.viewportTop - reading.viewportTop) < 1)
+        assert.equal(vm.findLineRow('9099'), undefined)
+    } finally {
+        vm.$destroy()
+    }
+})
+
+test('opening a log skips history until reaching the top and on-demand pages preserve the reading position between wheel events', async () => {
+    const requests = []
+    const page = (startLineNo, length = 1000) => ({
+        startLineNo, finished: true, hasAfter: false, hasBefore: true, matchedTotal: 9892,
+        logs: Array.from({ length }, (_, i) => mkLog(startLineNo + i, { timestamp: startLineNo + i, level: 'INFO' }))
+    })
+    const Step = Vue.extend(loadPanelOptions('../StepLogPanel.vue', {
+        ...logStructure, ...logTail, LogGroupBar: {}, LogLinesView: {}, LargeVariableDialog: {}, LogAiDialog: {},
+        mapActions: () => ({
+            getLogPanelLatest: async () => page(8893),
+            getLogPanelBefore: params => new Promise(resolve => requests.push({ end: params.endLineNo, resolve }))
+        })
+    }))
+    const panel = new Step({
+        propsData: {
+            projectId: 'p', pipelineId: 'pipe', buildId: 'b', executeCount: 1, controls: { levels: ['INFO'], search: '' }
+        }
+    })
+    const { vm, box, settle } = mountVirtualTailView()
+    vm.lineOrigin = () => box.lineOrigin
+    panel.$refs.linesView = vm
+    panel.$watch('visibleLogs', logs => {
+        vm.displayBase = panel.displayBase + 1
+        vm.logs = logs
+    })
+    panel.$watch('loadingBefore', loading => {
+        vm.loadingBefore = loading
+    })
+    panel.$watch('bottomFollow', follow => {
+        vm.followBottom = follow
+    })
+    vm.$on('stick-bottom-change', panel.onStickBottomChange)
+    vm.$on('reach-top', panel.loadBefore)
+    const wheel = deltaY => vm.onWheel({ cancelable: true, deltaX: 0, deltaY, deltaMode: 0, preventDefault () {} })
+    try {
+        await panel.reload()
+        await settle()
+        assert.equal(box.scrollTop, box.scrollHeight - box.clientHeight)
+        assert.equal(requests.length, 0, 'opening a completed log with more pages must not request history')
+        vm.onPan(0, true)
+        await settle()
+        assert.deepEqual(requests.map(request => request.end), [8893])
+        vm.onPan(1, true)
+        await settle()
+        requests[0].resolve(page(7893))
+        await settle()
+        assert.equal(box.scrollTop, box.scrollHeight - box.clientHeight)
+        assert.equal(requests.length, 1, 'staying at the tail must not fetch another page')
+        assert.equal(vm.loadingBefore, false)
+
+        vm.onPan(0, true)
+        await settle()
+        vm.onScroll()
+        await settle()
+        assert.deepEqual(requests.map(request => request.end), [8893, 7893], 'dragging to the top requests the next page')
+        assert.equal(vm.loadingBefore, true)
+        vm.onPan(1, true)
+        await settle()
+        wheel(-313)
+        await settle()
+        assert.equal(vm._pendingWheel, null)
+        assert.equal(vm.userScrollPending, true)
+        const reading = vm.captureAnchor()
+
+        requests[1].resolve(page(6893))
+        await settle()
+        assert.equal(panel.beforeCursor, 6893)
+        assert.equal(requests.length, 2, 'a late response must not start another automatic page')
+        assert.equal(vm.loadingBefore, false)
+        assert.deepEqual(vm.captureAnchor(), reading, 'neither the prepend nor removing the indicator should move the text')
+
+        wheel(-60)
+        await settle()
+        const next = vm.captureAnchor()
+        assert.equal(Number(next.lineNo), Number(reading.lineNo) - 3)
+        assert.equal(next.viewportTop, reading.viewportTop)
+        await new Promise(resolve => setTimeout(resolve, vw.USER_SCROLL_IDLE_MS + 20))
+        await settle()
+        assert.deepEqual(vm.captureAnchor(), next)
+        assert.equal(vm.followIntent, false)
+
+        wheel(-box.scrollHeight)
+        await settle()
+        assert.deepEqual(requests.map(request => request.end), [8893, 7893, 6893], 'reaching the top still loads a page')
+        assert.equal(box.scrollTop, 0)
+        const first = vm.captureAnchor()
+        // Another tick hits the old top after the rows render but before the prepend scroll commits.
+        vm.$once('hook:updated', () => wheel(-60))
+        requests[2].resolve(page(5893))
+        await settle()
+        assert.equal(requests.length, 3)
+        const restoredTop = box.scrollTop
+        assert.ok(restoredTop > 0, 'the previous page must be scrollable above the old first row')
+        assert.equal(vm.findLineRow(first.lineKey)?.getBoundingClientRect().top, first.viewportTop)
+        wheel(-60)
+        await settle()
+        assert.equal(box.scrollTop, restoredTop - 60)
+        wheel(-box.scrollHeight)
+        await settle()
+        assert.deepEqual(requests.map(request => request.end), [8893, 7893, 6893, 5893])
+        requests[3].resolve(page(5892, 1))
+        await settle()
+        assert.equal(box.scrollTop, 0, 'one row fits in the space vacated by the loading indicator')
+        assert.equal(requests.length, 4, 'a stationary top must not load another page')
+        wheel(-60)
+        await settle()
+        assert.equal(requests[4]?.end, 5892, 'an explicit upward wheel still works at zero')
+        requests[4].resolve(page(4892))
+        await settle()
+        vm.onPan(1)
+        await settle()
+        assert.equal(panel.bottomFollow, true)
+        assert.equal(requests.length, 5, 'returning to the tail must not restart prefetching')
+    } finally {
+        panel.$destroy()
+        vm.$destroy()
+    }
 })
 
 function createLayoutRestoreHarness (viewportTop, actualHeight = 720) {
@@ -709,6 +919,38 @@ test('LogLinesView minimap pan renders the target window before committing scrol
     assert.equal(box.scrollTop, 800)
     assert.equal(vm.scrollTop, 800)
     assert.equal(vm.scrollDelta, 0)
+})
+
+test('fast pointer pans keep a bounded render window without rebuilding the viewport for a scroll echo', () => {
+    const options = loadLogLinesViewOptions()
+    const callbacks = []
+    const logs = Array.from({ length: 100000 }, (_, index) => mkLog(index + 1))
+    const heightIndex = vw.createHeightIndex().rebuild(logs, {})
+    const box = { scrollTop: 0, scrollHeight: heightIndex.total(), clientHeight: 600 }
+    const vm = {
+        ...options.methods,
+        $refs: { box },
+        $nextTick: callback => callbacks.push(callback),
+        $emit: () => {},
+        captureAnchor: () => null,
+        displayLines: logs,
+        heightIndex,
+        useVirtual: true,
+        scrollTop: 0,
+        clientHeight: box.clientHeight
+    }
+
+    for (const ratio of [0.85, 0.1, 0.9]) {
+        vm.onPan(ratio, true)
+        const { start, end, padTop, padBottom } = options.computed.virtualWindow.call(vm)
+        assert.ok(end - start <= 122, 'large jumps only use viewport-based overscan')
+        assert.ok(padTop <= vm.scrollTop)
+        assert.ok(box.scrollHeight - padBottom >= vm.scrollTop + box.clientHeight)
+        callbacks.shift()()
+        const viewport = vm.viewport
+        vm.onScroll()
+        assert.equal(vm.viewport, viewport, 'the native scroll echo does not invalidate the minimap viewport')
+    }
 })
 
 function createTailPanHarness () {

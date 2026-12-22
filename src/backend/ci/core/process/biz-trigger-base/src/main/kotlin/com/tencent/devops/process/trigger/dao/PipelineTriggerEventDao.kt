@@ -29,6 +29,7 @@ package com.tencent.devops.process.trigger.dao
 
 import com.fasterxml.jackson.core.type.TypeReference
 import com.tencent.devops.common.api.pojo.I18Variable
+import com.tencent.devops.common.api.util.GzipUtil
 import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.api.util.timestamp
 import com.tencent.devops.common.api.util.timestampmilli
@@ -51,14 +52,19 @@ import com.tencent.devops.process.pojo.trigger.PipelineTriggerStatus
 import com.tencent.devops.process.pojo.trigger.RepoTriggerEventDetail
 import com.tencent.devops.process.pojo.trigger.ScmWebhookEventBody
 import com.tencent.devops.process.pojo.trigger.TriggerEventBody
+import com.tencent.devops.process.pojo.trigger.TriggerEventDelta
+import com.tencent.devops.process.trigger.EventSubjectUtils
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
 import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.Field
+import org.jooq.Record
 import org.jooq.impl.DSL.count
 import org.jooq.impl.DSL.countDistinct
 import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.`when`
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Repository
 import java.sql.Timestamp
 import java.time.LocalDateTime
@@ -67,11 +73,23 @@ import java.time.LocalDateTime
 @Repository
 class PipelineTriggerEventDao {
 
+    /**
+     * EVENT_BODY 写入时是否压缩, 读取时兼容压缩和未压缩的历史数据
+     *
+     * REQUEST_BODY、EVENT_DELTA 是新字段, 始终压缩, 不兼容明文。
+     * 开启后回滚到不支持解压的版本会读不到 EVENT_BODY, 需要确认不再回滚后再开启
+     */
+    @Value("\${trigger.event.compress.enabled:false}")
+    private var compressEnabled: Boolean = false
+
     fun save(
         dslContext: DSLContext,
         triggerEvent: PipelineTriggerEvent
     ) {
         with(T_PIPELINE_TRIGGER_EVENT) {
+            val eventBody = triggerEvent.eventBody?.let { encodeEventBody(it) }
+            val requestBody = triggerEvent.requestBody?.let { encodeCompressed(it) }
+            val eventDelta = triggerEvent.eventDelta?.let { encodeEventDelta(it) }
             val insert = dslContext.insertInto(
                 this,
                 REQUEST_ID,
@@ -85,7 +103,10 @@ class PipelineTriggerEventDao {
                 REPLAY_REQUEST_ID,
                 REQUEST_PARAMS,
                 CREATE_TIME,
-                EVENT_BODY
+                EVENT_BODY,
+                EVENT_SUBJECT,
+                REQUEST_BODY,
+                EVENT_DELTA
             ).values(
                 triggerEvent.requestId,
                 triggerEvent.projectId,
@@ -98,13 +119,16 @@ class PipelineTriggerEventDao {
                 triggerEvent.replayRequestId,
                 triggerEvent.requestParams?.let { JsonUtil.toJson(it, false) },
                 triggerEvent.createTime,
-                triggerEvent.eventBody?.let { JsonUtil.toJson(it, false) }
+                eventBody,
+                EventSubjectUtils.ofValue(triggerEvent.eventSubject),
+                requestBody,
+                eventDelta
             )
-            if (triggerEvent.eventBody != null) {
-                insert.onDuplicateKeyUpdate().set(
-                    EVENT_BODY,
-                    triggerEvent.eventBody?.let { JsonUtil.toJson(it, false) }
-                )
+            if (eventBody != null) {
+                val updateFields = mutableMapOf<Field<*>, Any>(EVENT_BODY to eventBody)
+                requestBody?.let { updateFields[REQUEST_BODY] = it }
+                eventDelta?.let { updateFields[EVENT_DELTA] = it }
+                insert.onDuplicateKeyUpdate().set(updateFields)
             } else {
                 insert.onDuplicateKeyIgnore()
             }
@@ -112,18 +136,57 @@ class PipelineTriggerEventDao {
         }
     }
 
+    /**
+     * 更新事件体, 原始请求体和事件增量数据为空时不更新
+     */
     fun updateEventBody(
         dslContext: DSLContext,
         projectId: String,
         eventId: Long,
-        eventBody: TriggerEventBody
+        eventBody: TriggerEventBody,
+        requestBody: String? = null,
+        eventDelta: TriggerEventDelta? = null
     ) {
         with(T_PIPELINE_TRIGGER_EVENT) {
+            val updateFields = mutableMapOf<Field<*>, Any>(EVENT_BODY to encodeEventBody(eventBody))
+            requestBody?.let { updateFields[REQUEST_BODY] = encodeCompressed(it) }
+            eventDelta?.let { updateFields[EVENT_DELTA] = encodeEventDelta(it) }
             dslContext.update(this)
-                .set(EVENT_BODY, JsonUtil.toJson(eventBody, false))
+                .set(updateFields)
                 .where(PROJECT_ID.eq(projectId))
                 .and(EVENT_ID.eq(eventId))
                 .execute()
+        }
+    }
+
+    fun updateEventDelta(
+        dslContext: DSLContext,
+        projectId: String,
+        eventId: Long,
+        eventDelta: TriggerEventDelta
+    ) {
+        with(T_PIPELINE_TRIGGER_EVENT) {
+            dslContext.update(this)
+                .set(EVENT_DELTA, encodeEventDelta(eventDelta))
+                .where(PROJECT_ID.eq(projectId))
+                .and(EVENT_ID.eq(eventId))
+                .execute()
+        }
+    }
+
+    fun getRequestBody(
+        dslContext: DSLContext,
+        projectId: String,
+        eventId: Long
+    ): String? {
+        return with(T_PIPELINE_TRIGGER_EVENT) {
+            dslContext.select(REQUEST_BODY)
+                .from(this)
+                .where(PROJECT_ID.eq(projectId))
+                .and(EVENT_ID.eq(eventId))
+                .fetchAny()
+                ?.value1()
+                ?.let { GzipUtil.decodeCompressed(it) }
         }
     }
 
@@ -144,7 +207,8 @@ class PipelineTriggerEventDao {
                 BUILD_NUM,
                 REASON,
                 REASON_DETAIL,
-                CREATE_TIME
+                CREATE_TIME,
+                EVENT_SUBJECT
             ).values(
                 triggerDetail.detailId!!,
                 triggerDetail.projectId,
@@ -156,7 +220,8 @@ class PipelineTriggerEventDao {
                 triggerDetail.buildNum,
                 triggerDetail.reason,
                 triggerDetail.reasonDetail?.let { JsonUtil.toJson(it, false) },
-                LocalDateTime.now()
+                LocalDateTime.now(),
+                EventSubjectUtils.ofValue(triggerDetail.eventSubject)
             ).onDuplicateKeyIgnore().execute()
         }
     }
@@ -172,6 +237,7 @@ class PipelineTriggerEventDao {
         reason: String?,
         startTime: Long? = null,
         endTime: Long? = null,
+        eventSubject: String? = null,
         limit: Int,
         offset: Int
     ): List<PipelineTriggerEventVo> {
@@ -188,7 +254,8 @@ class PipelineTriggerEventDao {
             pipelineId = pipelineId,
             reason = reason,
             startTime = startTime,
-            endTime = endTime
+            endTime = endTime,
+            eventSubject = eventSubject
         )
         return dslContext.select(
             t2.DETAIL_ID,
@@ -206,7 +273,8 @@ class PipelineTriggerEventDao {
             t2.BUILD_ID,
             t2.BUILD_NUM,
             t2.REASON,
-            t2.REASON_DETAIL
+            t2.REASON_DETAIL,
+            t1.EVENT_SUBJECT
         ).from(t2).leftJoin(t1)
             .on(t1.EVENT_ID.eq(t2.EVENT_ID)).and(t1.PROJECT_ID.eq(t2.PROJECT_ID))
             .where(conditions)
@@ -229,7 +297,8 @@ class PipelineTriggerEventDao {
                     buildId = it.value13(),
                     buildNum = it.value14(),
                     reason = it.value15(),
-                    reasonDetailList = it.value16()?.let { r -> convertReasonDetail(r) }?.getReasonDetailList()
+                    reasonDetailList = it.value16()?.let { r -> convertReasonDetail(r) }?.getReasonDetailList(),
+                    eventSubject = it.value17()
                 )
             }
     }
@@ -244,7 +313,8 @@ class PipelineTriggerEventDao {
         pipelineId: String? = null,
         reason: String?,
         startTime: Long? = null,
-        endTime: Long? = null
+        endTime: Long? = null,
+        eventSubject: String? = null
     ): Long {
         val t1 = T_PIPELINE_TRIGGER_EVENT.`as`("t1")
         val t2 = T_PIPELINE_TRIGGER_DETAIL.`as`("t2")
@@ -259,7 +329,8 @@ class PipelineTriggerEventDao {
             pipelineId = pipelineId,
             reason = reason,
             startTime = startTime,
-            endTime = endTime
+            endTime = endTime,
+            eventSubject = eventSubject
         )
         return dslContext.selectCount().from(t2).leftJoin(t1)
             .on(t1.EVENT_ID.eq(t2.EVENT_ID)).and(t1.PROJECT_ID.eq(t2.PROJECT_ID))
@@ -278,6 +349,7 @@ class PipelineTriggerEventDao {
         reason: String? = null,
         startTime: Long? = null,
         endTime: Long? = null,
+        eventSubject: String? = null,
         limit: Int,
         offset: Int
     ): List<PipelineTriggerDetail> {
@@ -291,7 +363,8 @@ class PipelineTriggerEventDao {
                         pipelineId = pipelineId,
                         reason = reason,
                         startTime = startTime,
-                        endTime = endTime
+                        endTime = endTime,
+                        eventSubject = eventSubject
                     )
                 )
                 .orderBy(CREATE_TIME.desc())
@@ -312,7 +385,8 @@ class PipelineTriggerEventDao {
         pipelineId: String? = null,
         reason: String? = null,
         startTime: Long? = null,
-        endTime: Long? = null
+        endTime: Long? = null,
+        eventSubject: String? = null
     ): Long {
         return with(T_PIPELINE_TRIGGER_DETAIL) {
             dslContext.selectCount()
@@ -325,7 +399,8 @@ class PipelineTriggerEventDao {
                         pipelineId = pipelineId,
                         reason = reason,
                         startTime = startTime,
-                        endTime = endTime
+                        endTime = endTime,
+                        eventSubject = eventSubject
                     )
                 )
                 .fetchOne(0, Long::class.java)!!
@@ -346,7 +421,8 @@ class PipelineTriggerEventDao {
         pipelineId: String?,
         reason: String?,
         startTime: Long?,
-        endTime: Long?
+        endTime: Long?,
+        eventSubject: String?
     ): List<Condition> {
         return buildEventCondition(
             t1 = t1,
@@ -363,7 +439,8 @@ class PipelineTriggerEventDao {
             pipelineId = pipelineId,
             reason = reason,
             startTime = startTime,
-            endTime = endTime
+            endTime = endTime,
+            eventSubject = eventSubject
         )
     }
 
@@ -377,6 +454,7 @@ class PipelineTriggerEventDao {
         triggerUser: String? = null,
         startTime: Long? = null,
         endTime: Long? = null,
+        eventSubject: String? = null,
         limit: Int? = null,
         offset: Int? = null
     ): Set<Long> {
@@ -394,7 +472,8 @@ class PipelineTriggerEventDao {
                         triggerUser = triggerUser,
                         triggerType = triggerType,
                         startTime = startTime,
-                        endTime = endTime
+                        endTime = endTime,
+                        eventSubject = eventSubject
                     )
                 )
                 .orderBy(CREATE_TIME.desc())
@@ -417,7 +496,8 @@ class PipelineTriggerEventDao {
         triggerType: String? = null,
         triggerUser: String? = null,
         startTime: Long? = null,
-        endTime: Long? = null
+        endTime: Long? = null,
+        eventSubject: String? = null
     ): Long {
         return with(T_PIPELINE_TRIGGER_EVENT) {
             dslContext.selectCount()
@@ -432,7 +512,8 @@ class PipelineTriggerEventDao {
                         triggerUser = triggerUser,
                         triggerType = triggerType,
                         startTime = startTime,
-                        endTime = endTime
+                        endTime = endTime,
+                        eventSubject = eventSubject
                     )
                 ).fetchOne(0, Long::class.java)!!
         }
@@ -449,7 +530,8 @@ class PipelineTriggerEventDao {
         triggerType: String? = null,
         triggerUser: String? = null,
         startTime: Long? = null,
-        endTime: Long? = null
+        endTime: Long? = null,
+        eventSubject: String? = null
     ): Long {
         val t1 = T_PIPELINE_TRIGGER_EVENT.`as`("t1")
         val t2 = T_PIPELINE_TRIGGER_DETAIL.`as`("t2")
@@ -465,7 +547,8 @@ class PipelineTriggerEventDao {
             triggerType = triggerType,
             pipelineId = pipelineId,
             startTime = startTime,
-            endTime = endTime
+            endTime = endTime,
+            eventSubject = eventSubject
         )
         return dslContext.select(countDistinct(t2.EVENT_ID))
             .from(t2).join(t1)
@@ -486,6 +569,7 @@ class PipelineTriggerEventDao {
         triggerUser: String? = null,
         startTime: Long? = null,
         endTime: Long? = null,
+        eventSubject: String? = null,
         limit: Int,
         offset: Int
     ): Set<Long> {
@@ -503,7 +587,8 @@ class PipelineTriggerEventDao {
             triggerType = triggerType,
             pipelineId = pipelineId,
             startTime = startTime,
-            endTime = endTime
+            endTime = endTime,
+            eventSubject = eventSubject
         )
         return dslContext.select(t2.EVENT_ID)
             .from(t2).join(t1)
@@ -529,6 +614,7 @@ class PipelineTriggerEventDao {
         reason: String? = null,
         startTime: Long? = null,
         endTime: Long? = null,
+        eventSubject: String? = null,
         limit: Int,
         offset: Int
     ): Set<Long> {
@@ -545,7 +631,8 @@ class PipelineTriggerEventDao {
                     triggerUser = triggerUser,
                     triggerType = triggerType,
                     startTime = startTime,
-                    endTime = endTime
+                    endTime = endTime,
+                    eventSubject = eventSubject
                 )
             )
             .and(
@@ -575,7 +662,8 @@ class PipelineTriggerEventDao {
         triggerUser: String? = null,
         reason: String? = null,
         startTime: Long? = null,
-        endTime: Long? = null
+        endTime: Long? = null,
+        eventSubject: String? = null
     ): Long {
         val t1 = T_PIPELINE_TRIGGER_EVENT.`as`("t1")
         return dslContext.selectCount()
@@ -590,7 +678,8 @@ class PipelineTriggerEventDao {
                     triggerUser = triggerUser,
                     triggerType = triggerType,
                     startTime = startTime,
-                    endTime = endTime
+                    endTime = endTime,
+                    eventSubject = eventSubject
                 )
             )
             .and(
@@ -643,38 +732,64 @@ class PipelineTriggerEventDao {
             if (endTime != null) {
                 conditions.add(CREATE_TIME.le(Timestamp(endTime).toLocalDateTime()))
             }
-            dslContext.select(
-                REQUEST_ID,
-                PROJECT_ID,
-                EVENT_ID,
-                TRIGGER_TYPE,
-                EVENT_SOURCE,
-                EVENT_TYPE,
-                TRIGGER_USER,
-                EVENT_DESC,
-                REPLAY_REQUEST_ID,
-                REQUEST_PARAMS,
-                CREATE_TIME
-            ).from(this)
+            dslContext.select(eventWithoutBodyFields())
+                .from(this)
                 .where(conditions)
                 .orderBy(CREATE_TIME.desc())
-                .fetch().map {
-                    PipelineTriggerEventWithoutBody(
-                        requestId = it.value1(),
-                        projectId = it.value2(),
-                        eventId = it.value3(),
-                        triggerType = it.value4(),
-                        eventSource = it.value5(),
-                        eventType = it.value6(),
-                        triggerUser = it.value7(),
-                        eventDesc = it.value8(),
-                        replayRequestId = it.value9(),
-                        requestParams = it.value10()?.let { param ->
-                            JsonUtil.to(param, object : TypeReference<Map<String, String>>() {})
-                        },
-                        createTime = it.value11()
-                    )
-                }
+                .fetch().map { convertEventWithoutBody(it) }
+        }
+    }
+
+    fun getTriggerEventWithoutBody(
+        dslContext: DSLContext,
+        projectId: String,
+        eventId: Long
+    ): PipelineTriggerEventWithoutBody? {
+        return with(T_PIPELINE_TRIGGER_EVENT) {
+            dslContext.select(eventWithoutBodyFields())
+                .from(this)
+                .where(EVENT_ID.eq(eventId))
+                .and(PROJECT_ID.eq(projectId))
+                .fetchAny()
+                ?.let { convertEventWithoutBody(it) }
+        }
+    }
+
+    private fun eventWithoutBodyFields() = with(T_PIPELINE_TRIGGER_EVENT) {
+        listOf(
+            REQUEST_ID,
+            PROJECT_ID,
+            EVENT_ID,
+            TRIGGER_TYPE,
+            EVENT_SOURCE,
+            EVENT_TYPE,
+            TRIGGER_USER,
+            EVENT_DESC,
+            REPLAY_REQUEST_ID,
+            REQUEST_PARAMS,
+            CREATE_TIME,
+            EVENT_SUBJECT
+        )
+    }
+
+    private fun convertEventWithoutBody(record: Record): PipelineTriggerEventWithoutBody {
+        return with(T_PIPELINE_TRIGGER_EVENT) {
+            PipelineTriggerEventWithoutBody(
+                requestId = record.get(REQUEST_ID),
+                projectId = record.get(PROJECT_ID),
+                eventId = record.get(EVENT_ID),
+                triggerType = record.get(TRIGGER_TYPE),
+                eventSource = record.get(EVENT_SOURCE),
+                eventType = record.get(EVENT_TYPE),
+                triggerUser = record.get(TRIGGER_USER),
+                eventDesc = record.get(EVENT_DESC),
+                replayRequestId = record.get(REPLAY_REQUEST_ID),
+                requestParams = record.get(REQUEST_PARAMS)?.let { param ->
+                    JsonUtil.to(param, object : TypeReference<Map<String, String>>() {})
+                },
+                createTime = record.get(CREATE_TIME),
+                eventSubject = record.get(EVENT_SUBJECT)
+            )
         }
     }
 
@@ -734,20 +849,45 @@ class PipelineTriggerEventDao {
         return record?.let { convertEvent(it) }
     }
 
-    fun getEventByRequestId(
+    fun getTriggerEventWithoutRequestBody(
+        dslContext: DSLContext,
+        projectId: String,
+        eventId: Long
+    ): PipelineTriggerEvent? {
+        val record = with(T_PIPELINE_TRIGGER_EVENT) {
+            dslContext.select(eventFieldsWithout(REQUEST_BODY))
+                .from(this)
+                .where(EVENT_ID.eq(eventId))
+                .and(PROJECT_ID.eq(projectId))
+                .fetchAny()
+                ?.into(this)
+        }
+        return record?.let { convertEvent(it) }
+    }
+
+    /**
+     * 按 requestId + eventSource 查事件ID, 调用方只需要eventId, 不查大字段
+     */
+    fun getEventIdByRequestId(
         dslContext: DSLContext,
         projectId: String,
         requestId: String,
         eventSource: String
-    ): PipelineTriggerEvent? {
-        val record = with(T_PIPELINE_TRIGGER_EVENT) {
-            dslContext.selectFrom(this)
+    ): Long? {
+        return with(T_PIPELINE_TRIGGER_EVENT) {
+            dslContext.select(EVENT_ID)
+                .from(this)
                 .where(PROJECT_ID.eq(projectId))
                 .and(REQUEST_ID.eq(requestId))
                 .and(EVENT_SOURCE.eq(eventSource))
                 .fetchAny()
+                ?.value1()
         }
-        return record?.let { convertEvent(it) }
+    }
+
+    private fun eventFieldsWithout(vararg excludeFields: Field<*>): List<Field<*>> {
+        val excludeNames = excludeFields.map { it.name }.toSet()
+        return T_PIPELINE_TRIGGER_EVENT.fields().filter { it.name !in excludeNames }
     }
 
     fun getTriggerDetail(
@@ -789,7 +929,8 @@ class PipelineTriggerEventDao {
         pipelineId: String? = null,
         reason: String? = null,
         startTime: Long? = null,
-        endTime: Long? = null
+        endTime: Long? = null,
+        eventSubject: String? = null
     ): List<Condition> {
         val conditions = mutableListOf<Condition>()
         with(t2) {
@@ -804,6 +945,9 @@ class PipelineTriggerEventDao {
             }
             if (!reason.isNullOrBlank()) {
                 conditions.add(REASON.eq(reason))
+            }
+            if (!eventSubject.isNullOrBlank()) {
+                conditions.add(eventSubjectCondition(EVENT_SUBJECT, eventSubject))
             }
             if (startTime != null) {
                 conditions.add(CREATE_TIME.ge(Timestamp(startTime).toLocalDateTime()))
@@ -824,7 +968,8 @@ class PipelineTriggerEventDao {
         triggerUser: String? = null,
         triggerType: String? = null,
         startTime: Long? = null,
-        endTime: Long? = null
+        endTime: Long? = null,
+        eventSubject: String? = null
     ): List<Condition> {
         val conditions = mutableListOf<Condition>()
         with(t1) {
@@ -833,6 +978,9 @@ class PipelineTriggerEventDao {
             }
             if (!eventSource.isNullOrBlank()) {
                 conditions.add(EVENT_SOURCE.eq(eventSource))
+            }
+            if (!eventSubject.isNullOrBlank()) {
+                conditions.add(eventSubjectCondition(EVENT_SUBJECT, eventSubject))
             }
             if (projectId.isNotBlank()) {
                 conditions.add(PROJECT_ID.eq(projectId))
@@ -856,6 +1004,14 @@ class PipelineTriggerEventDao {
         return conditions
     }
 
+    private fun eventSubjectCondition(field: Field<String>, eventSubject: String): Condition {
+        return if (EventSubjectUtils.isPrefixMatch(eventSubject)) {
+            field.like("$eventSubject%")
+        } else {
+            field.eq(eventSubject)
+        }
+    }
+
     private fun buildConditions(
         t1: TPipelineTriggerEvent,
         t2: TPipelineTriggerDetail,
@@ -868,7 +1024,8 @@ class PipelineTriggerEventDao {
         triggerType: String? = null,
         pipelineId: String? = null,
         startTime: Long? = null,
-        endTime: Long? = null
+        endTime: Long? = null,
+        eventSubject: String? = null
     ): List<Condition> {
         val conditions = mutableListOf<Condition>()
         conditions.addAll(
@@ -892,7 +1049,8 @@ class PipelineTriggerEventDao {
                 pipelineId = pipelineId,
                 reason = reason,
                 startTime = startTime,
-                endTime = endTime
+                endTime = endTime,
+                eventSubject = eventSubject
             )
         )
         return conditions
@@ -916,18 +1074,42 @@ class PipelineTriggerEventDao {
                         object : TypeReference<Map<String, String>>() {})
                 },
                 createTime = createTime,
-                eventBody = try {
-                    eventBody?.let {
-                        JsonUtil.to(it, TriggerEventBody::class.java)
-                    }
-                } catch (ignored: Exception) {
-                    logger.warn("convert event body failed, eventBody: $eventBody", ignored)
-                    eventBody?.let {
-                        ScmWebhookEventBody(
-                            webhook = JsonUtil.to(it, Webhook::class.java)
-                        )
-                    }
-                }
+                eventBody = eventBody?.let { convertEventBody(it) },
+                eventSubject = eventSubject,
+                requestBody = requestBody?.let { GzipUtil.decodeCompressed(it) },
+                eventDelta = eventDelta?.let { convertEventDelta(it) }
+            )
+        }
+    }
+
+    private fun encodeEventBody(eventBody: TriggerEventBody): String {
+        return encodeContent(JsonUtil.toJson(eventBody, false))
+    }
+
+    private fun encodeEventDelta(eventDelta: TriggerEventDelta): String {
+        return encodeCompressed(JsonUtil.toJson(eventDelta, false))
+    }
+
+    private fun encodeContent(content: String): String {
+        return if (compressEnabled) GzipUtil.encode(content) else content
+    }
+
+    private fun encodeCompressed(content: String): String {
+        return GzipUtil.encode(content)
+    }
+
+    private fun convertEventDelta(content: String): TriggerEventDelta {
+        return JsonUtil.to(GzipUtil.decodeCompressed(content), TriggerEventDelta::class.java)
+    }
+
+    private fun convertEventBody(content: String): TriggerEventBody {
+        val eventBody = GzipUtil.decode(content)
+        return try {
+            JsonUtil.to(eventBody, TriggerEventBody::class.java)
+        } catch (ignored: Exception) {
+            logger.warn("convert event body failed, eventBody: $eventBody", ignored)
+            ScmWebhookEventBody(
+                webhook = JsonUtil.to(eventBody, Webhook::class.java)
             )
         }
     }
@@ -945,7 +1127,8 @@ class PipelineTriggerEventDao {
                 buildNum = buildNum,
                 reason = reason,
                 reasonDetail = reasonDetail?.let { convertReasonDetail(it) },
-                createTime = createTime.timestamp()
+                createTime = createTime.timestamp(),
+                eventSubject = eventSubject
             )
         }
     }

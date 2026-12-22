@@ -330,6 +330,9 @@ spring:
       - index: 89
         name: T_PIPELINE_EVENT_REGISTER
         databaseShardingStrategy: SHARDING
+      - index: 90
+        name: T_PIPELINE_YAML_VERSION_FAILURE
+        databaseShardingStrategy: SHARDING
 
 endpoints:
   metrics:
@@ -482,6 +485,10 @@ bkrepo:
   staticRepoPrefixUrl: __BK_HTTP_SCHEMA__://__BK_REPO_HOST__/generic/{0}/{1}
   staticUserName: __BK_REPO_USERNAME__
   staticPassword: __BK_REPO_PASSWORD__
+
+# 制品库类型，所有微服务共用（process 据此判断超过 4K 的流水线变量能否存入蓝鲸制品库）
+artifactory:
+  realm: __BK_CI_ARTIFACTORY_REALM__  # 如果使用蓝鲸制品库，则该值要修改为 bkrepo
 
 # 企业微信api配置
 wechatWork:

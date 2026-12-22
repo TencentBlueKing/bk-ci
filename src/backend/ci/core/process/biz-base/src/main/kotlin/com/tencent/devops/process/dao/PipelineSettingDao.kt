@@ -36,6 +36,7 @@ import com.tencent.devops.common.pipeline.pojo.setting.BuildCancelPolicy
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineRunLockType
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSetting
 import com.tencent.devops.common.pipeline.pojo.setting.PipelineSubscriptionType
+import com.tencent.devops.common.pipeline.pojo.setting.RuntimeResourceType
 import com.tencent.devops.common.pipeline.pojo.setting.Subscription
 import com.tencent.devops.model.process.tables.TPipelineSetting
 import com.tencent.devops.model.process.tables.records.TPipelineSettingRecord
@@ -61,6 +62,9 @@ class PipelineSettingDao {
             // #6090 先查询存在情况再做刷新或插入
             val successSubscriptionList = setting.successSubscriptionList ?: emptyList()
             val failSubscriptionList = setting.failSubscriptionList ?: emptyList()
+            val cancelSubscriptionList = setting.cancelSubscriptionList ?: emptyList()
+            val publishSubscriptionList = setting.publishSubscriptionList ?: emptyList()
+
             val insert = buildInsert(dslContext = dslContext, setting = setting, isTemplate = isTemplate)
                 .onDuplicateKeyUpdate()
                 .set(NAME, setting.pipelineName)
@@ -93,6 +97,8 @@ class PipelineSettingDao {
                 .set(CLEAN_VARIABLES_WHEN_RETRY, setting.cleanVariablesWhenRetry)
                 .set(SUCCESS_SUBSCRIPTION, JsonUtil.toJson(successSubscriptionList, false))
                 .set(FAILURE_SUBSCRIPTION, JsonUtil.toJson(failSubscriptionList, false))
+                .set(CANCEL_SUBSCRIPTION, JsonUtil.toJson(cancelSubscriptionList, false))
+                .set(PUBLISH_SUBSCRIPTION, JsonUtil.toJson(publishSubscriptionList, false))
                 .set(VERSION, setting.version)
                 .set(IS_TEMPLATE, isTemplate)
                 .set(MAX_CON_RUNNING_QUEUE_SIZE, setting.maxConRunningQueueSize)
@@ -102,11 +108,14 @@ class PipelineSettingDao {
             setting.pipelineAsCodeSettings?.let { self ->
                 insert.set(PIPELINE_AS_CODE_SETTINGS, JsonUtil.toJson(self, false))
             }
-            setting.envHashId?.let { self ->
-                insert.set(ENV_HASH_ID, self)
-            }
-            setting.envName?.let { self ->
-                insert.set(ENV_NAME, self)
+            // 运行资源四选一，切换类型时必须整组覆盖，否则会残留上一次选择的标识。
+            // 五个字段都为空时不碰库里的值，避免通知、基础设置等入口保存时把运行资源抹掉。
+            if (setting.runtimeResource() != null) {
+                insert.set(RUNTIME_RESOURCE_TYPE, setting.runtimeResourceType?.code)
+                    .set(RUNTIME_RESOURCE_ID, setting.runtimeResourceId)
+                    .set(ENV_HASH_ID, setting.envHashId)
+                    .set(ENV_NAME, setting.envName)
+                    .set(RUNTIME_RESOURCE_WORKSPACE, setting.runtimeResourceWorkspace)
             }
             // yamlLocked 传空不更新，避免非 YAML 链路的保存覆盖 YAML 禁用状态
             setting.yamlLocked?.let { self ->
@@ -136,6 +145,8 @@ class PipelineSettingDao {
         with(TPipelineSetting.T_PIPELINE_SETTING) {
             val successSubscriptionList = setting.successSubscriptionList ?: emptyList()
             val failSubscriptionList = setting.failSubscriptionList ?: emptyList()
+            val cancelSubscriptionList = setting.cancelSubscriptionList ?: emptyList()
+            val publishSubscriptionList = setting.publishSubscriptionList ?: emptyList()
             return dslContext.insertInto(
                 this,
                 PROJECT_ID,
@@ -171,12 +182,17 @@ class PipelineSettingDao {
                 CLEAN_VARIABLES_WHEN_RETRY,
                 SUCCESS_SUBSCRIPTION,
                 FAILURE_SUBSCRIPTION,
+                CANCEL_SUBSCRIPTION,
+                PUBLISH_SUBSCRIPTION,
                 VERSION,
                 PIPELINE_AS_CODE_SETTINGS,
                 FAIL_IF_VARIABLE_INVALID,
                 BUILD_CANCEL_POLICY,
                 ENV_HASH_ID,
                 ENV_NAME,
+                RUNTIME_RESOURCE_TYPE,
+                RUNTIME_RESOURCE_ID,
+                RUNTIME_RESOURCE_WORKSPACE,
                 YAML_LOCKED
             ).values(
                 setting.projectId,
@@ -212,12 +228,17 @@ class PipelineSettingDao {
                 setting.cleanVariablesWhenRetry,
                 JsonUtil.toJson(successSubscriptionList, false),
                 JsonUtil.toJson(failSubscriptionList, false),
+                JsonUtil.toJson(cancelSubscriptionList, false),
+                JsonUtil.toJson(publishSubscriptionList, false),
                 setting.version,
                 setting.pipelineAsCodeSettings?.let { JsonUtil.toJson(it, false) },
                 setting.failIfVariableInvalid,
                 setting.buildCancelPolicy.value,
                 setting.envHashId,
                 setting.envName,
+                setting.runtimeResourceType?.code,
+                setting.runtimeResourceId,
+                setting.runtimeResourceWorkspace,
                 setting.yamlLocked ?: false
             )
         }
@@ -501,6 +522,8 @@ class PipelineSettingDao {
                         list.map { s -> s.fixWeworkGroupType() }
                     } else null
                 } ?: oldFailSubscription?.let { listOf(it) }
+                val cancelSubscriptionList = parseSubscriptionColumn(t.cancelSubscription) ?: emptyList()
+                val publishSubscriptionList = parseSubscriptionColumn(t.publishSubscription) ?: emptyList()
                 PipelineSetting(
                     projectId = t.projectId,
                     pipelineId = t.pipelineId,
@@ -511,6 +534,8 @@ class PipelineSettingDao {
                     failSubscription = oldFailSubscription ?: Subscription(),
                     successSubscriptionList = successSubscriptionList,
                     failSubscriptionList = failSubscriptionList,
+                    cancelSubscriptionList = cancelSubscriptionList,
+                    publishSubscriptionList = publishSubscriptionList,
                     labels = emptyList(), // 标签不在本表保存，在写入和查询时需要通过 PipelineGroupService.kt
                     waitQueueTimeMinute = DateTimeUtil.secondToMinute(t.waitQueueTimeSecond?.toInt() ?: 600000),
                     maxQueueSize = t.maxQueueSize,
@@ -529,6 +554,9 @@ class PipelineSettingDao {
                     version = t.version ?: 1,
                     envHashId = t.envHashId,
                     envName = t.envName,
+                    runtimeResourceType = RuntimeResourceType.parse(t.runtimeResourceType),
+                    runtimeResourceId = t.runtimeResourceId,
+                    runtimeResourceWorkspace = t.runtimeResourceWorkspace,
                     yamlLocked = t.yamlLocked
                 )
             }
@@ -539,3 +567,17 @@ class PipelineSettingDao {
         private val mapper = PipelineSettingJooqMapper()
     }
 }
+
+/**
+ * 订阅列表列反序列化。列值为 null、空白或非法 JSON 时返回 null，不抛异常。
+ *
+ * @param value 列原始值
+ * @return 订阅列表；无值或解析失败时返回 null，由调用方决定降级为空列表还是保留 null
+ */
+internal fun parseSubscriptionColumn(value: String?): List<Subscription>? =
+    value?.takeIf { it.isNotBlank() }?.let {
+        runCatching {
+            JsonUtil.to(it, object : TypeReference<List<Subscription>>() {})
+                .map { subscription -> subscription.fixWeworkGroupType() }
+        }.getOrNull()
+    }

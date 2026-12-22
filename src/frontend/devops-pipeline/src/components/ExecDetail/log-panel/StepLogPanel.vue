@@ -84,6 +84,7 @@
                     :follow-bottom="bottomFollow"
                     :highlighted-line-no="highlightedLogId"
                     :loading-before="loadingBefore"
+                    :pagination-version="paginationVersion"
                     @reach-top="loadBefore"
                     @stick-bottom-change="onStickBottomChange"
                     @locate="locate"
@@ -139,9 +140,7 @@
         latestDisplayBase,
         normalizeLogPanelResponse,
         serializeLogLevels,
-        shouldBackfillSmallLog,
         shouldApplyLogSearchScroll,
-        shouldContinueSearchBackfill,
         resolveCleanResponseMessage,
         resolveCleanStatusFallbackKey,
         resolveCleanStatusText,
@@ -149,7 +148,6 @@
         resolveLocateLogTarget,
         resolveLogHighlightState,
         resolveNextLogMatchIndex,
-        shouldContinueAutoBackfillAfterBefore,
         resolveLogLoadErrorKey,
         shouldReloadOnLevelsChange,
         shouldRetryBeforeLoad,
@@ -200,6 +198,7 @@
                 loadingInitial: true,
                 loadingBefore: false,
                 loadingAfter: false,
+                paginationVersion: 0,
                 permissionDenied: false,
                 cleanStatus: '',
                 serverMessage: '',
@@ -222,7 +221,7 @@
                 subTags: [],
                 selectedSubTag: '',
                 highlightedLogId: '',
-                searchBackfillStopped: false,
+                searchHistoryPending: false,
                 collapsedGroupIds: [],
                 pendingStatusResume: false,
                 largeVariable: { visible: false, key: '', length: 0, tag: '', state: 'loading', value: '', errorMessage: '' },
@@ -336,14 +335,14 @@
                 }
             },
             'controls.search' (value, previousValue) {
-                this.searchBackfillStopped = false
+                this.searchHistoryPending = Boolean(value)
                 if (value) this.bottomFollow = false
                 if (!value && previousValue) {
                     clearTimeout(this.beforeTimer)
                     this.beforeTimer = null
                 }
                 this.updateMatches(true)
-                if (value) this.$nextTick(this.continueSearchBackfill)
+                if (value) this.$nextTick(this.loadSearchHistoryPage)
             },
             selectedSubTag () {
                 this.collapsedGroupIds = []
@@ -446,7 +445,7 @@
                 this.loadingAfter = false
             },
             clearSearchForContext () {
-                this.searchBackfillStopped = true
+                this.searchHistoryPending = false
                 clearTimeout(this.beforeTimer)
                 this.beforeTimer = null
                 if (this.controls.search) this.$set(this.controls, 'search', '')
@@ -465,9 +464,11 @@
                     : raw.split(',').map(level => String(level || '').trim().toUpperCase()).filter(Boolean)
                 this.$set(this.controls, 'levels', levels.length ? levels : ['INFO', 'WARN', 'ERROR'])
             },
-            continueSearchBackfill () {
-                if (!this.controls.search || this.searchBackfillStopped || this.loadingInitial || this.loadingBefore || !this.hasBefore) return
-                this.loadBefore()
+            loadSearchHistoryPage () {
+                if (!this.searchHistoryPending || !this.controls.search || this.loadingInitial || this.loadingBefore) return
+                // Consume the search action once, even when the page doesn't contain a hit.
+                this.searchHistoryPending = false
+                if (this.hasBefore) this.loadBefore()
             },
             requestParams () {
                 this.ensureLevelsControl()
@@ -493,7 +494,6 @@
                 }
                 this.invalidate()
                 const generation = this.generation
-                this.searchBackfillStopped = false
                 this.hasBefore = false
                 this.hasAfter = false
                 this.finished = true
@@ -525,7 +525,6 @@
                     latestSucceeded = (result.status === 0 || result.status === 1) && !result.clean
                 }).catch(error => {
                     if (generation !== this.generation) return
-                    if (this.controls.search) this.searchBackfillStopped = true
                     if (isPermissionError(error)) {
                         this.permissionDenied = true
                         this.$emit('permission', error)
@@ -535,15 +534,16 @@
                 }).finally(() => {
                     if (generation === this.generation) {
                         this.loadingInitial = false
+                        if (!latestSucceeded) this.searchHistoryPending = false
                         if (this.pendingStatusResume) {
                             this.pendingStatusResume = false
                             this.resumeLogPolling()
                         }
                         const search = String(this.controls.search || '')
+                        if (!search) return
                         this.$nextTick(() => {
                             if (!latestSucceeded || generation !== this.generation || search !== String(this.controls.search || '')) return
-                            if (this.controls.search) this.continueSearchBackfill()
-                            else this.maybeAutoBackfill()
+                            this.loadSearchHistoryPage()
                         })
                     }
                 })
@@ -586,6 +586,7 @@
                     this.matchedTotal += addedCount
                 }
                 if (merged !== oldLogs) {
+                    if (direction === 'before' || direction === 'after') this.paginationVersion += 1
                     this.logs = merged
                     if (String(this.taskStatus || '').toUpperCase() === 'SKIP') {
                         const reason = resolveConditionSkipReason(this.logs)
@@ -648,7 +649,13 @@
             },
             moveMatch (step) {
                 const ids = this.matchIds
-                if (!ids.length) return
+                if (!ids.length) {
+                    if (this.controls.search && !this.loadingBefore) {
+                        this.searchHistoryPending = true
+                        this.loadSearchHistoryPage()
+                    }
+                    return
+                }
                 this.controls.current = resolveNextLogMatchIndex(ids.length, this.controls.current, step)
                 const target = ids[this.controls.current - 1]
                 this.highlightedLogId = target
@@ -712,7 +719,6 @@
             },
             retryBefore () {
                 this.beforeRetries = 0
-                this.searchBackfillStopped = false
                 return this.loadBefore()
             },
             retryPagination () {
@@ -725,7 +731,6 @@
                 if (this.loadingBefore || !this.hasBefore || (!this.logs.length && !this.startLineNo)) return
                 clearTimeout(this.beforeTimer)
                 this.beforeTimer = null
-                const searchBackfillAtStart = Boolean(this.controls.search)
                 const searchAtStart = String(this.controls.search || '')
                 this.loadingBefore = true
                 const generation = this.generation
@@ -740,9 +745,7 @@
                     oldHeight = view?.getScrollHeight() || 0
                     interactionToken = view?.layoutInteractionToken
                 }
-                const oldLogCount = this.logs.length
                 const oldHighlightedLineNo = this.highlightedLogId
-                const previousCursor = this.beforeCursor ?? this.startLineNo
                 let beforeSucceeded = false
                 const firstLine = this.beforeCursor ?? this.startLineNo
                 return this.getLogPanelBefore({ ...this.requestParams(), endLineNo: firstLine }).then(response => {
@@ -757,7 +760,7 @@
                     if (isPermissionError(error)) this.$emit('permission', error)
                     else {
                         this.beforeError = resolveLogLoadErrorKey(error)
-                        if (!searchBackfillAtStart && !this.controls.search) {
+                        if (!searchAtStart && !this.controls.search) {
                             this.beforeRetries = Math.min(this.beforeRetries + 1, 3)
                             this.scheduleBefore(generation)
                         }
@@ -766,8 +769,7 @@
                     if (generation !== this.generation) return
                     this.loadingBefore = false
                     const searchActive = Boolean(this.controls.search)
-                    if (!beforeSucceeded && (searchBackfillAtStart || searchActive)) {
-                        this.searchBackfillStopped = searchActive
+                    if (!beforeSucceeded && (searchAtStart || searchActive)) {
                         clearTimeout(this.beforeTimer)
                         this.beforeTimer = null
                     }
@@ -780,22 +782,8 @@
                             if (anchor) view?.restoreAnchor(anchor)
                             else view?.preserveScrollOnPrepend(oldHeight)
                         }
-                        const addedCount = this.logs.length - oldLogCount
-                        const continueSearch = shouldContinueSearchBackfill({
-                            searching: searchActive,
-                            stopped: this.searchBackfillStopped,
-                            hasBefore: this.hasBefore,
-                            succeeded: beforeSucceeded,
-                            addedCount,
-                            previousCursor,
-                            nextCursor: this.beforeCursor ?? this.startLineNo
-                        })
-                        if (continueSearch) this.continueSearchBackfill()
-                        else if (!searchActive && !searchBackfillAtStart && shouldContinueAutoBackfillAfterBefore({ succeeded: beforeSucceeded, addedCount })) {
-                            const atTop = !this.bottomFollow && shouldScheduleBeforeRetry({ scrollTop: view?.getScrollTop() ?? 0 })
-                            if (atTop) this.loadBefore()
-                            else this.maybeAutoBackfill()
-                        }
+                        // Only a new search entered during the request can leave another action pending.
+                        if (this.searchHistoryPending) this.loadSearchHistoryPage()
                     })
                 })
             },
@@ -852,17 +840,6 @@
                 this.requestTimer = null
                 this.finished = false
                 this.loadAfter()
-            },
-            maybeAutoBackfill () {
-                if (this.loadingBefore || !this.hasBefore) return
-                if (!shouldBackfillSmallLog({
-                    finished: this.finished,
-                    hasAfter: this.hasAfter,
-                    hasBefore: this.hasBefore,
-                    matchedTotal: this.matchedTotal,
-                    loadedCount: this.logs.length
-                })) return
-                this.loadBefore()
             },
             scheduleBefore (generation) {
                 clearTimeout(this.beforeTimer)
@@ -972,14 +949,14 @@
 </script>
 
 <style lang="scss" scoped>
-    .step-log-panel { position: relative; display: flex; min-height: 0; min-width: 0; flex: 1; background: #2c2d34; color: #c4c6cc; }
+    .step-log-panel { position: relative; display: flex; min-height: 0; min-width: 0; flex: 1; background: var(--lp-content-bg, #2c2d34); color: #c4c6cc; }
     .step-log-body { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
-    .log-panel-empty, .log-panel-loading { display: flex; align-items: center; justify-content: center; flex: 1; color: #979ba5; background: #2c2d34; font: 12px/20px "Microsoft YaHei", sans-serif; }
+    .log-panel-empty, .log-panel-loading { display: flex; align-items: center; justify-content: center; flex: 1; color: #979ba5; background: var(--lp-content-bg, #2c2d34); font: 12px/20px "Microsoft YaHei", sans-serif; }
     .log-panel-empty.is-clean { color: #83828c; }
-    .log-panel-load-error { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #83828c; background: #2c2d34; font: 12px/20px "Microsoft YaHei", sans-serif; }
+    .log-panel-load-error { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #83828c; background: var(--lp-content-bg, #2c2d34); font: 12px/20px "Microsoft YaHei", sans-serif; }
     .log-panel-load-error button { padding: 4px 12px; color: #3a84ff; background: transparent; border: 1px solid #3a84ff; border-radius: 2px; cursor: pointer; }
     .log-panel-load-error button:disabled { opacity: .5; cursor: not-allowed; }
-    .log-panel-status-empty { flex: 1; padding: 8px 24px; font: 12px/20px "Microsoft YaHei", sans-serif; color: #979ba5; background: #2c2d34; }
+    .log-panel-status-empty { flex: 1; padding: 8px 24px; font: 12px/20px "Microsoft YaHei", sans-serif; color: #979ba5; background: var(--lp-content-bg, #2c2d34); }
     .log-panel-status-empty .log-line-number { display: inline-block; min-width: 4ch; margin-right: 17px; text-align: right; color: #979ba5; font-variant-numeric: tabular-nums; user-select: none; }
     .log-panel-error { flex: 0 0 auto; margin: 8px 20px 0; color: #f06e6e; font: 12px/20px "Microsoft YaHei", sans-serif; overflow-wrap: anywhere; }
     .log-panel-error button,

@@ -28,6 +28,8 @@
 
 package com.tencent.devops.process.trigger
 
+import com.github.benmanes.caffeine.cache.Cache
+import com.github.benmanes.caffeine.cache.Caffeine
 import com.tencent.devops.common.api.constant.CommonMessageCode
 import com.tencent.devops.common.api.context.ChannelContext
 import com.tencent.devops.common.api.enums.ScmType
@@ -50,11 +52,13 @@ import com.tencent.devops.common.web.utils.I18nUtil.getCodeLanMessage
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerDetail
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerEvent
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerEventVo
+import com.tencent.devops.process.pojo.trigger.PipelineTriggerEventWithoutBody
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerReason
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerReasonStatistics
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerStatus
 import com.tencent.devops.process.pojo.trigger.RepoTriggerEventVo
 import com.tencent.devops.process.pojo.trigger.TriggerEventBody
+import com.tencent.devops.process.pojo.trigger.TriggerEventDelta
 import com.tencent.devops.process.service.BuildVariableService
 import com.tencent.devops.process.trigger.dao.PipelineTriggerEventDao
 import com.tencent.devops.process.utils.PIPELINE_TRIGGER_DETAIL_ID
@@ -68,6 +72,8 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import java.text.MessageFormat
+import java.util.Optional
+import java.util.concurrent.TimeUnit
 @Suppress("ALL")
 @Service
 class PipelineTriggerEventService @Autowired constructor(
@@ -89,6 +95,12 @@ class PipelineTriggerEventService @Autowired constructor(
         private const val PIPELINE_CONSOLE_PATH = "/console/pipeline/{0}/{1}/detail/{2}/executeDetail"
     }
 
+    // 同一事件会触发多条流水线,缓存事件主体避免每条明细都回查事件表
+    private val eventSubjectCache: Cache<String, Optional<String>> = Caffeine.newBuilder()
+        .maximumSize(10000)
+        .expireAfterWrite(10, TimeUnit.MINUTES)
+        .build()
+
     fun getDetailId(): Long {
         return client.get(ServiceAllocIdResource::class).generateSegmentId(PIPELINE_TRIGGER_DETAIL_BIZ_ID).data ?: 0
     }
@@ -98,27 +110,30 @@ class PipelineTriggerEventService @Autowired constructor(
     }
 
     fun getEventId(projectId: String, requestId: String, eventSource: String): Long {
-        return pipelineTriggerEventDao.getEventByRequestId(
+        return pipelineTriggerEventDao.getEventIdByRequestId(
             dslContext = dslContext,
             projectId = projectId,
             requestId = requestId,
             eventSource = eventSource
-        )?.eventId ?: getEventId()
+        ) ?: getEventId()
     }
 
     fun getEventIdOrNull(projectId: String, requestId: String, eventSource: String): Long? {
-        return pipelineTriggerEventDao.getEventByRequestId(
+        return pipelineTriggerEventDao.getEventIdByRequestId(
             dslContext = dslContext,
             projectId = projectId,
             requestId = requestId,
             eventSource = eventSource
-        )?.eventId
+        )
     }
 
     fun saveEvent(
         triggerEvent: PipelineTriggerEvent,
         triggerDetail: PipelineTriggerDetail
     ) {
+        if (triggerDetail.eventSubject == null) {
+            triggerDetail.eventSubject = triggerEvent.eventSubject
+        }
         dslContext.transaction { configuration ->
             val transactionContext = DSL.using(configuration)
             pipelineTriggerEventDao.save(
@@ -143,22 +158,69 @@ class PipelineTriggerEventService @Autowired constructor(
     fun updateEventBody(
         projectId: String,
         eventId: Long,
-        eventBody: TriggerEventBody
+        eventBody: TriggerEventBody,
+        requestBody: String? = null,
+        eventDelta: TriggerEventDelta? = null
     ) {
         pipelineTriggerEventDao.updateEventBody(
             dslContext = dslContext,
             projectId = projectId,
             eventId = eventId,
-            eventBody = eventBody
+            eventBody = eventBody,
+            requestBody = requestBody,
+            eventDelta = eventDelta
+        )
+    }
+
+    fun updateEventDelta(projectId: String, eventId: Long, eventDelta: TriggerEventDelta) {
+        pipelineTriggerEventDao.updateEventDelta(
+            dslContext = dslContext,
+            projectId = projectId,
+            eventId = eventId,
+            eventDelta = eventDelta
+        )
+    }
+
+    /**
+     * webhook原始请求体, 第三方过滤器使用
+     */
+    fun getRequestBody(projectId: String, eventId: Long): String? {
+        return pipelineTriggerEventDao.getRequestBody(
+            dslContext = dslContext,
+            projectId = projectId,
+            eventId = eventId
         )
     }
 
     fun saveTriggerDetail(triggerDetail: PipelineTriggerDetail) {
+        fillEventSubject(triggerDetail)
         pipelineTriggerEventDao.saveDetail(
             dslContext = dslContext,
             triggerDetail = triggerDetail
         )
         saveTriggerVars(triggerDetail)
+    }
+
+    /**
+     * 明细单独落库时,从事件表回查主体冗余到明细表,用于按流水线+主体查询
+     */
+    private fun fillEventSubject(triggerDetail: PipelineTriggerDetail) {
+        with(triggerDetail) {
+            if (eventSubject != null) return
+            val cacheKey = "$projectId:$eventId"
+            val cached = eventSubjectCache.getIfPresent(cacheKey)
+            if (cached != null) {
+                eventSubject = cached.orElse(null)
+                return
+            }
+            try {
+                val triggerEvent = getTriggerEventWithoutBody(projectId = projectId, eventId = eventId) ?: return
+                eventSubjectCache.put(cacheKey, Optional.ofNullable(triggerEvent.eventSubject))
+                eventSubject = triggerEvent.eventSubject
+            } catch (ignored: Exception) {
+                logger.warn("Failed to get trigger event subject|$projectId|$eventId", ignored)
+            }
+        }
     }
 
     /**
@@ -198,6 +260,22 @@ class PipelineTriggerEventService @Autowired constructor(
         )
     }
 
+    fun getTriggerEventWithoutRequestBody(projectId: String, eventId: Long): PipelineTriggerEvent? {
+        return pipelineTriggerEventDao.getTriggerEventWithoutRequestBody(
+            dslContext = dslContext,
+            projectId = projectId,
+            eventId = eventId
+        )
+    }
+
+    fun getTriggerEventWithoutBody(projectId: String, eventId: Long): PipelineTriggerEventWithoutBody? {
+        return pipelineTriggerEventDao.getTriggerEventWithoutBody(
+            dslContext = dslContext,
+            projectId = projectId,
+            eventId = eventId
+        )
+    }
+
     fun listPipelineTriggerEvent(
         userId: String,
         projectId: String,
@@ -210,9 +288,11 @@ class PipelineTriggerEventService @Autowired constructor(
         startTime: Long?,
         endTime: Long?,
         page: Int?,
-        pageSize: Int?
+        pageSize: Int?,
+        eventSubject: String? = null
     ): SQLPage<PipelineTriggerEventVo> {
         checkTimeRange(eventId = eventId, startTime = startTime, endTime = endTime)
+        val subject = EventSubjectUtils.normalize(eventSubject)
         val pageNotNull = page ?: 0
         val pageSizeNotNull = pageSize ?: PageUtil.MAX_PAGE_SIZE
         val sqlLimit = PageUtil.convertPageSizeToSQLMAXLimit(pageNotNull, pageSizeNotNull)
@@ -226,7 +306,8 @@ class PipelineTriggerEventService @Autowired constructor(
                 pipelineId = pipelineId,
                 reason = reason,
                 startTime = startTime,
-                endTime = endTime
+                endTime = endTime,
+                eventSubject = subject
             )
             val details = pipelineTriggerEventDao.listTriggerDetail(
                 dslContext = dslContext,
@@ -236,6 +317,7 @@ class PipelineTriggerEventService @Autowired constructor(
                 reason = reason,
                 startTime = startTime,
                 endTime = endTime,
+                eventSubject = subject,
                 limit = sqlLimit.limit,
                 offset = sqlLimit.offset
             )
@@ -256,7 +338,8 @@ class PipelineTriggerEventService @Autowired constructor(
                 eventId = eventId,
                 reason = reason,
                 startTime = startTime,
-                endTime = endTime
+                endTime = endTime,
+                eventSubject = subject
             )
             val records = pipelineTriggerEventDao.listTriggerEventVo(
                 dslContext = dslContext,
@@ -269,6 +352,7 @@ class PipelineTriggerEventService @Autowired constructor(
                 reason = reason,
                 startTime = startTime,
                 endTime = endTime,
+                eventSubject = subject,
                 limit = sqlLimit.limit,
                 offset = sqlLimit.offset
             )
@@ -337,7 +421,8 @@ class PipelineTriggerEventService @Autowired constructor(
                 buildId = detail.buildId,
                 buildNum = detail.buildNum,
                 reason = detail.reason,
-                reasonDetailList = detail.reasonDetail?.getReasonDetailList()
+                reasonDetailList = detail.reasonDetail?.getReasonDetailList(),
+                eventSubject = event.eventSubject
             )
         }
     }
@@ -355,9 +440,11 @@ class PipelineTriggerEventService @Autowired constructor(
         endTime: Long?,
         page: Int?,
         pageSize: Int?,
-        userId: String
+        userId: String,
+        eventSubject: String? = null
     ): SQLPage<RepoTriggerEventVo> {
         checkTimeRange(eventId = eventId, startTime = startTime, endTime = endTime)
+        val subject = EventSubjectUtils.normalize(eventSubject)
         val pageNotNull = page ?: 0
         val pageSizeNotNull = pageSize ?: PageUtil.MAX_PAGE_SIZE
         val sqlLimit = PageUtil.convertPageSizeToSQLMAXLimit(pageNotNull, pageSizeNotNull)
@@ -373,6 +460,7 @@ class PipelineTriggerEventService @Autowired constructor(
             reason = reason,
             startTime = startTime,
             endTime = endTime,
+            eventSubject = subject,
             sqlLimit = sqlLimit
         )
         if (eventIds.isEmpty()) {
@@ -403,7 +491,8 @@ class PipelineTriggerEventService @Autowired constructor(
                 eventDesc = getEventDescVariable(it.eventDesc),
                 eventTime = it.createTime.timestampmilli(),
                 total = eventDetailsMap[it.eventId]?.total ?: 0,
-                success = eventDetailsMap[it.eventId]?.success ?: 0
+                success = eventDetailsMap[it.eventId]?.success ?: 0,
+                eventSubject = it.eventSubject
             )
         }
         return SQLPage(count = count, records = records)
@@ -423,6 +512,7 @@ class PipelineTriggerEventService @Autowired constructor(
         reason: String?,
         startTime: Long?,
         endTime: Long?,
+        eventSubject: String?,
         sqlLimit: SQLLimit
     ): Pair<Set<Long>, Long> {
         return when {
@@ -438,6 +528,7 @@ class PipelineTriggerEventService @Autowired constructor(
                     triggerType = triggerType,
                     startTime = startTime,
                     endTime = endTime,
+                    eventSubject = eventSubject,
                     limit = sqlLimit.limit,
                     offset = sqlLimit.offset
                 )
@@ -450,7 +541,8 @@ class PipelineTriggerEventService @Autowired constructor(
                     triggerType = triggerType,
                     triggerUser = triggerUser,
                     startTime = startTime,
-                    endTime = endTime
+                    endTime = endTime,
+                    eventSubject = eventSubject
                 )
                 eventIds to count
             }
@@ -468,6 +560,7 @@ class PipelineTriggerEventService @Autowired constructor(
                     startTime = startTime,
                     endTime = endTime,
                     pipelineId = pipelineId,
+                    eventSubject = eventSubject,
                     limit = sqlLimit.limit,
                     offset = sqlLimit.offset
                 )
@@ -482,7 +575,8 @@ class PipelineTriggerEventService @Autowired constructor(
                     triggerType = triggerType,
                     startTime = startTime,
                     endTime = endTime,
-                    pipelineId = pipelineId
+                    pipelineId = pipelineId,
+                    eventSubject = eventSubject
                 )
                 eventIds to count
             }
@@ -499,6 +593,7 @@ class PipelineTriggerEventService @Autowired constructor(
                     reason = reason,
                     startTime = startTime,
                     endTime = endTime,
+                    eventSubject = eventSubject,
                     limit = sqlLimit.limit,
                     offset = sqlLimit.offset
                 )
@@ -512,7 +607,8 @@ class PipelineTriggerEventService @Autowired constructor(
                     triggerUser = triggerUser,
                     reason = reason,
                     startTime = startTime,
-                    endTime = endTime
+                    endTime = endTime,
+                    eventSubject = eventSubject
                 )
                 eventIds to count
             }

@@ -100,6 +100,7 @@ private data class WaitDecision(
  *    落库拿到的必然是过期快照，且排队构建每秒都在变会造成严重写放大。
  * 2. **按构建状态提前返回**。构建一旦结束就不进入本解析器，已结束构建的详情由 BuildEndInfo 表达，
  *    因此对绝大多数（已结束的）详情请求零额外开销。
+ *    阶段准入审核中例外：由 [resolveStageReviewPending] 只补待人工处理项，不算排队和等待中的 Job。
  * 3. **位置口径与终态完全一致**，均复用 [EndPositionUtils] 的 Model 位置索引，
  *    保证同一个 Job 在运行态和终态卡片里的编码与路径不会冲突。
  */
@@ -164,6 +165,7 @@ class BuildRunningInfoResolver @Autowired constructor(
         return try {
             val status = context.buildInfo.status
             // 已结束、阶段准入挂起、从未执行、触发待审核等都不算运行态；先判状态避免给终态详情多一次语言解析
+            // 阶段挂起的待处理入口由 resolveStageReviewPending 单独提供
             if (status !in QUEUE_STATUS_SET && !status.isRunning()) {
                 return null
             }
@@ -177,6 +179,32 @@ class BuildRunningInfoResolver @Autowired constructor(
             info
         } catch (ignored: Throwable) {
             LOG.warn("ENGINE|${context.buildInfo.buildId}|BUILD_RUNNING_INFO|resolve failed", ignored)
+            null
+        }
+    }
+
+    /**
+     * 阶段成功时的待人工处理入口。
+     *
+     * 只在详情终态是「阶段准入审核中」时由读取侧调用，状态位仍是那张终态卡片，
+     * 这里只补待处理项，详情页才有「去处理」入口。扫不到待处理项时返回 null。
+     * 不查容器表，也不算等待中的 Job。
+     */
+    fun resolveStageReviewPending(context: BuildRunningContext): BuildRunningInfo? {
+        return try {
+            val index = EndPositionUtils.buildPositionIndex(context.model)
+            val pendingItems = collectPendingItems(context, index)
+            if (pendingItems.isEmpty()) return null
+            val info = BuildRunningInfo(
+                runningType = BuildRunningType.RUNNING_NORMAL
+            ).withPendingItems(pendingItems.take(LIST_MAX_SIZE), pendingItems.size)
+            translate(info, requestLanguage())
+            info
+        } catch (ignored: Throwable) {
+            LOG.warn(
+                "ENGINE|${context.buildInfo.buildId}|BUILD_RUNNING_INFO|stage review pending failed",
+                ignored
+            )
             null
         }
     }

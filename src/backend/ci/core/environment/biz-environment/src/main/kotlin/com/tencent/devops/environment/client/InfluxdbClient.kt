@@ -35,6 +35,7 @@ import com.tencent.devops.environment.utils.NumberUtils
 import org.influxdb.InfluxDB
 import org.influxdb.InfluxDBFactory
 import org.influxdb.dto.Query
+import org.influxdb.dto.QueryResult
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
@@ -46,6 +47,8 @@ class InfluxdbClient {
         private val logger = LoggerFactory.getLogger(InfluxdbClient::class.java)
         private const val DB = "agentMetrix"
         private const val MAX_CACHE = 1000L
+        private const val HOST_INFO_BATCH_SIZE = 100
+        private val AGENT_HASH_ID_REGEX = Regex("^[A-Za-z0-9]+$")
         private val emptyInfo = AgentHostInfo(nCpus = "0", memTotal = "0", diskTotal = "0")
     }
 
@@ -77,6 +80,66 @@ class InfluxdbClient {
 
     fun queryHostInfo(agentHashId: String): AgentHostInfo {
         return hostCache.get(agentHashId) ?: emptyInfo
+    }
+
+    /**
+     * 与单节点查询共享缓存及取数口径，每批最多 100 个 Agent，三个指标合并为一次请求。
+     * 按 agentId 分组，避免把不同主机的 last/max 聚合到一起；异常批次不影响其他批次。
+     */
+    fun queryHostInfos(agentHashIds: Collection<String>): Map<String, AgentHostInfo> {
+        val ids = agentHashIds.filter { AGENT_HASH_ID_REGEX.matches(it) }.distinct()
+        val result = hostCache.getAllPresent(ids).toMutableMap()
+        val missIds = ids.filterNot { result.containsKey(it) }
+        if (missIds.isEmpty()) {
+            return result
+        }
+        val db = getInfluxDb() ?: return result
+        missIds.chunked(HOST_INFO_BATCH_SIZE).forEach { chunk ->
+            val agentIdRegex = chunk.joinToString("|")
+            val condition = "WHERE \"agentId\" =~ /^($agentIdRegex)\$/ " +
+                "AND time >= now() - 7d AND time <= now() - 30s GROUP BY \"agentId\""
+            val queryStr = "SELECT last(\"n_cpus\") FROM \"system\" $condition; " +
+                "SELECT last(\"total\") FROM \"mem\" $condition; " +
+                "SELECT max(\"total\") FROM \"disk\" $condition"
+            val queryResult = try {
+                db.query(Query(queryStr, DB))
+            } catch (e: Exception) {
+                logger.warn("BKSystemErrorMonitor|batch query host info failed, agents=${chunk.size}", e)
+                return@forEach
+            }
+            val metrics = queryResult.results.orEmpty()
+            if (queryResult.hasError() || metrics.size != 3 || metrics.any { it.hasError() }) {
+                logger.warn("BKSystemErrorMonitor|batch query host info error: $queryResult")
+                return@forEach
+            }
+            val cpus = groupHostInfoValues(metrics[0])
+            val memory = groupHostInfoValues(metrics[1])
+            val disk = groupHostInfoValues(metrics[2])
+            chunk.forEach { id ->
+                val info = AgentHostInfo(
+                    nCpus = cpus[id]?.toInt()?.toString() ?: "0",
+                    memTotal = memory[id]?.let { NumberUtils.byteToString(it) } ?: "0",
+                    diskTotal = disk[id]?.let { NumberUtils.byteToString(it) } ?: "0"
+                )
+                result[id] = info
+                // 不将缺失或异常采样缓存一小时，以免监控恢复后节点仍显示无数据。
+                if (cpus.containsKey(id) && memory.containsKey(id) && disk.containsKey(id)) {
+                    hostCache.put(id, info)
+                }
+            }
+        }
+        return result
+    }
+
+    private fun groupHostInfoValues(result: QueryResult.Result): Map<String, Double> {
+        val values = mutableMapOf<String, Double>()
+        result.series.orEmpty().forEach { series ->
+            val id = series.tags?.get("agentId") ?: return@forEach
+            val value = series.values?.firstOrNull()?.getOrNull(1)?.toString()?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it >= 0 } ?: return@forEach
+            values[id] = value
+        }
+        return values
     }
 
     // #7479 主机的信息变化不会经常变化，除非更换机器，所以不需要经常进行直接查询，更新缓存即可。

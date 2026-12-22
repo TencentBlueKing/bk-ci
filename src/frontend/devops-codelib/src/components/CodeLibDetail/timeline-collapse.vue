@@ -382,6 +382,7 @@
             },
             handleToggleTab (tab) {
                 this.filterTab = tab.id
+                this.pagination.current = 1
                 this.getEventDetail()
             },
 
@@ -395,7 +396,7 @@
                         pipelineId
                     })
                     if (!this.reason) {
-                        this.filterTab = this.filterTabList.find(i => this.reasonNumMap[i.key] > 0)?.id
+                        this.filterTab = this.filterTabList.find(i => this.reasonNumMap[i.key] > 0)?.id || ''
                     }
                 } catch (e) {
                     console.error(e)
