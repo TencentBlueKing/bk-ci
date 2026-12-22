@@ -1,17 +1,30 @@
 <template>
-    <bk-tag-input
-        v-model="tagValue"
-        allow-create
-        clearable
-        :placeholder="placeholder"
-        :search-key="['id', 'name']"
-        separator=","
-        :disabled="disabled"
-        :create-tag-validator="checkVariable"
-        :paste-fn="paste"
-        :list="list"
-    >
-    </bk-tag-input>
+    <div class="staff-input">
+        <div
+            v-if="prependText"
+            class="group-text prepend-box"
+        >
+            <span
+                v-if="hasDesc"
+                class="has-desc"
+                v-bk-tooltips="{ content: desc, allowHTML: false }"
+            >{{ prependText }}</span>
+            <span v-else>{{ prependText }}</span>
+        </div>
+        <bk-tag-input
+            v-model="tagValue"
+            allow-create
+            clearable
+            :placeholder="placeholder"
+            :search-key="['id', 'name']"
+            separator=","
+            :disabled="disabled"
+            :create-tag-validator="checkVariable"
+            :paste-fn="paste"
+            :list="list"
+        >
+        </bk-tag-input>
+    </div>
 </template>
 
 <script>
@@ -37,6 +50,14 @@
             disabled: {
                 type: Boolean,
                 default: false
+            },
+            prependText: {
+                type: String,
+                default: ''
+            },
+            desc: {
+                type: String,
+                default: ''
             }
         },
         data () {
@@ -45,6 +66,9 @@
             }
         },
         computed: {
+            hasDesc () {
+                return !!(this.desc && this.desc.trim())
+            },
             tagValue: {
                 get () {
                     return this.value
@@ -77,3 +101,23 @@
         }
     }
 </script>
+
+<style lang="scss">
+    .staff-input {
+        display: flex;
+        .prepend-box {
+            border: 1px solid #c4c6cc;
+            border-right: none;
+            padding: 0 15px;
+            .has-desc {
+                display: inline-block;
+                border-bottom: 1px dashed #979BA5;
+                cursor: pointer;
+                line-height: 20px;
+            }
+        }
+        .bk-tag-selector {
+            flex: 1;
+        }
+    }
+</style>
