@@ -28,18 +28,12 @@
 package com.tencent.devops.process.bean
 
 import com.tencent.devops.common.pipeline.enums.ChannelCode
-import java.util.concurrent.TimeUnit
 
 interface PipelineUrlBean {
 
-    companion object {
-        const val DEFAULT_SHORT_URL_DAYS = 15
-        val DEFAULT_SHORT_URL_TTL = TimeUnit.DAYS.toSeconds(DEFAULT_SHORT_URL_DAYS.toLong()).toInt()
-    }
-
     /**
      * 生成构建详情访问链接
-     * @param ttl 短链有效期（秒），默认 15 天。
+     * @param ttl 短链有效期（秒），未指定时使用实现方的默认值。
      */
     @Suppress("LongParameterList")
     fun genBuildDetailUrl(
@@ -50,7 +44,7 @@ interface PipelineUrlBean {
         stageId: String?,
         needShortUrl: Boolean = true,
         channelCode: ChannelCode? = null,
-        ttl: Int = DEFAULT_SHORT_URL_TTL
+        ttl: Int? = null
     ): String
 
     /**

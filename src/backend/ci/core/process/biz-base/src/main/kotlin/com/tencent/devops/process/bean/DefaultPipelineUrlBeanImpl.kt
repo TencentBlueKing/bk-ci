@@ -79,7 +79,7 @@ class DefaultPipelineUrlBeanImpl constructor(private val commonConfig: CommonCon
         stageId: String?,
         needShortUrl: Boolean,
         channelCode: ChannelCode?,
-        ttl: Int
+        ttl: Int?
     ): String {
         return "${HomeHostUtil.getHost(commonConfig.devopsHostGateway!!)}${
             genDetailPath(projectCode, pipelineId, buildId, channelCode)

@@ -244,6 +244,7 @@ class PipelineBuildFacadeService(
     companion object {
         private val logger = LoggerFactory.getLogger(PipelineBuildFacadeService::class.java)
         private const val RETRY_THIRD_AGENT_ENV = "RETRY_THIRD_AGENT_ENV"
+        private const val DEFAULT_SHORT_URL_DAYS = 15
         private val VERSION_PARAMS = listOf(MAJORVERSION, MINORVERSION, FIXVERSION)
     }
 
@@ -2237,11 +2238,11 @@ class PipelineBuildFacadeService(
         channelCode: ChannelCode,
         expireDays: Int?
     ): String {
-        val days = expireDays ?: PipelineUrlBean.DEFAULT_SHORT_URL_DAYS
-        if (days < 1 || days > PipelineUrlBean.DEFAULT_SHORT_URL_DAYS) {
+        val days = expireDays ?: DEFAULT_SHORT_URL_DAYS
+        if (days !in 1..DEFAULT_SHORT_URL_DAYS) {
             throw ErrorCodeException(
                 errorCode = CommonMessageCode.ERROR_INVALID_PARAM_,
-                params = arrayOf("expireDays=$days, min=1, max=${PipelineUrlBean.DEFAULT_SHORT_URL_DAYS}")
+                params = arrayOf("expireDays=$days, min=1, max=$DEFAULT_SHORT_URL_DAYS")
             )
         }
         pipelinePermissionService.validPipelinePermission(
