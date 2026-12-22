@@ -143,23 +143,20 @@ data class CodeGitWebHookTriggerElement(
     override fun triggerCondition(): List<ElementProp> {
         val props = when (eventType) {
             CodeEventType.PUSH -> {
-                mutableListOf(
+                listOf(
                     vuexInput(name = "action", value = joinToString(includePushAction)),
                     vuexInput(name = "branchName", value = branchName),
                     vuexInput(name = "excludeBranchName", value = excludeBranchName),
                     vuexInput(name = "includePaths", value = includePaths),
                     vuexInput(name = "excludePaths", value = excludePaths),
                     staffInput(name = "includeUsers", value = includeUsers),
-                    staffInput(name = "excludeUsers", value = excludeUsers)
-                ).apply {
-                    if (skipPathsOnLimit == true) {
-                        add(vuexInput(name = "skipPathsOnLimit", value = true.toString()))
-                    }
-                }
+                    staffInput(name = "excludeUsers", value = excludeUsers),
+                    vuexInput(name = "skipPathsOnLimit", value = (skipPathsOnLimit ?: false).toString())
+                )
             }
 
             CodeEventType.MERGE_REQUEST -> {
-                mutableListOf(
+                listOf(
                     vuexInput(name = "action", value = joinToString(includeMrAction)),
                     selector(name = "skip-wip", value = listOf((skipWip ?: false).toString())),
                     vuexInput(name = "branchName", value = branchName),
@@ -171,12 +168,9 @@ data class CodeGitWebHookTriggerElement(
                     staffInput(name = "includeUsers", value = includeUsers),
                     staffInput(name = "excludeUsers", value = excludeUsers),
                     vuexInput(name = "includeLabels", value = includeLabels),
-                    vuexInput(name = "excludeLabels", value = excludeLabels)
-                ).apply {
-                    if (skipPathsOnLimit == true) {
-                        add(vuexInput(name = "skipPathsOnLimit", value = true.toString()))
-                    }
-                }
+                    vuexInput(name = "excludeLabels", value = excludeLabels),
+                    vuexInput(name = "skipPathsOnLimit", value = (skipPathsOnLimit ?: false).toString())
+                )
             }
 
             CodeEventType.MERGE_REQUEST_ACCEPT -> {
