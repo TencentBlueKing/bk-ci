@@ -32,7 +32,6 @@ import com.tencent.devops.ai.interact.constant.AiInteractConstants.HEADER_NODE_T
 import com.tencent.devops.ai.interact.pojo.AiInteractEventReportReq
 import com.tencent.devops.ai.interact.pojo.AiInteractEventReportResp
 import com.tencent.devops.ai.interact.pojo.AiInteractHeartbeatResp
-import com.tencent.devops.ai.interact.pojo.AiInteractRemoteTokenResp
 import com.tencent.devops.ai.interact.pojo.AiInteractSessionRegisterReq
 import com.tencent.devops.ai.interact.pojo.AiInteractSessionRegisterResp
 import com.tencent.devops.common.api.auth.AUTH_HEADER_BUILD_ID
@@ -135,31 +134,4 @@ interface BuildAiInteractResource {
         @HeaderParam(HEADER_LAST_EVENT_ID)
         lastEventId: String?
     ): ChunkedOutput<String>
-
-    @Operation(summary = "为当前构建步骤签发远程 Agent 短期 sessionToken")
-    @POST
-    @Path("/remote-tokens")
-    @Produces(MediaType.APPLICATION_JSON)
-    fun issueRemoteToken(
-        @Parameter(description = "项目ID", required = true)
-        @HeaderParam(AUTH_HEADER_PROJECT_ID)
-        projectId: String,
-        @Parameter(description = "构建ID", required = true)
-        @HeaderParam(AUTH_HEADER_BUILD_ID)
-        buildId: String,
-        @Parameter(description = "构建容器序号", required = false)
-        @HeaderParam(AUTH_HEADER_VM_SEQ_ID)
-        vmSeqId: String?,
-        @Parameter(description = "任务ID（Java SDK）", required = false)
-        @HeaderParam(AUTH_HEADER_DEVOPS_CI_TASK_ID)
-        ciTaskId: String?,
-        @Parameter(description = "任务ID（Node SDK）", required = false)
-        @HeaderParam(HEADER_NODE_TASK_ID)
-        nodeTaskId: String?,
-        @Parameter(description = "步骤执行次数", required = false)
-        @HeaderParam(AUTH_HEADER_DEVOPS_EXECUTE_COUNT)
-        executeCount: Int?,
-        @Parameter(description = "会话注册参数", required = true)
-        request: AiInteractSessionRegisterReq
-    ): Result<AiInteractRemoteTokenResp>
 }

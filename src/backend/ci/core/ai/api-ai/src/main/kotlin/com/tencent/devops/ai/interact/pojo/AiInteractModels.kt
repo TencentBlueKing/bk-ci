@@ -248,21 +248,3 @@ data class AiInteractBuildPendingVO(
     val pendingCount: Int,
     val steps: List<AiInteractPendingStepVO>
 )
-
-@Schema(title = "远程 Agent 短期 Token 签发请求")
-data class AiInteractRemoteTokenReq(
-    val projectId: String,
-    val pipelineId: String = "",
-    val buildId: String,
-    val vmSeqId: String = "",
-    val taskId: String,
-    val taskName: String = "",
-    val executeCount: Int = 1,
-    val ttlSec: Int = 14400
-)
-
-@Schema(title = "远程 Agent 短期 Token 签发响应")
-data class AiInteractRemoteTokenResp(
-    val sessionToken: String,
-    val expiresAtEpochMs: Long
-)

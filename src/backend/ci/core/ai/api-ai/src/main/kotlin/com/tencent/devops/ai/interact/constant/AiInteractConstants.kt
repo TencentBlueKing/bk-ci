@@ -39,10 +39,6 @@ object AiInteractConstants {
     /** SSE 断点续传请求头 */
     const val HEADER_LAST_EVENT_ID = "Last-Event-ID"
 
-    /** 远程 Agent 短期令牌鉴权请求头 */
-    const val HEADER_AUTHORIZATION = "Authorization"
-    const val BEARER_PREFIX = "Bearer "
-
     const val DEFAULT_LEASE_SEC = 90
     const val MIN_LEASE_SEC = 30
     const val MAX_LEASE_SEC = 300

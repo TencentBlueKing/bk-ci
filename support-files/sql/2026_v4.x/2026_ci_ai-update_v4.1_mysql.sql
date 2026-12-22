@@ -61,7 +61,6 @@ BEGIN
       `LEASE_EXPIRES_AT` datetime(3) NOT NULL COMMENT '租约过期时间',
       `APPROVERS_JSON` text DEFAULT NULL COMMENT '允许审批人列表JSON数组，空表示项目成员',
       `NOTIFY_CHANNELS` varchar(128) NOT NULL DEFAULT 'WEWORK' COMMENT '提醒渠道，逗号分隔',
-      `TOKEN_HASH` varchar(128) DEFAULT NULL COMMENT '远程Agent短期sessionToken哈希',
       `SUMMARY` text DEFAULT NULL COMMENT '会话终态摘要',
       `CREATOR` varchar(64) NOT NULL DEFAULT 'system' COMMENT '创建人或构建触发人',
       `CREATED_TIME` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',

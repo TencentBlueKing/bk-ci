@@ -60,7 +60,6 @@ class AiInteractSessionDao {
         leaseExpiresAt: LocalDateTime,
         approversJson: String?,
         notifyChannels: String,
-        tokenHash: String?,
         creator: String
     ): Int {
         val now = LocalDateTime.now()
@@ -86,7 +85,6 @@ class AiInteractSessionDao {
                 LEASE_EXPIRES_AT,
                 APPROVERS_JSON,
                 NOTIFY_CHANNELS,
-                TOKEN_HASH,
                 CREATOR,
                 CREATED_TIME,
                 UPDATED_TIME
@@ -110,7 +108,6 @@ class AiInteractSessionDao {
                 leaseExpiresAt,
                 approversJson,
                 notifyChannels,
-                tokenHash,
                 creator,
                 now,
                 now
@@ -232,33 +229,16 @@ class AiInteractSessionDao {
         leaseSec: Int,
         leaseExpiresAt: LocalDateTime,
         approversJson: String?,
-        notifyChannels: String,
-        tokenHash: String?
+        notifyChannels: String
     ): Int {
         with(TAiInteractSession.T_AI_INTERACT_SESSION) {
-            val step = dslContext.update(this)
+            return dslContext.update(this)
                 .set(PRESENTATION_MODE, presentationMode)
                 .set(EMBED_URL, embedUrl)
                 .set(LEASE_SEC, leaseSec)
                 .set(LEASE_EXPIRES_AT, leaseExpiresAt)
                 .set(APPROVERS_JSON, approversJson)
                 .set(NOTIFY_CHANNELS, notifyChannels)
-                .set(UPDATED_TIME, LocalDateTime.now())
-            if (tokenHash != null) {
-                step.set(TOKEN_HASH, tokenHash)
-            }
-            return step.where(SESSION_ID.eq(sessionId)).execute()
-        }
-    }
-
-    fun updateTokenHash(
-        dslContext: DSLContext,
-        sessionId: String,
-        tokenHash: String?
-    ): Int {
-        with(TAiInteractSession.T_AI_INTERACT_SESSION) {
-            return dslContext.update(this)
-                .set(TOKEN_HASH, tokenHash)
                 .set(UPDATED_TIME, LocalDateTime.now())
                 .where(SESSION_ID.eq(sessionId))
                 .execute()
@@ -270,8 +250,7 @@ class AiInteractSessionDao {
         sessionId: String,
         targetStatus: AiInteractSessionStatus,
         expectedStatuses: Collection<String>? = null,
-        summary: String? = null,
-        clearToken: Boolean = false
+        summary: String? = null
     ): Int {
         with(TAiInteractSession.T_AI_INTERACT_SESSION) {
             val step = dslContext.update(this)
@@ -279,9 +258,6 @@ class AiInteractSessionDao {
                 .set(UPDATED_TIME, LocalDateTime.now())
             if (summary != null) {
                 step.set(SUMMARY, summary)
-            }
-            if (clearToken) {
-                step.setNull(TOKEN_HASH)
             }
             val condition = if (expectedStatuses.isNullOrEmpty()) {
                 SESSION_ID.eq(sessionId)

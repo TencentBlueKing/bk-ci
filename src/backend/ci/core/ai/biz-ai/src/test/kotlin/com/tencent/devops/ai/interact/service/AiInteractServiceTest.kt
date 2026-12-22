@@ -158,7 +158,6 @@ class AiInteractServiceTest {
                 leaseExpiresAt = any(),
                 approversJson = null,
                 notifyChannels = "WEWORK",
-                tokenHash = null,
                 creator = "system"
             )
         }
@@ -310,64 +309,20 @@ class AiInteractServiceTest {
     }
 
     @Test
-    fun `should revoke remote sessionToken immediately when build finishes`() {
-        val tokenStore = mutableMapOf<String, String>()
-        every { redisOperation.set(any(), any(), any(), any()) } answers {
-            tokenStore[firstArg()] = secondArg()
-        }
-        every { redisOperation.get(any(), any()) } answers {
-            tokenStore[firstArg()]
-        }
-        every { redisOperation.delete(any<String>(), any()) } answers {
-            tokenStore.remove(firstArg()) != null
-        }
-
-        val capturedTokenHash = mutableListOf<String?>()
-        val capturedSessionId = mutableListOf<String>()
-        every { sessionDao.getByBuildTaskExec(any(), "b-remote", "e-remote", 1) } returns null
-        every {
-            sessionDao.create(
-                any(), capture(capturedSessionId), any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), captureNullable(capturedTokenHash), any()
-            )
-        } returns 1
-
-        val tokenResp = service.issueRemoteToken(
-            projectId = "proj-test",
-            buildId = "b-remote",
-            vmSeqId = "1",
-            ciTaskId = "e-remote",
-            nodeTaskId = null,
-            executeCount = 1,
-            req = AiInteractSessionRegisterReq(pipelineId = "p-1")
-        )
-        val sid = capturedSessionId.first()
+    fun `should close active sessions immediately when build finishes`() {
         val activeSession = sessionRecord(
-            sessionId = sid,
-            buildId = "b-remote",
-            taskId = "e-remote",
-            tokenHash = capturedTokenHash.first()
+            sessionId = "s-build-end",
+            buildId = "b-finish",
+            taskId = "e-finish"
         )
-        every { sessionDao.getById(any(), sid) } returns activeSession
-
-        val verified = service.verifyRemoteToken("Bearer ${tokenResp.sessionToken}", sid)
-        assertEquals(sid, verified.sessionId)
-
-        // 构建结束清理：立即关闭会话并吊销 Token
-        every { sessionDao.listActiveByBuild(any(), "b-remote") } returns
+        every { sessionDao.listActiveByBuild(any(), "b-finish") } returns
             realDsl.newResult(TAiInteractSession.T_AI_INTERACT_SESSION).apply { add(activeSession) }
         every {
-            sessionDao.updateStatus(any(), sid, AiInteractSessionStatus.CANCELED, any(), any(), true)
+            sessionDao.updateStatus(any(), "s-build-end", AiInteractSessionStatus.CANCELED, any(), any())
         } returns 1
 
-        val closed = service.handleBuildFinished("b-remote", "CANCELED")
+        val closed = service.handleBuildFinished("b-finish", "CANCELED")
         assertEquals(1, closed)
-
-        val ex = assertThrows(ErrorCodeException::class.java) {
-            service.verifyRemoteToken("Bearer ${tokenResp.sessionToken}", sid)
-        }
-        assertEquals(401, ex.statusCode)
-        assertEquals(AiMessageCode.INTERACT_TOKEN_INVALID, ex.errorCode)
     }
 
     private fun sessionRecord(
@@ -380,8 +335,7 @@ class AiInteractServiceTest {
         status: AiInteractSessionStatus = AiInteractSessionStatus.RUNNING,
         currentRound: Int = 0,
         maxRounds: Int = 10,
-        approversJson: String? = null,
-        tokenHash: String? = null
+        approversJson: String? = null
     ): TAiInteractSessionRecord {
         val now = LocalDateTime.now()
         return TAiInteractSessionRecord().apply {
@@ -403,7 +357,6 @@ class AiInteractServiceTest {
             this.leaseExpiresAt = now.plusSeconds(90)
             this.approversJson = approversJson
             this.notifyChannels = "WEWORK"
-            this.tokenHash = tokenHash
             this.creator = "greyson"
             this.createdTime = now
             this.updatedTime = now

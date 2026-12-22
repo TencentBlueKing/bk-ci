@@ -49,7 +49,6 @@ import com.tencent.devops.ai.interact.pojo.AiInteractEventReportResp
 import com.tencent.devops.ai.interact.pojo.AiInteractEventVO
 import com.tencent.devops.ai.interact.pojo.AiInteractHeartbeatResp
 import com.tencent.devops.ai.interact.pojo.AiInteractPendingStepVO
-import com.tencent.devops.ai.interact.pojo.AiInteractRemoteTokenResp
 import com.tencent.devops.ai.interact.pojo.AiInteractSessionDetailVO
 import com.tencent.devops.ai.interact.pojo.AiInteractSessionRegisterReq
 import com.tencent.devops.ai.interact.pojo.AiInteractSessionRegisterResp
@@ -72,11 +71,8 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
-import java.security.MessageDigest
-import java.security.SecureRandom
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.util.Base64
 import java.util.UUID
 
 /**
@@ -101,8 +97,6 @@ class AiInteractService @Autowired constructor(
     @Value("\${ai.interact.decision-url-template:}")
     private var decisionUrlTemplate: String = ""
 
-    private val secureRandom = SecureRandom()
-
     fun registerLocalSession(
         projectId: String,
         buildId: String,
@@ -121,110 +115,7 @@ class AiInteractService @Autowired constructor(
             taskId = taskId,
             executeCount = execCount,
             agentMode = AiInteractAgentMode.LOCAL,
-            req = req,
-            tokenHash = null
-        )
-    }
-
-    fun issueRemoteToken(
-        projectId: String,
-        buildId: String,
-        vmSeqId: String?,
-        ciTaskId: String?,
-        nodeTaskId: String?,
-        executeCount: Int?,
-        req: AiInteractSessionRegisterReq
-    ): AiInteractRemoteTokenResp {
-        val taskId = resolveTaskId(ciTaskId, nodeTaskId)
-        val execCount = (executeCount ?: 1).coerceAtLeast(1)
-        val rawToken = generateRandomToken()
-        val tokenHash = sha256Hex(rawToken)
-        val regResp = registerOrResumeSession(
-            projectId = projectId,
-            buildId = buildId,
-            vmSeqId = vmSeqId.orEmpty(),
-            taskId = taskId,
-            executeCount = execCount,
-            agentMode = AiInteractAgentMode.REMOTE,
-            req = req,
-            tokenHash = tokenHash
-        )
-        val ttlSec = req.waitTimeoutSec
-            .coerceIn(AiInteractConstants.MIN_WAIT_TIMEOUT_SEC, AiInteractConstants.MAX_WAIT_TIMEOUT_SEC)
-            .toLong()
-        redisOperation.set(
-            key = remoteTokenKey(tokenHash),
-            value = regResp.sessionId,
-            expiredInSecond = ttlSec
-        )
-        return AiInteractRemoteTokenResp(
-            sessionToken = rawToken,
-            expiresAtEpochMs = System.currentTimeMillis() + ttlSec * 1000L
-        )
-    }
-
-    fun verifyRemoteToken(
-        authorization: String,
-        expectedSessionId: String? = null
-    ): TAiInteractSessionRecord {
-        val rawToken = authorization.trim()
-            .takeIf { it.startsWith(AiInteractConstants.BEARER_PREFIX, ignoreCase = true) }
-            ?.substring(AiInteractConstants.BEARER_PREFIX.length)
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
-            ?: throw invalidToken("Missing Bearer sessionToken")
-        val tokenHash = sha256Hex(rawToken)
-        val sessionId = redisOperation.get(remoteTokenKey(tokenHash))
-            ?: throw invalidToken("sessionToken expired or revoked")
-        if (expectedSessionId != null && expectedSessionId != sessionId) {
-            throw invalidToken("sessionToken does not match sessionId")
-        }
-        val session = sessionDao.getById(dslContext, sessionId)
-            ?: throw invalidToken("Session not found for token")
-        if (session.tokenHash != tokenHash) {
-            throw invalidToken("sessionToken has been revoked")
-        }
-        val status = parseSessionStatus(session.status)
-        if (status.isTerminal()) {
-            revokeRemoteToken(session)
-            throw invalidToken("Session already ended")
-        }
-        return session
-    }
-
-    fun registerRemoteSession(
-        authorization: String,
-        req: AiInteractSessionRegisterReq
-    ): AiInteractSessionRegisterResp {
-        val session = verifyRemoteToken(authorization)
-        val leaseSec = clampLeaseSec(req.leaseSec)
-        val leaseExpiresAt = LocalDateTime.now().plusSeconds(leaseSec.toLong())
-        val approversJson = serializeApprovers(req.approvers)
-        val notifyChannels = normalizeNotifyChannels(req.notifyChannels)
-        sessionDao.updateMetadataOnResume(
-            dslContext = dslContext,
-            sessionId = session.sessionId,
-            presentationMode = req.mode.name,
-            embedUrl = req.embedUrl,
-            leaseSec = leaseSec,
-            leaseExpiresAt = leaseExpiresAt,
-            approversJson = approversJson,
-            notifyChannels = notifyChannels,
-            tokenHash = session.tokenHash
-        )
-        return AiInteractSessionRegisterResp(
-            sessionId = session.sessionId,
-            protocolVersion = AiInteractConstants.PROTOCOL_VERSION,
-            leaseSec = leaseSec,
-            decisionUrl = buildDecisionUrl(
-                projectId = session.projectId,
-                pipelineId = session.pipelineId,
-                buildId = session.buildId,
-                taskId = session.taskId,
-                executeCount = session.executeCount,
-                sessionId = session.sessionId
-            ),
-            resumed = true
+            req = req
         )
     }
 
@@ -624,8 +515,7 @@ class AiInteractService @Autowired constructor(
                     AiInteractSessionStatus.RUNNING.name,
                     AiInteractSessionStatus.WAITING.name
                 ),
-                summary = reason,
-                clearToken = true
+                summary = reason
             )
             if (updated > 0) {
                 terminated = true
@@ -648,7 +538,6 @@ class AiInteractService @Autowired constructor(
             }
         }
         if (terminated) {
-            revokeRemoteToken(session)
             streamHub.publishNotify(session.sessionId, eventSeq)
         }
         return terminated
@@ -661,8 +550,7 @@ class AiInteractService @Autowired constructor(
         taskId: String,
         executeCount: Int,
         agentMode: AiInteractAgentMode,
-        req: AiInteractSessionRegisterReq,
-        tokenHash: String?
+        req: AiInteractSessionRegisterReq
     ): AiInteractSessionRegisterResp {
         val leaseSec = clampLeaseSec(req.leaseSec)
         val maxRounds = req.maxRounds.coerceIn(1, AiInteractConstants.MAX_ALLOWED_ROUNDS)
@@ -684,9 +572,6 @@ class AiInteractService @Autowired constructor(
                     defaultMessage = "Session already finished for executeCount=$executeCount"
                 )
             }
-            if (tokenHash != null && existing.tokenHash != null && existing.tokenHash != tokenHash) {
-                redisOperation.delete(remoteTokenKey(existing.tokenHash))
-            }
             sessionDao.updateMetadataOnResume(
                 dslContext = dslContext,
                 sessionId = existing.sessionId,
@@ -695,8 +580,7 @@ class AiInteractService @Autowired constructor(
                 leaseSec = leaseSec,
                 leaseExpiresAt = leaseExpiresAt,
                 approversJson = approversJson,
-                notifyChannels = notifyChannels,
-                tokenHash = tokenHash
+                notifyChannels = notifyChannels
             )
             return AiInteractSessionRegisterResp(
                 sessionId = existing.sessionId,
@@ -735,7 +619,6 @@ class AiInteractService @Autowired constructor(
             leaseExpiresAt = leaseExpiresAt,
             approversJson = approversJson,
             notifyChannels = notifyChannels,
-            tokenHash = tokenHash,
             creator = req.creator?.trim()?.takeIf { it.isNotBlank() } ?: "system"
         )
         return AiInteractSessionRegisterResp(
@@ -871,8 +754,7 @@ class AiInteractService @Autowired constructor(
                 dslContext = tx,
                 sessionId = session.sessionId,
                 targetStatus = targetStatus,
-                summary = req.summary,
-                clearToken = true
+                summary = req.summary
             )
             cardDao.invalidatePendingBySession(tx, session.sessionId, AiInteractCardStatus.CANCELED)
             seq = nextSeq(tx, session.sessionId)
@@ -890,7 +772,6 @@ class AiInteractService @Autowired constructor(
                 payloadJson = JsonUtil.toJson(payload, formatted = false)
             )
         }
-        revokeRemoteToken(session)
         streamHub.publishNotify(session.sessionId, seq)
         return AiInteractEventReportResp(
             seq = seq,
@@ -1126,23 +1007,6 @@ class AiInteractService @Autowired constructor(
             )
     }
 
-    private fun revokeRemoteToken(session: TAiInteractSessionRecord) {
-        session.tokenHash?.takeIf { it.isNotBlank() }?.let { hash ->
-            runCatching { redisOperation.delete(remoteTokenKey(hash)) }
-        }
-    }
-
-    private fun generateRandomToken(): String {
-        val bytes = ByteArray(32)
-        secureRandom.nextBytes(bytes)
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
-    }
-
-    private fun sha256Hex(raw: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
-        return digest.joinToString("") { "%02x".format(it) }
-    }
-
     private fun clampLeaseSec(leaseSec: Int): Int =
         leaseSec.coerceIn(AiInteractConstants.MIN_LEASE_SEC, AiInteractConstants.MAX_LEASE_SEC)
 
@@ -1168,14 +1032,6 @@ class AiInteractService @Autowired constructor(
 
     private fun toEpochMs(time: LocalDateTime): Long =
         time.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-
-    private fun invalidToken(message: String) = ErrorCodeException(
-        statusCode = 401,
-        errorCode = AiMessageCode.INTERACT_TOKEN_INVALID,
-        defaultMessage = message
-    )
-
-    private fun remoteTokenKey(tokenHash: String) = "bkci:interact:token:$tokenHash"
 
     private fun seqRedisKey(sessionId: String) = "bkci:interact:seq:$sessionId"
 

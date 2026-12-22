@@ -31,7 +31,6 @@ import com.tencent.devops.ai.interact.api.builds.BuildAiInteractResource
 import com.tencent.devops.ai.interact.pojo.AiInteractEventReportReq
 import com.tencent.devops.ai.interact.pojo.AiInteractEventReportResp
 import com.tencent.devops.ai.interact.pojo.AiInteractHeartbeatResp
-import com.tencent.devops.ai.interact.pojo.AiInteractRemoteTokenResp
 import com.tencent.devops.ai.interact.pojo.AiInteractSessionRegisterReq
 import com.tencent.devops.ai.interact.pojo.AiInteractSessionRegisterResp
 import com.tencent.devops.ai.interact.service.AiInteractService
@@ -97,28 +96,6 @@ class BuildAiInteractResourceImpl @Autowired constructor(
             sessionId = sessionId,
             expectedBuildId = buildId,
             lastEventId = lastEventId
-        )
-    }
-
-    override fun issueRemoteToken(
-        projectId: String,
-        buildId: String,
-        vmSeqId: String?,
-        ciTaskId: String?,
-        nodeTaskId: String?,
-        executeCount: Int?,
-        request: AiInteractSessionRegisterReq
-    ): Result<AiInteractRemoteTokenResp> {
-        return Result(
-            aiInteractService.issueRemoteToken(
-                projectId = projectId,
-                buildId = buildId,
-                vmSeqId = vmSeqId,
-                ciTaskId = ciTaskId,
-                nodeTaskId = nodeTaskId,
-                executeCount = executeCount,
-                req = request
-            )
         )
     }
 }
