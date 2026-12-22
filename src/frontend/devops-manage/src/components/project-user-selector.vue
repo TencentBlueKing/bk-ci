@@ -12,6 +12,8 @@
     allow-auto-match
     :list="userList"
     :pasteFn="pasteFn"
+    is-show-copy
+    @copy-success="val => copySuccess(val)"
     @input="handleInputUserName"
     @change="handleChange"
     @removeAll="removeAll">
@@ -23,6 +25,7 @@ import { ref, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import http from '@/http/api';
+import { Message } from 'bkui-vue';
 
 defineExpose({
   removeAll,
@@ -85,4 +88,11 @@ function removeAll (val) {
   emits('removeAll', val)
   value.value=[]
 }
+
+function copySuccess (val) {
+    Message({
+      theme: 'success',
+      message: t('复制成功'),
+    });
+  };
 </script>
