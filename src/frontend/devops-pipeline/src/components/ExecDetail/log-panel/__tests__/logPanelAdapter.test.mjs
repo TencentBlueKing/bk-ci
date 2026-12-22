@@ -3531,7 +3531,7 @@ test('Job queue source owns serialized polling and invalidates stale contexts', 
     assert.match(conclusion, /displayElapsed \(\) \{\s*const elapsed = String\(this\.conclusion\.elapsed \|\| ''\)\s*return this\.conclusion\.queueDetail \? elapsed\.replace/)
     assert.match(conclusion, /elapsed\.replace\(\/ 0s\$\//)
     assert.match(source, /jobTimeoutEvidence[\s\S]*systemCanceledEvidence\s*\? this\.\$t\('logPanel\.status\.systemCanceledDetail'\)\s*: cancelDisplay/)
-    assert.match(source, /statusMessageKey:\s*queueDetail\s*\|\|\s*conditionSkipped\s*\|\|\s*conditionSkipCount\s*\? ''\s*:\s*model\.statusMessageKey/)
+    assert.match(source, /statusMessageKey:\s*queueDetail\s*\|\|\s*conditionSkipped\s*\? ''\s*:\s*model\.statusMessageKey/)
     assert.match(source, /queueDetail\s*\? job\.status === 'LOOP_WAITING' \? job\.status : this\.\$t\('logPanel\.queue\.mutexQueue'\)/)
     assert.match(conclusion, /\.lp-queue-position-label \{ color: #83828c; \}/)
     assert.match(conclusion, /\.lp-queue-position-value \{ color: #f0aa50; \}/)
@@ -6640,7 +6640,7 @@ test('condition-skipped steps are counted when a run condition prevented executi
     ]), 2)
 })
 
-test('condition-skipped steps with a default run condition are included in the job summary', () => {
+test('condition-skipped steps are recognized with a default run condition', () => {
     const skipped = {
         status: 'SKIP',
         additionalOptions: { runCondition: 'PRE_TASK_SUCCESS' },
@@ -6732,7 +6732,7 @@ test('Job skipped by a run condition exposes a conclusion summary', () => {
     assert.match(job, /conditionSkipped\s*\?\s*this\.conditionSkipReason \|\| this\.\$t\('logPanel\.status\.conditionSkipped'\)/)
 })
 
-test('failed Job conclusion omits condition-skipped step count', () => {
+test('Job conclusion omits condition-skipped step counts regardless of status', () => {
     const jobOptions = loadComponentOptions('../../job.vue', {
         mapGetters: () => ({}),
         pluginLog: {},
@@ -6776,11 +6776,11 @@ test('failed Job conclusion omits condition-skipped step count', () => {
         assert.equal(conclusion.showNodeMessageDivider, failedWithoutSkip.showNodeMessageDivider)
     }
 
-    assert.equal(compute('HEARTBEAT_TIMEOUT', [{ status: 'FAILED' }, { ...skippedStep }]).conditionSkipSummary, '')
-    assert.equal(
-        compute('SUCCEED', [{ status: 'SUCCEED' }, { ...skippedStep }]).conditionSkipSummary,
-        'logPanel.status.conditionSkipSummary'
-    )
+    for (const status of ['SUCCEED', 'RUNNING', 'WAITING', 'CANCELED', 'HEARTBEAT_TIMEOUT', 'EXEC_TIMEOUT']) {
+        const conclusion = compute(status, [skippedStep])
+        assert.equal(conclusion.conditionSkipSummary, '', status)
+        assert.equal(conclusion.statusMessageKey, compute(status, []).statusMessageKey, status)
+    }
 })
 
 test('cancel conclusions apply only to matching build-end positions and build parent links', () => {
