@@ -53,20 +53,32 @@ class ListContainsFilter(
         logger.info(
             "$pipelineId|triggerOn:$triggerOn|included:$included|excluded:$excluded|$filterName filter"
         )
-        excluded.find { it in triggerOn }?.let { item ->
-            response.failed(excludedFailedReason(item), item, item)
-            return false
+        if (included.isEmpty() && excluded.isEmpty()) {
+            return true
         }
+        return isNotExcluded(response) && isIncluded(response)
+    }
+
+    private fun isNotExcluded(response: WebhookFilterResponse): Boolean {
+        val item = excluded.find { it in triggerOn } ?: return true
+        response.failed(excludedFailedReason(item), item, item)
+        return false
+    }
+
+    private fun isIncluded(response: WebhookFilterResponse): Boolean {
         if (included.isEmpty()) {
             return true
         }
         val item = included.find { it in triggerOn }
         if (item == null) {
-            response.failed(includeFailedReason(""), WebhookFilterResponse.joinParam(triggerOn),
-                WebhookFilterResponse.joinParam(included))
-        } else {
-            includeItemKey?.takeIf { it.isNotEmpty() }?.let { response.addParam(it, item) }
+            response.failed(
+                includeFailedReason(""),
+                WebhookFilterResponse.joinParam(triggerOn),
+                WebhookFilterResponse.joinParam(included)
+            )
+            return false
         }
-        return item != null
+        includeItemKey?.takeIf { it.isNotEmpty() }?.let { response.addParam(it, item) }
+        return true
     }
 }
