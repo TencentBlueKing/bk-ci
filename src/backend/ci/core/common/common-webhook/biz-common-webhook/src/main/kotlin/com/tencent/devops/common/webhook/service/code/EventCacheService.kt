@@ -13,11 +13,9 @@ import com.tencent.devops.scm.code.p4.api.P4ServerInfo
 import com.tencent.devops.scm.enums.TapdRefType
 import com.tencent.devops.scm.pojo.GitCommit
 import com.tencent.devops.scm.pojo.GitCommitReviewInfo
-import com.tencent.devops.scm.pojo.GitMrChangeInfo
 import com.tencent.devops.scm.pojo.GitMrInfo
 import com.tencent.devops.scm.pojo.GitMrReviewInfo
 import com.tencent.devops.scm.pojo.GitTagInfo
-import com.tencent.devops.scm.pojo.SkipPathsOnLimitStatus
 import com.tencent.devops.scm.pojo.TapdWorkItem
 import com.tencent.devops.scm.pojo.WebhookCommit
 import org.slf4j.LoggerFactory
@@ -59,7 +57,7 @@ class EventCacheService @Autowired constructor(
         }
     }
 
-    fun getMergeRequestChangeInfo(projectId: String, mrId: Long?, repo: Repository): Set<String> {
+    fun getMergeRequestChangeInfo(projectId: String, mrId: Long?, repo: Repository): List<String> {
         val eventCache = EventCacheUtil.getOrInitRepoCache(projectId = projectId, repo = repo)
         return eventCache?.gitMrChangeFiles ?: run {
             val mrChangeInfo = gitScmService.getMergeRequestChangeInfo(
@@ -67,25 +65,12 @@ class EventCacheService @Autowired constructor(
                 mrId = mrId,
                 repo = repo
             )
-            val files = mrChangeInfo?.files
-            val changeFiles = files?.map {
-                if (it.deletedFile) {
-                    it.oldPath
-                } else {
-                    it.newPath
-                }
-            }?.toSet() ?: emptySet()
+            // 保留接口返回的文件数，判断是否达到上限后再对路径去重。
+            val changeFiles = mrChangeInfo?.files.orEmpty().map { if (it.deletedFile) it.oldPath else it.newPath }
             eventCache?.gitMrChangeFiles = changeFiles
-            // 复用路径过滤本就要查询的 changes 响应，按变更文件数判断，无需再调工蜂接口
-            eventCache?.gitMrSkipStatus = mergeRequestSkipStatus(files)
             changeFiles
         }
     }
-
-    /** 读取同一次 MR changes 响应算出的判定结果；未查询过变更文件时回退到原有路径过滤 */
-    fun getMergeRequestSkipStatus(projectId: String, repo: Repository): SkipPathsOnLimitStatus =
-        EventCacheUtil.getOrInitRepoCache(projectId = projectId, repo = repo)
-            ?.gitMrSkipStatus ?: SkipPathsOnLimitStatus.UNKNOWN
 
     fun getChangeFileList(projectId: String, repo: Repository, from: String, to: String): Set<String> {
         val eventCache = EventCacheUtil.getOrInitRepoCache(projectId = projectId, repo = repo)
@@ -306,19 +291,5 @@ class EventCacheService @Autowired constructor(
     companion object {
         private val logger = LoggerFactory.getLogger(EventCacheService::class.java)
         private const val WEBHOOK_COMMIT_PAGE_SIZE = 500
-
-        /** 按 MR 变更文件数判定是否跳过路径过滤；达到接口返回上限即视为截断 */
-        internal fun mergeRequestSkipStatus(
-            files: List<GitMrChangeInfo.GitMrFile>?
-        ): SkipPathsOnLimitStatus {
-            if (files == null) {
-                return SkipPathsOnLimitStatus.UNKNOWN
-            }
-            return if (files.size >= SkipPathsOnLimitStatus.CHANGE_FILE_LIMIT) {
-                SkipPathsOnLimitStatus.REACHED
-            } else {
-                SkipPathsOnLimitStatus.BELOW
-            }
-        }
     }
 }

@@ -174,16 +174,6 @@ class GitPushHookHandler @Autowired constructor (
         webHookParams: WebHookParams,
         webhook: Webhook,
         eventId: Long?
-    ): WebhookMatchResult =
-        evaluate(projectId, pipelineId, webHookParams, webhook, eventId, ScmHookMatchContext())
-
-    override fun evaluate(
-        projectId: String,
-        pipelineId: String,
-        webHookParams: WebHookParams,
-        webhook: Webhook,
-        eventId: Long?,
-        matchContext: ScmHookMatchContext
     ): WebhookMatchResult {
         val factParam = with(webhook as GitPushHook) {
             WebhookFactParam(
@@ -208,10 +198,7 @@ class GitPushHookHandler @Autowired constructor (
             ActionCondition(ActionFilterType.PUSH),
             BranchCondition(BranchFilterType.BRANCH),
             UserCondition(),
-            PathCondition(
-                skipEnabled = webHookParams.skipPathsOnLimit,
-                skipStatusProvider = matchContext.skipStatusProvider
-            ),
+            PathCondition(),
             ThirdCondition(client, gitScmService, pipelineTriggerEventService, callbackCircuitBreakerRegistry)
         )
         return WebhookConditionChain(conditions).match(context)

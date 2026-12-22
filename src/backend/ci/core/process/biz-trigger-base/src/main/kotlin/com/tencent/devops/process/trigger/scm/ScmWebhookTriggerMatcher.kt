@@ -29,7 +29,6 @@ package com.tencent.devops.process.trigger.scm
 
 import com.tencent.devops.common.api.constant.CommonMessageCode
 import com.tencent.devops.common.api.enums.RepositoryType
-import com.tencent.devops.common.pipeline.pojo.element.trigger.CodeGitWebHookTriggerElement
 import com.tencent.devops.common.pipeline.pojo.element.trigger.WebHookTriggerElement
 import com.tencent.devops.common.pipeline.pojo.element.trigger.enums.CodeEventType
 import com.tencent.devops.common.web.utils.I18nUtil
@@ -51,15 +50,10 @@ import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
 import com.tencent.devops.process.trigger.enums.MatchStatus
 import com.tencent.devops.process.trigger.pojo.WebhookAtomResponse
 import com.tencent.devops.process.trigger.scm.handler.ScmHookHandlerManager
-import com.tencent.devops.process.trigger.scm.handler.ScmHookMatchContext
 import com.tencent.devops.process.utils.PIPELINE_BUILD_MSG
 import com.tencent.devops.process.utils.PIPELINE_START_TASK_ID
-import com.tencent.devops.repository.pojo.CodeGitRepository
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
-import com.tencent.devops.scm.api.pojo.webhook.git.GitPushHook
-import com.tencent.devops.scm.api.pojo.webhook.git.PullRequestHook
-import com.tencent.devops.scm.pojo.SkipPathsOnLimitStatus
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 
@@ -108,51 +102,12 @@ class ScmWebhookTriggerMatcher @Autowired constructor(
             }
             // 保存代码库关联时的url
             sourceRepoUrl = repository.url
-            // 开关统一由 skipPathsOnLimit 控制，按事件类型取回调的变更文件数/截断标志
-            val skipStatusProvider: (() -> SkipPathsOnLimitStatus)? = if (
-                skipPathsOnLimit &&
-                element is CodeGitWebHookTriggerElement &&
-                repository is CodeGitRepository
-            ) {
-                when (webhook) {
-                    is GitPushHook -> {
-                        // 回调解析出的 diff_files 最多携带 1000 个文件，达到上限即视为截断
-                        val changes = webhook.changes
-                        val pushProvider: () -> SkipPathsOnLimitStatus = {
-                            if (changes.size >= SkipPathsOnLimitStatus.CHANGE_FILE_LIMIT) {
-                                SkipPathsOnLimitStatus.REACHED
-                            } else {
-                                SkipPathsOnLimitStatus.UNKNOWN
-                            }
-                        }
-                        pushProvider
-                    }
-
-                    is PullRequestHook -> {
-                        // 变更文件由回调解析结果提供，达到工蜂返回上限即视为截断，无需再查工蜂接口
-                        val changes = webhook.changes.orEmpty()
-                        val mrProvider: () -> SkipPathsOnLimitStatus = {
-                            if (changes.size >= SkipPathsOnLimitStatus.CHANGE_FILE_LIMIT) {
-                                SkipPathsOnLimitStatus.REACHED
-                            } else {
-                                SkipPathsOnLimitStatus.UNKNOWN
-                            }
-                        }
-                        mrProvider
-                    }
-
-                    else -> null
-                }
-            } else {
-                null
-            }
             scmHookHandlerManager.evaluate(
                 projectId = projectId,
                 pipelineId = pipelineId,
                 webHookParams = webHookParams,
                 webhook = webhook,
-                eventId = eventId,
-                context = ScmHookMatchContext(skipStatusProvider = skipStatusProvider)
+                eventId = eventId
             )
         }
         return if (matchResult.isMatch) {

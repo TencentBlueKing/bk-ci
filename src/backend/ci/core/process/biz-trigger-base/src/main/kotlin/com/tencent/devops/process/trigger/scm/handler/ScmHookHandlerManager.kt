@@ -56,16 +56,14 @@ class ScmHookHandlerManager @Autowired constructor(
         pipelineId: String,
         webHookParams: WebHookParams,
         webhook: Webhook,
-        eventId: Long? = null,
-        context: ScmHookMatchContext = ScmHookMatchContext()
+        eventId: Long? = null
     ): WebhookMatchResult {
         return getHandler(webhook).evaluate(
             projectId = projectId,
             pipelineId = pipelineId,
             webHookParams = webHookParams,
             webhook = webhook,
-            eventId = eventId,
-            context = context
+            eventId = eventId
         )
     }
 

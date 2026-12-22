@@ -65,18 +65,6 @@ interface ScmHookHandler {
     ): WebhookMatchResult
 
     /**
-     * 带运行时上下文的评估；默认转发到原接口，只有需要的 handler 才覆写。
-     */
-    fun evaluate(
-        projectId: String,
-        pipelineId: String,
-        webHookParams: WebHookParams,
-        webhook: Webhook,
-        eventId: Long?,
-        context: ScmHookMatchContext
-    ): WebhookMatchResult = evaluate(projectId, pipelineId, webHookParams, webhook, eventId)
-
-    /**
      * 事件输出变量, 不包含提供者扩展的变量[Webhook.extras]
      */
     fun outputs(webhook: Webhook): Map<String, Any>

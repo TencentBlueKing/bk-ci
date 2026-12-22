@@ -57,7 +57,6 @@ import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_PUSH_TOTA
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_PUSH_USERNAME
 import com.tencent.devops.common.webhook.pojo.code.CI_BRANCH
 import com.tencent.devops.common.webhook.pojo.code.DELETE_EVENT
-import com.tencent.devops.common.webhook.pojo.code.PathFilterConfig
 import com.tencent.devops.common.webhook.pojo.code.WebHookParams
 import com.tencent.devops.common.webhook.pojo.code.git.GitPushEvent
 import com.tencent.devops.common.webhook.pojo.code.git.isDeleteBranch
@@ -65,14 +64,12 @@ import com.tencent.devops.common.webhook.service.code.EventCacheService
 import com.tencent.devops.common.webhook.service.code.GitScmService
 import com.tencent.devops.common.webhook.service.code.filter.BranchFilter
 import com.tencent.devops.common.webhook.service.code.filter.ContainsFilter
-import com.tencent.devops.common.webhook.service.code.filter.PathFilterFactory
 import com.tencent.devops.common.webhook.service.code.filter.KeywordSkipFilter
 import com.tencent.devops.common.webhook.service.code.filter.KeywordSkipFilter.Companion.KEYWORD_SKIP_CI
-import com.tencent.devops.common.webhook.service.code.filter.SkipPathsOnLimitFilter
+import com.tencent.devops.common.webhook.service.code.filter.PathFilterFactory.newPathFilter
 import com.tencent.devops.common.webhook.service.code.filter.ThirdFilter
 import com.tencent.devops.common.webhook.service.code.filter.UserFilter
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
-import com.tencent.devops.common.webhook.service.code.filter.WebhookFilterResponse
 import com.tencent.devops.common.webhook.service.code.handler.GitHookTriggerHandler
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
 import com.tencent.devops.common.webhook.util.WebhookUtils
@@ -80,7 +77,6 @@ import com.tencent.devops.common.webhook.util.WebhookUtils.convert
 import com.tencent.devops.common.webhook.service.code.filter.CommitMessageFilter
 import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.repository.pojo.Repository
-import com.tencent.devops.scm.pojo.SkipPathsOnLimitStatus
 import com.tencent.devops.scm.pojo.WebhookCommit
 import com.tencent.devops.scm.utils.code.git.GitUtils
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry
@@ -243,46 +239,21 @@ class TGitPushTriggerHandler(
                 commits?.firstOrNull()?.message ?: "",
                 pipelineId
             )
-            val eventPaths = if (tryGetChangeFilePath(this, event.operation_kind)) {
-                eventCacheService.getChangeFileList(
+            val skipPathFilter = skipPathsOnLimit && event.truncatedDiffFiles == true
+            val eventPaths = when {
+                skipPathFilter && enableThirdFilter == false -> emptySet()
+                tryGetChangeFilePath(this, event.operation_kind) -> eventCacheService.getChangeFileList(
                     projectId = projectId,
                     repo = repository,
                     from = event.after,
                     to = event.before
                 )
-            } else {
-                getPushChangeFiles(event)
+                else -> getPushChangeFiles(event)
             }
-            val pathFilter = SkipPathsOnLimitFilter(
-                delegate = object : WebhookFilter {
-                    override fun doFilter(response: WebhookFilterResponse): Boolean {
-                        return PathFilterFactory.newPathFilter(
-                            PathFilterConfig(
-                                pathFilterType = pathFilterType,
-                                pipelineId = pipelineId,
-                                triggerOnPath = eventPaths.toList(),
-                                includedPaths = convert(includePaths),
-                                excludedPaths = convert(excludePaths),
-                                includedFailedReason = I18Variable(
-                                    code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_NOT_MATCH_V2,
-                                    params = listOf()
-                                ).toJsonStr(),
-                                excludedFailedReason = I18Variable(
-                                    code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_IGNORED_V2,
-                                    params = listOf()
-                                ).toJsonStr()
-                            )
-                        ).doFilter(response)
-                    }
-                },
-                enabled = skipPathsOnLimit
-            ) {
-                // 回调的 truncated_diff_files 直接表示变更文件数超过上限，无需再查工蜂接口
-                if (event.truncatedDiffFiles == true) {
-                    SkipPathsOnLimitStatus.REACHED
-                } else {
-                    SkipPathsOnLimitStatus.UNKNOWN
-                }
+            val pathFilter = if (skipPathFilter) {
+                null
+            } else {
+                newPathFilter(pipelineId = pipelineId, params = webHookParams, paths = eventPaths)
             }
             val actionFilter = ContainsFilter(
                 pipelineId = pipelineId,
@@ -310,7 +281,7 @@ class TGitPushTriggerHandler(
                 failedReason = I18Variable(code = WebhookI18nConstants.THIRD_FILTER_NOT_MATCH).toJsonStr(),
                 eventType = getEventType().name
             )
-            return listOf(
+            return listOfNotNull(
                 userFilter, branchFilter, skipCiFilter,
                 pathFilter, commitMessageFilter, actionFilter, thirdFilter
             )
