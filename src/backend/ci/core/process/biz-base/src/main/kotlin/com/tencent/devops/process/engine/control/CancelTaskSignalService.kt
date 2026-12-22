@@ -57,7 +57,7 @@ class CancelTaskSignalService @Autowired constructor(
 
     /**
      * 对账间隔，配置项 `pipeline.cancelTaskSignal.snapshotCacheMs`，默认 1s。
-     * 调大：ZREVRANGE 更少，其它实例看见取消的最坏时延变长。
+     * 调大：ZRANGE 更少，其它实例看见取消的最坏时延变长。
      * 调小：取消更快可见，索引读取按实例数线性增加。
      */
     @Value("\${pipeline.cancelTaskSignal.snapshotCacheMs:1000}")
@@ -70,11 +70,14 @@ class CancelTaskSignalService @Autowired constructor(
      */
     private val localCancelJobs: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    /** 最近一次对账结束时间。仅在 [reconcileOk] 为 true 时用来跳过间隔内的重复 ZREVRANGE。 */
+    /**
+     * 最近一次对账结束时间（成功或失败都更新）。
+     * 间隔内不论成败都不再发 ZRANGE，避免 Redis 故障时每次心跳都重试放大压力。
+     */
     private val lastReconcileTime = AtomicLong(0L)
 
     /**
-     * 本实例是否正在执行对账（ZREVRANGE 尚未返回）。
+     * 本实例是否正在执行对账（ZRANGE 尚未返回）。
      * true 时后来的心跳不再发起第二次对账，沿用当前本地集合，避免并发心跳把同一条命令打多遍。
      */
     private val reconciling = AtomicBoolean(false)
@@ -168,38 +171,50 @@ class CancelTaskSignalService @Autowired constructor(
      * 把 Redis 索引合并进 [localCancelJobs]。这是其它实例写入的取消能被本实例看见的唯一路径。
      *
      * 跳过条件：
-     * - 上次对账成功且未到间隔：热路径零 Redis。
-     * - [reconciling] 已是 true：说明另一次心跳正在查 Redis，本次不再发 ZREVRANGE，沿用当前本地集合。
+     * - 距上次对账（成功或失败）未满 [reconcileIntervalMs]：不再发 ZRANGE。
+     *   失败后间隔内仍走降级读队列，但不对索引狂重试。
+     * - [reconciling] 已是 true：另一次心跳正在查 Redis，本次沿用当前本地集合。
      *
-     * 上次对账失败时不看间隔，下次心跳立刻重试，尽快从降级（每次读队列）恢复。
-     * 合并以本次 ZREVRANGE 结果为准：索引里没有的本地成员会删掉。
+     * 拉取规则：按 score 升序（登记时间早的优先）取最多 [MAX_SNAPSHOT_SIZE] 条。
+     * 索引爆满时先照顾「等取消更久」的 Job；更晚登记的等前面清索引后再进窗口。
+     * 合并以本次 ZRANGE 结果为准：索引里没有的本地成员会删掉。
      * 与 [markCancelSignal] 并发时，本机刚 add、但还没进这次快照的成员可能被删掉，
      * 下一轮对账会从索引补回，最坏多等一个 [reconcileIntervalMs]。
      */
     private fun reconcileIfNeeded() {
         val now = System.currentTimeMillis()
         val last = lastReconcileTime.get()
-        if (reconcileOk.get() == true && last != 0L && now - last < reconcileIntervalMs) {
+        // 成功失败都限频：故障期只按间隔重试对账，降级 RPOP 由 reconcileOk=false 保证
+        if (last != 0L && now - last < reconcileIntervalMs) {
             return
         }
         if (!reconciling.compareAndSet(false, true)) {
             return
         }
         try {
-            val remote = redisOperation.zrevrange(
+            // score = mark 时的毫秒时间；升序先取最早登记的
+            val remote = redisOperation.zrange(
                 TaskUtils.CANCEL_SIGNAL_INDEX_KEY, 0, MAX_SNAPSHOT_SIZE - 1
             ) ?: emptySet()
+            pruneExpiredIfNeeded(now)
+            if (remote.size >= MAX_SNAPSHOT_SIZE.toInt()) {
+                // 快照可能不完整：不能 removeIf（会误删本机刚 mark 的新 Job），也不能信 miss→跳过 Redis。
+                // 退回每次 RPOP，与优化前一致，保证不漏取消；索引降回上限以下后下一轮对账恢复。
+                LOG.warn(
+                    "ENGINE|CANCEL_SIGNAL|index size reached cap|${remote.size}, " +
+                        "degrade to empty RPOP until index shrinks"
+                )
+                localCancelJobs.addAll(remote)
+                reconcileOk.set(false)
+                lastReconcileTime.set(now)
+                return
+            }
             localCancelJobs.removeIf { it !in remote }
             localCancelJobs.addAll(remote)
-            if (remote.size >= MAX_SNAPSHOT_SIZE.toInt()) {
-                // 只取分数最高的一段。超过上限说明清理跟不上，多出来的 Job 本轮进不了本地，可能漏读队列
-                LOG.warn("ENGINE|CANCEL_SIGNAL|index size reached cap|${remote.size}, check job cleanup")
-            }
-            pruneExpiredIfNeeded(now)
             reconcileOk.set(true)
             lastReconcileTime.set(now)
         } catch (ignored: Throwable) {
-            // 标记失败后，drainCancelTaskIds 会每次读队列；下次心跳会再次尝试对账
+            // 降级为每次读队列；对账本身仍受间隔限制，避免故障时 ZRANGE/日志被心跳打满
             LOG.warn("ENGINE|CANCEL_SIGNAL|reconcile failed, degrade to empty RPOP", ignored)
             reconcileOk.set(false)
             lastReconcileTime.set(now)
@@ -229,7 +244,7 @@ class CancelTaskSignalService @Autowired constructor(
     companion object {
         private val LOG = LoggerFactory.getLogger(CancelTaskSignalService::class.java)
 
-        /** 未配置时的对账间隔。12 个实例约 12 QPS 的 ZREVRANGE，远小于按 Job 的空 RPOP。 */
+        /** 未配置时的对账间隔。12 个实例约 12 QPS 的 ZRANGE，远小于按 Job 的空 RPOP。 */
         private const val DEFAULT_RECONCILE_INTERVAL_MS = 1000L
 
         /** 索引过期裁剪的最小间隔，避免每次对账都扫分数。 */
@@ -239,8 +254,8 @@ class CancelTaskSignalService @Autowired constructor(
         private const val MAX_DRAIN_SIZE = 1000
 
         /**
-         * 单次对账最多拉取的索引成员（分数从高到低）。
-         * 达到该值时打告警：更老的成员本轮不会进本地，对应 Job 可能暂时读不到取消。
+         * 单次对账最多拉取的索引成员（分数从低到高，最早登记优先）。
+         * 达到该值时打告警：更新登记的成员本轮不会进本地，等前面 Job 清索引后再进窗口。
          */
         private const val MAX_SNAPSHOT_SIZE = 2000L
 

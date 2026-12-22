@@ -54,7 +54,7 @@ class CancelTaskSignalServiceTest {
         repeat(5) { Assertions.assertNull(service.drainCancelTaskIds(buildId, containerId)) }
 
         verify(exactly = 0) { redisOperation.rightPop(queueKey) }
-        verify(atLeast = 1) { redisOperation.zrevrange(TaskUtils.CANCEL_SIGNAL_INDEX_KEY, 0, 1999) }
+        verify(atLeast = 1) { redisOperation.zrange(TaskUtils.CANCEL_SIGNAL_INDEX_KEY, 0, 1999) }
     }
 
     /**
@@ -107,13 +107,29 @@ class CancelTaskSignalServiceTest {
     }
 
     /**
-     * 索引不可用时退回每次心跳 RPOP，不能漏取消。
+     * 索引达到快照上限：快照可能不完整，降级为每次 RPOP，
+     * 避免 miss 漏取消，也避免 removeIf 清掉本机刚 mark 的成员。
+     */
+    @Test
+    fun degradeWhenIndexSnapshotCapped() {
+        val capped = (1..2000).map { "b$it:c1" }.toSet()
+        val redisOperation = redis(capped)
+        every { redisOperation.rightPop(queueKey) } returns null
+        val service = CancelTaskSignalService(redisOperation)
+
+        Assertions.assertNull(service.drainCancelTaskIds(buildId, containerId))
+        verify(exactly = 1) { redisOperation.rightPop(queueKey) }
+    }
+
+    /**
+     * 索引不可用时退回每次心跳 RPOP，不能漏取消；
+     * 对账失败后间隔内不再狂重试 ZRANGE，避免故障放大。
      */
     @Test
     fun fallbackToQueueWhenReconcileFails() {
         val redisOperation = mockk<RedisOperation>()
         every {
-            redisOperation.zrevrange(TaskUtils.CANCEL_SIGNAL_INDEX_KEY, any(), any())
+            redisOperation.zrange(TaskUtils.CANCEL_SIGNAL_INDEX_KEY, any(), any())
         } throws RuntimeException("redis down")
         every { redisOperation.rightPop(queueKey) } returns null
         val service = CancelTaskSignalService(redisOperation)
@@ -121,11 +137,15 @@ class CancelTaskSignalServiceTest {
         repeat(3) { Assertions.assertNull(service.drainCancelTaskIds(buildId, containerId)) }
 
         verify(atLeast = 3) { redisOperation.rightPop(queueKey) }
+        // 3 次心跳都在默认 1s 间隔内：只尝试对账 1 次，其余心跳只降级 RPOP
+        verify(exactly = 1) {
+            redisOperation.zrange(TaskUtils.CANCEL_SIGNAL_INDEX_KEY, any(), any())
+        }
     }
 
     private fun redis(members: Set<String>): RedisOperation {
         val redisOperation = mockk<RedisOperation>()
-        every { redisOperation.zrevrange(TaskUtils.CANCEL_SIGNAL_INDEX_KEY, any(), any()) } returns members
+        every { redisOperation.zrange(TaskUtils.CANCEL_SIGNAL_INDEX_KEY, any(), any()) } returns members
         every {
             redisOperation.zremoveRangeByScore(TaskUtils.CANCEL_SIGNAL_INDEX_KEY, any(), any())
         } returns 0L
