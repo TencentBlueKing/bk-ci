@@ -20,6 +20,11 @@ object LogPanelQueryBuilder {
     const val DEFAULT_PAGE_SIZE = 1000
     const val MAX_PAGE_SIZE = 1000
     const val BACKFILL_MAX = 1000
+    const val DEFAULT_MIDDLE_HALF_WINDOW = 500
+    const val DEFAULT_ISSUES_LIMIT = 500
+    const val MAX_ISSUES_LIMIT = 2000
+    const val ISSUE_PREVIEW_MAX_LEN = 200
+    const val MAX_KEYWORD_LENGTH = 128
 
     /** 运行中 after 回看窗口：覆盖 ES refresh / bulk 可见性延迟，默认 15s */
     const val DEFAULT_LOOKBACK_MS = 15_000L
@@ -28,6 +33,58 @@ object LogPanelQueryBuilder {
     fun normalizePageSize(pageSize: Int?): Int {
         val size = pageSize ?: DEFAULT_PAGE_SIZE
         return size.coerceIn(1, MAX_PAGE_SIZE)
+    }
+
+    /**
+     * 归一化 middle 锚点上下文窗口大小，保证 before + after 不超过 [MAX_PAGE_SIZE]。
+     */
+    fun normalizeMiddleWindow(before: Int?, after: Int?): Pair<Int, Int> {
+        val b = (before ?: DEFAULT_MIDDLE_HALF_WINDOW).coerceIn(0, MAX_PAGE_SIZE)
+        val remaining = (MAX_PAGE_SIZE - b).coerceAtLeast(0)
+        val a = (after ?: DEFAULT_MIDDLE_HALF_WINDOW).coerceIn(0, remaining)
+        return if (b == 0 && a == 0) 1 to 0 else b to a
+    }
+
+    fun normalizeIssuesLimit(limit: Int?): Int {
+        val size = limit ?: DEFAULT_ISSUES_LIMIT
+        return size.coerceIn(1, MAX_ISSUES_LIMIT)
+    }
+
+    fun truncatePreview(message: String, maxLen: Int = ISSUE_PREVIEW_MAX_LEN): String {
+        val singleLine = message.replace('\r', ' ').replace('\n', ' ').trim()
+        return if (singleLine.length <= maxLen) singleLine else singleLine.substring(0, maxLen)
+    }
+
+    /**
+     * 格式化紧凑流单行协议：`lineNo\ttimestamp\tlevel\tmessage\n`。
+     * 将 message 中的换行与制表符转义，确保客户端按 \n 切分即可 1:1 还原行记录。
+     */
+    fun formatStreamLine(line: LogPanelLine): String {
+        val safeMsg = line.message
+            .replace("\\", "\\\\")
+            .replace("\t", "\\t")
+            .replace("\r", "\\r")
+            .replace("\n", "\\n")
+        return "${line.lineNo}\t${line.timestamp}\t${line.level}\t$safeMsg\n"
+    }
+
+    /**
+     * 构造行文本匹配函数；正则模式限制长度以规避 ReDoS。
+     */
+    fun buildLineMatcher(
+        keyword: String,
+        ignoreCase: Boolean,
+        regex: Boolean
+    ): (String) -> Boolean {
+        if (keyword.length > MAX_KEYWORD_LENGTH) {
+            throw IllegalArgumentException("keyword length exceeds limit $MAX_KEYWORD_LENGTH")
+        }
+        if (!regex) {
+            return { message -> message.contains(keyword, ignoreCase = ignoreCase) }
+        }
+        val options = if (ignoreCase) setOf(RegexOption.IGNORE_CASE) else emptySet()
+        val compiled = Regex(keyword, options)
+        return { message -> compiled.containsMatchIn(message) }
     }
 
     fun normalizeLookbackMs(lookbackMs: Long?): Long {

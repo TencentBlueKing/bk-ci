@@ -10,9 +10,12 @@ package com.tencent.devops.log.resources
 
 import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.common.log.pojo.QueryLogPanel
+import com.tencent.devops.common.log.pojo.QueryLogPanelIssues
+import com.tencent.devops.common.log.pojo.QueryLogPanelSearch
 import com.tencent.devops.common.web.RestResource
 import com.tencent.devops.log.api.UserLogPanelResource
 import com.tencent.devops.log.service.LogPanelQueryService
+import jakarta.ws.rs.core.Response
 
 @RestResource
 class UserLogPanelResourceImpl(
@@ -103,5 +106,127 @@ class UserLogPanelResourceImpl(
         archiveFlag = archiveFlag,
         sinceTimestamp = sinceTimestamp,
         lookbackMs = lookbackMs
+    )
+
+    override fun getMiddlePage(
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        buildId: String,
+        lineNo: Long?,
+        before: Int?,
+        after: Int?,
+        startLineNo: Long?,
+        endLineNo: Long?,
+        tag: String?,
+        subTag: String?,
+        jobId: String?,
+        executeCount: Int?,
+        levels: String?,
+        archiveFlag: Boolean?
+    ): Result<QueryLogPanel> = logPanelQueryService.middle(
+        userId = userId,
+        projectId = projectId,
+        pipelineId = pipelineId,
+        buildId = buildId,
+        lineNo = lineNo,
+        before = before,
+        after = after,
+        startLineNo = startLineNo,
+        endLineNo = endLineNo,
+        tag = tag,
+        subTag = subTag,
+        jobId = jobId,
+        executeCount = executeCount,
+        levels = levels,
+        archiveFlag = archiveFlag
+    )
+
+    override fun getIssues(
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        buildId: String,
+        tag: String?,
+        subTag: String?,
+        jobId: String?,
+        executeCount: Int?,
+        levels: String?,
+        limit: Int?,
+        archiveFlag: Boolean?
+    ): Result<QueryLogPanelIssues> = logPanelQueryService.issues(
+        userId = userId,
+        projectId = projectId,
+        pipelineId = pipelineId,
+        buildId = buildId,
+        tag = tag,
+        subTag = subTag,
+        jobId = jobId,
+        executeCount = executeCount,
+        levels = levels,
+        limit = limit,
+        archiveFlag = archiveFlag
+    )
+
+    override fun searchLogs(
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        buildId: String,
+        keyword: String,
+        ignoreCase: Boolean?,
+        regex: Boolean?,
+        cursorLineNo: Long?,
+        maxMatches: Int?,
+        tag: String?,
+        subTag: String?,
+        jobId: String?,
+        executeCount: Int?,
+        levels: String?,
+        archiveFlag: Boolean?
+    ): Result<QueryLogPanelSearch> = logPanelQueryService.search(
+        userId = userId,
+        projectId = projectId,
+        pipelineId = pipelineId,
+        buildId = buildId,
+        keyword = keyword,
+        ignoreCase = ignoreCase ?: true,
+        regex = regex ?: false,
+        cursorLineNo = cursorLineNo,
+        maxMatches = maxMatches,
+        tag = tag,
+        subTag = subTag,
+        jobId = jobId,
+        executeCount = executeCount,
+        levels = levels,
+        archiveFlag = archiveFlag
+    )
+
+    override fun streamLogs(
+        userId: String,
+        acceptEncoding: String?,
+        projectId: String,
+        pipelineId: String,
+        buildId: String,
+        tag: String?,
+        subTag: String?,
+        jobId: String?,
+        executeCount: Int?,
+        levels: String?,
+        maxLines: Long?,
+        archiveFlag: Boolean?
+    ): Response = logPanelQueryService.stream(
+        userId = userId,
+        acceptEncoding = acceptEncoding,
+        projectId = projectId,
+        pipelineId = pipelineId,
+        buildId = buildId,
+        tag = tag,
+        subTag = subTag,
+        jobId = jobId,
+        executeCount = executeCount,
+        levels = levels,
+        maxLines = maxLines,
+        archiveFlag = archiveFlag
     )
 }

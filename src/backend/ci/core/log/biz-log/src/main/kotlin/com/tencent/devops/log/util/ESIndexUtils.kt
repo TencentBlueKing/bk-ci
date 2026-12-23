@@ -34,34 +34,78 @@ import org.elasticsearch.xcontent.XContentFactory
 
 object ESIndexUtils {
 
+    const val DEFAULT_REFRESH_INTERVAL = "3s"
+
     fun getIndexSettings(shards: Int, replicas: Int, shardsPerNode: Int): Settings.Builder {
-        return Settings.builder()
-            .put("index.number_of_shards", shards)
-            .put("index.number_of_replicas", replicas)
-            .put("index.refresh_interval", "3s")
-            .put("index.queries.cache.enabled", false)
-            .put("index.routing.allocation.total_shards_per_node", shardsPerNode)
+        return getIndexSettings(
+            shards = shards,
+            replicas = replicas,
+            shardsPerNode = shardsPerNode,
+            refreshInterval = DEFAULT_REFRESH_INTERVAL,
+            queriesCacheEnabled = false,
+            codec = null
+        )
     }
 
-    fun getTypeMappings(): XContentBuilder {
-        return XContentFactory.jsonBuilder()
+    fun getIndexSettings(
+        shards: Int,
+        replicas: Int,
+        shardsPerNode: Int,
+        refreshInterval: String? = DEFAULT_REFRESH_INTERVAL,
+        queriesCacheEnabled: Boolean? = false,
+        codec: String? = null
+    ): Settings.Builder {
+        val builder = Settings.builder()
+            .put("index.number_of_shards", shards)
+            .put("index.number_of_replicas", replicas)
+            .put("index.routing.allocation.total_shards_per_node", shardsPerNode)
+        if (!refreshInterval.isNullOrBlank()) {
+            builder.put("index.refresh_interval", refreshInterval)
+        }
+        if (queriesCacheEnabled != null) {
+            builder.put("index.queries.cache.enabled", queriesCacheEnabled)
+        }
+        if (!codec.isNullOrBlank()) {
+            builder.put("index.codec", codec)
+        }
+        return builder
+    }
+
+    fun getTypeMappings(): XContentBuilder = getTypeMappings(disableKeywordDocValues = false)
+
+    fun getTypeMappings(disableKeywordDocValues: Boolean): XContentBuilder {
+        val builder = XContentFactory.jsonBuilder()
             .startObject()
             .startObject("properties")
-            .startObject("buildId").field("type", "keyword").endObject()
-            .startObject("timestamp").field("type", "long").endObject()
-            .startObject("lineNo").field("type", "long").endObject()
-            .startObject("tag").field("type", "keyword").endObject()
-            .startObject("subTag").field("type", "keyword").endObject()
-            .startObject("jobId").field("type", "keyword").endObject()
-            .startObject("containerHashId").field("type", "keyword").endObject()
-            .startObject("stepId").field("type", "keyword").endObject()
-            .startObject("executeCount").field("type", "keyword").endObject()
-            .startObject("logType").field("type", "keyword").endObject()
-            .startObject("message").field("type", "text")
+        appendKeywordField(builder, "buildId", disableKeywordDocValues)
+        builder.startObject("timestamp").field("type", "long").endObject()
+        builder.startObject("lineNo").field("type", "long").endObject()
+        appendKeywordField(builder, "tag", disableKeywordDocValues)
+        appendKeywordField(builder, "subTag", disableKeywordDocValues)
+        appendKeywordField(builder, "jobId", disableKeywordDocValues)
+        appendKeywordField(builder, "containerHashId", disableKeywordDocValues)
+        appendKeywordField(builder, "stepId", disableKeywordDocValues)
+        appendKeywordField(builder, "executeCount", disableKeywordDocValues)
+        // logType 保留 doc_values，便于后续按级别聚合统计
+        builder.startObject("logType").field("type", "keyword").endObject()
+        builder.startObject("message").field("type", "text")
             .field("index", false)
             .endObject()
             .endObject()
             .endObject()
+        return builder
+    }
+
+    private fun appendKeywordField(
+        builder: XContentBuilder,
+        name: String,
+        disableDocValues: Boolean
+    ) {
+        builder.startObject(name).field("type", "keyword")
+        if (disableDocValues) {
+            builder.field("doc_values", false)
+        }
+        builder.endObject()
     }
 
     fun getDocumentObject(
