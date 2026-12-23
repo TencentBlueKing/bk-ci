@@ -152,8 +152,7 @@ class ListFilterTest {
         included = included,
         excluded = excluded,
         includeFailedReason = { "included:$it" },
-        excludedFailedReason = { "excluded:$it" },
-        exactMatch = true
+        excludedFailedReason = { "excluded:$it" }
     )
 
     @Test
@@ -196,8 +195,8 @@ class ListFilterTest {
     }
 
     @Test
-    fun defaultMatchStillSupportsAntPatterns() {
-        val antFilter = ListContainsFilter(
+    fun labelFilterTreatsWildcardsLiterally() {
+        val labelFilter = ListContainsFilter(
             pipelineId = "p-8a49b34bfd834adda6e8dbaad01eedea",
             filterName = "labelFilter",
             triggerOn = setOf("release/1.0"),
@@ -206,6 +205,6 @@ class ListFilterTest {
             includeFailedReason = { "" },
             excludedFailedReason = { "" }
         )
-        Assertions.assertTrue(antFilter.doFilter(response))
+        Assertions.assertFalse(labelFilter.doFilter(response))
     }
 }

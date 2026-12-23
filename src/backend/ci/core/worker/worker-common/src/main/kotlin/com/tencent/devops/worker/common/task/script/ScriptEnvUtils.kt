@@ -393,8 +393,9 @@ object ScriptEnvUtils {
 
     /**
      * 从 `cmd /u /c set` 的 UTF-16LE 转储里取出目标变量。
-     * 转储在目标变量后紧跟 `名字 + SOH + = + sentinel`。只取到这条结束标记，后面的同名前缀变量不算进来。
-     * 变量不存在时转储以结束标记开头，返回 null。
+     * `set` 按名字排序，`名字 + SOH` 可能排在目标变量前面，也可能排在后面。
+     * 只取目标变量自己的赋值，后面的同名前缀变量不算进来。
+     * 变量不存在时只有结束标记，返回 null。空值是 `名字=`。
      */
     fun extractWindowsSetDump(bytes: ByteArray, sentinel: String): String? {
         if (sentinel.isEmpty() || sentinel.any { it == '\u0000' || it == '\u0001' || it == '\r' || it == '\n' }) {
@@ -411,33 +412,90 @@ object ScriptEnvUtils {
         val needle = "\u0001=$sentinel"
         var searchFrom = 0
         var markerLineStart = -1
+        var name = ""
         while (searchFrom < text.length) {
             val at = text.indexOf(needle, searchFrom)
             if (at < 0) {
                 return null
             }
-            val lineStart = text.lastIndexOf('\n', at - 1).let { if (it < 0) 0 else it + 1 }
-            val name = text.substring(lineStart, at).removeSuffix("\r")
-            if (name.isNotEmpty() && name.none { it == '\r' || it == '\n' || it == '=' }) {
+            val lineStart = lineStartOf(text, at)
+            val candidate = text.substring(lineStart, at).removeSuffix("\r")
+            if (candidate.isNotEmpty() && candidate.none { it == '\r' || it == '\n' || it == '=' }) {
                 markerLineStart = lineStart
+                name = candidate
                 break
             }
             searchFrom = at + needle.length
         }
-        if (markerLineStart <= 0) {
+        if (markerLineStart < 0 || name.isEmpty()) {
             return null
         }
-        var head = text.substring(0, markerLineStart)
-        if (head.endsWith("\r\n")) {
-            head = head.dropLast(2)
-        } else if (head.endsWith("\n") || head.endsWith("\r")) {
-            head = head.dropLast(1)
+        // Windows 环境变量名不区分大小写，转储里沿用已存在变量的原始大小写（如 path -> Path），
+        // 因此查找赋值行时必须忽略大小写。
+        val valueLineStart = findAssignmentLine(text, name) ?: return null
+        val valueStart = valueLineStart + name.length + 1
+        val valueEnd = if (markerLineStart > valueLineStart) {
+            markerLineStart
+        } else {
+            endOfPrefixedValue(text, valueStart, name)
         }
-        val eq = head.indexOf('=')
-        if (eq <= 0) {
-            return null
+        var value = text.substring(valueStart, valueEnd)
+        if (value.endsWith("\r\n")) {
+            value = value.dropLast(2)
+        } else if (value.endsWith("\n") || value.endsWith("\r")) {
+            value = value.dropLast(1)
         }
-        return head.substring(eq + 1)
+        return value
+    }
+
+    private fun lineStartOf(text: String, index: Int): Int {
+        if (index <= 0) {
+            return 0
+        }
+        val previousBreak = text.lastIndexOf('\n', index - 1)
+        return if (previousBreak < 0) 0 else previousBreak + 1
+    }
+
+    private fun findAssignmentLine(text: String, name: String): Int? {
+        var lineStart = 0
+        while (lineStart < text.length) {
+            if (text.regionMatches(lineStart, name, 0, name.length, ignoreCase = true) &&
+                lineStart + name.length < text.length &&
+                text[lineStart + name.length] == '='
+            ) {
+                return lineStart
+            }
+            val nextBreak = text.indexOf('\n', lineStart)
+            if (nextBreak < 0) {
+                return null
+            }
+            lineStart = nextBreak + 1
+        }
+        return null
+    }
+
+    private fun endOfPrefixedValue(text: String, valueStart: Int, name: String): Int {
+        var lineStart = valueStart
+        while (lineStart < text.length) {
+            val nextBreak = text.indexOf('\n', lineStart)
+            if (nextBreak < 0) {
+                return text.length
+            }
+            lineStart = nextBreak + 1
+            if (lineStart >= text.length) {
+                return text.length
+            }
+            val lineEnd = text.indexOf('\n', lineStart).let { if (it < 0) text.length else it }
+            val line = text.substring(lineStart, lineEnd).removeSuffix("\r")
+            val eq = line.indexOf('=')
+            if (eq > 0) {
+                val nextName = line.substring(0, eq)
+                if (nextName.startsWith(name, ignoreCase = true) && nextName.none { it == '\u0001' }) {
+                    return lineStart
+                }
+            }
+        }
+        return text.length
     }
 
     private fun parseWindowsDumpRecord(line: String, dumpDir: File?): Pair<String, String>? {

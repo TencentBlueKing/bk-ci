@@ -145,9 +145,13 @@ import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_ID
 import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_ISSUES
 import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_LINK_ID
 import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_LINK_TYPE
+import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_OWNER
 import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_PARENT_ID
 import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_PRIORITY_ID
+import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_STATUS
+import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_STATUS_ID
 import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_TITLE
+import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_WORKITEM_TYPE_ID
 import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_WORKSPACE_ID
 import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_WORKSPACE
 import com.tencent.devops.process.constant.PipelineBuildParamKey.JOB_CONTAINER_NETWORK
@@ -571,6 +575,10 @@ object TriggerBuildParamUtils {
             CI_TAPD_ID,
             CI_TAPD_PARENT_ID,
             CI_TAPD_PRIORITY_ID,
+            CI_TAPD_OWNER,
+            CI_TAPD_STATUS,
+            CI_TAPD_STATUS_ID,
+            CI_TAPD_WORKITEM_TYPE_ID,
             CI_TAPD_LINK_ID,
             CI_TAPD_LINK_TYPE,
             CI_EVENT_FROM,

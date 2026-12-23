@@ -357,7 +357,7 @@ class PipelineContainerService @Autowired constructor(
      * 目标范围：
      *  - 单子容器：[StartBuildContext.retryMatrixContainerId] 指定的子容器
      *  - 矩阵级批量：retryMatrixContainerId 为空 + retryFailedContainer=true，
-     *    重试该矩阵下所有失败/取消子Job（与历史口径一致）
+     *    重试该矩阵下所有 [BuildStatus.isRetryFailedContainerTarget] 子Job（与普通 Job 一致）
      * 重置粒度：
      *  - 子Job整体/批量重试：重置子容器内全部任务
      *  - 子插件重试：重置目标插件及其后续插件（含开关机VM任务），保留其前置已完成插件
@@ -376,8 +376,8 @@ class PipelineContainerService @Autowired constructor(
         if (groupContainers.isEmpty()) return false
         val batchRetry = context.retryMatrixContainerId.isNullOrBlank()
         val targetContainers = if (batchRetry) {
-            // 保持与历史矩阵批量重试一致：只重置失败/取消子 Job，成功类兄弟保留
-            groupContainers.filter { it.status.isFailure() || it.status.isCancel() }
+            // 与普通 Job「只重试失败」对称：非成功即重置，成功类兄弟保留
+            groupContainers.filter { it.status.isRetryFailedContainerTarget() }
         } else {
             groupContainers.filter { it.containerId == context.retryMatrixContainerId }
         }
@@ -873,10 +873,10 @@ class PipelineContainerService @Autowired constructor(
             !context.needSkipWhenStageFailRetry(stage = stage) &&
             needProcessMatrixRetry
         ) {
-            // 矩阵局部重试（保留分裂结果，只重跑目标/失败/取消子Job，不整组重新分裂）触发条件：
+            // 矩阵局部重试（保留分裂结果，只重跑目标/非成功子Job，不整组重新分裂）触发条件：
             //  1) 显式矩阵局部重试（子Job整体/子插件/矩阵批量按钮）：isRetryMatrixGroup
-            //  2) Stage级“仅重试失败Job”(retryFailedContainer=true)：矩阵父容器按失败/取消子Job
-            //     批量局部重试（与历史 prepareMatrixGroupRetry 口径一致），避免整组重新分裂。
+            //  2) Stage级“仅重试失败Job”(retryFailedContainer=true)：矩阵父容器按
+            //     isRetryFailedContainerTarget 批量局部重试，与普通 Job 口径一致，避免整组重新分裂。
             // prepareMatrixGroupRetry 命中并成功重置目标子容器时返回true；若子容器已被清空或无可重试目标，
             // 则返回false回退到原整组重新分裂逻辑（保持全量重试/存量行为不变）。
             val partialRetried = (context.isRetryMatrixGroup(container) || context.retryFailedContainer) &&

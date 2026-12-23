@@ -33,6 +33,7 @@ interface PipelineUrlBean {
 
     /**
      * 生成构建详情访问链接
+     * @param ttl 短链有效期（秒），未指定时使用实现方的默认值。
      */
     @Suppress("LongParameterList")
     fun genBuildDetailUrl(
@@ -42,7 +43,8 @@ interface PipelineUrlBean {
         position: String?,
         stageId: String?,
         needShortUrl: Boolean = true,
-        channelCode: ChannelCode? = null
+        channelCode: ChannelCode? = null,
+        ttl: Int? = null
     ): String
 
     /**

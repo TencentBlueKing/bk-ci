@@ -192,7 +192,7 @@ interface ApigwBuildResourceV4 {
         skipFailedTask: Boolean? = false
     ): Result<BuildId>
 
-    @Operation(summary = "重新构建-按原触发方式和启动参数重新触发", tags = ["v4_app_build_replay", "v4_user_build_replay"])
+    @Operation(summary = "重放事件-按原触发方式和启动参数重新触发", tags = ["v4_app_build_replay", "v4_user_build_replay"])
     @POST
     @Path("/build_replay")
     fun replayByBuild(
@@ -216,10 +216,7 @@ interface ApigwBuildResourceV4 {
         buildId: String?,
         @Parameter(description = "构建号(构建ID和构建号，二选其一填入)", required = false)
         @QueryParam("buildNumber")
-        buildNumber: Int?,
-        @Parameter(description = "强制触发", required = false)
-        @QueryParam("forceTrigger")
-        forceTrigger: Boolean? = false
+        buildNumber: Int?
     ): Result<BuildId>
 
     @Operation(
@@ -248,6 +245,36 @@ interface ApigwBuildResourceV4 {
         @QueryParam("buildId")
         buildId: String
     ): Result<BuildHistoryWithVars>
+
+    @Operation(
+        summary = "生成流水线构建详情短链接",
+        tags = ["v4_app_build_detail_short_url", "v4_user_build_detail_short_url"]
+    )
+    @POST
+    @Path("/build_detail_short_url")
+    fun genBuildDetailUrl(
+        @Parameter(description = "appCode", required = true, example = AUTH_HEADER_DEVOPS_APP_CODE_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_DEVOPS_APP_CODE)
+        appCode: String?,
+        @Parameter(description = "apigw Type", required = true)
+        @PathParam("apigwType")
+        apigwType: String?,
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_DEVOPS_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_DEVOPS_USER_ID)
+        userId: String,
+        @Parameter(description = "项目ID(项目英文名)", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @Parameter(description = "流水线ID", required = true)
+        @QueryParam("pipelineId")
+        pipelineId: String,
+        @Parameter(description = "构建ID", required = true)
+        @QueryParam("buildId")
+        buildId: String,
+        @Parameter(description = "短链有效期（天），取值 1～15，默认 15")
+        @QueryParam("expireDays")
+        expireDays: Int?
+    ): Result<String>
 
     @Operation(
         summary = "批量获取构建详情",

@@ -28,13 +28,9 @@
 package com.tencent.devops.common.webhook.service.code.filter
 
 import org.slf4j.LoggerFactory
-import org.springframework.util.AntPathMatcher
 
 /**
- * 列表包含过滤器：判断触发值列表中是否有元素命中包含/排除规则。
- *
- * 默认按 Ant 风格通配符匹配；[exactMatch] 为 true 时按字面量精确匹配
- * （大小写敏感、不支持通配符），适用于登录名等不允许通配符的过滤场景。
+ * 按配置顺序精确匹配触发值，区分大小写。排除优先，任一条件命中即停止查找。
  */
 class ListContainsFilter(
     private val pipelineId: String,
@@ -46,74 +42,43 @@ class ListContainsFilter(
     private val includeFailedReason: (reasonCode: String) -> String,
     private val excludedFailedReason: (reasonCode: String) -> String,
     // 记录本次匹配到的元素在匹配结果中的key值
-    private val includeItemKey: String? = null,
-    // 精确包含匹配，默认保持 Ant 风格匹配
-    private val exactMatch: Boolean = false
+    private val includeItemKey: String? = null
 ) : WebhookFilter {
 
     companion object {
         private val logger = LoggerFactory.getLogger(ListContainsFilter::class.java)
     }
 
-    private val matcher = AntPathMatcher()
-
-    private fun matches(pattern: String, item: String): Boolean {
-        return if (exactMatch) pattern == item else matcher.match(pattern, item)
-    }
-
     override fun doFilter(response: WebhookFilterResponse): Boolean {
         logger.info(
             "$pipelineId|triggerOn:$triggerOn|included:$included|excluded:$excluded|$filterName filter"
         )
-        return hasNoBranchSpecs() || (isNotExcluded(response) && isIncluded(response))
+        if (included.isEmpty() && excluded.isEmpty()) {
+            return true
+        }
+        return isNotExcluded(response) && isIncluded(response)
     }
 
-    private fun hasNoBranchSpecs(): Boolean {
-        return included.isEmpty() && excluded.isEmpty()
-    }
-
-    /**
-     * 不在排除范围内
-     */
     private fun isNotExcluded(response: WebhookFilterResponse): Boolean {
-        excluded.forEach { excludePattern ->
-            val excludeItem = triggerOn.find { item -> matches(excludePattern, item) }
-            if (excludeItem != null) {
-                logger.warn(
-                    "$pipelineId|the excluded pattern match the trigger items $excludeItem"
-                )
-                response.failed(excludedFailedReason(excludeItem), excludeItem, excludePattern)
-                return false
-            }
-        }
-        return true
+        val item = excluded.find { it in triggerOn } ?: return true
+        response.failed(excludedFailedReason(item), item, item)
+        return false
     }
 
-    /**
-     * 在包含范围内
-     */
     private fun isIncluded(response: WebhookFilterResponse): Boolean {
-        included.forEach { includePattern ->
-            val includeItem = triggerOn.find { item -> matches(includePattern, item) }
-            if (includeItem != null) {
-                logger.warn(
-                    "$pipelineId|the included pattern match the trigger items $includeItem"
-                )
-                // 记录本次匹配到的元素，后续如有需要可填充到流水线变量中
-                includeItemKey?.takeIf { it.isNotEmpty() }?.let {
-                    response.addParam(it, includeItem)
-                }
-                return true
-            }
+        if (included.isEmpty()) {
+            return true
         }
-        val branchIncluded = included.isEmpty()
-        if (!branchIncluded) {
+        val item = included.find { it in triggerOn }
+        if (item == null) {
             response.failed(
                 includeFailedReason(""),
                 WebhookFilterResponse.joinParam(triggerOn),
                 WebhookFilterResponse.joinParam(included)
             )
+            return false
         }
-        return branchIncluded
+        includeItemKey?.takeIf { it.isNotEmpty() }?.let { response.addParam(it, item) }
+        return true
     }
 }

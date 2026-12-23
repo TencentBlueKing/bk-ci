@@ -27,50 +27,28 @@
 
 package com.tencent.devops.process.engine.control
 
-import com.github.benmanes.caffeine.cache.Cache
-import com.github.benmanes.caffeine.cache.Caffeine
 import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.process.util.TaskUtils
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * 插件取消信号的索引。心跳用它判断要不要去读杀进程队列，队列本身的内容和消费方式不变。
+ * 插件取消杀进程信号：压掉心跳上对杀进程队列的常态空 [redisOperation.rightPop]。
  *
- * 构建机每 2 秒心跳一次。原先每次心跳都对 `CANCEL_TASK_IDS_{buildId}_{jobId}` 做 RPOP，
- * 取消是极少发生的事，这些 RPOP 几乎全部返回空，调用量随并发 Job 数线性涨。
+ * 数据分两层，职责不要混：
+ * 1. Redis ZSET [TaskUtils.CANCEL_SIGNAL_INDEX_KEY] 是跨实例正在取消的Job集合。成员是 `buildId:containerId`，
+ *    只在杀进程队列已经 [redisOperation.leftPush] 之后写入；Job 结束或同 build 重试时由 [TaskUtils] 删掉。
+ * 2. [localCancelJobs] 是本实例热路径缓存。心跳只看它：有该 Job 才读队列，没有则不访问 Redis。
+ *    其它实例写入的索引，靠 [reconcileIfNeeded] 按 [reconcileIntervalMs] 拉回来。
  *
- * 数据放在所有实例共用的一个 ZSET 里，Key 是 [TaskUtils.CANCEL_SIGNAL_INDEX_KEY]：
- * - member 是 `buildId:jobId`，一个 Job 一条，重复取消只刷新分数
- * - score 是登记时的毫秒时间戳，供过期清理和"只取最近的若干条"使用
- * 写入在杀进程队列 LPUSH 之后（[com.tencent.devops.process.engine.service.PipelineBuildTaskService.finishTask]），
- * 所以索引里出现这个 Job 时，队列里当时一定已经有数据。
- * 删除在 Job 结束和同 buildId 重试前（[TaskUtils.clearJobCancelFlag]、[TaskUtils.clearBuildJobCancelFlags]）。
- * 因此稳态下成员数等于"正在取消、还没结束的 Job"，通常是几个到几十个。
- *
- * 每个进程把这张索引缓存在本地快照里，默认 1 秒刷新一次，用 ZREVRANGE 取分数最高的 [MAX_SNAPSHOT_SIZE] 条。
- * 快照是缓存，不是数据源。取消写在实例 A、心跳打到实例 B 时，B 要等自己这份快照过期后重新拉取才能看见，
- * 默认最多 1 秒。构建机心跳 2 秒一次，所以构建机侧再叠加最多一个心跳间隔。
- * 每次刷新都整份替换，实例重启或某次拉取失败后，下一次会自己对齐，不依赖游标。
- *
- * 心跳的判断顺序：
- * 1. 快照不可用（还没拉到，或 Redis 异常）→ 退回原来的每次 RPOP，不能因为索引故障漏掉取消
- * 2. 快照里有这个 Job → RPOP 把队列读干。成员会一直留到 Job 结束，所以读干之后的心跳仍会再来一次，
- *    直到弹出空为止；空结果只发生在正在取消的 Job 上
- * 3. 快照里没有这个 Job → 不代表队列一定是空的。1 秒刷新只能看到索引里的成员，
- *    队列有数据但索引里没有这条成员时，刷新多少次也发现不了。这时每个 Job 仍按 [fallbackSweepMs] 读一次队列。
- *    出现这种不一致的情况有三种：
- *    - 灰度期老进程只 LPUSH 队列，不会登记索引
- *    - 快照只保留最近 [MAX_SNAPSHOT_SIZE] 条，更早的成员不在这次拉取结果里
- *    - 成员的分数是登记时间。Job 取消后超过 1 小时还没结束，过期清理会删掉索引，
- *      杀进程队列里尚未被取走的插件 ID 还在
- *
- * 可见时延：索引里有成员时，最坏约一个心跳周期；上面三种不一致，最坏是一个兜底间隔。取消的状态流转不走这里。
+ * 对账失败时不能信本地缓存，热路径退回每次读队列，避免漏取消。
  */
 @Component
 class CancelTaskSignalService @Autowired constructor(
@@ -78,37 +56,49 @@ class CancelTaskSignalService @Autowired constructor(
 ) {
 
     /**
-     * 本地快照有效期。成员只有正在取消的 Job，一次全量拉取是几 KB，这里限制的是拉取频率。
-     * 调小能缩短跨实例看见取消的时间，调大能再少打一些 Redis。
+     * 对账间隔，配置项 `pipeline.cancelTaskSignal.snapshotCacheMs`，默认 1s。
+     * 调大：ZRANGE 更少，其它实例看见取消的最坏时延变长。
+     * 调小：取消更快可见，索引读取按实例数线性增加。
      */
     @Value("\${pipeline.cancelTaskSignal.snapshotCacheMs:1000}")
-    private val snapshotCacheMs: Long = DEFAULT_SNAPSHOT_CACHE_MS
+    private val reconcileIntervalMs: Long = DEFAULT_RECONCILE_INTERVAL_MS
 
     /**
-     * 快照里没有这个 Job 时，强制读一次队列的最小间隔。
-     * 1 秒刷新解决不了“队列有数据、索引里没有”的情况。灰度期可调小，全量发布后可调大来减少空 RPOP。
+     * 本实例认为「杀进程队列里可能有数据」的 Job。
+     * 元素格式与索引成员相同：`buildId:containerId`。
+     * 集合为空是常态；有元素只表示该 Job 需要读队列，不表示队列一定非空。
      */
-    @Value("\${pipeline.cancelTaskSignal.fallbackSweepMs:30000}")
-    private val fallbackSweepMs: Long = DEFAULT_FALLBACK_SWEEP_MS
+    private val localCancelJobs: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    private val snapshot = AtomicReference(Snapshot(time = 0L, members = emptySet(), available = false))
+    /**
+     * 最近一次对账结束时间（成功或失败都更新）。
+     * 间隔内不论成败都不再发 ZRANGE，避免 Redis 故障时每次心跳都重试放大压力。
+     */
+    private val lastReconcileTime = AtomicLong(0L)
 
-    private val refreshing = AtomicBoolean(false)
+    /**
+     * 本实例是否正在执行对账（ZRANGE 尚未返回）。
+     * true 时后来的心跳不再发起第二次对账，沿用当前本地集合，避免并发心跳把同一条命令打多遍。
+     */
+    private val reconciling = AtomicBoolean(false)
 
+    /**
+     * 最近一次对账是否成功。
+     * true：可以信 [localCancelJobs]，miss 直接返回。
+     * false（含进程刚启动、尚未对账成功）：热路径每次都读队列。
+     */
+    private val reconcileOk = AtomicReference(false)
+
+    /** 上次按分数裁剪过期索引成员的时间，避免每次对账都 ZREMRANGEBYSCORE。 */
     @Volatile
     private var lastPruneTime = 0L
 
-    private val sweptJobs: Cache<String, Long> = Caffeine.newBuilder()
-        .maximumSize(MAX_SWEEP_CACHE_SIZE)
-        .expireAfterWrite(SWEEP_RECORD_KEEP_MINUTES, TimeUnit.MINUTES)
-        .build()
-
     /**
-     * 杀进程队列写入成功后登记这个 Job。
+     * 杀进程队列已经入队之后调用。
      *
-     * 调用方必须先 LPUSH 再调用本方法。索引写失败只记日志，队列里的数据还在，兜底探测会读到。
-     * 同时把成员放进本进程的快照，这样同一个实例上紧接着的心跳不用等快照过期。
-     * 这次本地更新可能被正在进行的刷新覆盖，覆盖后最多再等一个快照周期，下一次刷新会从 Redis 把成员带回来。
+     * 先 ZADD 索引，其它实例下一轮对账才能看见；再写入 [localCancelJobs]，
+     * 本实例下一次心跳不必等对账。索引写失败只打日志，本机仍加入本地集合，
+     * 避免写端自己漏读；此时其它实例要等到索引后续写成功，或对账失败后退回每次读队列。
      */
     fun markCancelSignal(buildId: String, containerId: String) {
         val member = TaskUtils.getCancelSignalMember(buildId, containerId)
@@ -119,21 +109,51 @@ class CancelTaskSignalService @Autowired constructor(
         } catch (ignored: Throwable) {
             LOG.warn("ENGINE|$buildId|CANCEL_SIGNAL|mark index failed|j($containerId)", ignored)
         }
-        // 写失败也放进本地快照：本实例下一拍会去读队列，其它实例靠兜底探测
-        snapshot.updateAndGet { it.copy(members = it.members + member) }
+        // 放在 ZADD 之后：对账若用更早的快照覆盖本地，下一轮仍能从索引补回
+        localCancelJobs.add(member)
     }
 
     /**
-     * 取出 [vmSeqId] 上待杀进程的插件 ID。
+     * 只删本机集合，不访问 Redis。
+     * 调用方必须已经通过 [TaskUtils.clearJobCancelFlag] / [TaskUtils.clearBuildJobCancelFlags]
+     * 删掉队列、取消集合和索引成员。其它实例本地残留靠下一轮对账去掉。
+     */
+    fun clearCancelSignal(buildId: String, containerId: String) {
+        localCancelJobs.remove(TaskUtils.getCancelSignalMember(buildId, containerId))
+    }
+
+    fun clearCancelSignals(buildId: String, containerIds: Collection<String>) {
+        containerIds.forEach { containerId ->
+            clearCancelSignal(buildId, containerId)
+        }
+    }
+
+    /**
+     * 心跳取出待杀的插件 ID。无数据返回 null。
      *
-     * 没有取消信号时不访问队列，返回 null。有信号时把队列读到空，或读满 [MAX_DRAIN_SIZE] 条为止；
-     * 没读完的部分留在队列里，索引成员还在，下一次心跳会继续读。
-     * [vmSeqId] 与写索引时的 containerId 是同一个 Job 标识，沿用心跳接口原有的入参。
+     * 顺序不能颠倒：先对账，再决定是否读队列。
+     * - 对账未成功：不看本地缓存，直接读队列（与优化前一致，保证不漏）。
+     * - 对账成功且本地没有该 Job：返回 null，**不再访问 Redis**。这是压掉空读的关键，
+     *   不能改成 miss 后再 GET/RPOP，否则未取消 Job 仍会按心跳打 Redis。
+     * - 对账成功且本地有该 Job：把队列读干。读空只说明队列已消费完，索引由 Job 结束清理。
      */
     fun drainCancelTaskIds(buildId: String, vmSeqId: String): MutableSet<String>? {
-        if (!needDrain(buildId, vmSeqId)) {
+        reconcileIfNeeded()
+        val member = TaskUtils.getCancelSignalMember(buildId, vmSeqId)
+        if (reconcileOk.get() != true) {
+            return popCancelTaskIds(buildId, vmSeqId)
+        }
+        if (!localCancelJobs.contains(member)) {
             return null
         }
+        return popCancelTaskIds(buildId, vmSeqId)
+    }
+
+    /**
+     * 从右往左弹出，直到空或达到 [MAX_DRAIN_SIZE]。
+     * 一次取消通常只有少量插件 ID，上限防止异常堆积把单次心跳拖死。
+     */
+    private fun popCancelTaskIds(buildId: String, vmSeqId: String): MutableSet<String>? {
         val key = TaskUtils.getCancelTaskIdRedisKey(buildId, vmSeqId)
         var cancelTaskIds: MutableSet<String>? = null
         var popped = 0
@@ -147,67 +167,65 @@ class CancelTaskSignalService @Autowired constructor(
         return cancelTaskIds
     }
 
-    private fun needDrain(buildId: String, vmSeqId: String): Boolean {
-        val current = currentSnapshot()
-        // 索引不可用（未就绪或 Redis 异常）时退回原逻辑，宁可多查也不能漏掉取消
-        if (!current.available) {
-            return true
-        }
-        if (current.members.contains(TaskUtils.getCancelSignalMember(buildId, vmSeqId))) {
-            return true
-        }
-        return needFallbackSweep(buildId, vmSeqId)
-    }
-
-    private fun needFallbackSweep(buildId: String, vmSeqId: String): Boolean {
-        val member = TaskUtils.getCancelSignalMember(buildId, vmSeqId)
+    /**
+     * 把 Redis 索引合并进 [localCancelJobs]。这是其它实例写入的取消能被本实例看见的唯一路径。
+     *
+     * 跳过条件：
+     * - 距上次对账（成功或失败）未满 [reconcileIntervalMs]：不再发 ZRANGE。
+     *   失败后间隔内仍走降级读队列，但不对索引狂重试。
+     * - [reconciling] 已是 true：另一次心跳正在查 Redis，本次沿用当前本地集合。
+     *
+     * 拉取规则：按 score 升序（登记时间早的优先）取最多 [MAX_SNAPSHOT_SIZE] 条。
+     * 索引爆满时先照顾「等取消更久」的 Job；更晚登记的等前面清索引后再进窗口。
+     * 合并以本次 ZRANGE 结果为准：索引里没有的本地成员会删掉。
+     * 与 [markCancelSignal] 并发时，本机刚 add、但还没进这次快照的成员可能被删掉，
+     * 下一轮对账会从索引补回，最坏多等一个 [reconcileIntervalMs]。
+     */
+    private fun reconcileIfNeeded() {
         val now = System.currentTimeMillis()
-        val lastSweepTime = sweptJobs.getIfPresent(member)
-        if (lastSweepTime != null && now - lastSweepTime < fallbackSweepMs) {
-            return false
+        val last = lastReconcileTime.get()
+        // 成功失败都限频：故障期只按间隔重试对账，降级 RPOP 由 reconcileOk=false 保证
+        if (last != 0L && now - last < reconcileIntervalMs) {
+            return
         }
-        sweptJobs.put(member, now)
-        return true
-    }
-
-    private fun currentSnapshot(): Snapshot {
-        val current = snapshot.get()
-        val now = System.currentTimeMillis()
-        if (current.time != 0L && now - current.time < snapshotCacheMs) {
-            return current
+        if (!reconciling.compareAndSet(false, true)) {
+            return
         }
-        // 同一时刻只刷新一次。没抢到的线程继续用旧快照，晚到的取消下一拍就能看见
-        if (!refreshing.compareAndSet(false, true)) {
-            return current
-        }
-        return try {
-            // ZREVRANGE 的下标是闭区间，0 到 MAX_SNAPSHOT_SIZE-1 正好是最近的 MAX_SNAPSHOT_SIZE 条。
-            // 清理失败把索引撑大时，读取量停在这个上限；更老的成员靠兜底探测，队列数据不会丢
-            val members = redisOperation.zrevrange(
+        try {
+            // score = mark 时的毫秒时间；升序先取最早登记的
+            val remote = redisOperation.zrange(
                 TaskUtils.CANCEL_SIGNAL_INDEX_KEY, 0, MAX_SNAPSHOT_SIZE - 1
             ) ?: emptySet()
-            // 以这次 Redis 结果为准整份替换。刷新期间 markCancelSignal 塞进旧快照的成员可能被盖掉，
-            // 该成员已经在 Redis 里，下一次刷新会回来
-            val fresh = Snapshot(time = now, members = members, available = true)
-            snapshot.set(fresh)
-            if (members.size >= MAX_SNAPSHOT_SIZE.toInt()) {
-                LOG.warn("ENGINE|CANCEL_SIGNAL|index size reached cap|${members.size}, check job cleanup")
-            }
             pruneExpiredIfNeeded(now)
-            fresh
+            if (remote.size >= MAX_SNAPSHOT_SIZE.toInt()) {
+                // 快照可能不完整：不能 removeIf（会误删本机刚 mark 的新 Job），也不能信 miss→跳过 Redis。
+                // 退回每次 RPOP，与优化前一致，保证不漏取消；索引降回上限以下后下一轮对账恢复。
+                LOG.warn(
+                    "ENGINE|CANCEL_SIGNAL|index size reached cap|${remote.size}, " +
+                        "degrade to empty RPOP until index shrinks"
+                )
+                localCancelJobs.addAll(remote)
+                reconcileOk.set(false)
+                lastReconcileTime.set(now)
+                return
+            }
+            localCancelJobs.removeIf { it !in remote }
+            localCancelJobs.addAll(remote)
+            reconcileOk.set(true)
+            lastReconcileTime.set(now)
         } catch (ignored: Throwable) {
-            LOG.warn("ENGINE|CANCEL_SIGNAL|load index failed, fallback to queue polling", ignored)
-            val degraded = Snapshot(time = now, members = emptySet(), available = false)
-            snapshot.set(degraded)
-            degraded
+            // 降级为每次读队列；对账本身仍受间隔限制，避免故障时 ZRANGE/日志被心跳打满
+            LOG.warn("ENGINE|CANCEL_SIGNAL|reconcile failed, degrade to empty RPOP", ignored)
+            reconcileOk.set(false)
+            lastReconcileTime.set(now)
         } finally {
-            refreshing.set(false)
+            reconciling.set(false)
         }
     }
 
     /**
-     * 按分数删掉早于 [INDEX_ENTRY_TTL_MS] 的成员。正常路径在 Job 结束时就已经删了，
-     * 这里只处理 Job 没收尾、成员漏删的情况。被删掉的 Job 回到兜底探测，队列里的插件 ID 还在。
+     * 按写入时间丢掉超过 [INDEX_ENTRY_TTL_MS] 的索引成员，防止 Job 异常未清理时索引无限涨。
+     * 裁剪失败不影响本次对账结果。
      */
     private fun pruneExpiredIfNeeded(now: Long) {
         if (now - lastPruneTime < PRUNE_INTERVAL_MS) {
@@ -223,55 +241,25 @@ class CancelTaskSignalService @Autowired constructor(
         }
     }
 
-    private data class Snapshot(
-        /** 这次快照从 Redis 拉下来的时间，毫秒。0 表示还没拉过，下一次心跳会去拉。
-         * 未过 [DEFAULT_SNAPSHOT_CACHE_MS] 就直接用这份，不再访问索引。
-         */
-        val time: Long,
-        /** 索引里最近登记的 Job，元素是 `buildId:jobId`。心跳只拿它做成员判断，不再读 score。 */
-        val members: Set<String>,
-        /**
-         * 这份快照能不能信。true 表示 [members] 是一次成功的拉取结果，没有这个 Job 就可以不读队列。
-         * false 表示还没拉到或 Redis 异常，心跳退回每次都 RPOP，避免漏掉取消。
-         */
-        val available: Boolean
-    )
-
     companion object {
         private val LOG = LoggerFactory.getLogger(CancelTaskSignalService::class.java)
 
-        /** 本地快照有效期。过期后的下一次心跳才重新拉 Redis，所以跨实例看见取消最多等这么久。 */
-        private const val DEFAULT_SNAPSHOT_CACHE_MS = 1000L
+        /** 未配置时的对账间隔。12 个实例约 12 QPS 的 ZRANGE，远小于按 Job 的空 RPOP。 */
+        private const val DEFAULT_RECONCILE_INTERVAL_MS = 1000L
 
-        /**
-         * 快照里没有这个 Job 时，强制读一次杀进程队列的最小间隔。
-         * 用来覆盖「队列有数据、索引里没有」：灰度期老进程只写队列、超出
-         * 最近 [MAX_SNAPSHOT_SIZE] 条、登记超过 [INDEX_ENTRY_TTL_MS] 后索引被删掉。
-         */
-        private const val DEFAULT_FALLBACK_SWEEP_MS = 30000L
-
-        /** 兜底探测记录在本地保留多久。Job 停心跳后，这条记录过期，下次心跳会重新读一次队列。 */
-        private const val SWEEP_RECORD_KEEP_MINUTES = 10L
-
-        /**
-         * 同一实例两次按分数清理索引的最小间隔。清理挂在拉快照后面，不是独立定时任务；
-         * 不到这个间隔就跳过，避免每秒刷新都向 Redis 发一次删除。
-         */
+        /** 索引过期裁剪的最小间隔，避免每次对账都扫分数。 */
         private const val PRUNE_INTERVAL_MS = 60000L
 
-        /** 兜底探测记录的条数上限，大约是同时在心跳的 Job 数。超出后最老的记录被挤掉，只会多读几次队列。 */
-        private const val MAX_SWEEP_CACHE_SIZE = 100000L
-
-        /** 一次心跳最多从杀进程队列弹出的插件 ID 数。没读完的留在队列里，索引成员还在，下一次心跳继续读。 */
+        /** 单次心跳最多弹出的插件 ID 数。 */
         private const val MAX_DRAIN_SIZE = 1000
 
-        /** 一次快照最多保留的索引成员数，按 score 从大到小取最近登记的这些条。更早的成员靠兜底探测读队列。 */
+        /**
+         * 单次对账最多拉取的索引成员（分数从低到高，最早登记优先）。
+         * 达到该值时打告警：更新登记的成员本轮不会进本地，等前面 Job 清索引后再进窗口。
+         */
         private const val MAX_SNAPSHOT_SIZE = 2000L
 
-        /**
-         * 索引成员按登记时间保留多久。超过后从索引删除，杀进程队列不删（队列本身保留 7 天）。
-         * 取消后 Job 卡住超过这个时间，心跳改为按 [DEFAULT_FALLBACK_SWEEP_MS] 读队列，取消不会丢。
-         */
+        /** 索引成员最长保留时间，兜住 Job 结束清理没走到的脏数据。 */
         private val INDEX_ENTRY_TTL_MS = TimeUnit.HOURS.toMillis(1)
     }
 }

@@ -63,7 +63,11 @@ module.exports = (env = {}, argv) => {
             include: path.resolve('src'),
             use: [
                 {
-                    loader: 'babel-loader'
+                    loader: 'babel-loader',
+                    options: {
+                        configFile: path.resolve(__dirname, '../.babelrc'),
+                        babelrc: false
+                    }
                 },
                 {
                     loader: 'ts-loader',

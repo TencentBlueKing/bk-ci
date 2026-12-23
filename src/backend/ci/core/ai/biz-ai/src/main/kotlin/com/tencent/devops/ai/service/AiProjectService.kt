@@ -112,6 +112,39 @@ class AiProjectService @Autowired constructor(
         aiProjectDao.disable(dslContext, normalized)
     }
 
+    fun deleteProject(projectId: String) {
+        val normalized = projectId.trim()
+        if (normalized.isEmpty()) {
+            return
+        }
+        logger.info("[AiProject] Deleting project: {}", normalized)
+        aiProjectDao.deleteByProjectId(dslContext, normalized)
+    }
+
+    fun isEnabled(projectId: String): Boolean {
+        val normalized = projectId.trim()
+        if (normalized.isEmpty()) {
+            return false
+        }
+        return aiProjectDao.isEnabled(dslContext, normalized)
+    }
+
+    fun getLastActiveTime(projectId: String): LocalDateTime? {
+        val normalized = projectId.trim()
+        if (normalized.isEmpty()) {
+            return null
+        }
+        return aiProjectDao.getLastActiveTime(dslContext, normalized)
+    }
+
+    fun mapLastActiveTime(projectIds: Collection<String>): Map<String, LocalDateTime?> {
+        val normalized = normalizeProjectIds(projectIds.toList())
+        if (normalized.isEmpty()) {
+            return emptyMap()
+        }
+        return aiProjectDao.mapLastActiveTime(dslContext, normalized)
+    }
+
     /**
      * 刷新项目最后活跃时间。
      *

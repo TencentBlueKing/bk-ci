@@ -38,7 +38,8 @@
 
 - 跨步骤不靠当前 shell 里的变量，靠结果文件
 - Linux 和 macOS 的新结果行是 `KEY`、`=`、一个不可见标记，再加上编码后的值。只编码百分号、回车、换行
-- Windows 的 setEnv 不调用 PowerShell。`cmd /u /c set 变量名` 把这个变量转储成 UTF-16 文件，结果文件只记一行 `#BKENV1 KEY 编号 env 结束标记`。转储目录在 `java.io.tmpdir` 下，目录名是 `bkenv-构建ID-taskId`。路径放在进程环境变量 `BK_CI_ENV_DUMP_DIR` 里，不写进脚本正文。同一次任务的结果文件和网关文件共用这个目录，任务开始和结束时删掉它。读的时候截到结束标记，`set PATH` 不会把 `PATHEXT` 算进值里
+- Windows 的 setEnv 不调用 PowerShell。`cmd /u /c set 变量名` 把这个变量转储成 UTF-16 文件，结果文件只记一行 `#BKENV1 KEY 编号 env 结束标记`。转储目录在 `java.io.tmpdir` 下，目录名是 `bkenv-构建ID-taskId`。路径放在进程环境变量 `BK_CI_ENV_DUMP_DIR` 里，不写进脚本正文。同一次任务的结果文件和网关文件共用这个目录，任务开始和结束时删掉它。`set` 的排序里，`名字 + SOH` 可能出现在目标变量前面，读取时按目标变量自己的赋值取，不要求结束标记在后面。`set PATH` 不会把 `PATHEXT` 算进值里。空值在 cmd 里等于变量不存在，转储要写成 `名字=`，不能只留结束标记
+- Windows 的命令行大小写不敏感：bat 里判断变量是否已存在要用 `findstr /i`（`set PATH` 转储出来是 `Path=`），读转储按变量名匹配赋值行时同样忽略大小写，避免 `@PATH` 查不到 `Path` 而静默跳过
 - 从文件赋值时，结果行是 `#BKENV1 KEY 编号 file -`，旁边的文件是原文拷贝
 - 没有这些新行的旧结果仍按原规则：有不可见标记就解码，没有就去掉首尾空白
 - 放得进 exec 上限的运行时变量在进程环境里，不写进脚本正文。Linux 和 macOS 上装不下的在 `BK_CI_ENV_VALUE_DIR` 的同名文件里
@@ -53,10 +54,15 @@
 
 ## 脚本里怎么调用
 
-- Linux：`setEnv KEY "$VALUE"`
-- Windows 普通单行：`call :setEnv KEY "值"`
-- Windows 值来自已有变量，或值里有引号：`call :setEnv KEY @变量名`
+- Linux、macOS 和其它 Unix：`setEnv KEY "$VALUE"`。包装脚本复制用户脚本第一行 shebang；没有 shebang 时由 `/bin/sh` 执行。`/bin/sh` 可能是 dash、bash 或 ksh。`setEnv` 和 `setGateValue` 只用 POSIX 写法，不用 `local`，百分号、回车、换行仍编码成 `%25`、`%0D`、`%0A`。`setEnv` 和 `setGateValue` 在写入或导出失败时返回非零。`format_multiple_lines` 在子 shell 内复用 POSIX 编码器，不启动外部 Bash，因此不依赖 `PATH` 里的 `bash`，也不为编码再次受 `exec` 环境大小限制
+- Windows 普通单行：`call :setEnv KEY "值"`。必须带 `call` 和冒号。写成 Linux 的 `setEnv KEY "%值%"` 时，cmd 会报无法识别，而且默认继续往下执行
+- Windows 值来自已有变量，或值里有引号：`call :setEnv KEY @变量名`。引用不存在的变量或漏传值参数（如 `call :setEnv KEY`、`call :setEnv KEY %NOT_EXIST%`）时返回非零，不修改目标或写跨步骤结果；`call :setEnv KEY ""` 则显式清空目标并记录空值。`setGateValue` 同样区分这两种情况
 - Windows 大段或多行：`call :setEnvFromFile KEY 文件路径`
+
+## 已知限制
+
+- Windows：如果转储的结束标记先于目标变量，而目标值的续行形如 `变量名_后缀=内容`，读取器可能误把续行当作下一条变量而截断。需要完整保留多行值时，用 `setEnvFromFile`。
+- Unix：`setEnv` 和 `setGateValue` 使用 `bk_ci_setenv_*`、`bk_ci_enc_*` 和 `bk_ci_env_encoded` 作为临时变量，请避免用这些名字保存用户变量；同名变量可能被覆盖或清除。
 
 ## 常见坑
 
@@ -66,6 +72,8 @@
 - 把 `@变量名` 写成对参数直接取子串；函数参数不支持这种写法，必须先放进环境变量
 - 用 PowerShell 写 setEnv。执行策略、AppLocker、Constrained Language 或机器上没有 powershell 时，这条赋值会失败。setEnv 只走 cmd，命令行只出现变量名，值留在进程环境或文件里
 - 把 `format_multiple_lines` 当成 setEnv。多行输出那条路径仍调用 PowerShell
+- 在包装脚本里给 `setEnv` 写 bash 的 `[[`、`${变量//}` 或 `local`。没有 shebang、shebang 是 sh，或 `/bin/sh` 实际是 ksh 时，这些写法会失败。zsh 直接跑 bash 的 `${变量//}` 还可能把多行输出编码写错
+- 给 shell 任务写 `#!/bin/csh`、`#!/bin/tcsh` 或 Python 这类 shebang。包装脚本本身是 POSIX shell，这类解释器跑不了里面的 `setEnv`
 - 用 `call :setEnv KEY __file__ 路径` 读文件；读文件只有 `setEnvFromFile`
 - 看到 `%KEY%` 把 `&` 执行掉，就认为回写那一行有注入；那是 cmd 展开变量时的规则
 - 为了同脚本看到多行，再把换行写回当前 cmd

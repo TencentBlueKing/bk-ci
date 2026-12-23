@@ -114,7 +114,9 @@ data class CodeGitWebHookTriggerElement(
     @get:Schema(title = "用于包含的label", required = false)
     val includeLabels: String? = null,
     @get:Schema(title = "用于排除的label", required = false)
-    val excludeLabels: String? = null
+    val excludeLabels: String? = null,
+    @get:Schema(title = "变更文件数超过1000个时跳过路径过滤", required = false)
+    val skipPathsOnLimit: Boolean? = false
 ) : WebHookTriggerElement(name, id, status) {
     companion object {
         const val classType = "codeGitWebHookTrigger"
@@ -148,7 +150,8 @@ data class CodeGitWebHookTriggerElement(
                     vuexInput(name = "includePaths", value = includePaths),
                     vuexInput(name = "excludePaths", value = excludePaths),
                     staffInput(name = "includeUsers", value = includeUsers),
-                    staffInput(name = "excludeUsers", value = excludeUsers)
+                    staffInput(name = "excludeUsers", value = excludeUsers),
+                    vuexInput(name = "skipPathsOnLimit", value = (skipPathsOnLimit ?: false).toString())
                 )
             }
 
@@ -165,7 +168,8 @@ data class CodeGitWebHookTriggerElement(
                     staffInput(name = "includeUsers", value = includeUsers),
                     staffInput(name = "excludeUsers", value = excludeUsers),
                     vuexInput(name = "includeLabels", value = includeLabels),
-                    vuexInput(name = "excludeLabels", value = excludeLabels)
+                    vuexInput(name = "excludeLabels", value = excludeLabels),
+                    vuexInput(name = "skipPathsOnLimit", value = (skipPathsOnLimit ?: false).toString())
                 )
             }
 

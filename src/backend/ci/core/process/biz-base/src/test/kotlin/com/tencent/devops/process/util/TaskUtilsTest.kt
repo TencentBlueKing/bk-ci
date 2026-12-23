@@ -183,7 +183,8 @@ class TaskUtilsTest : TestBase() {
             redisOperation.delete(
                 match<Collection<String>> { keys ->
                     keys.contains(TaskUtils.getCancelTaskIdRedisKey("b1", "c1", false)) &&
-                        keys.contains(TaskUtils.getCancelTaskIdRedisKey("b1", "c1", true))
+                        keys.contains(TaskUtils.getCancelTaskIdRedisKey("b1", "c1", true)) &&
+                        keys.size == 2
                 },
                 any()
             )
