@@ -5,16 +5,12 @@
             @click="handleHeaderClick"
         >
             <div class="header-left">
-                <svg
-                    :class="['header-arrow', { 'is-collapsed': !form.enable || !isExpanded }]"
-                    viewBox="0 0 12 12"
-                    width="10"
-                    height="10"
-                    fill="currentColor"
-                    aria-hidden="true"
-                >
-                    <path d="M2.5 4h7L6 8.5 2.5 4z" />
-                </svg>
+                <i
+                    :class="[
+                        'devops-icon icon-down-shape header-arrow',
+                        { 'is-collapsed': !form.enable || !isExpanded }
+                    ]"
+                />
                 <span class="header-title">{{ $t('aiGovernance.title') }}</span>
                 <span
                     v-if="!form.enable"
@@ -78,16 +74,7 @@
                             class="ai-channel-checkbox"
                         >
                             <span class="channel-option-inner">
-                                <svg
-                                    class="channel-icon"
-                                    viewBox="0 0 16 16"
-                                    width="14"
-                                    height="14"
-                                    fill="currentColor"
-                                    aria-hidden="true"
-                                >
-                                    <path :d="ch.iconPath" />
-                                </svg>
+                                <i :class="['devops-icon channel-icon', ch.icon]" />
                                 <span>{{ ch.label }}</span>
                             </span>
                         </bk-checkbox>
@@ -205,31 +192,6 @@
     const DEFAULT_ROUND_TIMEOUT = 3600
     const DEFAULT_ROUND_TIMEOUT_LIMIT = 14400
 
-    const CHANNEL_ICON_PATHS = {
-        EMAIL: [
-            'M2 3.5h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z',
-            'm0 1.2v.2l6 3.8 6-3.8v-.2H2z',
-            'm0 1.6v5.2h12V6.3L8.4 9.9a.75.75 0 0 1-.8 0L2 6.3z'
-        ].join(''),
-        VOICE: [
-            'M4.2 2.2c.4-.3 1-.2 1.3.2l1.2 1.7c.3.4.2 1-.1 1.3l-.9.8',
-            'c.5 1.3 1.5 2.3 2.8 2.8l.8-.9c.3-.3.9-.4 1.3-.1l1.7 1.2',
-            'c.4.3.5.9.2 1.3l-.8 1.1c-.5.7-1.4 1-2.2.8-3.6-.9-6.4-3.7-7.3-7.3',
-            '-.2-.8.1-1.7.8-2.2l1.2-.7z'
-        ].join(''),
-        WEWORK: [
-            'M6.2 2.5C3.5 2.5 1.5 4.3 1.5 6.6c0 1.2.6 2.3 1.6 3l-.4 1.7 1.7-.9',
-            'c.6.2 1.2.3 1.8.3.2 0 .4 0 .6-.1a4 4 0 0 1-.3-1.5c0-2.1 1.9-3.8 4.3-3.8h.3',
-            'c-.4-1.6-2.4-2.8-4.9-2.8zm4.6 3.7c-2 0-3.7 1.4-3.7 3.1 0 1.7 1.7 3.1 3.7 3.1',
-            '.5 0 1-.1 1.4-.2l1.4.7-.3-1.4c.7-.6 1.2-1.4 1.2-2.2 0-1.7-1.7-3.1-3.7-3.1z'
-        ].join(''),
-        WEWORK_GROUP: [
-            'M8 2.2C4.4 2.2 1.5 4.5 1.5 7.4c0 1.5.8 2.8 2 3.7l-.5 2.1 2.2-1.1',
-            'c.9.3 1.8.5 2.8.5 3.6 0 6.5-2.3 6.5-5.2S11.6 2.2 8 2.2z',
-            'm-1.8 4a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm3.6 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2z'
-        ].join('')
-    }
-
     export default {
         name: 'ai-governance-field',
         components: {
@@ -295,14 +257,11 @@
             },
             channelOptions () {
                 return [
-                    { id: 'EMAIL', label: this.$t('aiGovernance.channelEmail') },
-                    { id: 'VOICE', label: this.$t('aiGovernance.channelVoice') },
-                    { id: 'WEWORK', label: this.$t('aiGovernance.channelWework') },
-                    { id: 'WEWORK_GROUP', label: this.$t('aiGovernance.channelWeworkGroup') }
-                ].map(item => ({
-                    ...item,
-                    iconPath: CHANNEL_ICON_PATHS[item.id]
-                }))
+                    { id: 'EMAIL', icon: 'icon-email', label: this.$t('aiGovernance.channelEmail') },
+                    { id: 'VOICE', icon: 'icon-mobile', label: this.$t('aiGovernance.channelVoice') },
+                    { id: 'WEWORK', icon: 'icon-wework', label: this.$t('aiGovernance.channelWework') },
+                    { id: 'WEWORK_GROUP', icon: 'icon-dialogue', label: this.$t('aiGovernance.channelWeworkGroup') }
+                ]
             },
             autonomyOptions () {
                 return [
@@ -418,6 +377,8 @@
         }
 
         .header-arrow {
+            display: inline-block;
+            font-size: 12px;
             color: #63656e;
             transition: transform 0.2s ease;
             flex-shrink: 0;
@@ -515,6 +476,8 @@
         }
 
         .channel-icon {
+            font-size: 14px;
+            line-height: 1;
             color: #979ba5;
             flex-shrink: 0;
         }
