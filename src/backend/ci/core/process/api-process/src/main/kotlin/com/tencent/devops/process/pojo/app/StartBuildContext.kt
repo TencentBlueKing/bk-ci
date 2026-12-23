@@ -181,10 +181,15 @@ data class StartBuildContext(
     fun isMatrixPartialRetry(): Boolean = !retryMatrixGroupId.isNullOrBlank()
 
     /**
-     * 当前[container]是否为本次矩阵局部重试所针对的父矩阵容器
+     * 当前[container]是否为本次矩阵局部重试所针对的父矩阵容器。
+     * 前端/参数可能传 id、containerId 或 containerHashId，任一命中即视为目标父壳。
      */
     fun isRetryMatrixGroup(container: Container): Boolean {
-        return isMatrixPartialRetry() && retryMatrixGroupId == container.id
+        if (!isMatrixPartialRetry()) return false
+        val groupId = retryMatrixGroupId ?: return false
+        return groupId == container.id ||
+            groupId == container.containerId ||
+            groupId == container.containerHashId
     }
 
     /**

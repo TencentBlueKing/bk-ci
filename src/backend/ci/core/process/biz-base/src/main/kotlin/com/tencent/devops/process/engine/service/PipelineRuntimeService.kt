@@ -950,7 +950,8 @@ class PipelineRuntimeService @Autowired constructor(
         container: Container,
         lastTimeBuildContainers: List<PipelineBuildContainer>
     ): Boolean {
-        if (container.matrixGroupFlag != true) return false
+        // 不强制要求模型上 matrixGroupFlag：详情回放/历史模型偶发丢旗标时，
+        // 仍能靠 DB 父壳/子 Job 反查到组键，避免父壳 SUCCEED 被 RETRY_SKIP_SUC_JOB。
         val groupId = pipelineContainerService.resolveMatrixGroupDbId(container, lastTimeBuildContainers)
             ?: return false
         return lastTimeBuildContainers.any { child ->

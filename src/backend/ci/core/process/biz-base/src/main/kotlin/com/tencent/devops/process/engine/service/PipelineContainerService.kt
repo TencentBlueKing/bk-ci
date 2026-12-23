@@ -851,11 +851,9 @@ class PipelineContainerService @Autowired constructor(
         // 反之，前序已完成stage的矩阵、以及同stage中其它Job被局部重试时已成功的矩阵（父容器已 isFinish），
         // 一律不重置、不重新分裂——严格遵循“只向后执行、前序stage任何job/task都不执行”的底层设计。
         // （历史BUG：任务级重试时 needSkipWhenStageFailRetry 恒为false，前序矩阵会被误清空子容器并重排导致重新分裂执行。）
-        val matrixGroupDbId = if (container.matrixGroupFlag == true) {
-            resolveMatrixGroupDbId(container, lastTimeBuildContainers)
-        } else {
-            null
-        }
+        // 模型旗标丢失时仍用 DB 识别矩阵父壳，否则会当成普通成功 Job 直接跳过，子 Job 第 N 次空壳。
+        val matrixGroupDbId = resolveMatrixGroupDbId(container, lastTimeBuildContainers)
+        val isMatrixParent = container.matrixGroupFlag == true || matrixGroupDbId != null
         val matrixHasRetryableDbChildren = matrixGroupDbId != null && lastTimeBuildContainers.any { child ->
             child.matrixGroupId == matrixGroupDbId && child.status.isRetryFailedContainerTarget()
         }
@@ -866,7 +864,7 @@ class PipelineContainerService @Autowired constructor(
             context.isRetryMatrixGroup(container) ||
             !BuildStatus.parse(container.status).isFinish() ||
             (context.retryFailedContainer && matrixHasRetryableDbChildren)
-        if (container.matrixGroupFlag == true &&
+        if (isMatrixParent &&
             !context.needSkipWhenStageFailRetry(stage = stage) &&
             needProcessMatrixRetry
         ) {

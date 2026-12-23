@@ -49,6 +49,7 @@ import com.tencent.devops.common.pipeline.pojo.element.RunCondition
 import com.tencent.devops.common.pipeline.pojo.element.agent.LinuxScriptElement
 import com.tencent.devops.process.utils.PIPELINE_RETRY_ALL_FAILED_CONTAINER
 import com.tencent.devops.process.utils.PIPELINE_RETRY_COUNT
+import com.tencent.devops.process.utils.PIPELINE_RETRY_MATRIX_GROUP_ID
 import com.tencent.devops.process.utils.PIPELINE_RETRY_RUNNING_BUILD
 import com.tencent.devops.process.utils.PIPELINE_RETRY_START_TASK_ID
 import com.tencent.devops.process.utils.PIPELINE_RETRY_TASK_IN_CONTAINER_ID
@@ -395,6 +396,26 @@ class StartBuildContextTest : TestBase() {
         matrixParent.status = BuildStatus.CANCELED.name
         matrixParent.groupContainers = mutableListOf(canceledChild)
         Assertions.assertEquals(false, context.isRetryFailedContainer(stage, matrixParent))
+    }
+
+    @Test
+    fun isRetryMatrixGroupMatchesIdContainerIdOrHashId() {
+        val matrixParent = NormalContainer(
+            id = "2",
+            containerId = "2",
+            containerHashId = "c-hash-2",
+            name = "matrix-job",
+            matrixGroupFlag = true,
+            elements = emptyList()
+        )
+        params[PIPELINE_RETRY_MATRIX_GROUP_ID] = "2"
+        Assertions.assertEquals(true, initDefaultStartBuildContext().isRetryMatrixGroup(matrixParent))
+
+        params[PIPELINE_RETRY_MATRIX_GROUP_ID] = "c-hash-2"
+        Assertions.assertEquals(true, initDefaultStartBuildContext().isRetryMatrixGroup(matrixParent))
+
+        params[PIPELINE_RETRY_MATRIX_GROUP_ID] = "other"
+        Assertions.assertEquals(false, initDefaultStartBuildContext().isRetryMatrixGroup(matrixParent))
     }
 
     @Test
