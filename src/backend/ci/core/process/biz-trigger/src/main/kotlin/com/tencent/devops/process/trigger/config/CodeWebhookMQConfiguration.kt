@@ -1,4 +1,4 @@
-package com.tencent.devops.process.trigger.scm
+package com.tencent.devops.process.trigger.config
 
 import com.tencent.devops.common.event.annotation.EventConsumer
 import com.tencent.devops.common.stream.ScsConsumerBuilder
@@ -6,11 +6,17 @@ import com.tencent.devops.process.trigger.event.GitWebhookEvent
 import com.tencent.devops.process.trigger.event.GithubWebhookEvent
 import com.tencent.devops.process.trigger.event.GitlabWebhookEvent
 import com.tencent.devops.process.trigger.event.P4WebhookEvent
+import com.tencent.devops.process.trigger.event.PipelineYamlFileEvent
 import com.tencent.devops.process.trigger.event.ReplayWebhookEvent
 import com.tencent.devops.process.trigger.event.ScmWebhookRequestEvent
 import com.tencent.devops.process.trigger.event.ScmWebhookTriggerEvent
 import com.tencent.devops.process.trigger.event.SvnWebhookEvent
 import com.tencent.devops.process.trigger.event.TGitWebhookEvent
+import com.tencent.devops.process.trigger.pac.PipelineYamlFileExecutor
+import com.tencent.devops.process.trigger.scm.ScmWebhookEventDispatcher
+import com.tencent.devops.process.trigger.scm.ScmWebhookReplayService
+import com.tencent.devops.process.trigger.scm.ScmWebhookRequestService
+import com.tencent.devops.process.trigger.scm.ScmWebhookTriggerBuildService
 import com.tencent.devops.process.trigger.scm.listener.CodeWebhookEventListener
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.AutoConfigureOrder
@@ -89,4 +95,9 @@ class CodeWebhookMQConfiguration {
     fun scmWebhookTriggerEventConsumer(
         @Autowired webhookTriggerBuildService: ScmWebhookTriggerBuildService
     ) = ScsConsumerBuilder.build<ScmWebhookTriggerEvent> { webhookTriggerBuildService.trigger(it) }
+
+    @EventConsumer(groupName = "process\${service-suffix}-pipelineYamlFileConsumer")
+    fun pipelineYamlFileConsumer(
+        @Autowired pipelineYamlFileExecutor: PipelineYamlFileExecutor
+    ) = ScsConsumerBuilder.build<PipelineYamlFileEvent> { pipelineYamlFileExecutor.execute(it) }
 }

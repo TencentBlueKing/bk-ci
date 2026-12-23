@@ -1,11 +1,11 @@
 package com.tencent.devops.process.trigger.pac.resource
 
+import com.tencent.devops.common.client.Client
 import com.tencent.devops.process.api.service.ServicePipelineYamlViewResource
 import com.tencent.devops.process.dao.yaml.PipelineYamlViewDao
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlViewCleanupReq
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlViewCreateReq
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlViewGroupUpdateReq
-import com.tencent.devops.process.trigger.TriggerProcessClient
 import org.jooq.DSLContext
 import org.springframework.stereotype.Service
 
@@ -16,7 +16,7 @@ import org.springframework.stereotype.Service
 class PipelineYamlViewResourceClient(
     private val dslContext: DSLContext,
     private val pipelineYamlViewDao: PipelineYamlViewDao,
-    private val triggerProcessClient: TriggerProcessClient
+    private val client: Client
 ) {
 
     fun createYamlViewIfAbsent(
@@ -34,17 +34,15 @@ class PipelineYamlViewResourceClient(
         if (existedDirectories.containsAll(directoryList)) {
             return
         }
-        triggerProcessClient.call(projectId, ServicePipelineYamlViewResource::class) {
-            it.createYamlViewIfAbsent(
-                userId = userId,
-                projectId = projectId,
-                request = PipelineYamlViewCreateReq(
-                    repoHashId = repoHashId,
-                    aliasName = aliasName,
-                    directoryList = directoryList
-                )
+        client.get(ServicePipelineYamlViewResource::class).createYamlViewIfAbsent(
+            userId = userId,
+            projectId = projectId,
+            request = PipelineYamlViewCreateReq(
+                repoHashId = repoHashId,
+                aliasName = aliasName,
+                directoryList = directoryList
             )
-        }
+        )
     }
 
     fun cleanupYamlView(
@@ -60,17 +58,15 @@ class PipelineYamlViewResourceClient(
             repoHashId = repoHashId,
             directory = directory
         ) ?: return
-        triggerProcessClient.call(projectId, ServicePipelineYamlViewResource::class) {
-            it.cleanupYamlView(
-                userId = userId,
-                projectId = projectId,
-                request = PipelineYamlViewCleanupReq(
-                    repoHashId = repoHashId,
-                    directory = directory,
-                    pipelineId = pipelineId
-                )
+        client.get(ServicePipelineYamlViewResource::class).cleanupYamlView(
+            userId = userId,
+            projectId = projectId,
+            request = PipelineYamlViewCleanupReq(
+                repoHashId = repoHashId,
+                directory = directory,
+                pipelineId = pipelineId
             )
-        }
+        )
     }
 
     fun updateGroupAfterPipelineUpdate(
@@ -80,16 +76,14 @@ class PipelineYamlViewResourceClient(
         creator: String,
         userId: String
     ) {
-        triggerProcessClient.call(projectId, ServicePipelineYamlViewResource::class) {
-            it.updateGroupAfterPipelineUpdate(
-                userId = userId,
-                projectId = projectId,
-                request = PipelineYamlViewGroupUpdateReq(
-                    pipelineId = pipelineId,
-                    pipelineName = pipelineName,
-                    creator = creator
-                )
+        client.get(ServicePipelineYamlViewResource::class).updateGroupAfterPipelineUpdate(
+            userId = userId,
+            projectId = projectId,
+            request = PipelineYamlViewGroupUpdateReq(
+                pipelineId = pipelineId,
+                pipelineName = pipelineName,
+                creator = creator
             )
-        }
+        )
     }
 }
