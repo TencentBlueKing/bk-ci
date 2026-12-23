@@ -67,12 +67,11 @@ class MatrixExecuteContainerCmd(
 
         val parentContainer = commandContext.container
         val startVMTaskId = VMUtils.genStartVMTaskId(commandContext.container.containerId)
-        // #13577 调度前再补一次：只重置 executeCount 仍落后于父壳的取消/失败空壳。
-        // 本轮已失败的子 Job（executeCount 已对齐）不能在这里重置，否则会轮询死循环。
+        // #13577 调度前再补一次：仅当本轮还没有可跑子 Job，且存在上轮取消/失败空壳时重置。
+        // 局部重试已有 QUEUE/RUNNING 目标、或本轮刚失败的子 Job，都不会被误拉起。
         pipelineContainerService.resetStaleMatrixChildrenForParentStart(
             parent = parentContainer,
-            executeCount = commandContext.executeCount,
-            onlyOlderExecuteCount = true
+            executeCount = commandContext.executeCount
         )
         // 获取组内所有待执行容器
         val groupContainers = pipelineContainerService.listGroupContainers(
