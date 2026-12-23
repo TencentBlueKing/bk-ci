@@ -269,8 +269,7 @@ class ApigwBuildResourceV4Impl @Autowired constructor(
         projectId: String,
         pipelineId: String?,
         buildId: String?,
-        buildNumber: Int?,
-        forceTrigger: Boolean?
+        buildNumber: Int?
     ): Result<BuildId> {
         logger.info("OPENAPI_BUILD_V4|$userId|replay by build|$projectId|$pipelineId|$buildId|$buildNumber")
 
@@ -288,8 +287,7 @@ class ApigwBuildResourceV4Impl @Autowired constructor(
             userId = userId,
             projectId = projectId,
             pipelineId = checkPipelineId,
-            buildId = checkBuildId,
-            forceTrigger = forceTrigger
+            buildId = checkBuildId
         )
     }
 

@@ -192,7 +192,7 @@ interface ApigwBuildResourceV4 {
         skipFailedTask: Boolean? = false
     ): Result<BuildId>
 
-    @Operation(summary = "重新构建-按原触发方式和启动参数重新触发", tags = ["v4_app_build_replay", "v4_user_build_replay"])
+    @Operation(summary = "重放事件-按原触发方式和启动参数重新触发", tags = ["v4_app_build_replay", "v4_user_build_replay"])
     @POST
     @Path("/build_replay")
     fun replayByBuild(
@@ -216,10 +216,7 @@ interface ApigwBuildResourceV4 {
         buildId: String?,
         @Parameter(description = "构建号(构建ID和构建号，二选其一填入)", required = false)
         @QueryParam("buildNumber")
-        buildNumber: Int?,
-        @Parameter(description = "强制触发", required = false)
-        @QueryParam("forceTrigger")
-        forceTrigger: Boolean? = false
+        buildNumber: Int?
     ): Result<BuildId>
 
     @Operation(
