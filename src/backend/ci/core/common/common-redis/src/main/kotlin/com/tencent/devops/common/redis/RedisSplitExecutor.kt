@@ -63,17 +63,36 @@ class RedisSplitExecutor(
         val template = target ?: return
         shadowReadPool.value.execute {
             try {
-                if (read(template) == value) {
+                val slaveValue = read(template)
+                if (slaveValue == value) {
                     readMatch.increment()
                 } else {
                     readMismatch.increment()
-                    logger.warn("Redis shadow mismatch|keyHash=${key.hashCode()}|fieldHash=${hashKey?.hashCode()}")
+                    val reason = when {
+                        value == null -> "MASTER_MISSING"
+                        slaveValue == null -> "SLAVE_MISSING"
+                        else -> "VALUE_DIFFERENT"
+                    }
+                    logger.warn("Redis shadow mismatch|${logKey(key, hashKey)}|reason=$reason")
                 }
             } catch (e: Exception) {
                 readError.increment()
-                logger.error("Redis shadow read failed|keyHash=${key.hashCode()}|error=${e.javaClass.simpleName}")
+                logger.error("Redis shadow read failed|${logKey(key, hashKey)}|error=${e.javaClass.simpleName}")
             }
         }
+    }
+
+    private fun logKey(key: String, hashKey: String?): String {
+        val safeKey = maskKey(key)
+        if (hashKey == null) return "key=$safeKey"
+        val safeField = if (SENSITIVE_PREFIX.containsMatchIn(key)) "***" else maskKey(hashKey)
+        return "key=$safeKey|hashKey=$safeField"
+    }
+
+    private fun maskKey(key: String): String {
+        val prefix = SENSITIVE_PREFIX.find(key)
+        val text = if (prefix == null) key else key.take(prefix.range.last + 1) + "***"
+        return text.replace(LOG_DELIMITER, "_")
     }
 
     private fun createPool(name: String, handler: RejectedExecutionHandler): ThreadPoolExecutor {
@@ -89,6 +108,13 @@ class RedisSplitExecutor(
     companion object {
         private const val DOUBLE_WRITE = "redis_double_write_total"
         private const val SHADOW_READ = "redis_shadow_read_total"
+        // 登录、会话和构建鉴权的 Key 会拼接凭证，日志只保留业务前缀。
+        private val SENSITIVE_PREFIX = Regex(
+            "bk:login:third:key:|WebSocket:sessionId:(page|user):key:|third_party_agent_|plugin_agent_|" +
+                "docker_build_key_|lock:tpa:batch:rate:|(?:token|secret(?:Key)?|password|sessionId)[:=]",
+            RegexOption.IGNORE_CASE
+        )
+        private val LOG_DELIMITER = Regex("[\\r\\n|]")
         private val logger = LoggerFactory.getLogger(RedisSplitExecutor::class.java)
     }
 }
