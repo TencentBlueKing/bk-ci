@@ -2973,6 +2973,7 @@
       "conditionSkipSummary": "不满足运行条件，已跳过 {0} 个步骤",
       "skippedInRound": "本次执行未运行该步骤，已跳过",
       "userCanceled": "用户取消",
+      "inFlightStopped": "{0} 处在途均已停止",
       "systemCanceledFallback": "系统已取消本次构建",
       "notExecutedLabel": "未执行",
       "jobSelfTimeout": "本 Job 超过执行时限 ({0})"

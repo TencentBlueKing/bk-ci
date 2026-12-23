@@ -444,14 +444,15 @@
                 const cancelConclusion = resolveCancelConclusion(displayDetail.buildEndInfo, {
                     taskId: currentElement.id,
                     containerId: container.containerId || container.id,
+                    containerHashId: container.containerHashId,
                     status: status || ''
                 })
                 const jobTimeoutEvidence = isJobTimeoutTerminatedStep(status, jobTimeoutCode, displayDetail.errorInfoList, { id: currentElement.id, containerId: container.id })
                     || isJobExecTimeoutCancel(displayDetail.buildEndInfo) && Boolean(cancelConclusion)
-                const systemCanceledEvidence = isSystemAgentTermination(status, currentElement.errorType, currentElement.errorCode, displayDetail.errorInfoList, { id: currentElement.id, containerId: container.id })
                 const cancelDisplay = jobTimeoutEvidence ? null : cancelConclusion
                     ? resolveCancelDisplay(cancelConclusion, displayDetail.buildEndInfo, (key, values) => this.$t(key, values))
                     : null
+                const systemCanceledEvidence = !cancelDisplay && isSystemAgentTermination(status, currentElement.errorType, currentElement.errorCode, displayDetail.errorInfoList, { id: currentElement.id, containerId: container.id })
                 const effectiveStatus = jobTimeoutEvidence ? 'EXEC_TIMEOUT' : status
                 const nodeError = this.currentNodeError
                 const element = {
@@ -559,6 +560,7 @@
                 return Boolean(resolveCancelConclusion(this.displayExecDetail.buildEndInfo, {
                     taskId: this.displayElement.id,
                     containerId: container.containerId || container.id,
+                    containerHashId: container.containerHashId,
                     status: this.displayElement.status || ''
                 }))
             },
