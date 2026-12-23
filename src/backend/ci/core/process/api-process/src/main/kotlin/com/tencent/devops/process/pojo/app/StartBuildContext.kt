@@ -155,7 +155,7 @@ data class StartBuildContext(
     val draftVersion: Int? = null,
     // 矩阵局部重试：目标父矩阵容器ID，非空表示本次为矩阵组内的局部重试
     val retryMatrixGroupId: String? = null,
-    // 矩阵局部重试：目标子容器ID；为空且 retryFailedContainer=true 时按 isRetryFailedContainerTarget 批量重试
+    // 矩阵局部重试：目标子容器ID，为空且 retryFailedContainer=true 时表示重试该矩阵下所有失败子Job
     val retryMatrixContainerId: String? = null,
     // 同一批标识。null 未配置；空串表示配置了但启动时解析为空
     val concurrencySubGroup: String? = null
@@ -374,10 +374,9 @@ data class StartBuildContext(
      * 是否是要跳过的「仅重试失败 Job」场景下的容器。
      * 返回 true 表示本次不要准备该容器。
      *
-     * 普通 Job：跳过 [BuildStatus.isRetryFailedContainerTarget] 为 false 的成功类容器。
-     * 矩阵父壳：即使父容器状态显示成功，只要组内仍有非成功子 Job，就不能跳过，
-     * 否则 Stage「重新运行所有失败 Job」/矩阵批量重试到不了 prepareMatrixGroupRetry，
-     * 会误走 RETRY_SKIP_SUC_JOB；若再回退整组重新分裂还会生成新的子 Job ID。
+     * 普通 Job：与历史一致，只跳过成功类（[BuildStatus.isSuccess]）。
+     * 矩阵父壳：即使父容器显示成功，只要组内仍有失败/取消子 Job，就不能跳过，
+     * 否则到不了 prepareMatrixGroupRetry，会误走 RETRY_SKIP_SUC_JOB。
      * 模型上 groupContainers 为空时，由调用方结合 DB 子容器再判一次。
      */
     fun isRetryFailedContainer(stage: Stage, container: Container): Boolean {
@@ -399,13 +398,13 @@ data class StartBuildContext(
         if (container.matrixGroupFlag == true && hasRetryableMatrixChild(container)) {
             return false
         }
-        // 与矩阵子 Job 批量过滤同一口径：只有成功类才跳过
-        return !BuildStatus.parse(container.status).isRetryFailedContainerTarget()
+        return BuildStatus.parse(container.status).isSuccess()
     }
 
     private fun hasRetryableMatrixChild(container: Container): Boolean {
         return container.fetchGroupContainers()?.any { child ->
-            BuildStatus.parse(child.status).isRetryFailedContainerTarget()
+            val status = BuildStatus.parse(child.status)
+            status.isFailure() || status.isCancel()
         } == true
     }
 

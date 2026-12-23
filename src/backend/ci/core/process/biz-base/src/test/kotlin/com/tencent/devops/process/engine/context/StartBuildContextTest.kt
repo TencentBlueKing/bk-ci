@@ -372,17 +372,19 @@ class StartBuildContextTest : TestBase() {
         params[PIPELINE_RETRY_ALL_FAILED_CONTAINER] = true.toString()
         val context = initDefaultStartBuildContext()
 
-        // 普通 Job：成功跳过；失败/未下发与 isRetryFailedContainerTarget 一致，都要重试
+        // 普通 Job：与历史一致——成功跳过；失败/未下发都不跳过
         Assertions.assertEquals(true, context.isRetryFailedContainer(stage, successJob))
         Assertions.assertEquals(false, context.isRetryFailedContainer(stage, failedJob))
         Assertions.assertEquals(false, context.isRetryFailedContainer(stage, unexecJob))
 
-        // 父壳 SUCCEED 但有取消/失败/未下发子 Job 时都不能跳过（与矩阵批量过滤同一口径）
+        // 父壳 SUCCEED 但有取消/失败子 Job 时不能跳过（与 prepareMatrixGroupRetry 历史口径一致）
         Assertions.assertEquals(false, context.isRetryFailedContainer(stage, matrixParent))
         matrixParent.groupContainers = mutableListOf(failedChild, successChild)
         Assertions.assertEquals(false, context.isRetryFailedContainer(stage, matrixParent))
+
+        // 仅有未下发(UNEXEC)子 Job：历史矩阵批量不重置 UNEXEC，父壳仍可按成功跳过
         matrixParent.groupContainers = mutableListOf(unexecChild, successChild)
-        Assertions.assertEquals(false, context.isRetryFailedContainer(stage, matrixParent))
+        Assertions.assertEquals(true, context.isRetryFailedContainer(stage, matrixParent))
 
         // 子 Job 全部为成功类（SUCCEED/SKIP）时父壳可以跳过
         matrixParent.groupContainers = mutableListOf(successChild, skipChild)

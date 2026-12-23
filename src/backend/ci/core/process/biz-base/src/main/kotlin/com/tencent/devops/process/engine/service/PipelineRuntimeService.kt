@@ -943,8 +943,8 @@ class PipelineRuntimeService @Autowired constructor(
 
     /**
      * Stage/矩阵「仅重试失败 Job」时，若模型上的矩阵父壳缺 groupContainers，
-     * 用 DB 子容器判断是否仍有 [BuildStatus.isRetryFailedContainerTarget] 目标，
-     * 避免误跳过父壳导致矩阵不重跑或整组重新分裂。口径与普通 Job / prepareMatrixGroupRetry 一致。
+     * 用 DB 子容器判断是否仍有失败/取消目标（与 prepareMatrixGroupRetry 历史口径一致），
+     * 避免误跳过父壳导致矩阵不重跑。
      */
     private fun hasRetryableMatrixChildrenInDb(
         container: Container,
@@ -955,11 +955,11 @@ class PipelineRuntimeService @Autowired constructor(
         val groupId = pipelineContainerService.resolveMatrixGroupDbId(container, lastTimeBuildContainers)
         if (groupId != null) {
             return lastTimeBuildContainers.any { child ->
-                child.matrixGroupId == groupId && child.status.isRetryFailedContainerTarget()
+                child.matrixGroupId == groupId && (child.status.isFailure() || child.status.isCancel())
             }
         }
-        // 模型明确是矩阵父壳但组键仍解析失败：不能当成普通成功 Job 跳过（fail-open），
-        // 否则会走 RETRY_SKIP_SUC_JOB，父壳绿勾、取消/失败子 Job 第 N 次空壳。
+        // 模型明确是矩阵父壳但组键仍解析失败：不能当成普通成功 Job 跳过，
+        // 交给后续 prepare + resolve 兜底（含单矩阵父壳回退）。
         return container.matrixGroupFlag == true
     }
 

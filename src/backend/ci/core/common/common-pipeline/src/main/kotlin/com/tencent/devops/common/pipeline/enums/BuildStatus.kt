@@ -84,18 +84,6 @@ enum class BuildStatus(
 
     fun isCancel(): Boolean = this == CANCELED
 
-    /**
-     * Stage / 矩阵「只重试失败 Job」(retryFailedContainer) 的统一重试目标判定。
-     *
-     * 口径与普通 Job 一致：**非成功即重试**。
-     * - 包含：失败类、取消，以及 UNEXEC/QUEUE 等未完成态
-     *   （Stage/矩阵调度会拉起非终态 Job，不重置会导致 executeCount/任务残留不一致）
-     * - 排除：成功类（SUCCEED/SKIP 等），保留上次结果
-     *
-     * 普通 Job 与矩阵子 Job 批量重试必须共用此口径。
-     */
-    fun isRetryFailedContainerTarget(): Boolean = !isSuccess()
-
     fun isSkip(): Boolean = this == SKIP
 
     fun isTerminate(): Boolean = this == TERMINATE
