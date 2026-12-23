@@ -225,18 +225,22 @@ class PipelineContainerService @Autowired constructor(
     }
 
     /**
-     * Stage 调度兜底（#13577）：父壳已终态，但组内仍有取消/失败/未下发子 Job 时，
+     * Stage 调度兜底（#13577）：父壳已终态，或已排队待启动，但组内仍有取消/失败终态子 Job 时，
      * 把父壳与目标子 Job 整 Job 重置为 QUEUE，并刷新 executeCount，供 pickJob 重新下发。
      * 不重新分裂。成功类兄弟子 Job 保留。
      *
-     * 仅在 Stage START/RETRY 调用：prepare 漏重置（组键漂移、父壳回写漏匹配、误跳过）后补救，
-     * 避免父壳绿勾、整 Stage 被当成成功进入下一阶段。
+     * 仅在 Stage START/RETRY 调用：prepare 漏重置后补救，避免父壳绿勾空跑进下一 Stage，
+     * 或父壳已 QUEUE 但子 Job 仍是取消空壳（MatrixExecute 不会调度已结束子 Job）。
      */
     fun requeueMatrixGroupIfStaleFinish(
         parent: PipelineBuildContainer,
         executeCount: Int
     ): Boolean {
-        if (parent.matrixGroupFlag != true || !parent.status.isFinish()) {
+        if (parent.matrixGroupFlag != true) {
+            return false
+        }
+        // 终态：补救误跳过；排队待启动：补救「只拉起父壳、子 Job 仍取消」
+        if (!parent.status.isFinish() && !parent.status.isReadyToRun()) {
             return false
         }
         val groupContainers = listGroupContainers(
@@ -244,7 +248,10 @@ class PipelineContainerService @Autowired constructor(
             buildId = parent.buildId,
             matrixGroupId = parent.containerId
         )
-        val targetContainers = groupContainers.filter { it.status.isRetryFailedContainerTarget() }
+        // 只重置已结束的失败/取消目标；QUEUE 中的子 Job 交给 MatrixExecute 正常下发
+        val targetContainers = groupContainers.filter {
+            it.status.isFinish() && it.status.isRetryFailedContainerTarget()
+        }
         if (targetContainers.isEmpty()) {
             return false
         }
@@ -253,6 +260,74 @@ class PipelineContainerService @Autowired constructor(
                 "matrix(${parent.containerId})|parentStatus=${parent.status}|" +
                 "retryChildren=${targetContainers.map { it.containerId }}"
         )
+        resetMatrixChildrenToQueue(
+            parent = parent,
+            targetContainers = targetContainers,
+            executeCount = executeCount
+        )
+        if (parent.status.isFinish()) {
+            parent.status = BuildStatus.QUEUE
+            parent.endTime = null
+            parent.executeCount = executeCount
+            parent.controlOption.agentReuseMutex?.runtimeAgentOrEnvId = null
+            parent.controlOption.mutexGroup?.runtimeMutexGroup = null
+            batchUpdate(null, listOf(parent))
+        } else if (parent.executeCount != executeCount) {
+            parent.executeCount = executeCount
+            batchUpdate(null, listOf(parent))
+        }
+        return true
+    }
+
+    /**
+     * 矩阵父壳启动/调度时：若组内仍有取消/失败终态子 Job，先整 Job 重置为 QUEUE。
+     * 解决「父壳已 RUNNING，REUSE 后 MatrixExecute 不调度已结束子 Job」。
+     *
+     * @param onlyOlderExecuteCount
+     *  - false：父壳刚启动（InitializeMatrixGroup），凡取消/失败终态都重置
+     *  - true：MatrixExecute 轮询中，只重置 executeCount 仍落后于父壳的空壳，
+     *    避免把本轮刚失败的子 Job 再次拉起造成死循环
+     */
+    fun resetStaleMatrixChildrenForParentStart(
+        parent: PipelineBuildContainer,
+        executeCount: Int,
+        onlyOlderExecuteCount: Boolean = false
+    ): Int {
+        if (parent.matrixGroupFlag != true) {
+            return 0
+        }
+        val groupContainers = listGroupContainers(
+            projectId = parent.projectId,
+            buildId = parent.buildId,
+            matrixGroupId = parent.containerId
+        )
+        val targetContainers = groupContainers.filter {
+            it.status.isFinish() &&
+                it.status.isRetryFailedContainerTarget() &&
+                (!onlyOlderExecuteCount || it.executeCount < executeCount)
+        }
+        if (targetContainers.isEmpty()) {
+            return 0
+        }
+        logger.warn(
+            "[${parent.buildId}]|MATRIX_REUSE_RESET_STALE|" +
+                "matrix(${parent.containerId})|parentStatus=${parent.status}|" +
+                "onlyOlder=$onlyOlderExecuteCount|" +
+                "retryChildren=${targetContainers.map { "${it.containerId}:${it.status}:ec=${it.executeCount}" }}"
+        )
+        resetMatrixChildrenToQueue(
+            parent = parent,
+            targetContainers = targetContainers,
+            executeCount = executeCount
+        )
+        return targetContainers.size
+    }
+
+    private fun resetMatrixChildrenToQueue(
+        parent: PipelineBuildContainer,
+        targetContainers: List<PipelineBuildContainer>,
+        executeCount: Int
+    ) {
         dslContext.transaction { configuration ->
             val transactionContext = DSL.using(configuration)
             targetContainers.forEach { child ->
@@ -291,14 +366,7 @@ class PipelineContainerService @Autowired constructor(
                     refreshContainerStart = true
                 )
             }
-            parent.status = BuildStatus.QUEUE
-            parent.endTime = null
-            parent.executeCount = executeCount
-            parent.controlOption.agentReuseMutex?.runtimeAgentOrEnvId = null
-            parent.controlOption.mutexGroup?.runtimeMutexGroup = null
-            batchUpdate(transactionContext, listOf(parent))
         }
-        return true
     }
 
     fun listByBuildId(projectId: String, buildId: String, stageId: String? = null): List<PipelineBuildContainer> {
