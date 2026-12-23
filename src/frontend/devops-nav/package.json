@@ -47,7 +47,6 @@
     "css-loader": "^6.4.0",
     "css-minimizer-webpack-plugin": "^4.2.1",
     "eslint": "^7.3.1",   
-    "eslint-friendly-formatter": "~4.0.1",
     "eslint-import-resolver-node": "^0.3.9",
     "eslint-loader": "^2.1.2",  
     "eslint-plugin-promise": "^5.1.1",    
@@ -90,14 +89,16 @@
   },
   "nx": {
     "targets": {
-      "inputs": [
-        "{workspaceRoot}/locale/console/*.json",
-        "{workspaceRoot}/locale/index.js",
-        "{projectRoot}"
-      ],
       "public:master": {
+        "inputs": [
+          "default",
+          "^default",
+          "{workspaceRoot}/locale/nav/*.json",
+          "{workspaceRoot}/locale/index.js"
+        ],
         "outputs": [
-          "{workspaceRoot}/frontend/console"
+          "{workspaceRoot}/frontend/console",
+          "{workspaceRoot}/frontend/entry's/main.json"
         ]
       }
     }
