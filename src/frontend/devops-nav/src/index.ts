@@ -95,7 +95,7 @@ router.afterEach((route) => {
     bsWebSocket.changeRoute(route)
 })
 router.beforeEach((to, from, next) => {
-    bsWebSocket.loginOut(from)
+    bsWebSocket.loginOut(from, to)
     next()
 })
 window.eventBus = eventBus

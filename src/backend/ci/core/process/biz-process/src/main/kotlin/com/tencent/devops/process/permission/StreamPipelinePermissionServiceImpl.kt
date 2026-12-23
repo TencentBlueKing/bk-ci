@@ -119,6 +119,17 @@ class StreamPipelinePermissionServiceImpl @Autowired constructor(
         }
     }
 
+    override fun filterRealtimePipelines(
+        userId: String,
+        projectId: String,
+        permission: AuthPermission,
+        pipelineIds: List<String>
+    ): List<String> = if (pipelineIds.isNotEmpty() && checkPipelinePermission(userId, projectId, permission)) {
+        pipelineIds
+    } else {
+        emptyList()
+    }
+
     override fun createResource(
         userId: String,
         projectId: String,

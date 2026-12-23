@@ -93,7 +93,7 @@ test('record action supports return-only reads', () => {
     assert.match(source, /if \(!skipSetPipelineDetail\) rootCommit\(commit, FETCH_ERROR, e\)/)
 })
 
-test('pipeline log pages do not import the shared websocket bridge', () => {
+test('pipeline v2 subscriptions use the shared bridge and release it on destruction', () => {
     const files = [
         '../../../../views/subpages/ExecDetail.vue',
         '../../../BuildHistoryTable/index.vue',
@@ -101,8 +101,9 @@ test('pipeline log pages do not import the shared websocket bridge', () => {
     ]
     files.forEach(path => {
         const source = readFileSync(new URL(path, import.meta.url), 'utf8')
-        assert.doesNotMatch(source, /common-lib\/websocket\/bridge/)
-        assert.doesNotMatch(source, /watchRealtime/)
+        assert.match(source, /common-lib\/websocket\/bridge/)
+        assert.match(source, /watchRealtime\(/)
+        assert.match(source, /beforeDestroy \(\) \{\s*this\.realtime\w+\?\.dispose\(\)/)
     })
 })
 
@@ -111,13 +112,13 @@ test('ExecDetail isolates detail requests and restores permission state for a ne
     assert.match(execDetail, /fetchPipelineExecDetail/)
     assert.match(execDetail, /detailRequestId:\s*0/)
     assert.match(execDetail, /getDetailRequestKey \(params\) \{[\s\S]*params\.buildNo[\s\S]*params\.executeCount[\s\S]*params\.version[\s\S]*params\.archiveFlag/)
-    assert.match(execDetail, /loadPipelineExecDetail \(\) \{[\s\S]*this\.detailRequestId[\s\S]*isCurrentRequest/)
+    assert.match(execDetail, /loadPipelineExecDetail \([^\n]*\) \{[\s\S]*this\.detailRequestId[\s\S]*isCurrentRequest/)
     assert.match(execDetail, /!this\._isBeingDestroyed[\s\S]*!this\._isDestroyed/)
     assert.match(execDetail, /this\.hasNoPermission = false/)
     assert.doesNotMatch(execDetail, /mapState\(\['fetchError'\]\)/)
     assert.doesNotMatch(execDetail, /fetchError \(error\)/)
 
-    const lifecycle = execDetail.match(/loadPipelineExecDetail \(\) \{([\s\S]*?)\n            \},\n            handleRealtimeDetail/)
+    const lifecycle = execDetail.match(/loadPipelineExecDetail \([^\n]*\) \{([\s\S]*?)\n            \},\n            handleRealtimeDetail/)
     assert.ok(lifecycle, 'ExecDetail uses a local request lifecycle')
     const { loadPipelineExecDetail, isNewerDetailSnapshot } = loadExecutionDetailMethods()
     const requests = []
@@ -250,14 +251,48 @@ test('detail, history, and pipeline list websocket callbacks use current instanc
     assert.match(execDetail, /beforeDestroy \(\) \{[\s\S]*webSocketMessage\.unInstallWsMessage\(\)/)
     assert.match(history, /webSocketMessage\.installWsMessage\(\(\) => this\.requestHistory\(\)\)/)
     assert.match(history, /webSocketMessage\.registeOnReconnect\(\(\) => this\.requestHistory\(\)\)/)
-    assert.doesNotMatch(history, /realtimeHistory|watchRealtime/)
+    assert.match(history, /load: \(\) => this\.requestHistory\(true\)/)
     assert.match(manageList, /webSocketMessage\.installWsMessage\(\(data\) => this\.\$refs\.pipelineBox\?\.updatePipelineStatus\?\.\(data\)\)/)
-    assert.match(manageList, /webSocketMessage\.registeOnReconnect\(\(\) => this\.\$refs\.pipelineBox\?\.refresh\?\.\(\)\)/)
+    assert.match(manageList, /webSocketMessage\.registeOnReconnect\(\(\) => this\.\$refs\.pipelineBox\?\.refreshPipelineStatus\?\.\(\)\)/)
+})
+
+test('history coalesces silent invalidations without taking ownership of foreground loading', async () => {
+    const source = readFileSync(new URL('../../../BuildHistoryTable/index.vue', import.meta.url), 'utf8')
+    const method = source.match(/async requestHistory \([\s\S]*?\n            \},\n            handlePageChange/)[0]
+    const { requestHistory } = new Function(`return {${method.split(',\n            handlePageChange')[0]}}`)()
+    let complete
+    let calls = 0
+    let trailing = 0
+    const context = {
+        $route: { fullPath: '/history' },
+        routePipelineVersion: 1,
+        resetRemark () {},
+        setHistoryPageStatus () {},
+        realtimeHistory: { refresh () { trailing++ } },
+        requestPipelinesHistory () { calls++; return new Promise(resolve => { complete = resolve }) }
+    }
+    const pending = requestHistory.call(context)
+    await requestHistory.call(context, true)
+    await requestHistory.call(context, true)
+    assert.equal(calls, 1)
+    assert.equal(context.isLoading, true)
+    context.$route.fullPath = '/history/4?page=1&pageSize=20'
+    complete({ records: ['first'], count: 1 })
+    await pending
+    assert.equal(context.isLoading, false)
+    assert.equal(trailing, 1)
+    assert.deepEqual(context.buildHistories, ['first'])
+    context.historyQuerys = { page: 1 }
+    const previousPage = requestHistory.call(context)
+    context.historyQuerys.page = 2
+    complete({ records: ['stale'], count: 1 })
+    await previousPage
+    assert.deepEqual(context.buildHistories, ['first'])
 })
 
 test('a newer realtime detail update is retained over an older in-flight HTTP snapshot', async () => {
     const execDetail = readFileSync(new URL('../../../../views/subpages/ExecDetail.vue', import.meta.url), 'utf8')
-    const lifecycle = execDetail.match(/loadPipelineExecDetail \(\) \{([\s\S]*?)\n            \},\n            handleRealtimeDetail/)
+    const lifecycle = execDetail.match(/loadPipelineExecDetail \([^\n]*\) \{([\s\S]*?)\n            \},\n            handleRealtimeDetail/)
     const realtime = execDetail.match(/handleRealtimeDetail \(data\) \{([\s\S]*?)\n            \},\n            \.\.\.mapActions/)
     assert.ok(lifecycle, 'detail request lifecycle is available')
     assert.ok(realtime, 'realtime detail updates have an explicit lifecycle')
@@ -319,7 +354,7 @@ test('stage approval refreshes through the guarded detail lifecycle across build
     assert.match(execDetail, /<stage-review-panel[\s\S]*?@approve="loadPipelineExecDetail"/)
     assert.doesNotMatch(execDetail, /requestPipelineExecDetail/)
 
-    const lifecycle = execDetail.match(/loadPipelineExecDetail \(\) \{([\s\S]*?)\n            \},\n            handleRealtimeDetail/)
+    const lifecycle = execDetail.match(/loadPipelineExecDetail \([^\n]*\) \{([\s\S]*?)\n            \},\n            handleRealtimeDetail/)
     assert.ok(lifecycle, 'detail request lifecycle is available')
     const { loadPipelineExecDetail, isNewerDetailSnapshot } = loadExecutionDetailMethods()
     const requests = []
@@ -557,9 +592,10 @@ test('pause actions use the owning detail loader and cannot refresh or reopen a 
 test('pipeline list keeps websocket callbacks independent from layout component instances', () => {
     const pipelineAction = readFileSync(new URL('../../../../mixins/pipeline-action-mixin.js', import.meta.url), 'utf8')
     const manageList = readFileSync(new URL('../../../../views/PipelineList/PipelineManageList.vue', import.meta.url), 'utf8')
-    assert.doesNotMatch(pipelineAction, /common-lib\/websocket\/bridge|watchRealtime|realtimeStatus/)
+    assert.match(pipelineAction, /this\.realtimeStatus = watchRealtime\(/)
     assert.match(manageList, /webSocketMessage\.installWsMessage\(\(data\) => this\.\$refs\.pipelineBox\?\.updatePipelineStatus\?\.\(data\)\)/)
-    assert.match(manageList, /webSocketMessage\.registeOnReconnect\(\(\) => this\.\$refs\.pipelineBox\?\.refresh\?\.\(\)\)/)
+    assert.doesNotMatch(manageList, /webSocketMessage\.registeOnReconnect\([^\n]*\.refresh\?\.\(\)/)
+    assert.match(pipelineAction, /refreshPipelineStatus \(\) \{\s*return this\.loadPipelineStatus\(/)
     assert.doesNotMatch(manageList, /realtimeStatus/)
 
 })

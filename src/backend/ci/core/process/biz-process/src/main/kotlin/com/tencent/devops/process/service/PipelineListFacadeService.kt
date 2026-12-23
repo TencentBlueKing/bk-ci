@@ -1324,7 +1324,8 @@ class PipelineListFacadeService @Autowired constructor(
         userId: String,
         projectId: String,
         pipelines: Set<String>,
-        channelCode: ChannelCode? = ChannelCode.getRequestChannelCode()
+        channelCode: ChannelCode? = ChannelCode.getRequestChannelCode(),
+        queryByWeb: Boolean = false
     ): List<Pipeline> {
         val watcher = Watcher(id = "getPipelineStatus|$projectId|$userId|${pipelines.size}")
         try {
@@ -1344,7 +1345,8 @@ class PipelineListFacadeService @Autowired constructor(
                 pipelineInfoRecords = buildPipelineRecords,
                 favorPipelines = favorPipelines,
                 authPipelines = pipelinesPermissions,
-                projectId = projectId
+                projectId = projectId,
+                queryByWeb = queryByWeb
             )
             sortPipelines(pipelineList, PipelineSortType.UPDATE_TIME)
             watcher.stop()

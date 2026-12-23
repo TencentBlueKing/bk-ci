@@ -37,6 +37,7 @@ import io.swagger.v3.oas.annotations.Parameter
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.HeaderParam
+import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
@@ -66,4 +67,20 @@ interface ServicePipelinePermissionResource {
         @Parameter(description = "操作权限", required = false)
         permission: AuthPermission
     ): Result<Boolean>
+
+    @POST
+    @Path("/projects/{projectId}/pipelines/filter")
+    @Operation(summary = "批量校验用户对流水线集合的操作权限")
+    fun filterPipelines(
+        @HeaderParam(AUTH_HEADER_DEVOPS_USER_ID)
+        @Parameter(description = "待校验用户ID", required = true)
+        userId: String,
+        @Parameter(description = "项目ID", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @QueryParam("permission")
+        @Parameter(description = "操作权限", required = false)
+        permission: AuthPermission,
+        pipelineIds: Set<String>
+    ): Result<Set<String>>
 }

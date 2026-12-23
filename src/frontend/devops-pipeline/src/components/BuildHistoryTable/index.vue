@@ -691,7 +691,9 @@
         copyToClipboard,
         encodeArtifactDownloadUrl
     } from '@/utils/util'
+    import { bus } from '@/utils/bus'
     import webSocketMessage from '@/utils/webSocketMessage'
+    import { watchRealtime } from '../../../../common-lib/websocket/bridge'
     import { mapActions, mapGetters, mapState } from 'vuex'
 
     import {
@@ -985,6 +987,15 @@
                     pageSize
                 }
             },
+            historyRouteQuery () {
+                const { query, searchKey, page, pageSize } = this.historyQuerys
+                return new URLSearchParams({
+                    page,
+                    pageSize,
+                    ...query,
+                    ...flatSearchKey(searchKey)
+                }).toString()
+            },
             ulMaxHeight () {
                 return window.innerHeight * 0.8 - 167
             },
@@ -993,28 +1004,28 @@
             },
             archiveFlag () {
                 return this.$route.query.archiveFlag
+            },
+            historyTopic () {
+                return this.projectId && this.pipelineId ? `ph:${this.projectId}:${this.pipelineId}` : ''
             }
         },
         watch: {
+            historyTopic () {
+                this.startRealtimeHistory(true)
+            },
+            buildHistories () {
+                bus.$emit('pipeline-history-loaded', this.historyTopic)
+            },
             'activePipelineVersion.version' (newVersion) {
                 if ((newVersion !== this.routePipelineVersion)) {
                     this.handlePageChange(1)
                 }
             },
-            historyQuerys: {
-                handler (val) {
-                    const { query, searchKey, page, pageSize } = val
-                    const queryMap = new URLSearchParams({
-                        page,
-                        pageSize,
-                        ...query,
-                        ...flatSearchKey(searchKey)
-                    })
-                    this.$router.push({
-                        query: Object.fromEntries(queryMap.entries())
-                    })
-                },
-                deep: true
+            // 回查更新 count/isQuerying 也会替换 Vuex 对象，只在筛选或分页实际变化时同步 URL。
+            historyRouteQuery (query) {
+                this.$router.push({
+                    query: Object.fromEntries(new URLSearchParams(query))
+                })
             },
             isShowVersionDiffDialog (val) {
                 if (!val) {
@@ -1023,17 +1034,32 @@
             }
         },
         mounted () {
+            this.startRealtimeHistory()
             webSocketMessage.installWsMessage(() => this.requestHistory())
             webSocketMessage.registeOnReconnect(() => this.requestHistory())
             window.addEventListener('resize', this.updateTableHeight)
         },
 
         beforeDestroy () {
+            this.realtimeHistory?.dispose()
+            this.historyRequestVersion = (this.historyRequestVersion || 0) + 1
             webSocketMessage.unInstallWsMessage()
             window.removeEventListener('resize', this.updateTableHeight)
         },
 
         methods: {
+            startRealtimeHistory (immediate = false) {
+                this.realtimeHistory?.dispose()
+                this.realtimeHistory = null
+                this.historyRefreshPending = false
+                if (!this.historyTopic) return
+                this.realtimeHistory = watchRealtime({
+                    topics: [this.historyTopic],
+                    interval: 3000,
+                    immediate,
+                    load: () => this.requestHistory(true)
+                })
+            },
             ...mapActions('pipelines', [
                 'updateBuildRemark',
                 'requestPipelinesHistory',
@@ -1067,12 +1093,26 @@
                 localStorage.setItem(LS_COLUMN_VERSION_KEY, COLUMN_CONFIG_VERSION)
                 this.$refs.tableSetting.$parent.instance?.hide()
             },
-            async requestHistory () {
+            async requestHistory (silent = false) {
+                // 首屏和翻页请求拥有 loading；期间的推送只合并为一次尾部回查。
+                if (silent && this.isLoading) {
+                    this.historyRefreshPending = true
+                    return
+                }
+                const requestVersion = (this.historyRequestVersion || 0) + 1
+                this.historyRequestVersion = requestVersion
+                // 路由异步补齐编排版本和默认分页，不改变历史查询本身。
+                const queryKey = () => JSON.stringify([
+                    this.projectId, this.pipelineId, this.isDebug, this.archiveFlag, this.historyQuerys
+                ])
+                const key = queryKey()
+                const isStale = () => requestVersion !== this.historyRequestVersion || key !== queryKey()
                 try {
-                    const version = this.routePipelineVersion
-                    if (!version) return
-                    this.isLoading = true
-                    this.resetRemark()
+                    // 历史接口按流水线查询，首个版本尚未发布或路由未补齐时也要接收回查。
+                    if (!silent) {
+                        this.isLoading = true
+                        this.resetRemark()
+                    }
                     const {
                         projectId,
                         pipelineId
@@ -1083,11 +1123,14 @@
                         isDebug: this.isDebug,
                         archiveFlag: this.archiveFlag
                     })
+                    if (isStale()) return
                     this.setHistoryPageStatus({
                         count: res.count
                     })
-                    this.buildHistories = res.records
+                    this.buildHistories = res.records ?? []
                 } catch (err) {
+                    if (isStale()) return
+                    if (silent) throw err
                     if (err.code === 403) {
                         this.hasNoPermission = true
                     } else {
@@ -1102,7 +1145,13 @@
                         }
                     }
                 } finally {
-                    this.isLoading = false
+                    if (!silent && requestVersion === this.historyRequestVersion) {
+                        this.isLoading = false
+                        if (this.historyRefreshPending) {
+                            this.historyRefreshPending = false
+                            this.realtimeHistory?.refresh()
+                        }
+                    }
                 }
             },
             handlePageChange (page) {
