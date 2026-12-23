@@ -43,6 +43,7 @@ import {
   ADD_STAGE,
   APPEND_JOB,
   ATOM_ADD_EVENT_NAME,
+  ATOM_AI_DECISION_EVENT_NAME,
   ATOM_CONTINUE_EVENT_NAME,
   ATOM_EXEC_EVENT_NAME,
   ATOM_QUALITY_CHECK_EVENT_NAME,
@@ -65,6 +66,7 @@ const emit = defineEmits([
   CLICK_EVENT_NAME,
   DELETE_EVENT_NAME,
   ATOM_REVIEW_EVENT_NAME,
+  ATOM_AI_DECISION_EVENT_NAME,
   ATOM_CONTINUE_EVENT_NAME,
   ATOM_EXEC_EVENT_NAME,
   ATOM_QUALITY_CHECK_EVENT_NAME,
@@ -81,6 +83,7 @@ const customEvents = [
   CLICK_EVENT_NAME,
   DELETE_EVENT_NAME,
   ATOM_REVIEW_EVENT_NAME,
+  ATOM_AI_DECISION_EVENT_NAME,
   ATOM_CONTINUE_EVENT_NAME,
   ATOM_EXEC_EVENT_NAME,
   ATOM_QUALITY_CHECK_EVENT_NAME,
@@ -142,6 +145,14 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  aiPendingTaskMap: {
+    type: Object,
+    default: () => ({}),
+  },
+  aiAtomCodeMap: {
+    type: Object,
+    default: () => ({}),
+  },
 });
 
 // 使用 ref 存储 stage refs
@@ -164,6 +175,8 @@ const keys = [
   "cancelUserId",
   "isExpandAllMatrix",
   "isCreativeStream",
+  "aiPendingTaskMap",
+  "aiAtomCodeMap",
 ];
 
 keys.forEach((key) => {
@@ -231,12 +244,27 @@ const emitPipelineChange = (newVal) => {
   emit("change", newVal);
 };
 
+const customEventHandlers = new Map();
+
 const registeCustomEvent = (destory = false) => {
   customEvents.forEach((eventName) => {
-    const fn = (destory ? eventBus.$off : eventBus.$on).bind(eventBus);
-    fn(eventName, (...args) => {
+    if (destory) {
+      const handler = customEventHandlers.get(eventName);
+      if (handler) {
+        eventBus.$off(eventName, handler);
+        customEventHandlers.delete(eventName);
+      }
+      return;
+    }
+    const existing = customEventHandlers.get(eventName);
+    if (existing) {
+      eventBus.$off(eventName, existing);
+    }
+    const handler = (...args) => {
       emit(eventName, ...args);
-    });
+    };
+    customEventHandlers.set(eventName, handler);
+    eventBus.$on(eventName, handler);
   });
 };
 

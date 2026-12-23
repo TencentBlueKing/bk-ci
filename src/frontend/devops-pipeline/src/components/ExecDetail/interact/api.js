@@ -3,6 +3,10 @@ import request from '@/utils/request'
 
 const AI_INTERACT_PREFIX = 'ai/api/user/interact/v1'
 
+function getApiBaseUrl () {
+    return String(API_URL_PREFIX || '/ms').replace(/\/+$/, '')
+}
+
 export async function getBuildPendingSessions (buildId) {
     if (!buildId) return null
     const res = await request.get(`${AI_INTERACT_PREFIX}/builds/${encodeURIComponent(buildId)}/pending`)
@@ -56,8 +60,50 @@ export async function stopInteractSession (sessionId, reason) {
     return res?.data ?? null
 }
 
+export async function previewAttachment (sessionId, attachmentId) {
+    if (!sessionId || !attachmentId) return null
+    const res = await request.get(
+        `${AI_INTERACT_PREFIX}/sessions/${encodeURIComponent(sessionId)}`
+        + `/attachments/${encodeURIComponent(attachmentId)}/preview`
+    )
+    return res?.data ?? null
+}
+
+export function getAttachmentImageUrl (sessionId, attachmentId) {
+    if (!sessionId || !attachmentId) return ''
+    return `${getApiBaseUrl()}/${AI_INTERACT_PREFIX}/sessions/${encodeURIComponent(sessionId)}`
+        + `/attachments/${encodeURIComponent(attachmentId)}/image`
+}
+
+export function getAttachmentDownloadUrl (sessionId, attachmentId) {
+    if (!sessionId || !attachmentId) return ''
+    return `${getApiBaseUrl()}/${AI_INTERACT_PREFIX}/sessions/${encodeURIComponent(sessionId)}`
+        + `/attachments/${encodeURIComponent(attachmentId)}/download`
+}
+
+export function isSafeHttpsUrl (url) {
+    if (typeof url !== 'string') return false
+    const trimmed = url.trim()
+    if (!trimmed) return false
+    try {
+        const parsed = new URL(trimmed)
+        return parsed.protocol === 'https:'
+    } catch (_) {
+        return false
+    }
+}
+
+export function formatFileSize (bytes) {
+    const size = Number(bytes)
+    if (!Number.isFinite(size) || size < 0) return ''
+    if (size < 1024) return `${size} B`
+    if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
+    if (size < 1024 * 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(2)} MB`
+    return `${(size / (1024 * 1024 * 1024)).toFixed(2)} GB`
+}
+
 function buildUiStreamUrl (buildId, taskId, executeCount) {
-    const base = String(API_URL_PREFIX || '/ms').replace(/\/+$/, '')
+    const base = getApiBaseUrl()
     const query = executeCount !== undefined && executeCount !== null && executeCount !== ''
         ? `?executeCount=${encodeURIComponent(executeCount)}`
         : ''
@@ -91,6 +137,12 @@ function parseSseBlock (rawBlock) {
     return { id, event, data: parsed }
 }
 
+const STREAM_STABLE_MS = 5000
+
+function isRetryableStreamStatus (status) {
+    return status >= 500 || status === 408 || status === 429
+}
+
 /**
  * 订阅单任务双向 UI SSE 流（支持 Last-Event-ID 断线续传与自动重连）。
  * 返回关闭函数 close()。
@@ -102,16 +154,39 @@ export function subscribeTaskUiStream ({
     projectId,
     initialLastEventId = 0,
     onEvent,
-    onStatusChange
+    onStatusChange,
+    onPermanentClose
 }) {
     let closed = false
     let lastEventId = Number(initialLastEventId) || 0
     let reconnectAttempt = 0
     let reconnectTimer = null
+    let stableTimer = null
     let activeController = null
 
     const emitStatus = status => {
         if (typeof onStatusChange === 'function') onStatusChange(status)
+    }
+
+    const clearStableTimer = () => {
+        if (stableTimer) {
+            clearTimeout(stableTimer)
+            stableTimer = null
+        }
+    }
+
+    const finishPermanently = meta => {
+        if (closed) return
+        closed = true
+        clearStableTimer()
+        if (reconnectTimer) {
+            clearTimeout(reconnectTimer)
+            reconnectTimer = null
+        }
+        emitStatus('disconnected')
+        if (typeof onPermanentClose === 'function') {
+            onPermanentClose(meta)
+        }
     }
 
     const scheduleReconnect = () => {
@@ -142,39 +217,63 @@ export function subscribeTaskUiStream ({
             })
             if (closed) return
             if (!response.ok || !response.body) {
-                if ([401, 403, 404].includes(response.status)) {
-                    emitStatus('disconnected')
+                if (!response.ok && !isRetryableStreamStatus(response.status)) {
+                    finishPermanently({ status: response.status })
                     return
                 }
                 scheduleReconnect()
                 return
             }
 
-            reconnectAttempt = 0
+            const openedAt = Date.now()
+            let receivedActivity = false
+            clearStableTimer()
+            stableTimer = setTimeout(() => {
+                stableTimer = null
+                if (!closed) reconnectAttempt = 0
+            }, STREAM_STABLE_MS)
+
             emitStatus('connected')
             const reader = response.body.getReader()
             const decoder = new TextDecoder('utf-8')
             let buffer = ''
 
-            while (!closed) {
-                const { done, value } = await reader.read()
-                if (done) break
-                buffer += decoder.decode(value, { stream: true })
-                const chunks = buffer.split(/\r?\n\r?\n/)
-                buffer = chunks.pop() || ''
-                chunks.forEach(chunk => {
-                    const msg = parseSseBlock(chunk)
-                    if (!msg) return
-                    const seqNum = Number(msg.id || msg.data?.seq)
-                    if (Number.isFinite(seqNum) && seqNum > lastEventId) {
-                        lastEventId = seqNum
+            try {
+                while (!closed) {
+                    const { done, value } = await reader.read()
+                    if (done) break
+                    const decoded = decoder.decode(value, { stream: true })
+                    if (decoded && decoded.trim()) {
+                        receivedActivity = true
+                        reconnectAttempt = 0
                     }
-                    if (typeof onEvent === 'function') onEvent(msg)
-                })
+                    buffer += decoded
+                    const chunks = buffer.split(/\r?\n\r?\n/)
+                    buffer = chunks.pop() || ''
+                    chunks.forEach(chunk => {
+                        if (chunk && chunk.trim()) {
+                            receivedActivity = true
+                            reconnectAttempt = 0
+                        }
+                        const msg = parseSseBlock(chunk)
+                        if (!msg) return
+                        const seqNum = Number(msg.id || msg.data?.seq)
+                        if (Number.isFinite(seqNum) && seqNum > lastEventId) {
+                            lastEventId = seqNum
+                        }
+                        if (typeof onEvent === 'function') onEvent(msg)
+                    })
+                }
+            } finally {
+                clearStableTimer()
             }
 
+            if (receivedActivity || Date.now() - openedAt >= STREAM_STABLE_MS) {
+                reconnectAttempt = 0
+            }
             if (!closed) scheduleReconnect()
         } catch (err) {
+            clearStableTimer()
             if (closed || err?.name === 'AbortError') return
             scheduleReconnect()
         }
@@ -184,6 +283,7 @@ export function subscribeTaskUiStream ({
 
     return () => {
         closed = true
+        clearStableTimer()
         if (reconnectTimer) {
             clearTimeout(reconnectTimer)
             reconnectTimer = null

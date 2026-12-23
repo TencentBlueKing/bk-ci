@@ -48,6 +48,7 @@ import {
     SET_ATOM_PAGE_OVER,
     SET_ATOM_VERSION_LIST,
     SET_ATOMS,
+    SET_AI_ATOM_CODE_MAP,
     SET_ATOMS_CLASSIFY,
     SET_ATOMS_OUTPUT_MAP,
     SET_COMMEND_ATOM_COUNT,
@@ -579,6 +580,20 @@ export default {
     },
     [CLEAR_PIPELINE_SNAPSHOT]: (state) => {
         Vue.set(state, 'originalPipelineSnapshot', null)
+        return state
+    },
+    [SET_AI_ATOM_CODE_MAP]: (state, payload) => {
+        const isWrapped = Boolean(
+            payload && Object.prototype.hasOwnProperty.call(payload, 'aiAtomCodeMap')
+        )
+        const aiAtomCodeMap = isWrapped ? payload.aiAtomCodeMap : payload
+        const loaded = isWrapped
+            ? Boolean(payload.loaded)
+            : Boolean(aiAtomCodeMap && typeof aiAtomCodeMap === 'object')
+        if (aiAtomCodeMap && typeof aiAtomCodeMap === 'object') {
+            Vue.set(state, 'aiAtomCodeMap', aiAtomCodeMap)
+        }
+        state.aiAtomCodesLoaded = loaded
         return state
     },
     [UPDATE_PIPELINE_PUBLIC_VAR_GROUPS]: (state, publicVarGroups) => {

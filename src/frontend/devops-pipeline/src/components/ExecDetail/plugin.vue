@@ -26,10 +26,10 @@
                         @click="selectTab(tab.name)"
                     >
                         {{ tabLabel(tab.name) }}
-                        <span
+                        <em
                             v-if="tab.name === 'decision' && interactPendingCount > 0"
                             class="decision-tab-badge"
-                        >{{ interactPendingCount }}</span>
+                        >{{ interactPendingCount }}</em>
                     </span>
                 </template>
             </span>
@@ -161,6 +161,19 @@
                     @retry="fetchParamsRecord"
                     @view-config="showConfigView"
                 />
+                <interact-decision-panel
+                    v-if="shouldMountInteractPanel"
+                    v-show="currentTab === 'decision'"
+                    ref="decision"
+                    :build-id="execDetail.id"
+                    :task-id="currentElement.id"
+                    :execute-count="activeExecuteCount"
+                    :element-status="displayElement.status || ''"
+                    @toggle="(show) => toggleTab('decision', show)"
+                    @complete="completeLoading('decision')"
+                    @pending-change="handleInteractPendingChange"
+                    @session-change="$emit('interact-change')"
+                />
                 <component
                     v-show="currentTab === key && (key !== 'setting' || settingView === 'config')"
                     :is="value.component"
@@ -170,7 +183,6 @@
                     :ref="key"
                     @toggle="(show) => toggleTab(key, show)"
                     @complete="completeLoading(key)"
-                    @pending-change="(count) => key === 'decision' && handleInteractPendingChange(count)"
                     @retry="key === 'progress' && fetchProgress()"
                 ></component>
             </template>
@@ -180,7 +192,7 @@
 
 <script>
     import AtomContent from '@/components/AtomPropertyPanel/AtomContent.vue'
-    import { mapActions } from 'vuex'
+    import { mapActions, mapState } from 'vuex'
     import Artifactory from './Artifactory'
     import Report from './Report'
     import InteractDecisionPanel from './interact/InteractDecisionPanel.vue'
@@ -234,6 +246,7 @@
         components: {
             detailContainer,
             AtomContent,
+            InteractDecisionPanel,
             ProgressDetailPanel,
             StepLogPanel,
             LogPanelToolbar,
@@ -257,11 +270,17 @@
             actionsEnabled: {
                 type: Boolean,
                 default: true
+            },
+            aiPendingSteps: {
+                type: Array,
+                default: () => []
             }
         },
         data () {
+            const initPendingCount = this.getInitialPendingCount()
+            const initDecision = this.isInitialDecisionTarget(initPendingCount)
             return {
-                currentTab: 'log',
+                currentTab: initDecision ? 'decision' : 'log',
                 settingView: 'config',
                 paramsViewEnabled: false,
                 selectedExecuteCount: null,
@@ -272,7 +291,15 @@
                 pendingAction: '',
                 elapsedNow: Date.now(),
                 elapsedTimer: null,
-                realLogControls: { levels: ['INFO', 'WARN', 'ERROR'], levelAll: false, search: '', current: 0, total: 0, showTime: false, wrap: true },
+                realLogControls: {
+                    levels: ['INFO', 'WARN', 'ERROR'],
+                    levelAll: false,
+                    search: '',
+                    current: 0,
+                    total: 0,
+                    showTime: false,
+                    wrap: true
+                },
                 realLogError: '',
                 paramsExecDetail: null,
                 paramsRequestId: 0,
@@ -291,12 +318,13 @@
                 progressRequestId: 0,
                 progressTimer: null,
                 conditionSkipReason: '',
-                interactPendingCount: 0,
+                interactPendingCount: initPendingCount,
                 autoSwitchedDecisionKey: '',
+                userSelectedTabKey: '',
                 tabList: [
                     { name: 'progress', show: true },
                     { name: 'log', show: true },
-                    { name: 'decision', show: false, completeLoading: false },
+                    { name: 'decision', show: initDecision, completeLoading: false },
                     { name: 'artifactory', show: false, completeLoading: false },
                     { name: 'setting', show: true },
                     { name: 'report', show: false, completeLoading: false }
@@ -304,6 +332,7 @@
             }
         },
         computed: {
+            ...mapState('atom', ['aiAtomCodeMap']),
             realDownloadLink () {
                 const pos = this.editingElementPos
                 const name = encodeURI(encodeURI(`${pos.stageIndex + 1}-${pos.containerIndex + 1}-${pos.elementIndex + 1}-${this.currentElement.name}`))
@@ -592,6 +621,42 @@
                 if (this.isHistoricalExecuteCount) return null
                 return this.progressDetailData
             },
+            aiPendingTaskMap () {
+                if (!Array.isArray(this.aiPendingSteps)) return {}
+                return this.aiPendingSteps.reduce((acc, step) => {
+                    if (!step?.taskId) return acc
+                    if (
+                        step.executeCount
+                        && this.activeExecuteCount
+                        && Number(step.executeCount) !== Number(this.activeExecuteCount)
+                    ) {
+                        return acc
+                    }
+                    acc[step.taskId] = step
+                    return acc
+                }, {})
+            },
+            hasPendingInteractInfo () {
+                return Boolean(this.currentElement?.id && this.aiPendingTaskMap[this.currentElement.id])
+            },
+            isAiAtom () {
+                return Boolean(
+                    this.currentElement?.atomCode
+                    && this.aiAtomCodeMap?.[this.currentElement.atomCode]
+                )
+            },
+            shouldMountInteractPanel () {
+                return Boolean(
+                    this.isAiAtom
+                        || this.currentElement?.aiGovernance?.enable
+                        || this.hasPendingInteractInfo
+                        || this.$route?.query?.tab === 'decision'
+                        || this.currentTab === 'decision'
+                )
+            },
+            decisionAutoSwitchKey () {
+                return `${this.execDetail?.id || ''}|${this.currentElement?.id || ''}|${this.activeExecuteCount || ''}`
+            },
             componentList () {
                 return {
                     progress: {
@@ -614,15 +679,6 @@
                         component: Artifactory,
                         bindData: {
                             taskId: this.currentElement.id
-                        }
-                    },
-                    decision: {
-                        component: InteractDecisionPanel,
-                        bindData: {
-                            buildId: this.execDetail.id,
-                            taskId: this.currentElement.id,
-                            executeCount: this.activeExecuteCount,
-                            elementStatus: this.currentElement.status
                         }
                     },
                     report: {
@@ -696,9 +752,7 @@
 
                 const decisionTab = this.tabList.find(tab => tab.name === 'decision')
                 if (decisionTab) {
-                    const logIdx = orderedTabs.findIndex(tab => tab.name === 'log')
-                    if (logIdx >= 0) orderedTabs.splice(logIdx + 1, 0, decisionTab)
-                    else orderedTabs.push(decisionTab)
+                    orderedTabs.unshift(decisionTab)
                 }
 
                 const reportTab = this.tabList.find(tab => tab.name === 'report')
@@ -729,6 +783,9 @@
             },
             activeExecuteCount () {
                 this.conditionSkipReason = ''
+                this.interactPendingCount = Number(
+                    this.aiPendingTaskMap[this.currentElement?.id]?.pendingCardCount
+                ) || 0
                 this.invalidateParamsRecord()
                 if (this.currentTab === 'setting' && this.settingView === 'params') this.fetchParamsRecord()
                 this.stopProgressPoll()
@@ -737,6 +794,17 @@
                     return
                 }
                 this.fetchProgress()
+            },
+            '$route.query.tab' (tab) {
+                if (tab === 'decision') {
+                    const decisionTab = this.tabList.find(item => item.name === 'decision')
+                    if (decisionTab) decisionTab.show = true
+                    this.currentTab = 'decision'
+                    this.autoSwitchedDecisionKey = this.decisionAutoSwitchKey
+                } else if (tab === 'log') {
+                    this.currentTab = 'log'
+                    this.userSelectedTabKey = this.decisionAutoSwitchKey
+                }
             },
             currentTab (tab) {
                 if (tab === 'setting' && this.settingView === 'params') {
@@ -762,19 +830,33 @@
                 this.invalidateParamsRecord()
                 this.resetProgressState({ preserveSnapshot: false })
                 this.conditionSkipReason = ''
-                this.realLogControls = { levels: ['INFO', 'WARN', 'ERROR'], levelAll: false, search: '', current: 0, total: 0, showTime: false, wrap: true }
+                this.realLogControls = {
+                    levels: ['INFO', 'WARN', 'ERROR'],
+                    levelAll: false,
+                    search: '',
+                    current: 0,
+                    total: 0,
+                    showTime: false,
+                    wrap: true
+                }
                 this.selectedExecuteCount = null
                 this.settingView = 'config'
-                this.interactPendingCount = 0
+                const pendingInfo = this.aiPendingTaskMap[this.currentElement?.id]
+                const initPendingCount = Number(pendingInfo?.pendingCardCount) || 0
+                const initDecision = this.shouldInitDecisionTab()
+                this.interactPendingCount = initPendingCount
+                this.autoSwitchedDecisionKey = ''
+                this.userSelectedTabKey = ''
                 this.tabList = [
                     { name: 'progress', show: true },
                     { name: 'log', show: true },
-                    { name: 'decision', show: false, completeLoading: false },
+                    { name: 'decision', show: initDecision, completeLoading: false },
                     { name: 'artifactory', show: false, completeLoading: false },
                     { name: 'setting', show: true },
                     { name: 'report', show: false, completeLoading: false }
                 ]
-                this.currentTab = 'log'
+                this.currentTab = initDecision ? 'decision' : 'log'
+                this.fetchAiAtomCodes()
                 this.startElapsedTimer()
                 this.fetchProgress()
             },
@@ -785,6 +867,7 @@
         },
 
         mounted () {
+            this.fetchAiAtomCodes()
             this.startElapsedTimer()
             this.fetchProgress()
         },
@@ -798,7 +881,7 @@
         },
 
         methods: {
-            ...mapActions('atom', ['requestPipelineExecDetail']),
+            ...mapActions('atom', ['requestPipelineExecDetail', 'fetchAiAtomCodes']),
             invalidateHistoricalDetail () {
                 this.historyRequestId += 1
                 this.historyExecDetail = null
@@ -1051,9 +1134,49 @@
                 this.elapsedTimer = null
             },
 
+            resolveInitialElement () {
+                try {
+                    const {
+                        stageIndex,
+                        containerIndex,
+                        containerGroupIndex,
+                        elementIndex
+                    } = this.editingElementPos || {}
+                    const stages = this.execDetail?.model?.stages || []
+                    const parent = stages[stageIndex]?.containers?.[containerIndex]
+                    const container = containerGroupIndex !== undefined
+                        ? parent?.groupContainers?.[containerGroupIndex]
+                        : parent
+                    return container?.elements?.[elementIndex] || {}
+                } catch (_) {
+                    return {}
+                }
+            },
+            getInitialPendingCount () {
+                const el = this.resolveInitialElement()
+                if (!el?.id || !Array.isArray(this.aiPendingSteps)) return 0
+                const matched = this.aiPendingSteps.find(step => (
+                    step?.taskId === el.id
+                    && (!step.executeCount || !el.executeCount || Number(step.executeCount) === Number(el.executeCount))
+                ))
+                return Number(matched?.pendingCardCount) || 0
+            },
+            isInitialDecisionTarget (pendingCount) {
+                const queryTab = this.$route?.query?.tab
+                if (queryTab === 'decision') return true
+                if (queryTab && queryTab !== 'decision') return false
+                return pendingCount > 0
+            },
+            shouldInitDecisionTab () {
+                const queryTab = this.$route?.query?.tab
+                if (queryTab === 'decision') return true
+                if (queryTab && queryTab !== 'decision') return false
+                return this.hasPendingInteractInfo
+            },
             selectTab (name) {
                 if (name === 'setting') this.settingView = 'config'
                 this.currentTab = name
+                this.userSelectedTabKey = this.decisionAutoSwitchKey
             },
             tabLabel (name) {
                 if (name === 'setting') return this.$t('execDetail.setting')
@@ -1084,10 +1207,14 @@
                 if (!tab) return
                 tab.show = show
                 if (key === 'decision' && show) {
-                    const targetKey = `${this.execDetail?.id || ''}|${this.currentElement?.id || ''}`
-                    const preferDecision = this.$route?.query?.tab === 'decision'
-                        || this.interactPendingCount > 0
-                    if (preferDecision && this.autoSwitchedDecisionKey !== targetKey) {
+                    const targetKey = this.decisionAutoSwitchKey
+                    const queryTab = this.$route?.query?.tab
+                    const allowDefaultDecision = !queryTab || queryTab === 'decision'
+                    if (
+                        allowDefaultDecision
+                        && this.userSelectedTabKey !== targetKey
+                        && this.autoSwitchedDecisionKey !== targetKey
+                    ) {
                         this.autoSwitchedDecisionKey = targetKey
                         this.currentTab = 'decision'
                     }
@@ -1097,9 +1224,16 @@
             handleInteractPendingChange (count) {
                 this.interactPendingCount = Number(count) || 0
                 if (this.interactPendingCount > 0) {
-                    const targetKey = `${this.execDetail?.id || ''}|${this.currentElement?.id || ''}`
+                    const targetKey = this.decisionAutoSwitchKey
+                    const queryTab = this.$route?.query?.tab
+                    const allowDefaultDecision = !queryTab || queryTab === 'decision'
                     const decisionTab = this.tabList.find(tab => tab.name === 'decision')
-                    if (decisionTab?.show && this.autoSwitchedDecisionKey !== targetKey) {
+                    if (
+                        allowDefaultDecision
+                        && decisionTab?.show
+                        && this.userSelectedTabKey !== targetKey
+                        && this.autoSwitchedDecisionKey !== targetKey
+                    ) {
                         this.autoSwitchedDecisionKey = targetKey
                         this.currentTab = 'decision'
                     }
@@ -1108,7 +1242,7 @@
 
             completeLoading (key) {
                 const tab = this.sortedTabList.find(tab => tab.name === key)
-                tab.completeLoading = true
+                if (tab) tab.completeLoading = true
             }
         }
     }
@@ -1189,12 +1323,13 @@
         justify-content: center;
         min-width: 16px;
         height: 16px;
-        padding: 0 4px;
-        margin-left: 4px;
+        padding: 0 5px;
+        margin-left: 6px;
         border-radius: 8px;
         background: #ff9c01;
         color: #fff;
         font-size: 11px;
+        font-style: normal;
         line-height: 16px;
         font-weight: 600;
     }

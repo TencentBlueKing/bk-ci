@@ -1,81 +1,86 @@
 <template>
-    <div class="pending-manual-items-alert-bar">
-        <bk-popover
-            ref="pendingPopover"
-            class="pending-manual-items-popover-trigger"
-            placement="bottom-start"
-            theme="light"
-            :width="560"
-            ext-cls="pending-manual-items-popover"
-            :tippy-options="tippyOptions"
-        >
-            <div
-                class="pending-manual-items-alert"
-                @click.stop="showPendingPopover"
+    <div class="pending-manual-items-alert-wrap">
+        <div class="pending-manual-items-alert-bar">
+            <bk-popover
+                ref="pendingPopover"
+                class="pending-manual-items-popover-trigger"
+                placement="bottom-start"
+                theme="light"
+                :width="560"
+                :disabled="isSingleDirectAiDecision"
+                ext-cls="pending-manual-items-popover"
+                :tippy-options="tippyOptions"
             >
-                <i class="devops-icon icon-exclamation"></i>
-                <span>{{ $t('details.pendingManualCount', [pendingItemCount]) }}</span>
-                <i class="devops-icon icon-list pending-manual-items-alert-icon"></i>
-            </div>
-            <div
-                slot="content"
-                class="pending-manual-items-popover-content"
-            >
-                <div class="pmi-header">
-                    <span class="pmi-title">{{ $t('details.pendingManual') }}</span>
-                    <span class="pmi-count">{{ pendingItemCount }}</span>
-                    <i
-                        class="devops-icon icon-close pmi-close"
-                        @click.stop="hidePendingPopover"
-                    />
+                <div
+                    class="pending-manual-items-alert"
+                    @click.stop="handleAlertClick"
+                >
+                    <span class="pending-manual-items-alert-main">
+                        <i class="devops-icon icon-exclamation"></i>
+                        <span>{{ $t('details.pendingManualCount', [pendingItemCount]) }}</span>
+                    </span>
+                    <i class="devops-icon icon-list pending-manual-items-alert-icon"></i>
                 </div>
-                <ul class="pmi-list">
-                    <li
-                        v-for="row in pendingRows"
-                        :key="row.key"
-                        class="pmi-item"
-                    >
-                        <div class="pmi-item-head">
-                            <span class="pmi-item-icon">
-                                <logo
-                                    :name="row.config.logoName"
-                                    size="14"
-                                />
-                            </span>
-                            <span
-                                v-bk-overflow-tips
-                                class="pmi-item-type"
-                            >{{ row.item.itemTypeDesc }}</span>
-                            <span
-                                v-if="row.handlerText"
-                                v-bk-overflow-tips
-                                class="pmi-item-handler"
-                            >{{ row.handlerText }}</span>
-                        </div>
-                        <div class="pmi-item-body">
-                            <bk-tag
-                                v-if="row.item.position"
-                                class="pmi-position-tag"
-                            >
-                                {{ row.item.position }}
-                            </bk-tag>
-                            <span
-                                v-bk-overflow-tips
-                                class="pmi-item-path"
-                            >{{ row.path }}</span>
-                            <bk-button
-                                text
-                                theme="primary"
-                                class="pmi-item-action"
-                                @click.stop="handleAction(row.item, row.config.action)"
-                            >
-                                {{ $t(row.config.actionLabelKey) }}
-                            </bk-button>
-                        </div>
-                    </li>
-                </ul>
-            </div>
-        </bk-popover>
+                <div
+                    slot="content"
+                    class="pending-manual-items-popover-content"
+                >
+                    <div class="pmi-header">
+                        <span class="pmi-title">{{ $t('details.pendingManual') }}</span>
+                        <span class="pmi-count">{{ pendingItemCount }}</span>
+                        <i
+                            class="devops-icon icon-close pmi-close"
+                            @click.stop="hidePendingPopover"
+                        />
+                    </div>
+                    <ul class="pmi-list">
+                        <li
+                            v-for="row in pendingRows"
+                            :key="row.key"
+                            class="pmi-item"
+                        >
+                            <div class="pmi-item-head">
+                                <span class="pmi-item-icon">
+                                    <logo
+                                        :name="row.config.logoName"
+                                        size="14"
+                                    />
+                                </span>
+                                <span
+                                    v-bk-overflow-tips
+                                    class="pmi-item-type"
+                                >{{ row.item.itemTypeDesc }}</span>
+                                <span
+                                    v-if="row.handlerText"
+                                    v-bk-overflow-tips
+                                    class="pmi-item-handler"
+                                >{{ row.handlerText }}</span>
+                            </div>
+                            <div class="pmi-item-body">
+                                <bk-tag
+                                    v-if="row.item.position"
+                                    class="pmi-position-tag"
+                                >
+                                    {{ row.item.position }}
+                                </bk-tag>
+                                <span
+                                    v-bk-overflow-tips
+                                    class="pmi-item-path"
+                                >{{ row.path }}</span>
+                                <bk-button
+                                    text
+                                    theme="primary"
+                                    class="pmi-item-action"
+                                    @click.stop="handleAction(row.item, row.config.action)"
+                                >
+                                    {{ $t(row.config.actionLabelKey) }}
+                                </bk-button>
+                            </div>
+                        </li>
+                    </ul>
+                </div>
+            </bk-popover>
+        </div>
     </div>
 </template>
 
@@ -83,6 +88,7 @@
     import Logo from '@/components/Logo'
     import {
         PENDING_ITEM_ACTION,
+        PENDING_ITEM_TYPE,
         getPendingItemConfig
     } from './buildRunningInfoConfig'
 
@@ -119,14 +125,28 @@
             pendingRows () {
                 return (this.pendingItems || []).map((item, index) => ({
                     item,
-                    key: `${item.stageId}-${item.containerId}-${item.taskId || index}`,
+                    key: `${item.stageId || 's'}-${item.containerId || 'c'}-${item.taskId || index}`,
                     config: getPendingItemConfig(item.itemType),
                     path: String(item.componentPath || '').replace(/\//g, ' - '),
                     handlerText: this.formatHandlerText(item)
                 }))
+            },
+            isSingleDirectAiDecision () {
+                return (
+                    this.pendingItemCount === 1
+                    && this.pendingRows.length === 1
+                    && this.pendingRows[0].item.itemType === PENDING_ITEM_TYPE.AI_DECISION
+                )
             }
         },
         methods: {
+            handleAlertClick () {
+                if (this.isSingleDirectAiDecision) {
+                    this.$emit('process', this.pendingRows[0].item)
+                    return
+                }
+                this.showPendingPopover()
+            },
             showPendingPopover () {
                 this.$refs.pendingPopover?.showHandler()
             },
@@ -134,6 +154,9 @@
                 this.$refs.pendingPopover?.hideHandler()
             },
             formatHandlerText (item) {
+                if (item.itemType === PENDING_ITEM_TYPE.AI_DECISION && item.pendingMetaText) {
+                    return item.pendingMetaText
+                }
                 const handlers = Array.isArray(item.handlers) ? item.handlers.filter(Boolean) : []
                 if (handlers.length) {
                     const separator = String(this.$i18n?.locale).startsWith('zh') ? '、' : ', '
@@ -166,39 +189,66 @@
     }
 }
 
+.pending-manual-items-alert-wrap {
+    padding: 8px 24px 0;
+    background-color: #ffffff;
+}
+
 .pending-manual-items-alert-bar {
-    padding: 6px 12px;
-    border: 1px solid #ffdfac;
+    padding: 6px 8px;
     border-radius: 2px;
-    background-color: #fff4e2;
+    background-color: #fdf4e8;
+}
+
+.pending-manual-items-popover-trigger {
+    display: block;
+    width: 100%;
+    .bk-tooltip-ref {
+        display: block;
+        width: 100%;
+    }
 }
 
 .pending-manual-items-alert {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 16px;
+    width: 100%;
     font-size: 12px;
     line-height: 20px;
     font-weight: 700;
-    color: #FF9C01;
+    color: #e38b02;
     cursor: pointer;
 
+    .pending-manual-items-alert-main {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+    }
+
     .devops-icon.icon-exclamation {
-        font-size: 9px;
-        padding: 3px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 16px;
+        height: 16px;
+        font-size: 10px;
         line-height: 1;
         font-weight: 700;
-        background-color: #FF9C01;
-        color: #fff;
+        background-color: #ff9c01;
+        color: #ffffff;
         border-radius: 50%;
-        margin-right: 3px;
+        flex-shrink: 0;
     }
 
     .pending-manual-items-alert-icon {
-        font-size: 12px;
-        font-weight: 700;
-        color: #3A84FF;
-        margin-left: 18px;
+        font-size: 14px;
+        color: #699df4;
+        transition: color 0.15s;
+    }
+
+    &:hover .pending-manual-items-alert-icon {
+        color: #3a84ff;
     }
 }
 

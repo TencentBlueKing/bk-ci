@@ -112,12 +112,15 @@
                         :cancel-user-id="cancelUserId"
                         :user-name="userName"
                         :pipeline="curPipeline"
+                        :ai-pending-task-map="aiPendingTaskMap"
+                        :ai-atom-code-map="aiAtomCodeMap"
                         v-bind="$attrs"
                         @click="handlePipelineClick"
                         @stage-check="handleStageCheck"
                         @stage-retry="handleRetry"
                         @atom-quality-check="qualityCheck"
                         @atom-review="reviewAtom"
+                        @atom-ai-decision="handleAtomAiDecision"
                         @atom-continue="handleContinue"
                         @atom-exec="handleExec"
                         @debug-container="debugDocker"
@@ -333,7 +336,11 @@
                 type: Object,
                 required: true
             },
-            isRunning: Boolean
+            isRunning: Boolean,
+            aiPendingSteps: {
+                type: Array,
+                default: () => []
+            }
         },
         data () {
             return {
@@ -367,7 +374,8 @@
             ...mapState('atom', [
                 'hideSkipExecTask',
                 'showPanelType',
-                'isPropertyPanelVisible'
+                'isPropertyPanelVisible',
+                'aiAtomCodeMap'
             ]),
             ...mapGetters('atom', [
                 'getAllElements'
@@ -396,6 +404,21 @@
             },
             showErrorPopup () {
                 return Array.isArray(this.errorList) && this.errorList.length > 0
+            },
+            aiPendingTaskMap () {
+                if (!Array.isArray(this.aiPendingSteps)) return {}
+                return this.aiPendingSteps.reduce((acc, step) => {
+                    if (!step?.taskId) return acc
+                    if (
+                        step.executeCount
+                        && this.executeCount
+                        && Number(step.executeCount) !== Number(this.executeCount)
+                    ) {
+                        return acc
+                    }
+                    acc[step.taskId] = step
+                    return acc
+                }, {})
             },
             timeDetailRows () {
                 return ['executeCost', 'systemCost', 'waitCost'].map((key) => ({
@@ -560,6 +583,7 @@
         },
         created () {
             loadI18nMessages(this.$i18n)
+            this.fetchAiAtomCodes()
         },
         mounted () {
             this.requestMatchTemplateRuleList({
@@ -601,10 +625,17 @@
                 'reviewExcuteAtom',
                 'togglePropertyPanel',
                 'toggleStageReviewPanel',
-                'pausePlugin'
+                'pausePlugin',
+                'fetchAiAtomCodes'
             ]),
             ...mapActions('common', ['requestInterceptAtom', 'requestMatchTemplateRuleList']),
             ...mapActions('pipelines', ['requestRetryPipeline']),
+            handleAtomAiDecision ({ atom, pendingInfo } = {}) {
+                const step = pendingInfo || (atom?.id ? { taskId: atom.id } : null)
+                if (step?.taskId) {
+                    this.$emit('open-ai-decision', step)
+                }
+            },
             handleRouteParams () {
                 const { reviewTaskId, reviewStageSeq } = this.$route.query
 
@@ -1073,14 +1104,18 @@
                 this.activeErrorAtom = row
             },
             handleExecuteCountChange (executeCount) {
-                if (Number(executeCount) === Number(this.$route.params.executeCount)) return
+                const hasQueryExecuteCount = this.$route.query?.executeCount !== undefined
+                if (!hasQueryExecuteCount && Number(executeCount) === Number(this.$route.params.executeCount)) return
+                const nextQuery = { ...this.$route.query }
+                delete nextQuery.executeCount
                 return this.$router.push({
                     ...this.$route,
                     params: {
                         ...this.$route.params,
                         type: this.$route.params.type ?? 'executeDetail',
                         executeCount
-                    }
+                    },
+                    query: nextQuery
                 })
             },
             debugDocker ({ container }) {

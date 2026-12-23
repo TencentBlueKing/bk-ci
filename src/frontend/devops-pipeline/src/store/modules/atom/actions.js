@@ -46,6 +46,7 @@ import {
     RESET_PIPELINE_SETTING_MUNTATION,
     SELECT_PIPELINE_VERSION,
     SET_ATOMS,
+    SET_AI_ATOM_CODE_MAP,
     SET_ATOMS_CLASSIFY,
     SET_ATOMS_OUTPUT_MAP,
     SET_ATOM_EDITING,
@@ -99,6 +100,8 @@ import {
     SET_EXEC_INFO
 } from './constants'
 import { buildPipelineSnapshot } from '@/utils/pipelineSnapshotUtil'
+
+let aiAtomCodesPromise = null
 
 function rootCommit (commit, ACTION_CONST, payload) {
     commit(ACTION_CONST, payload, { root: true })
@@ -1348,5 +1351,33 @@ export default {
     async fetchPacBranchPipeline (_, { projectId, pipelineId, branch }) {
         const res = await request.get(`/${PROCESS_API_URL_PREFIX}/user/version/projects/${projectId}/pipelines/${pipelineId}/getVersionByBranch?branch=${encodeURIComponent(branch)}`)
         return res.data
+    },
+    fetchAiAtomCodes ({ state, commit }) {
+        if (state.aiAtomCodesLoaded) {
+            return Promise.resolve(state.aiAtomCodeMap)
+        }
+        if (aiAtomCodesPromise) {
+            return aiAtomCodesPromise
+        }
+        aiAtomCodesPromise = request.get(`${STORE_API_URL_PREFIX}/user/market/atom/ai/codes`)
+            .then((res) => {
+                if (!Array.isArray(res?.data)) {
+                    return state.aiAtomCodeMap
+                }
+                const map = {}
+                res.data.forEach(code => {
+                    if (code) map[code] = true
+                })
+                commit(SET_AI_ATOM_CODE_MAP, {
+                    aiAtomCodeMap: map,
+                    loaded: true
+                })
+                return map
+            })
+            .catch(() => state.aiAtomCodeMap)
+            .finally(() => {
+                aiAtomCodesPromise = null
+            })
+        return aiAtomCodesPromise
     }
 }

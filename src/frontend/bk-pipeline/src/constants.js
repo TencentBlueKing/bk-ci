@@ -11,6 +11,7 @@ export const CLICK_EVENT_NAME = 'click'
 
 export const ATOM_QUALITY_CHECK_EVENT_NAME = 'atom-quality-check'
 export const ATOM_REVIEW_EVENT_NAME = 'atom-review'
+export const ATOM_AI_DECISION_EVENT_NAME = 'atom-ai-decision'
 export const ATOM_CONTINUE_EVENT_NAME = 'atom-continue'
 export const ATOM_EXEC_EVENT_NAME = 'atom-exec'
 export const SUB_PIPELINE_ACCESS_EVENT_NAME = 'sub-pipeline-access'

@@ -134,8 +134,8 @@
             </div>
             <pending-manual-items-alert
                 v-if="showPendingManualAlert"
-                :pending-items="execDetail.buildRunningInfo.pendingItems"
-                :pending-item-count="execDetail.buildRunningInfo.pendingItemCount"
+                :pending-items="mergedPendingManualItems"
+                :pending-item-count="mergedPendingManualCount"
                 @highlight="handleBuildEndPositionHighlight"
                 @process="handlePendingManualProcess"
             />
@@ -160,21 +160,6 @@
                     <i class="devops-icon icon-angle-double-up"></i>
                 </span>
             </p>
-            <div v-if="interactPendingSteps.length" class="ai-interact-pending-bar">
-                <span class="pending-bar-label">
-                    当前构建有 {{ interactPendingSteps.length }} 个 AI 步骤等待人工决策：
-                </span>
-                <button
-                    v-for="step in interactPendingSteps"
-                    :key="step.sessionId"
-                    type="button"
-                    :class="['pending-step-chip', { 'is-high-risk': step.hasHighRisk }]"
-                    @click="openInteractStep(step)"
-                >
-                    <span>{{ step.taskName || step.taskId }}</span>
-                    <span class="chip-count">({{ step.pendingCardCount }})</span>
-                </button>
-            </div>
             <header class="exec-detail-switcher">
                 <span
                     v-for="panel in panels"
@@ -217,9 +202,11 @@
                     :exec-detail="execDetail"
                     :editing-element-pos="editingElementPos"
                     :properties="curProject.properties?.pluginDetailsDisplayOrder"
+                    :ai-pending-steps="interactPendingSteps"
                     @close="hideSidePanel"
                     @continue="handlePluginContinue"
                     @review="handlePluginReview"
+                    @interact-change="handleInteractStateChange"
                     :actions-enabled="isExecuteDetailPanel"
                     :is-latest-build="effectiveIsLatestBuild"
                 />
@@ -326,6 +313,7 @@
                 loadedDetailKey: '',
                 interactPendingSteps: [],
                 interactPendingTimer: null,
+                interactPendingSeq: 0,
                 locatedTaskQueryKey: '',
                 linkUrl: WEB_URL_PREFIX + location.pathname,
                 show: false,
@@ -365,7 +353,8 @@
                 'isShowCompleteLog',
                 'showPanelType',
                 'fetchingAtomList',
-                'showStageReviewPanel'
+                'showStageReviewPanel',
+                'aiAtomCodeMap'
             ]),
             ...mapGetters('atom', {
                 execDetail: 'getExecDetail'
@@ -390,10 +379,12 @@
                             execDetail: this.execDetail,
                             isLatestBuild: this.effectiveIsLatestBuild,
                             matchRules: this.curMatchRules,
-                            isRunning: this.isRunning
+                            isRunning: this.isRunning,
+                            aiPendingSteps: this.interactPendingSteps
                         },
                         listeners: {
-                            'refresh-detail': this.loadPipelineExecDetail
+                            'refresh-detail': this.loadPipelineExecDetail,
+                            'open-ai-decision': this.openInteractStep
                         }
                     },
                     {
@@ -501,10 +492,34 @@
                     }
             },
             routerParams () {
-                return {
+                const merged = {
                     ...this.$route.params,
                     ...this.$route.query
                 }
+                if (this.$route.params.executeCount !== undefined) {
+                    merged.executeCount = this.$route.params.executeCount
+                }
+                return merged
+            },
+            hasAiInteractAtom () {
+                const stages = this.execDetail?.model?.stages || []
+                const aiMap = this.aiAtomCodeMap || {}
+                const isAiEl = el => Boolean(
+                    el?.aiGovernance?.enable
+                    || (el?.atomCode && aiMap[el.atomCode])
+                )
+                return stages.some(stage => (stage?.containers || []).some(container => {
+                    if ((container?.elements || []).some(isAiEl)) return true
+                    return (container?.groupContainers || []).some(
+                        group => (group?.elements || []).some(isAiEl)
+                    )
+                }))
+            },
+            shouldPollInteractPending () {
+                return Boolean(
+                    this.execDetail?.id
+                    && (this.hasAiInteractAtom || this.$route?.query?.tab === 'decision')
+                )
             },
             curItemTab () {
                 if (PANELS[this.routerParams.type]) {
@@ -568,8 +583,23 @@
                     && !!getBuildRunningInfoConfig(this.execDetail?.buildRunningInfo?.runningCategory)
                     && !!this.execDetail?.buildRunningInfo
             },
+            aiPendingManualItems () {
+                const baseItems = this.execDetail?.buildRunningInfo?.pendingItems || []
+                const existingTaskIds = new Set(baseItems.map(item => item?.taskId).filter(Boolean))
+                return (this.interactPendingSteps || [])
+                    .filter(step => step?.taskId && !existingTaskIds.has(step.taskId))
+                    .map(step => this.buildAiPendingManualItem(step))
+            },
+            mergedPendingManualItems () {
+                const baseItems = this.execDetail?.buildRunningInfo?.pendingItems || []
+                return [...baseItems, ...this.aiPendingManualItems]
+            },
+            mergedPendingManualCount () {
+                const baseCount = Number(this.execDetail?.buildRunningInfo?.pendingItemCount) || 0
+                return baseCount + this.aiPendingManualItems.length
+            },
             showPendingManualAlert () {
-                return Number(this.execDetail?.buildRunningInfo?.pendingItemCount) > 0
+                return this.mergedPendingManualCount > 0
             }
         },
 
@@ -579,9 +609,21 @@
                     this.$updateTabTitle?.(`#${val.buildNum}  ${val.buildMsg} | ${val.pipelineName}`)
                     this.tryLocateTaskFromQuery(val)
                     this.refreshInteractPending(val)
+                } else {
+                    this.stopInteractPendingPoll()
+                    this.interactPendingSteps = []
+                }
+            },
+            shouldPollInteractPending (shouldPoll) {
+                if (shouldPoll) {
+                    this.refreshInteractPending(this.execDetail)
+                } else {
+                    this.stopInteractPendingPoll()
+                    this.interactPendingSteps = []
                 }
             },
             detailRequestKey () {
+                this.fetchAiAtomCodes()
                 this.loadPipelineExecDetail()
             },
             '$route.params.type': {
@@ -612,9 +654,11 @@
             }
         },
         mounted () {
+            this.fetchAiAtomCodes()
             this.loadPipelineExecDetail()
             webSocketMessage.installWsMessage((data) => this.handleRealtimeDetail(data))
             webSocketMessage.registeOnReconnect(() => {
+                this.fetchAiAtomCodes()
                 this.loadPipelineExecDetail()
             })
             // 第三方系统、通知等，点击链接进入流水线执行详情页面时，定位到具体的 task/ job (自动打开对应的侧滑框)
@@ -691,7 +735,7 @@
             tryLocateTaskFromQuery (detail) {
                 const { taskId, stageIndex } = this.$route?.query || {}
                 if (!taskId || stageIndex !== undefined || !detail?.id) return
-                const queryKey = `${detail.id}|${taskId}`
+                const queryKey = `${detail.id}|${detail.executeCount || ''}|${taskId}`
                 if (this.locatedTaskQueryKey === queryKey) return
                 const pos = this.findElementPosByTaskId(detail, taskId)
                 if (!pos) return
@@ -710,40 +754,68 @@
                     taskId: step.taskId,
                     tab: 'decision'
                 }
-                if (step.executeCount) nextQuery.executeCount = String(step.executeCount)
-                this.$router.replace({ query: nextQuery }).catch(() => {})
+                delete nextQuery.executeCount
+                const nextParams = {
+                    ...this.$route.params,
+                    type: this.$route.params.type || PANELS.executeDetail
+                }
+                const currentExecCount = Number(this.execDetail?.executeCount)
+                const stepExecCount = Number(step.executeCount)
+                if (stepExecCount > 0 && currentExecCount > 0 && stepExecCount !== currentExecCount) {
+                    nextParams.executeCount = String(stepExecCount)
+                    this.locatedTaskQueryKey = ''
+                }
+                Promise.resolve(this.$router.replace({
+                    name: this.$route.name || 'pipelinesDetail',
+                    params: nextParams,
+                    query: nextQuery
+                })).catch(() => {})
                 this.togglePropertyPanel({
                     isShow: true,
                     editingElementPos: pos
                 })
             },
             stopInteractPendingPoll () {
+                this.interactPendingSeq += 1
                 if (this.interactPendingTimer) {
                     clearTimeout(this.interactPendingTimer)
                     this.interactPendingTimer = null
                 }
             },
+            handleInteractStateChange () {
+                if (this.execDetail?.id && this.shouldPollInteractPending) {
+                    this.refreshInteractPending(this.execDetail)
+                }
+            },
             async refreshInteractPending (detail) {
                 this.stopInteractPendingPoll()
                 const buildId = detail?.id
-                if (!buildId) {
+                if (!buildId || !this.shouldPollInteractPending) {
                     this.interactPendingSteps = []
                     return
                 }
+                const seq = ++this.interactPendingSeq
                 try {
                     const data = await getBuildPendingSessions(buildId)
                     if (this._isBeingDestroyed || this._isDestroyed) return
-                    if (this.execDetail?.id !== buildId) return
+                    if (seq !== this.interactPendingSeq || this.execDetail?.id !== buildId) return
                     this.interactPendingSteps = Array.isArray(data?.steps) ? data.steps : []
                 } catch (_) {
                     // 静默兜底，避免影响构建详情主流程
                 } finally {
-                    if (!this._isBeingDestroyed && !this._isDestroyed
+                    if (
+                        !this._isBeingDestroyed
+                        && !this._isDestroyed
+                        && seq === this.interactPendingSeq
                         && this.execDetail?.id === buildId
-                        && ['RUNNING', 'QUEUE'].includes(this.execDetail?.status)) {
+                        && this.shouldPollInteractPending
+                        && ['RUNNING', 'QUEUE'].includes(this.execDetail?.status)
+                    ) {
                         this.interactPendingTimer = setTimeout(() => {
                             this.interactPendingTimer = null
-                            this.refreshInteractPending(this.execDetail)
+                            if (seq === this.interactPendingSeq) {
+                                this.refreshInteractPending(this.execDetail)
+                            }
                         }, 8000)
                     }
                 }
@@ -871,7 +943,8 @@
                 'getInitLog',
                 'getAfterLog',
                 'pausePlugin',
-                'resetAtomModalMap'
+                'resetAtomModalMap',
+                'fetchAiAtomCodes'
             ]),
             handlerScroll (e) {
                 this.show = e.target.scrollTop > 88
@@ -879,7 +952,22 @@
             ...mapActions('common', ['requestInterceptAtom']),
 
             hideSidePanel () {
+                const wasDecisionQuery = this.$route?.query?.tab === 'decision'
                 this.showLog = false
+                if (
+                    this.$route?.query?.taskId
+                    || this.$route?.query?.tab === 'decision'
+                    || this.$route?.query?.executeCount
+                ) {
+                    const nextQuery = { ...this.$route.query }
+                    delete nextQuery.taskId
+                    delete nextQuery.tab
+                    delete nextQuery.executeCount
+                    Promise.resolve(this.$router.replace({ query: nextQuery })).catch(() => {})
+                }
+                if ((wasDecisionQuery || this.shouldPollInteractPending) && this.execDetail?.id) {
+                    this.refreshInteractPending(this.execDetail)
+                }
             },
             async handlePluginContinue ({ taskId, skip }, done) {
                 try {
@@ -1030,8 +1118,43 @@
                 })
                 this.$refs.execDetailPanel?.toggleCheckDialog?.(false)
             },
+            buildAiPendingManualItem (step) {
+                const pos = this.findElementPosByTaskId(this.execDetail, step.taskId)
+                const stages = this.execDetail?.model?.stages || []
+                const stage = pos ? stages[pos.stageIndex] : null
+                const parentContainer = stage?.containers?.[pos?.containerIndex]
+                const container = pos?.containerGroupIndex !== undefined
+                    ? parentContainer?.groupContainers?.[pos.containerGroupIndex]
+                    : parentContainer
+                const element = container?.elements?.[pos?.elementIndex]
+                const position = pos
+                    ? `T${pos.stageIndex + 1}-${pos.containerIndex + 1}-${pos.elementIndex + 1}`
+                    : ''
+                const pathParts = [
+                    stage?.name,
+                    container?.name,
+                    element?.name || step.taskName || step.taskId
+                ].filter(Boolean)
+                const pendingCardCount = Number(step.pendingCardCount) || 0
+                return {
+                    itemType: PENDING_ITEM_TYPE.AI_DECISION,
+                    itemTypeDesc: this.$t('details.aiDecisionPendingType'),
+                    stageId: stage?.id || '',
+                    containerId: container?.id || '',
+                    taskId: step.taskId,
+                    position,
+                    componentPath: pathParts.join('/'),
+                    pendingMetaText: pendingCardCount > 0
+                        ? this.$t('details.aiPendingCardCount', [pendingCardCount])
+                        : '',
+                    aiStep: step
+                }
+            },
             handlePendingManualProcess (item = {}) {
                 switch (item.itemType) {
+                    case PENDING_ITEM_TYPE.AI_DECISION:
+                        this.openInteractStep(item.aiStep || item)
+                        break
                     case PENDING_ITEM_TYPE.TASK_PAUSE:
                         this.openPendingPausePanel(item)
                         break
@@ -1415,44 +1538,6 @@
         padding: 1px;
         border-radius: 50%;
         margin-left: 3px;
-      }
-    }
-  }
-  .ai-interact-pending-bar {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 8px 24px;
-    background: #fff4e5;
-    border-bottom: 1px solid #ffd8a8;
-    font-size: 12px;
-    color: #9c5700;
-    .pending-bar-label {
-      font-weight: 600;
-    }
-    .pending-step-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 10px;
-      border-radius: 12px;
-      border: 1px solid #ff9c01;
-      background: #fff;
-      color: #c26a00;
-      font-size: 12px;
-      cursor: pointer;
-      &:hover {
-        background: #ff9c01;
-        color: #fff;
-      }
-      &.is-high-risk {
-        border-color: #ea3636;
-        color: #ea3636;
-        &:hover {
-          background: #ea3636;
-          color: #fff;
-        }
       }
     }
   }

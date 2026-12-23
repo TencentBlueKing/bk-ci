@@ -22,6 +22,33 @@
       </template>
     </template>
     <template v-else>
+      <span
+        v-if="isAiAtom"
+        class="atom-ai-corner-badge"
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient :id="aiSparkleGradId" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#6D5FFD" />
+              <stop offset="55%" stop-color="#8B5CF6" />
+              <stop offset="100%" stop-color="#B76CFF" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M11 3.2C11.4 7.1 12.9 8.6 16.8 9C12.9 9.4 11.4 10.9 11 14.8C10.6 10.9 9.1 9.4 5.2 9C9.1 8.6 10.6 7.1 11 3.2Z"
+            :fill="`url(#${aiSparkleGradId})`"
+          />
+          <path
+            d="M19 2.2C19.2 3.8 19.8 4.4 21.4 4.6C19.8 4.8 19.2 5.4 19 7C18.8 5.4 18.2 4.8 16.6 4.6C18.2 4.4 18.8 3.8 19 2.2Z"
+            :fill="`url(#${aiSparkleGradId})`"
+          />
+          <path
+            d="M4.6 15.2C4.8 16.6 5.4 17.2 6.8 17.4C5.4 17.6 4.8 18.2 4.6 19.6C4.4 18.2 3.8 17.6 2.4 17.4C3.8 17.2 4.4 16.6 4.6 15.2Z"
+            :fill="`url(#${aiSparkleGradId})`"
+          />
+        </svg>
+      </span>
       <Logo v-if="atom.locateActive" name="location-right" size="18" class="active-atom-location-icon" />
       <p class="atom-retry-indicate-icon-group">
         <span v-for="item in retryIndicateList" :key="item.retryType" v-bk-tooltips="item.tips"
@@ -64,7 +91,18 @@
           @click.stop="handleExternalLink"
         />
       </p>
-      <template v-if="isExecuting">
+      <bk-popover v-if="isAiPending" :delay="[300, 0]" placement="top">
+        <span
+          class="atom-ai-decision-tag"
+          @click.stop="handleAiDecision"
+        >
+          {{ t("aiDecision") }}
+        </span>
+        <template #content>
+          <p>{{ t("aiDecisionTips") }}</p>
+        </template>
+      </bk-popover>
+      <template v-if="isExecuting && !isAiPending">
         <bk-popover :delay="[300, 0]" placement="top">
           <span class="atom-execounter">{{ execTime }}</span>
           <template #content>
@@ -151,6 +189,7 @@ import HoverSlideBtn from "./HoverSlideBtn";
 import Logo from "./Logo";
 import StatusIcon from "./StatusIcon";
 import {
+  ATOM_AI_DECISION_EVENT_NAME,
   ATOM_CONTINUE_EVENT_NAME,
   ATOM_EXEC_EVENT_NAME,
   ATOM_QUALITY_CHECK_EVENT_NAME,
@@ -366,11 +405,41 @@ const hasSubPipelineAccessInfo = computed(() => {
   return !!(projectId && pipelineId && buildId);
 });
 
+const aiPendingInfo = computed(() => {
+  if (!reactiveData.isExecDetail || reactiveData.editable) return null;
+  const taskId = props.atom?.id;
+  if (!taskId) return null;
+  return reactiveData.aiPendingTaskMap?.[taskId] || null;
+});
+
+const isAiPending = computed(() => !!aiPendingInfo.value);
+
+const isAiAtom = computed(() => {
+  const code = props.atom?.atomCode;
+  return Boolean(
+    (code && reactiveData.aiAtomCodeMap?.[code])
+    || isAiPending.value
+    || props.atom?.aiGovernance?.enable
+  );
+});
+
+const aiSparkleGradId = computed(() => {
+  const raw = props.atom?.id || props.atom?.atomCode || "default";
+  return `bk-ai-sparkle-${String(raw).replace(/[^a-zA-Z0-9_-]/g, "")}`;
+});
+
+const isInternalAiDecisionLink = computed(() => {
+  const url = props.atom?.externalLink;
+  return typeof url === "string" && /[?&]tab=decision\b/.test(url);
+});
+
 const showExternalLink = computed(() => {
   return (
     reactiveData.isExecDetail
     && !reactiveData.editable
     && !!props.atom?.externalLink
+    && !isAiPending.value
+    && !isInternalAiDecisionLink.value
   );
 });
 
@@ -411,6 +480,8 @@ const atomCls = computed(() => {
     [atomStatusCls.value]: !!atomStatusCls.value,
     "quality-atom": isQualityGateAtom.value,
     "is-sub-pipeline-atom": isSubPipelineAtom.value,
+    "is-ai-atom": isAiAtom.value && !isQualityGateAtom.value,
+    "is-ai-pending": isAiPending.value && !isQualityGateAtom.value,
     "is-error": props.atom.isError,
     "is-intercept": isQualityCheckAtom.value,
     "template-compare-atom": props.atom.templateModify,
@@ -446,6 +517,7 @@ const showExecuteTime = computed(() => {
   return (
     !isSkip.value &&
     !props.isWaiting &&
+    !isAiPending.value &&
     !!props.atom.timeCost &&
     !isBusy.value &&
     !isExecuting.value &&
@@ -583,6 +655,13 @@ const handleExternalLink = () => {
   const url = props.atom?.externalLink;
   if (!url) return;
   window.open(url, "_blank", "noopener,noreferrer");
+};
+
+const handleAiDecision = () => {
+  eventBus.$emit(ATOM_AI_DECISION_EVENT_NAME, {
+    atom: props.atom,
+    pendingInfo: aiPendingInfo.value,
+  });
 };
 
 const copyAtom = () => {
@@ -809,6 +888,43 @@ onBeforeUnmount(() => {
     z-index: 2;
   }
 
+  &.is-ai-atom {
+    background-color: #ffffff;
+    background-image:
+      linear-gradient(
+        37.3deg,
+        rgba(239, 106, 251, 0.25) 0%,
+        rgba(255, 255, 255, 0.125) 29.52%
+      ),
+      linear-gradient(
+        90deg,
+        rgb(235, 248, 255) 15%,
+        rgb(255, 255, 255) 70%
+      );
+
+    &.RUNNING,
+    &.is-ai-pending {
+      border-color: #699df4;
+    }
+  }
+
+  .atom-ai-corner-badge {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    pointer-events: none;
+    z-index: 3;
+    line-height: 1;
+
+    svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  }
+
   &.is-intercept {
     border-color: $warningColor;
 
@@ -968,6 +1084,28 @@ onBeforeUnmount(() => {
     font-size: 12px;
     flex-shrink: 0;
     margin-right: 8px;
+  }
+
+  .atom-ai-decision-tag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-right: 8px;
+    padding: 0 8px;
+    height: 24px;
+    border-radius: 16px;
+    border: 1px solid #f59500;
+    background: #fdf4e8;
+    color: #e38b02;
+    font-size: 12px;
+    line-height: 22px;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover {
+      background: #fcebd4;
+    }
   }
 
   .spin-icon {
