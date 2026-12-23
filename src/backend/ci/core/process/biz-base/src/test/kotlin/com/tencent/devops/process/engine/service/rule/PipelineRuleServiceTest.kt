@@ -41,9 +41,8 @@ class PipelineRuleServiceTest {
     private val pipelineRuleDao: PipelineRuleDao = mockk()
     private val redisOperation: RedisOperation = RedisOperation(
         masterRedisTemplate = mockk(),
-        slaveRedisTemplate = mockk(),
         lockRedisTemplate = mockk(),
-        splitMode = mockk()
+        splitExecutor = mockk(relaxUnitFun = true)
     )
 
     private val pipelineRuleService = PipelineRuleService(

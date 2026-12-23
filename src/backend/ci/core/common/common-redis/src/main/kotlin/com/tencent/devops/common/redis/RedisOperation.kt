@@ -27,10 +27,7 @@
 
 package com.tencent.devops.common.redis
 
-import com.tencent.devops.common.redis.properties.RedisSplitProperties
-import io.micrometer.core.instrument.util.NamedThreadFactory
 import java.util.Date
-import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import org.springframework.data.redis.core.Cursor
 import org.springframework.data.redis.core.DefaultTypedTuple
@@ -42,31 +39,19 @@ import org.springframework.data.redis.core.script.RedisScript
 @Suppress("TooManyFunctions", "UNUSED", "ComplexMethod")
 class RedisOperation(
     private val masterRedisTemplate: RedisTemplate<String, String>,
-    private val slaveRedisTemplate: RedisTemplate<String, String>? = null,
     private val lockRedisTemplate: RedisTemplate<String, String>? = null,
-    private val splitMode: RedisSplitProperties.Mode,
-    private val redisName: String? = null
-) {
+    private val redisName: String? = null,
+    private val splitExecutor: RedisSplitExecutor
+) : AutoCloseable {
 
     // max expire time is 30 days
     private val maxExpireTime = TimeUnit.DAYS.toSeconds(30)
 
-    private val slaveThreadPool = ThreadPoolExecutor(
-        5,
-        5,
-        60L,
-        TimeUnit.SECONDS,
-        java.util.concurrent.LinkedBlockingQueue(1024),
-        NamedThreadFactory("redis-double-write"),
-        object : ThreadPoolExecutor.CallerRunsPolicy() {
-            override fun rejectedExecution(r: Runnable, e: ThreadPoolExecutor) {
-                logger.error("Redis slave thread pool is full, running task in caller thread")
-            }
-        }
-    )
-
     fun get(key: String, isDistinguishCluster: Boolean? = false): String? {
-        return masterRedisTemplate.opsForValue().get(getFinalKey(key, isDistinguishCluster))
+        val finalKey = getFinalKey(key, isDistinguishCluster)
+        val value = masterRedisTemplate.opsForValue().get(finalKey)
+        splitExecutor.shadowRead(finalKey, value) { it.opsForValue().get(finalKey) }
+        return value
     }
 
     fun getAndSet(
@@ -77,29 +62,24 @@ class RedisOperation(
     ): String? {
         val finalKey = getFinalKey(key, isDistinguishCluster)
         val value = masterRedisTemplate.opsForValue().getAndSet(finalKey, defaultValue)
-        // 双写
-        writeSlaveIfNeed {
-            if (slaveRedisTemplate!!.opsForValue().getAndSet(finalKey, defaultValue) == null) {
-                slaveRedisTemplate.opsForValue().getAndSet(finalKey, defaultValue)
+        splitExecutor.write {
+            if (it.opsForValue().getAndSet(finalKey, defaultValue) == null) {
+                it.opsForValue().getAndSet(finalKey, defaultValue)
             }
         }
         if (value == null) {
             masterRedisTemplate.expire(finalKey, expiredInSecond ?: maxExpireTime, TimeUnit.SECONDS)
         }
-        // 双写
-        writeSlaveIfNeed {
-            if (slaveRedisTemplate!!.opsForValue().getAndSet(finalKey, defaultValue) == null) {
-                slaveRedisTemplate.expire(finalKey, expiredInSecond ?: maxExpireTime, TimeUnit.SECONDS)
+        splitExecutor.write {
+            if (it.opsForValue().getAndSet(finalKey, defaultValue) == null) {
+                it.expire(finalKey, expiredInSecond ?: maxExpireTime, TimeUnit.SECONDS)
             }
         }
         return value
     }
 
     fun increment(key: String, incr: Long, isDistinguishCluster: Boolean? = false): Long? {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForValue().increment(getFinalKey(key, isDistinguishCluster), incr)
-        }
+        splitExecutor.write { it.opsForValue().increment(getFinalKey(key, isDistinguishCluster), incr) }
         return masterRedisTemplate.opsForValue().increment(getFinalKey(key, isDistinguishCluster), incr)
     }
 
@@ -112,20 +92,14 @@ class RedisOperation(
     ) {
         val finalKey = getFinalKey(key, isDistinguishCluster)
         return if (expired == false) {
-            // 双写
-            writeSlaveIfNeed {
-                slaveRedisTemplate!!.opsForValue().set(finalKey, value)
-            }
+            splitExecutor.write { it.opsForValue().set(finalKey, value) }
             masterRedisTemplate.opsForValue().set(finalKey, value)
         } else {
             var timeout = expiredInSecond ?: maxExpireTime
             if (timeout <= 0) { // #5901 不合法值清理，设置默认为超时时间，防止出错。
                 timeout = maxExpireTime
             }
-            // 双写
-            writeSlaveIfNeed {
-                slaveRedisTemplate!!.opsForValue().set(finalKey, value, timeout, TimeUnit.SECONDS)
-            }
+            splitExecutor.write { it.opsForValue().set(finalKey, value, timeout, TimeUnit.SECONDS) }
             masterRedisTemplate.opsForValue().set(finalKey, value, timeout, TimeUnit.SECONDS)
         }
     }
@@ -139,29 +113,20 @@ class RedisOperation(
     ): Boolean {
         val finalKey = getFinalKey(key, isDistinguishCluster)
         return if (expired == false) {
-            // 双写
-            writeSlaveIfNeed {
-                slaveRedisTemplate!!.opsForValue().setIfAbsent(finalKey, value)
-            }
+            splitExecutor.write { it.opsForValue().setIfAbsent(finalKey, value) }
             masterRedisTemplate.opsForValue().setIfAbsent(finalKey, value) ?: false
         } else {
             var timeout = expiredInSecond ?: maxExpireTime
             if (timeout <= 0) { // #5901 不合法值清理，设置默认为超时时间，防止出错。
                 timeout = maxExpireTime
             }
-            // 双写
-            writeSlaveIfNeed {
-                slaveRedisTemplate!!.opsForValue().setIfAbsent(finalKey, value, timeout, TimeUnit.SECONDS)
-            }
+            splitExecutor.write { it.opsForValue().setIfAbsent(finalKey, value, timeout, TimeUnit.SECONDS) }
             masterRedisTemplate.opsForValue().setIfAbsent(finalKey, value, timeout, TimeUnit.SECONDS) ?: false
         }
     }
 
     fun delete(key: String, isDistinguishCluster: Boolean? = false): Boolean {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.delete(getFinalKey(key, isDistinguishCluster))
-        }
+        splitExecutor.write { it.delete(getFinalKey(key, isDistinguishCluster)) }
         return masterRedisTemplate.delete(getFinalKey(key, isDistinguishCluster))
     }
 
@@ -170,10 +135,7 @@ class RedisOperation(
         keys.forEach {
             finalKeys.add(getFinalKey(it, isDistinguishCluster))
         }
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.delete(finalKeys)
-        }
+        splitExecutor.write { it.delete(finalKeys) }
         masterRedisTemplate.delete(finalKeys)
     }
 
@@ -182,18 +144,12 @@ class RedisOperation(
     }
 
     fun addSetValue(key: String, item: String, isDistinguishCluster: Boolean? = false): Boolean {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForSet().add(getFinalKey(key, isDistinguishCluster), item)
-        }
+        splitExecutor.write { it.opsForSet().add(getFinalKey(key, isDistinguishCluster), item) }
         return masterRedisTemplate.opsForSet().add(getFinalKey(key, isDistinguishCluster), item) == 1L
     }
 
     fun removeSetMember(key: String, item: String, isDistinguishCluster: Boolean? = false): Boolean {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForSet().remove(getFinalKey(key, isDistinguishCluster), item)
-        }
+        splitExecutor.write { it.opsForSet().remove(getFinalKey(key, isDistinguishCluster), item) }
         return masterRedisTemplate.opsForSet().remove(getFinalKey(key, isDistinguishCluster), item) == 1L
     }
 
@@ -222,34 +178,30 @@ class RedisOperation(
      * @param values values
      */
     fun hset(key: String, hashKey: String, values: String, isDistinguishCluster: Boolean? = false) {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForHash<String, String>()
-                .put(getFinalKey(key, isDistinguishCluster), hashKey, values)
+        splitExecutor.write {
+            it.opsForHash<String, String>().put(getFinalKey(key, isDistinguishCluster), hashKey, values)
         }
         masterRedisTemplate.opsForHash<String, String>().put(getFinalKey(key, isDistinguishCluster), hashKey, values)
     }
 
     fun hmset(key: String, map: Map<String, String>, isDistinguishCluster: Boolean? = false) {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForHash<String, String>().putAll(getFinalKey(key, isDistinguishCluster), map)
-        }
+        splitExecutor.write { it.opsForHash<String, String>().putAll(getFinalKey(key, isDistinguishCluster), map) }
         masterRedisTemplate.opsForHash<String, String>().putAll(getFinalKey(key, isDistinguishCluster), map)
     }
 
     fun hIncrBy(key: String, hashKey: String, delta: Long, isDistinguishCluster: Boolean? = false): Long {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForHash<String, String>()
-                .increment(getFinalKey(key, isDistinguishCluster), hashKey, delta)
+        splitExecutor.write {
+            it.opsForHash<String, String>().increment(getFinalKey(key, isDistinguishCluster), hashKey, delta)
         }
         return masterRedisTemplate.opsForHash<String, String>()
             .increment(getFinalKey(key, isDistinguishCluster), hashKey, delta)
     }
 
     fun hget(key: String, hashKey: String, isDistinguishCluster: Boolean? = false): String? {
-        return masterRedisTemplate.opsForHash<String, String>().get(getFinalKey(key, isDistinguishCluster), hashKey)
+        val finalKey = getFinalKey(key, isDistinguishCluster)
+        val value = masterRedisTemplate.opsForHash<String, String>().get(finalKey, hashKey)
+        splitExecutor.shadowRead(finalKey, value, hashKey) { it.opsForHash<String, String>().get(finalKey, hashKey) }
+        return value
     }
 
     fun hmGet(key: String, hashKeys: Collection<String>, isDistinguishCluster: Boolean? = false): List<String> {
@@ -258,17 +210,13 @@ class RedisOperation(
     }
 
     fun hdelete(key: String, hashKey: String, isDistinguishCluster: Boolean? = false) {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForHash<String, String>().delete(getFinalKey(key, isDistinguishCluster), hashKey)
-        }
+        splitExecutor.write { it.opsForHash<String, String>().delete(getFinalKey(key, isDistinguishCluster), hashKey) }
         masterRedisTemplate.opsForHash<String, String>().delete(getFinalKey(key, isDistinguishCluster), hashKey)
     }
 
     fun hdelete(key: String, hashKeys: Array<String>, isDistinguishCluster: Boolean? = false) {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForHash<String, String>().delete(getFinalKey(key, isDistinguishCluster), *hashKeys)
+        splitExecutor.write {
+            it.opsForHash<String, String>().delete(getFinalKey(key, isDistinguishCluster), *hashKeys)
         }
         masterRedisTemplate.opsForHash<String, String>().delete(getFinalKey(key, isDistinguishCluster), *hashKeys)
     }
@@ -304,18 +252,12 @@ class RedisOperation(
     }
 
     fun sadd(key: String, vararg values: String, isDistinguishCluster: Boolean? = false): Long? {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForSet().add(getFinalKey(key, isDistinguishCluster), *values)
-        }
+        splitExecutor.write { it.opsForSet().add(getFinalKey(key, isDistinguishCluster), *values) }
         return masterRedisTemplate.opsForSet().add(getFinalKey(key, isDistinguishCluster), *values)
     }
 
     fun sremove(key: String, vararg values: String, isDistinguishCluster: Boolean? = false): Long? {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForSet().remove(getFinalKey(key, isDistinguishCluster), *values)
-        }
+        splitExecutor.write { it.opsForSet().remove(getFinalKey(key, isDistinguishCluster), *values) }
         return masterRedisTemplate.opsForSet().remove(getFinalKey(key, isDistinguishCluster), *values)
     }
 
@@ -330,10 +272,7 @@ class RedisOperation(
     }
 
     fun zadd(key: String, values: String, score: Double, isDistinguishCluster: Boolean? = false): Boolean? {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForZSet().add(getFinalKey(key, isDistinguishCluster), values, score)
-        }
+        splitExecutor.write { it.opsForZSet().add(getFinalKey(key, isDistinguishCluster), values, score) }
         return masterRedisTemplate.opsForZSet().add(getFinalKey(key, isDistinguishCluster), values, score)
     }
 
@@ -342,9 +281,7 @@ class RedisOperation(
         values: Set<DefaultTypedTuple<String>>,
         isDistinguishCluster: Boolean? = false
     ): Long? {
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForZSet().add(getFinalKey(key, isDistinguishCluster), values)
-        }
+        splitExecutor.write { it.opsForZSet().add(getFinalKey(key, isDistinguishCluster), values) }
         return masterRedisTemplate.opsForZSet().add(getFinalKey(key, isDistinguishCluster), values)
     }
 
@@ -356,17 +293,12 @@ class RedisOperation(
         values: Set<DefaultTypedTuple<String>>,
         isDistinguishCluster: Boolean? = false
     ): Long? {
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForZSet().addIfAbsent(getFinalKey(key, isDistinguishCluster), values)
-        }
+        splitExecutor.write { it.opsForZSet().addIfAbsent(getFinalKey(key, isDistinguishCluster), values) }
         return masterRedisTemplate.opsForZSet().addIfAbsent(getFinalKey(key, isDistinguishCluster), values)
     }
 
     fun zremove(key: String, vararg values: String, isDistinguishCluster: Boolean? = false): Long? {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForZSet().remove(getFinalKey(key, isDistinguishCluster), *values)
-        }
+        splitExecutor.write { it.opsForZSet().remove(getFinalKey(key, isDistinguishCluster), *values) }
         return masterRedisTemplate.opsForZSet().remove(getFinalKey(key, isDistinguishCluster), *values)
     }
 
@@ -395,34 +327,22 @@ class RedisOperation(
     }
 
     fun zremoveRange(key: String, start: Long, end: Long, isDistinguishCluster: Boolean? = false): Long? {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForZSet().removeRange(getFinalKey(key, isDistinguishCluster), start, end)
-        }
+        splitExecutor.write { it.opsForZSet().removeRange(getFinalKey(key, isDistinguishCluster), start, end) }
         return masterRedisTemplate.opsForZSet().removeRange(getFinalKey(key, isDistinguishCluster), start, end)
     }
 
     fun zremoveRangeByScore(key: String, min: Double, max: Double, isDistinguishCluster: Boolean? = false): Long? {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForZSet().removeRangeByScore(getFinalKey(key, isDistinguishCluster), min, max)
-        }
+        splitExecutor.write { it.opsForZSet().removeRangeByScore(getFinalKey(key, isDistinguishCluster), min, max) }
         return masterRedisTemplate.opsForZSet().removeRangeByScore(getFinalKey(key, isDistinguishCluster), min, max)
     }
 
     fun expireAt(key: String, date: Date, isDistinguishCluster: Boolean? = false): Boolean {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.expireAt(getFinalKey(key, isDistinguishCluster), date)
-        }
+        splitExecutor.write { it.expireAt(getFinalKey(key, isDistinguishCluster), date) }
         return masterRedisTemplate.expireAt(getFinalKey(key, isDistinguishCluster), date)
     }
 
     fun expire(key: String, expiredInSecond: Long, isDistinguishCluster: Boolean? = false) {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.expire(getFinalKey(key, isDistinguishCluster), expiredInSecond, TimeUnit.SECONDS)
-        }
+        splitExecutor.write { it.expire(getFinalKey(key, isDistinguishCluster), expiredInSecond, TimeUnit.SECONDS) }
         masterRedisTemplate.expire(getFinalKey(key, isDistinguishCluster), expiredInSecond, TimeUnit.SECONDS)
     }
 
@@ -431,10 +351,7 @@ class RedisOperation(
     }
 
     fun <T> execute(action: RedisCallback<T>): T? {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.execute(action)
-        }
+        splitExecutor.write { it.execute(action) }
         return masterRedisTemplate.execute(action)
     }
 
@@ -451,10 +368,7 @@ class RedisOperation(
         if (isRedisLock) {
             return lockRedisTemplate?.execute(script, keys, *args)
         } else {
-            // 双写
-            writeSlaveIfNeed {
-                slaveRedisTemplate!!.execute(script, keys, *args)
-            }
+            splitExecutor.write { it.execute(script, keys, *args) }
             return masterRedisTemplate.execute(script, keys, *args)
         }
     }
@@ -468,34 +382,22 @@ class RedisOperation(
     }
 
     fun leftPush(key: String, value: String, isDistinguishCluster: Boolean? = false): Long? {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForList().leftPush(getFinalKey(key, isDistinguishCluster), value)
-        }
+        splitExecutor.write { it.opsForList().leftPush(getFinalKey(key, isDistinguishCluster), value) }
         return masterRedisTemplate.opsForList().leftPush(getFinalKey(key, isDistinguishCluster), value)
     }
 
     fun rightPush(key: String, value: String, isDistinguishCluster: Boolean? = false): Long? {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForList().rightPush(getFinalKey(key, isDistinguishCluster), value)
-        }
+        splitExecutor.write { it.opsForList().rightPush(getFinalKey(key, isDistinguishCluster), value) }
         return masterRedisTemplate.opsForList().rightPush(getFinalKey(key, isDistinguishCluster), value)
     }
 
     fun rightPop(key: String, isDistinguishCluster: Boolean? = false): String? {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForList().rightPop(getFinalKey(key, isDistinguishCluster))
-        }
+        splitExecutor.write { it.opsForList().rightPop(getFinalKey(key, isDistinguishCluster)) }
         return masterRedisTemplate.opsForList().rightPop(getFinalKey(key, isDistinguishCluster))
     }
 
     fun trim(key: String, start: Long, end: Long) {
-        // 双写
-        writeSlaveIfNeed {
-            slaveRedisTemplate!!.opsForList().trim(key, start, end)
-        }
+        splitExecutor.write { it.opsForList().trim(key, start, end) }
         masterRedisTemplate.opsForList().trim(key, start, end)
     }
 
@@ -518,10 +420,7 @@ class RedisOperation(
                     ?: false
             }
         } else {
-            // 双写
-            writeSlaveIfNeed {
-                slaveRedisTemplate!!.opsForValue().setIfAbsent(key, value, expiredInSecond, TimeUnit.SECONDS)
-            }
+            splitExecutor.write { it.opsForValue().setIfAbsent(key, value, expiredInSecond, TimeUnit.SECONDS) }
             return masterRedisTemplate.opsForValue().setIfAbsent(key, value, expiredInSecond, TimeUnit.SECONDS) ?: false
         }
     }
@@ -543,14 +442,7 @@ class RedisOperation(
         }
     }
 
-    private fun <T> writeSlaveIfNeed(action: () -> T) {
-        if (slaveRedisTemplate != null && splitMode == RedisSplitProperties.Mode.DOUBLE_WRITE_SLAVE) {
-            // 使用 execute 避免创建 Future，并在满载时按 CallerRunsPolicy 进行背压
-            slaveThreadPool.execute { action() }
-        }
-    }
-
-    companion object {
-        private val logger = org.slf4j.LoggerFactory.getLogger(RedisOperation::class.java)
+    override fun close() {
+        splitExecutor.close()
     }
 }
