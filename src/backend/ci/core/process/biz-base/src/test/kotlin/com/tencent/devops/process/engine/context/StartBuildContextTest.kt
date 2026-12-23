@@ -392,7 +392,14 @@ class StartBuildContextTest : TestBase() {
         matrixParent.groupContainers = mutableListOf()
         Assertions.assertEquals(true, context.isRetryFailedContainer(stage, matrixParent))
 
+        // 模型丢 matrixGroupFlag，但 groupContainers 仍有取消子 Job → 不能跳过
+        matrixParent.matrixGroupFlag = null
+        matrixParent.status = BuildStatus.SUCCEED.name
+        matrixParent.groupContainers = mutableListOf(canceledChild)
+        Assertions.assertEquals(false, context.isRetryFailedContainer(stage, matrixParent))
+
         // 父壳自身已是取消态时本来就不会被「成功跳过」逻辑拦住
+        matrixParent.matrixGroupFlag = true
         matrixParent.status = BuildStatus.CANCELED.name
         matrixParent.groupContainers = mutableListOf(canceledChild)
         Assertions.assertEquals(false, context.isRetryFailedContainer(stage, matrixParent))

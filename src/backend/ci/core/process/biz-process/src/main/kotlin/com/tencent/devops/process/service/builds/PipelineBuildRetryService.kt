@@ -496,7 +496,11 @@ class PipelineBuildRetryService @Autowired constructor(
                 // 矩阵父容器：支持子Job整体/子插件/矩阵级批量的局部重试（子容器在DB中已存在）。
                 // 未命中局部重试（如对整个矩阵Job做普通重试）时继续走下方普通逻辑（全量重分裂），保持存量行为不变。
                 // 模型偶发丢失 matrixGroupFlag 时，用 DB 组键识别真实矩阵父壳，避免误入普通 Job。
-                val matrixGroupDbId = pipelineContainerService.resolveMatrixGroupDbId(c, lastTimeBuildContainers)
+                val matrixGroupDbId = pipelineContainerService.resolveMatrixGroupDbId(
+                    matrixContainer = c,
+                    lastTimeBuildContainers = lastTimeBuildContainers,
+                    stageId = s.id
+                )
                 if ((c.matrixGroupFlag == true || matrixGroupDbId != null) &&
                     findRetryInMatrixGroup(
                         userId = userId,

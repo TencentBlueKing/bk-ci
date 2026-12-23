@@ -44,6 +44,7 @@ import com.tencent.devops.process.engine.control.command.stage.StageCmd
 import com.tencent.devops.process.engine.control.command.stage.StageContext
 import com.tencent.devops.process.engine.pojo.PipelineBuildContainer
 import com.tencent.devops.process.engine.pojo.event.PipelineBuildContainerEvent
+import com.tencent.devops.process.engine.service.PipelineContainerService
 import java.time.LocalDateTime
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -54,7 +55,8 @@ import org.springframework.stereotype.Service
 @Service
 class StartContainerStageCmd(
     private val pipelineEventDispatcher: PipelineEventDispatcher,
-    private val redisOperation: RedisOperation
+    private val redisOperation: RedisOperation,
+    private val pipelineContainerService: PipelineContainerService
 ) : StageCmd {
 
     companion object {
@@ -155,6 +157,23 @@ class StartContainerStageCmd(
         // 同一Stage下的多个Container是并行
         commandContext.containers.forEach { container ->
             val jobCount = container.controlOption.matrixControlOption?.totalCount ?: 1 // MatrixGroup存在裂变计算
+            // #13577 Stage 调度兜底：仅在 Stage START/RETRY 时，若矩阵父壳已终态但组内仍有
+            // 取消/失败/未下发子 Job，先重置再下发。不在 REFRESH 时触发，避免普通轮询误拉起。
+            val matrixRequeued = actionType.isStart() &&
+                pipelineContainerService.requeueMatrixGroupIfStaleFinish(
+                    parent = container,
+                    executeCount = commandContext.executeCount
+                )
+            if (matrixRequeued) {
+                running = BuildStatus.RUNNING
+                commandContext.concurrency += jobCount
+                sendBuildContainerEvent(commandContext, container, actionType = actionType, userId = userId)
+                LOG.info(
+                    "ENGINE|${container.buildId}|STAGE_MATRIX_REQUEUE_SEND|s(${container.stageId})|" +
+                        "j(${container.containerId})|newActonType=$actionType"
+                )
+                return@forEach
+            }
             if (container.status.isCancel()) {
                 commandContext.cancelContainerNum++
                 cancel = BuildStatusSwitcher.stageStatusMaker.cancel(container.status)

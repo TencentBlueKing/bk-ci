@@ -949,19 +949,33 @@ class PipelineRuntimeService @Autowired constructor(
      */
     private fun hasRetryableMatrixChildrenInDb(
         container: Container,
-        lastTimeBuildContainers: List<PipelineBuildContainer>
+        lastTimeBuildContainers: List<PipelineBuildContainer>,
+        stageId: String? = null
     ): Boolean {
         // 不强制要求模型上 matrixGroupFlag：详情回放/历史模型偶发丢旗标时，
         // 仍能靠 DB 父壳/子 Job 反查到组键，避免父壳 SUCCEED 被 RETRY_SKIP_SUC_JOB。
-        val groupId = pipelineContainerService.resolveMatrixGroupDbId(container, lastTimeBuildContainers)
+        val groupId = pipelineContainerService.resolveMatrixGroupDbId(
+            matrixContainer = container,
+            lastTimeBuildContainers = lastTimeBuildContainers,
+            stageId = stageId
+        )
         if (groupId != null) {
             return lastTimeBuildContainers.any { child ->
                 child.matrixGroupId == groupId && child.status.isRetryFailedContainerTarget()
             }
         }
-        // 模型明确是矩阵父壳但组键仍解析失败：不能当成普通成功 Job 跳过，
-        // 交给后续 prepare + resolve 兜底（含单矩阵父壳回退）。
-        return container.matrixGroupFlag == true
+        // 组键仍解析失败：模型标明矩阵，或 DB 能认出这就是矩阵父壳时，都不能当普通成功 Job 跳过。
+        if (container.matrixGroupFlag == true) {
+            return true
+        }
+        return lastTimeBuildContainers.any { db ->
+            db.matrixGroupFlag == true && (
+                db.containerId == container.id ||
+                    db.containerId == container.containerId ||
+                    (!db.containerHashId.isNullOrBlank() && db.containerHashId == container.containerHashId) ||
+                    (!container.jobId.isNullOrBlank() && db.jobId == container.jobId)
+                )
+        }
     }
 
     /**
@@ -1195,7 +1209,7 @@ class PipelineRuntimeService @Autowired constructor(
                 */
                 // 矩阵父壳：模型里可能缺 groupContainers，再用 DB 子容器判定是否仍有失败/取消可重试
                 if (context.isRetryFailedContainer(container = container, stage = stage) &&
-                    !hasRetryableMatrixChildrenInDb(container, lastTimeBuildContainers)
+                    !hasRetryableMatrixChildrenInDb(container, lastTimeBuildContainers, stage.id)
                 ) {
                     logger.info("[${context.buildId}|RETRY_SKIP_SUC_JOB|j(${container.containerId})|${container.name}")
                     context.containerSeq++

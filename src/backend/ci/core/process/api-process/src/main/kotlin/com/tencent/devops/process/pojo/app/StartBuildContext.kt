@@ -395,7 +395,8 @@ data class StartBuildContext(
     }
 
     private fun isSuccessfulSkipCandidate(container: Container): Boolean {
-        if (container.matrixGroupFlag == true && hasRetryableMatrixChild(container)) {
+        // 模型丢 matrixGroupFlag 时，只要 groupContainers 里还有可重试子 Job，也不能跳过
+        if (hasRetryableMatrixChild(container)) {
             return false
         }
         return !BuildStatus.parse(container.status).isRetryFailedContainerTarget()

@@ -187,7 +187,8 @@ class PipelineContainerService @Autowired constructor(
      */
     fun resolveMatrixGroupDbId(
         matrixContainer: Container,
-        lastTimeBuildContainers: Collection<PipelineBuildContainer>
+        lastTimeBuildContainers: Collection<PipelineBuildContainer>,
+        stageId: String? = null
     ): String? {
         val hints = listOfNotNull(
             matrixContainer.containerId?.takeIf { it.isNotBlank() },
@@ -205,15 +206,99 @@ class PipelineContainerService @Autowired constructor(
         hints.firstOrNull { hint ->
             lastTimeBuildContainers.any { it.matrixGroupId == hint }
         }?.let { return it }
-        // 模型标明矩阵，但 id/hash/jobId 与 DB 对不上（详情回放/调试模型偶发）：
-        // 同一次构建里若只有一个矩阵父壳，直接用它，避免后续「识别到矩阵却什么都不重置」。
-        if (matrixContainer.matrixGroupFlag == true) {
-            val parents = lastTimeBuildContainers.filter { it.matrixGroupFlag == true }
-            if (parents.size == 1) {
-                return parents.first().containerId
+        // 模型丢旗标或 id/hash/jobId 与 DB 对不上（详情回放/调试模型偶发）时：
+        // 优先同 Stage 唯一矩阵父壳，其次整次构建唯一父壳，避免「识别到矩阵却什么都不重置」。
+        // 不强制要求模型 matrixGroupFlag——丢旗标时同样要能解析，否则会走 RETRY_SKIP_SUC_JOB。
+        val stageParents = lastTimeBuildContainers.filter { db ->
+            db.matrixGroupFlag == true && (stageId.isNullOrBlank() || db.stageId == stageId)
+        }
+        if (stageParents.size == 1) {
+            return stageParents.first().containerId
+        }
+        if (!stageId.isNullOrBlank()) {
+            val buildParents = lastTimeBuildContainers.filter { it.matrixGroupFlag == true }
+            if (buildParents.size == 1) {
+                return buildParents.first().containerId
             }
         }
         return null
+    }
+
+    /**
+     * Stage 调度兜底（#13577）：父壳已终态，但组内仍有取消/失败/未下发子 Job 时，
+     * 把父壳与目标子 Job 整 Job 重置为 QUEUE，并刷新 executeCount，供 pickJob 重新下发。
+     * 不重新分裂。成功类兄弟子 Job 保留。
+     *
+     * 仅在 Stage START/RETRY 调用：prepare 漏重置（组键漂移、父壳回写漏匹配、误跳过）后补救，
+     * 避免父壳绿勾、整 Stage 被当成成功进入下一阶段。
+     */
+    fun requeueMatrixGroupIfStaleFinish(
+        parent: PipelineBuildContainer,
+        executeCount: Int
+    ): Boolean {
+        if (parent.matrixGroupFlag != true || !parent.status.isFinish()) {
+            return false
+        }
+        val groupContainers = listGroupContainers(
+            projectId = parent.projectId,
+            buildId = parent.buildId,
+            matrixGroupId = parent.containerId
+        )
+        val targetContainers = groupContainers.filter { it.status.isRetryFailedContainerTarget() }
+        if (targetContainers.isEmpty()) {
+            return false
+        }
+        logger.warn(
+            "[${parent.buildId}]|MATRIX_STAGE_REQUEUE_STALE|" +
+                "matrix(${parent.containerId})|parentStatus=${parent.status}|" +
+                "retryChildren=${targetContainers.map { it.containerId }}"
+        )
+        dslContext.transaction { configuration ->
+            val transactionContext = DSL.using(configuration)
+            targetContainers.forEach { child ->
+                val oldExecuteCount = child.executeCount
+                val childTasks = pipelineTaskService.listContainerBuildTasks(
+                    projectId = parent.projectId,
+                    buildId = parent.buildId,
+                    containerSeqId = child.containerId
+                ).sortedBy { it.taskSeq }
+                val resetTaskIds = childTasks.map { it.taskId }.toSet()
+                val updateTasks = childTasks.map { task ->
+                    setRetryBuildTask(target = task, executeCount = executeCount, atomElement = null)
+                    task
+                }
+                if (updateTasks.isNotEmpty()) {
+                    pipelineTaskService.batchUpdate(transactionContext, updateTasks)
+                }
+                child.status = BuildStatus.QUEUE
+                child.startTime = null
+                child.endTime = null
+                child.executeCount = executeCount
+                child.controlOption.agentReuseMutex?.runtimeAgentOrEnvId = null
+                child.controlOption.mutexGroup?.runtimeMutexGroup = null
+                batchUpdate(transactionContext, listOf(child))
+                containerBuildRecordService.cloneMatrixChildRecordsForRetry(
+                    transactionContext = transactionContext,
+                    projectId = parent.projectId,
+                    pipelineId = parent.pipelineId,
+                    buildId = parent.buildId,
+                    childContainerId = child.containerId,
+                    oldExecuteCount = oldExecuteCount,
+                    newExecuteCount = executeCount,
+                    resetTaskIds = resetTaskIds,
+                    skipTaskIds = emptySet(),
+                    containerStatus = null,
+                    refreshContainerStart = true
+                )
+            }
+            parent.status = BuildStatus.QUEUE
+            parent.endTime = null
+            parent.executeCount = executeCount
+            parent.controlOption.agentReuseMutex?.runtimeAgentOrEnvId = null
+            parent.controlOption.mutexGroup?.runtimeMutexGroup = null
+            batchUpdate(transactionContext, listOf(parent))
+        }
+        return true
     }
 
     fun listByBuildId(projectId: String, buildId: String, stageId: String? = null): List<PipelineBuildContainer> {
@@ -366,9 +451,14 @@ class PipelineContainerService @Autowired constructor(
     private fun prepareMatrixGroupRetry(
         context: StartBuildContext,
         matrixContainer: Container,
-        lastTimeBuildContainers: Collection<PipelineBuildContainer>
+        lastTimeBuildContainers: Collection<PipelineBuildContainer>,
+        stageId: String? = null
     ): Boolean {
-        val matrixGroupId = resolveMatrixGroupDbId(matrixContainer, lastTimeBuildContainers) ?: return false
+        val matrixGroupId = resolveMatrixGroupDbId(
+            matrixContainer = matrixContainer,
+            lastTimeBuildContainers = lastTimeBuildContainers,
+            stageId = stageId
+        ) ?: return false
         val groupContainers = listGroupContainers(
             projectId = context.projectId, buildId = context.buildId, matrixGroupId = matrixGroupId
         )
@@ -861,14 +951,22 @@ class PipelineContainerService @Autowired constructor(
         // 一律不重置、不重新分裂——严格遵循“只向后执行、前序stage任何job/task都不执行”的底层设计。
         // （历史BUG：任务级重试时 needSkipWhenStageFailRetry 恒为false，前序矩阵会被误清空子容器并重排导致重新分裂执行。）
         // 模型旗标丢失时仍用 DB 识别矩阵父壳，否则会当成普通成功 Job 直接跳过，子 Job 第 N 次空壳。
-        val matrixGroupDbId = resolveMatrixGroupDbId(container, lastTimeBuildContainers)
+        val matrixGroupDbId = resolveMatrixGroupDbId(
+            matrixContainer = container,
+            lastTimeBuildContainers = lastTimeBuildContainers,
+            stageId = stage.id
+        )
         val isMatrixParent = container.matrixGroupFlag == true || matrixGroupDbId != null
-        // 与 master 一致：目标 Stage 重试时 needRerunTask 已为 true；显式矩阵局部重试 / 未完成矩阵照旧。
-        // 父壳 SUCCEED 但子 Job 失败/取消时，靠上游不再 RETRY_SKIP_SUC_JOB 进入本分支，而不是额外扩条件。
+        val matrixHasRetryableChildren = matrixGroupDbId != null && lastTimeBuildContainers.any { child ->
+            child.matrixGroupId == matrixGroupDbId && child.status.isRetryFailedContainerTarget()
+        }
+        // 目标 Stage 重试时 needRerunTask 已为 true；显式矩阵局部重试 / 未完成矩阵照旧。
+        // 额外：父壳已终态但仍有可重试子 Job 时必须进入，避免上游漏判后直接空跑。
         val needProcessMatrixRetry = newBuildFlag ||
             context.needRerunTask(stage = stage, container = container) ||
             context.isRetryMatrixGroup(container) ||
-            !BuildStatus.parse(container.status).isFinish()
+            !BuildStatus.parse(container.status).isFinish() ||
+            (context.retryFailedContainer && matrixHasRetryableChildren)
         if (isMatrixParent &&
             !context.needSkipWhenStageFailRetry(stage = stage) &&
             needProcessMatrixRetry
@@ -883,7 +981,8 @@ class PipelineContainerService @Autowired constructor(
                 prepareMatrixGroupRetry(
                     context = context,
                     matrixContainer = container,
-                    lastTimeBuildContainers = lastTimeBuildContainers
+                    lastTimeBuildContainers = lastTimeBuildContainers,
+                    stageId = stage.id
                 )
             if (partialRetried) {
                 // 让父矩阵容器重新进入排队（走下方 needUpdateContainer 分支重置状态），并保留 groupContainers
@@ -905,11 +1004,14 @@ class PipelineContainerService @Autowired constructor(
                 }
                 needUpdateContainer = true
             } else {
+                // 识别到矩阵父壳，但组键仍解析失败：绝不能空跑。
+                // 否则父壳保持 SUCCEED，Stage pickJob 不再下发，整 Stage 被当成成功进入下一阶段。
                 logger.warn(
                     "[${context.buildId}]|MATRIX_RETRY_NO_GROUP_ID|j(${container.id})|" +
                         "containerId=${container.containerId}|hashId=${container.containerHashId}|" +
                         "jobId=${container.jobId}|flag=${container.matrixGroupFlag}"
                 )
+                needUpdateContainer = true
             }
         }
 
@@ -993,6 +1095,24 @@ class PipelineContainerService @Autowired constructor(
                                 updateExistsContainer.add(Pair(this, container))
                             }
                             return@findHistoryContainer
+                        }
+                    }
+                }
+                // 局部重试已重置子 Job，但父壳 DB 行未命中匹配时强制 QUEUE，否则 Stage 不再下发
+                if (matrixKeptPartial && !closeWithoutStart && !matrixGroupDbId.isNullOrBlank()) {
+                    val queued = updateExistsContainer.any { it.first.containerId == matrixGroupDbId }
+                    if (!queued) {
+                        lastTimeBuildContainers.firstOrNull { it.containerId == matrixGroupDbId }?.let { dbRecord ->
+                            dbRecord.status = BuildStatus.QUEUE
+                            dbRecord.endTime = null
+                            dbRecord.executeCount = context.executeCount
+                            dbRecord.controlOption.agentReuseMutex?.runtimeAgentOrEnvId = null
+                            dbRecord.controlOption.mutexGroup?.runtimeMutexGroup = null
+                            updateExistsContainer.add(Pair(dbRecord, container))
+                            logger.warn(
+                                "[${context.buildId}]|MATRIX_PARENT_FORCE_QUEUE|" +
+                                    "matrix($matrixGroupDbId)|modelId=${container.id}"
+                            )
                         }
                     }
                 }
