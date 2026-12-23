@@ -37,13 +37,18 @@ import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_EVENT_URL
 import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_ID
 import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_LINK_ID
 import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_LINK_TYPE
+import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_OWNER
 import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_PARENT_ID
 import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_PRIORITY_ID
+import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_STATUS
+import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_STATUS_ID
 import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_TITLE
+import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_WORKITEM_TYPE_ID
 import com.tencent.devops.process.constant.PipelineBuildParamKey.CI_TAPD_WORKSPACE_ID
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_BUG_URL_PATTERN
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_BUG_ID
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_CHANGE_FIELDS
+import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_CURRENT_OWNER
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_CURRENT_STATUS
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_CURRENT_STATUS_NAME
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_DESCRIPTION
@@ -54,21 +59,18 @@ import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_NEW_PREF
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_NEW_STATUS
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_OBJECT_ID
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_OBJECT_URL
+import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_OWNER
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_PARENT_ID
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_PRIORITY_LABEL
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_STATUS
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_STATUS_MAPPING_FAILED
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_TARGET_ID
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_TITLE
+import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_WORKITEM_TYPE_ID
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_WORKSPACE_NAME
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_STORY_URL_PATTERN
 import com.tencent.devops.process.trigger.event.TapdWebhookTriggerEvent
-import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.buildEventDesc
-import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.buildObjectUrl
 import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.buildPipelineBuildMsg
-import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.buildStartParams
-import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.getHookField
-import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.getPayloadField
 import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.getTitle
 import com.tencent.devops.process.utils.BK_CI_MATERIAL_ID
 import com.tencent.devops.process.utils.BK_CI_MATERIAL_NAME
@@ -135,13 +137,17 @@ object TapdWebhookUtils {
             ?: ""
     }
 
+    fun Map<String, Any?>.getCurrentOwner(): String {
+        return getHookField(TAPD_KEY_OWNER).ifBlank { getHookField(TAPD_KEY_CURRENT_OWNER) }.removeSuffix(";")
+    }
+
     /**
-     * 读取单据当前状态（变更后状态优先）
+     * 读取单据当前状态 ID（变更后状态优先）
      *
      * 优先使用请求阶段归一化的 current_status；兼容历史事件中直接带的 new_status；
      * 创建等事件使用 status 兜底。不会读取 old_status。
      */
-    fun Map<String, Any?>.getCurrentStatus(): String {
+    fun Map<String, Any?>.getCurrentStatusId(): String {
         return this[TAPD_KEY_CURRENT_STATUS]?.toString()?.takeIf { it.isNotBlank() }
             ?: this[TAPD_KEY_NEW_STATUS]?.toString()?.takeIf { it.isNotBlank() }
             ?: this[TAPD_KEY_STATUS]?.toString()?.takeIf { it.isNotBlank() }
@@ -151,7 +157,7 @@ object TapdWebhookUtils {
     /**
      * 读取映射后的中文状态名
      */
-    fun Map<String, Any?>.getCurrentStatusName(): String {
+    fun Map<String, Any?>.getCurrentStatus(): String {
         return this[TAPD_KEY_CURRENT_STATUS_NAME]?.toString()?.takeIf { it.isNotBlank() } ?: ""
     }
 
@@ -230,6 +236,12 @@ object TapdWebhookUtils {
         val objectId = body.getHookField(TAPD_KEY_OBJECT_ID)
         val objectUrl = body.getHookField(TAPD_KEY_OBJECT_URL)
         val workspaceName = body.getHookField(TAPD_KEY_WORKSPACE_NAME)
+        val preferNew = update || event.eventAction == TapdEventAction.STATUS_CHANGE
+        val workitemTypeId = if (event.eventType == TapdEventType.STORY) {
+            body.getPayloadField(TAPD_KEY_WORKITEM_TYPE_ID, preferNew)
+        } else {
+            ""
+        }
         val params = mutableMapOf(
             CI_ACTION to event.eventAction.value,
             CI_EVENT_URL to objectUrl,
@@ -239,6 +251,10 @@ object TapdWebhookUtils {
             CI_TAPD_ID to objectId,
             CI_TAPD_PARENT_ID to body.getPayloadField(TAPD_KEY_PARENT_ID, update),
             CI_TAPD_PRIORITY_ID to body.getPayloadField(TAPD_KEY_PRIORITY_LABEL, update),
+            CI_TAPD_OWNER to body.getCurrentOwner(),
+            CI_TAPD_STATUS to body.getCurrentStatus(),
+            CI_TAPD_STATUS_ID to body.getCurrentStatusId(),
+            CI_TAPD_WORKITEM_TYPE_ID to workitemTypeId,
             CI_TAPD_TITLE to title,
             PIPELINE_BUILD_MSG to buildPipelineBuildMsg(
                 name = title,
