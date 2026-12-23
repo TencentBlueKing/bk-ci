@@ -942,6 +942,22 @@ class PipelineRuntimeService @Autowired constructor(
     }
 
     /**
+     * Stage/矩阵「仅重试失败 Job」时，若模型上的矩阵父壳缺 groupContainers，
+     * 用 DB 子容器判断是否仍有 [BuildStatus.isRetryFailedContainerTarget] 目标，
+     * 避免误跳过父壳导致矩阵不重跑或整组重新分裂。口径与普通 Job / prepareMatrixGroupRetry 一致。
+     */
+    private fun hasRetryableMatrixChildrenInDb(
+        container: Container,
+        lastTimeBuildContainers: List<PipelineBuildContainer>
+    ): Boolean {
+        if (container.matrixGroupFlag != true) return false
+        val groupId = container.id?.takeIf { it.isNotBlank() } ?: return false
+        return lastTimeBuildContainers.any { child ->
+            child.matrixGroupId == groupId && child.status.isRetryFailedContainerTarget()
+        }
+    }
+
+    /**
      * 初始化Stage内Job的dependOn映射：
      * 插件/Stage重试与运行中重试沿用上次持久化的映射，运行中重试据此判断需要刷新的Job；
      * 构建/重新构建按启动参数预算并校验循环依赖，最终以Stage启动时DependOnStageCmd重算的结果为准
@@ -1165,7 +1181,10 @@ class PipelineRuntimeService @Autowired constructor(
                     #3138 整合重试Stage下所有失败Job的功能，并对finallyStage做了特殊处理：
                     finallyStage如果不是属于重试的Stage，则需要将所有状态重置，不允许跳过
                 */
-                if (context.isRetryFailedContainer(container = container, stage = stage)) {
+                // 矩阵父壳：模型里可能缺 groupContainers，再用 DB 子容器判定是否仍有失败/取消可重试
+                if (context.isRetryFailedContainer(container = container, stage = stage) &&
+                    !hasRetryableMatrixChildrenInDb(container, lastTimeBuildContainers)
+                ) {
                     logger.info("[${context.buildId}|RETRY_SKIP_SUC_JOB|j(${container.containerId})|${container.name}")
                     context.containerSeq++
                     return@nextContainer

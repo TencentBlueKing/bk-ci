@@ -315,7 +315,8 @@ class PipelineContainerService @Autowired constructor(
      * 矩阵局部重试：只重置目标子容器及其任务，保留兄弟子Job结果，不重新分裂。
      * 目标范围：
      *  - 单子容器：[StartBuildContext.retryMatrixContainerId] 指定的子容器
-     *  - 矩阵级批量：retryMatrixContainerId 为空 + retryFailedContainer=true，重试该矩阵下所有失败/取消子Job
+     *  - 矩阵级批量：retryMatrixContainerId 为空 + retryFailedContainer=true，
+     *    重试该矩阵下所有 [BuildStatus.isRetryFailedContainerTarget] 子Job（与普通 Job 同一口径）
      * 重置粒度：
      *  - 子Job整体/批量重试：重置子容器内全部任务
      *  - 子插件重试：重置目标插件及其后续插件（含开关机VM任务），保留其前置已完成插件
@@ -330,7 +331,8 @@ class PipelineContainerService @Autowired constructor(
         if (groupContainers.isEmpty()) return false
         val batchRetry = context.retryMatrixContainerId.isNullOrBlank()
         val targetContainers = if (batchRetry) {
-            groupContainers.filter { it.status.isFailure() || it.status.isCancel() }
+            // 与普通 Job「只重试失败」一致：非成功即重置，成功类兄弟保留
+            groupContainers.filter { it.status.isRetryFailedContainerTarget() }
         } else {
             groupContainers.filter { it.containerId == context.retryMatrixContainerId }
         }
@@ -821,9 +823,10 @@ class PipelineContainerService @Autowired constructor(
             !context.needSkipWhenStageFailRetry(stage = stage) &&
             needProcessMatrixRetry
         ) {
-            // 矩阵局部重试（保留分裂结果，只重跑目标/失败子Job，不整组重新分裂）触发条件：
+            // 矩阵局部重试（保留分裂结果，只重跑目标/非成功子Job，不整组重新分裂）触发条件：
             //  1) 显式矩阵局部重试（子Job整体/子插件/矩阵批量按钮）：isRetryMatrixGroup
-            //  2) Stage级“仅重试失败Job”(retryFailedContainer=true)：矩阵父容器同样按失败子Job做批量局部重试，
+            //  2) Stage级“仅重试失败Job”(retryFailedContainer=true)：矩阵父容器按
+            //     BuildStatus.isRetryFailedContainerTarget 批量局部重试，与普通 Job 口径一致，
             //     避免对已分裂的矩阵整组重新分裂计算。
             // prepareMatrixGroupRetry 命中并成功重置目标子容器时返回true；若子容器已被清空或无可重试目标，
             // 则返回false回退到原整组重新分裂逻辑（保持全量重试/存量行为不变）。
@@ -1135,8 +1138,6 @@ class PipelineContainerService @Autowired constructor(
         initialStatus: BuildStatus? = null
     ) {
         val skipping = initialStatus == BuildStatus.SKIP
-        target.startTime = null
-        target.endTime = null
         // 换机标记只对原执行轮次有效，重试开机时不能带入新一轮。
         if (target.taskAtom == VmOperateTaskGenerator.START_VM_TASK_ATOM) {
             target.taskParams.remove("RETRY_THIRD_AGENT_ENV")

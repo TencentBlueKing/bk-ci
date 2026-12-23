@@ -545,7 +545,8 @@ class PipelineBuildRetryService @Autowired constructor(
 
     /**
      * 在矩阵组内定位重试目标，命中返回 true。支持：
-     * 1. 矩阵级批量重试：taskId=父矩阵容器ID 且 failedContainer=true，重试该矩阵下所有失败子Job
+     * 1. 矩阵级批量重试：taskId=父矩阵容器ID 且 failedContainer=true，
+     *    按 BuildStatus.isRetryFailedContainerTarget 重试该矩阵下非成功子Job（与普通 Job 一致）
      * 2. 子Job整体重试：taskId=子容器ID，重跑该子Job内全部插件
      * 3. 子插件重试/跳过：taskId=子插件taskId或stepId
      */
