@@ -139,6 +139,7 @@
                             :install-agent="installAgent"
                             :list-node="detailListNode"
                             @deleted="handleDetailNodeDeleted"
+                            @refresh="handleDetailNodeRefresh"
                         />
                     </template>
                 </CollapseLayout>
@@ -1387,6 +1388,11 @@
                 this.updateNodeHashId(nodeHashId)
                 this.toggleFlod()
             },
+            // 详情页点刷新：同步左侧列表该行状态
+            handleDetailNodeRefresh () {
+                this.requestList()
+            },
+
             // 详情页清理/删除成功：刷新列表、节点计数及创作流分类计数
             async handleDetailNodeDeleted () {
                 this.requestList()

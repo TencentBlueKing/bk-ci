@@ -16,15 +16,7 @@ import {
 import useFilter from '@/composables/use-filter';
 import EmptyTableStatus from '@/components/empty-table-status.vue'
 import { useI18n } from "vue-i18n";
-import dayjs from 'dayjs';
-import duration from 'dayjs/plugin/duration';
-dayjs.extend(duration);
-
-interface IShowTime {
-  h?: number,
-  m?: number,
-  s: number
-}
+import { formatCostTime } from '@/common/util';
 
 const { t } = useI18n();
 
@@ -89,19 +81,6 @@ const handleClear = () => {
     atomCodes: [],
   })
 }
-
-const timeFormatter = (val) => {
-  const time = dayjs.duration(val);
-  const h = time.hours();
-  const m = time.minutes();
-  const s = time.seconds();
-  const showTime: IShowTime = {
-    s,
-  };
-  if (m) showTime.m = m;
-  if (h) showTime.h = h;
-  return showTime;
-};
 
 const getData = () => {
   isLoading.value = true;
@@ -171,7 +150,7 @@ const getData = () => {
         if (!record.classifyCode) {
             record.classifyCode = '--'
         }
-        const timeMap = timeFormatter(record.avgCostTime)
+        const timeMap = formatCostTime(record.avgCostTime)
         let timeStr = ''
         if (timeMap.h) {
             timeStr += timeMap.h + 'h'
