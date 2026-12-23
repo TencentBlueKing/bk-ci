@@ -53,95 +53,157 @@ object EnvReplaceShellUtil {
 
     private const val VALUE_FILE_LOG_LIMIT = 20
 
+    /**
+     * 包装脚本跟着用户 shebang 走；没有 shebang 时由 /bin/sh 执行。
+     * /bin/sh 在不同系统上可能是 dash、bash 或 ksh。ksh 没有 local。
+     * 编码只用 POSIX 写法，避免 bash 的 ${var//} 和 $'...'。
+     * 先换百分号，再换回车和换行，结果文件仍是 \001 加上 %25、%0D、%0A。
+     */
+    private val encodeEnvValue = """
+        bk_ci_encode_env_value() {
+            bk_ci_enc_rest="${'$'}1"
+            bk_ci_enc_encoded=""
+            while :; do
+                case "${'$'}bk_ci_enc_rest" in
+                    *%*)
+                        bk_ci_enc_piece=${'$'}{bk_ci_enc_rest%%\%*}
+                        bk_ci_enc_encoded="${'$'}{bk_ci_enc_encoded}${'$'}{bk_ci_enc_piece}%25"
+                        bk_ci_enc_rest=${'$'}{bk_ci_enc_rest#*%}
+                        ;;
+                    *)
+                        bk_ci_enc_encoded="${'$'}{bk_ci_enc_encoded}${'$'}{bk_ci_enc_rest}"
+                        break
+                        ;;
+                esac
+            done
+            bk_ci_enc_cr=${'$'}(printf '\r')
+            bk_ci_enc_rest="${'$'}bk_ci_enc_encoded"
+            bk_ci_enc_encoded=""
+            while :; do
+                case "${'$'}bk_ci_enc_rest" in
+                    *"${'$'}bk_ci_enc_cr"*)
+                        bk_ci_enc_piece=${'$'}{bk_ci_enc_rest%%"${'$'}bk_ci_enc_cr"*}
+                        bk_ci_enc_encoded="${'$'}{bk_ci_enc_encoded}${'$'}{bk_ci_enc_piece}%0D"
+                        bk_ci_enc_rest=${'$'}{bk_ci_enc_rest#*"${'$'}bk_ci_enc_cr"}
+                        ;;
+                    *)
+                        bk_ci_enc_encoded="${'$'}{bk_ci_enc_encoded}${'$'}{bk_ci_enc_rest}"
+                        break
+                        ;;
+                esac
+            done
+            bk_ci_enc_lf=${'$'}(printf '\nx')
+            bk_ci_enc_lf=${'$'}{bk_ci_enc_lf%x}
+            bk_ci_enc_rest="${'$'}bk_ci_enc_encoded"
+            bk_ci_enc_encoded=""
+            while :; do
+                case "${'$'}bk_ci_enc_rest" in
+                    *"${'$'}bk_ci_enc_lf"*)
+                        bk_ci_enc_piece=${'$'}{bk_ci_enc_rest%%"${'$'}bk_ci_enc_lf"*}
+                        bk_ci_enc_encoded="${'$'}{bk_ci_enc_encoded}${'$'}{bk_ci_enc_piece}%0A"
+                        bk_ci_enc_rest=${'$'}{bk_ci_enc_rest#*"${'$'}bk_ci_enc_lf"}
+                        ;;
+                    *)
+                        bk_ci_enc_encoded="${'$'}{bk_ci_enc_encoded}${'$'}{bk_ci_enc_rest}"
+                        break
+                        ;;
+                esac
+            done
+            bk_ci_env_encoded="${'$'}bk_ci_enc_encoded"
+            unset bk_ci_enc_rest bk_ci_enc_encoded bk_ci_enc_piece bk_ci_enc_cr bk_ci_enc_lf
+        }
+    """.trimIndent() + "\n"
+
     private val setEnv = """
         setEnv() {
-            local key="${'$'}1"
-            local val="${'$'}2"
-            if [[ -z "${'$'}key" ]]; then
+            bk_ci_setenv_key="${'$'}1"
+            bk_ci_setenv_val="${'$'}2"
+            if [ -z "${'$'}bk_ci_setenv_key" ]; then
+                unset bk_ci_setenv_key bk_ci_setenv_val
                 return 0
             fi
-            # 整串匹配。grep 按行成功，名字里夹换行时会漏过并多写一条结果。
-            local key_re='^[A-Za-z_][A-Za-z0-9_]*$'
-            if [[ ! "${'$'}key" =~ ${'$'}key_re ]]; then
-                printf '%s\n' "[${'$'}key] is invalid" >&2
-                return 1
+            # 整串检查。名字里的换行不是合法字符，不能只看其中一行。
+            case "${'$'}bk_ci_setenv_key" in
+                [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_]*)
+                    ;;
+                *)
+                    printf '%s\n' "[${'$'}bk_ci_setenv_key] is invalid" >&2
+                    unset bk_ci_setenv_key bk_ci_setenv_val
+                    return 1
+                    ;;
+            esac
+            case "${'$'}bk_ci_setenv_key" in
+                *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]*)
+                    printf '%s\n' "[${'$'}bk_ci_setenv_key] is invalid" >&2
+                    unset bk_ci_setenv_key bk_ci_setenv_val
+                    return 1
+                    ;;
+            esac
+            bk_ci_encode_env_value "${'$'}bk_ci_setenv_val"
+            # 先在子 shell 预检 export，避免只读变量失败后仍把新值写给下一步。
+            # 即使 export 在 dash/ksh 中因只读变量退出，影响也只限于预检子 shell。
+            if (export "${'$'}bk_ci_setenv_key=${'$'}bk_ci_setenv_val"); then
+                if printf '%s=\001%s\n' "${'$'}bk_ci_setenv_key" "${'$'}bk_ci_env_encoded" >> ##resultFile## &&
+                    export "${'$'}bk_ci_setenv_key=${'$'}bk_ci_setenv_val"; then
+                    set -- 0
+                else
+                    set -- "${'$'}?"
+                fi
+            else
+                set -- "${'$'}?"
             fi
-            local encoded="${'$'}val"
-            encoded="${'$'}{encoded//%/%25}"
-            encoded="${'$'}{encoded//${'$'}'\r'/%0D}"
-            encoded="${'$'}{encoded//${'$'}'\n'/%0A}"
-            printf '%s=\001%s\n' "${'$'}key" "${'$'}encoded" >> ##resultFile##
-            export "${'$'}key=${'$'}val"
+            unset bk_ci_setenv_key bk_ci_setenv_val bk_ci_env_encoded
+            return "${'$'}1"
         }
     """.trimIndent() + "\n"
 
     private val setGateValue = """
         setGateValue() {
-            local key="${'$'}1"
-            local val="${'$'}2"
-            if [[ -z "${'$'}key" ]]; then
+            bk_ci_setenv_key="${'$'}1"
+            bk_ci_setenv_val="${'$'}2"
+            if [ -z "${'$'}bk_ci_setenv_key" ]; then
+                unset bk_ci_setenv_key bk_ci_setenv_val
                 return 0
             fi
-            local key_re='^[A-Za-z_][A-Za-z0-9_]*$'
-            if [[ ! "${'$'}key" =~ ${'$'}key_re ]]; then
-                printf '%s\n' "[${'$'}key] is invalid" >&2
-                return 1
+            case "${'$'}bk_ci_setenv_key" in
+                [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_]*)
+                    ;;
+                *)
+                    printf '%s\n' "[${'$'}bk_ci_setenv_key] is invalid" >&2
+                    unset bk_ci_setenv_key bk_ci_setenv_val
+                    return 1
+                    ;;
+            esac
+            case "${'$'}bk_ci_setenv_key" in
+                *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]*)
+                    printf '%s\n' "[${'$'}bk_ci_setenv_key] is invalid" >&2
+                    unset bk_ci_setenv_key bk_ci_setenv_val
+                    return 1
+                    ;;
+            esac
+            bk_ci_encode_env_value "${'$'}bk_ci_setenv_val"
+            if printf '%s=\001%s\n' "${'$'}bk_ci_setenv_key" "${'$'}bk_ci_env_encoded" >> ##gateValueFile##; then
+                set -- 0
+            else
+                set -- "${'$'}?"
             fi
-            local encoded="${'$'}val"
-            encoded="${'$'}{encoded//%/%25}"
-            encoded="${'$'}{encoded//${'$'}'\r'/%0D}"
-            encoded="${'$'}{encoded//${'$'}'\n'/%0A}"
-            printf '%s=\001%s\n' "${'$'}key" "${'$'}encoded" >> ##gateValueFile##
+            unset bk_ci_setenv_key bk_ci_setenv_val bk_ci_env_encoded
+            return "${'$'}1"
         }
     """.trimIndent() + "\n"
 
-    private val formatMultipleLines = "format_multiple_lines() {\n" +
-        "    local content=\"\$1\"\n" +
-        "    local LC_ALL=C\n" +
-        "    if [ \"\${#content}\" -gt ${ScriptEnvUtils.MULTILINE_FILE_MAX_LENGTH} ]; then\n" +
-        "        echo \"format_multiple_lines: content too large\" >&2\n" +
-        "        return 1\n" +
-        "    fi\n" +
-        "    content=\"\${content//%/%25}\"\n" +
-        "    content=\"\${content//\$'\\r'/%0D}\"\n" +
-        "    content=\"\${content//\$'\\n'/%0A}\"\n" +
-        "    printf '%s\\n' \"\$content\" >> ##multiLineFile##\n" +
-        "}\n"
-
-    /**
-     * 多行输出函数（POSIX shell：sh / dash / ash）：内容以 `\001` 结尾、经管道传入内层 `bash -c` 编码，
-     * 内层校验尾字节后再剥离，尾字节缺失视为读取不完整。
-     * 脚本体中的 `$` 以 `\$` 传入，由外层 shell 还原为字面 `$` 后交给内层 bash；
-     * 管道左侧的 `"$1"` 不加转义，由外层展开为取值内容。
-     */
-    private val formatMultipleLinesPosix = """
-        format_multiple_lines() {
-            command -v bash >/dev/null 2>&1 || { echo "format_multiple_lines: bash not found" >&2; return 1; }
-            if ! (LC_ALL=C; [ "${'$'}{#1}" -le ${ScriptEnvUtils.MULTILINE_FILE_MAX_LENGTH} ]); then
-                echo "format_multiple_lines: content too large" >&2
+    // 子 shell 隔离编码器状态，不 exec 外部 Bash；C locale 下按字节检查输入大小。
+    private val formatMultipleLines = """
+        format_multiple_lines() (
+            LC_ALL=C
+            if [ "${'$'}{#1}" -gt ${ScriptEnvUtils.MULTILINE_FILE_MAX_LENGTH} ]; then
+                printf '%s\n' 'format_multiple_lines: content too large' >&2
                 return 1
             fi
-            printf '%s\001' "${'$'}1" | bash -c "LC_ALL=C; IFS= read -r -d '' content || true; case \"\${'$'}content\" in *\${'$'}'\001') content=\"\${'$'}{content%?}\" ;; *) echo 'format_multiple_lines: content read failed' >&2; exit 1 ;; esac; content=\"\${'$'}{content//%/%25}\"; content=\"\${'$'}{content//\${'$'}'\r'/%0D}\"; content=\"\${'$'}{content//\${'$'}'\n'/%0A}\"; printf '%s\n' \"\${'$'}content\"" >> ##multiLineFile##
-        }
+            bk_ci_encode_env_value "${'$'}1"
+            printf '%s\n' "${'$'}bk_ci_env_encoded" >> ##multiLineFile##
+        )
     """.trimIndent() + "\n"
-
-    /** POSIX shell（sh / dash / ash）的解释器名 */
-    private val posixShellNames = setOf("sh", "dash", "ash")
-
-    /** shebang 的空白分隔符 */
-    private val shebangSeparator = Regex("\\s+")
-
-    /**
-     * 判定首行是否为 POSIX shell（sh / dash / ash）的 shebang。
-     * 逐段取 shebang 中的程序名比对，兼容 `#!/bin/sh`、`#!/usr/bin/env sh`、`#!/bin/sh -e`、
-     * `#!/usr/bin/env -u VAR sh` 等写法；不含 `#!` 或非 POSIX shell 一律返回 false。
-     */
-    private fun isPosixShell(shebang: String): Boolean {
-        return shebang.startsWith("#!") &&
-            shebang.removePrefix("#!").trim()
-                .split(shebangSeparator)
-                .any { it.substringAfterLast('/') in posixShellNames }
-    }
 
     lateinit var buildEnvs: List<BuildEnv>
 
@@ -336,6 +398,7 @@ object EnvReplaceShellUtil {
             command.append("set +e\n")
         }
 
+        command.append(encodeEnvValue)
         command.append(
             setEnv.replace(
                 oldValue = "##resultFile##",
@@ -348,10 +411,8 @@ object EnvReplaceShellUtil {
                 newValue = "\"${File(dir, ScriptEnvUtils.getQualityGatewayEnvFile()).absolutePath}\""
             )
         )
-        val multiLineFunction =
-            if (isPosixShell(bashStr)) formatMultipleLinesPosix else formatMultipleLines
         command.append(
-            multiLineFunction.replace(
+            formatMultipleLines.replace(
                 oldValue = "##multiLineFile##",
                 newValue = "\"${File(dir, ScriptEnvUtils.getMultipleLineFile(buildId)).absolutePath}\""
             )
@@ -360,8 +421,8 @@ object EnvReplaceShellUtil {
         userScriptFile.writeText(script)
         file.writeText(command.toString())
         if (AgentEnv.getOS() != OSType.WINDOWS) {
-            executeUnixCommand(command = "chmod +x ${file.absolutePath}", sourceDir = dir)
-            executeUnixCommand(command = "chmod +x ${userScriptFile.absolutePath}", sourceDir = dir)
+            executeUnixCommand(command = "chmod +x ${file.absolutePath}", sourceDir = dir, print2Logger = false)
+            executeUnixCommand(command = "chmod +x ${userScriptFile.absolutePath}", sourceDir = dir, print2Logger = false)
         }
 
         return file
@@ -397,7 +458,9 @@ object EnvReplaceShellUtil {
             )
         } catch (ignored: Throwable) {
             val errorInfo = errorMessage ?: "Fail to run the command $command"
-            LoggerService.addNormalLine("$errorInfo because exit code not equal 0")
+            if (print2Logger) {
+                LoggerService.addNormalLine("$errorInfo because exit code not equal 0")
+            }
             throw throw TaskExecuteException(
                 errorType = ErrorType.USER,
                 errorCode = ErrorCode.USER_SCRIPT_COMMAND_INVAILD,
