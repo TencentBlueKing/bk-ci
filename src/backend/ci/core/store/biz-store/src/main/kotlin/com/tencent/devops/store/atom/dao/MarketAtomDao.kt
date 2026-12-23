@@ -955,4 +955,31 @@ class MarketAtomDao : AtomBaseDao() {
             }
         }
     }
+
+    /**
+     * 按分类编码查询未删除插件标识列表（同时兼容 CLASSIFY_ID 与 CLASSIFY_ID_MAP）
+     */
+    fun getAtomCodesByClassifyCode(
+        dslContext: DSLContext,
+        classifyCode: String,
+        serviceScope: ServiceScopeEnum = ServiceScopeEnum.PIPELINE
+    ): List<String> {
+        val classifyId = getClassifyIdByCode(
+            dslContext = dslContext,
+            classifyCode = classifyCode,
+            serviceScope = serviceScope
+        ) ?: getClassifyIdByCode(
+            dslContext = dslContext,
+            classifyCode = classifyCode,
+            serviceScope = null
+        ) ?: return emptyList()
+        val tAtom = TAtom.T_ATOM
+        val classifyCondition = buildClassifyCondition(tAtom, classifyId, serviceScope)
+            ?: return emptyList()
+        return dslContext.selectDistinct(tAtom.ATOM_CODE)
+            .from(tAtom)
+            .where(classifyCondition)
+            .and(tAtom.DELETE_FLAG.eq(false))
+            .fetchInto(String::class.java)
+    }
 }

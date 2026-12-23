@@ -237,8 +237,15 @@ class BkRepoClient constructor(
      * 仓库重名返回 [ERROR_REPO_EXISTED]，同样视为已存在。其它失败抛出，由调用方决定是否重试。
      */
     fun ensureVariableRepo(userId: String, projectId: String) {
+        ensureHiddenGenericRepo(userId = userId, projectId = projectId, repoName = REPO_VARIABLE)
+    }
+
+    /**
+     * 确保项目下指定的隐藏 Generic 仓库（display=false）已存在，幂等忽略 [ERROR_REPO_EXISTED]。
+     */
+    fun ensureHiddenGenericRepo(userId: String, projectId: String, repoName: String) {
         try {
-            createGenericRepo(userId = userId, projectId = projectId, repoName = REPO_VARIABLE, display = false)
+            createGenericRepo(userId = userId, projectId = projectId, repoName = repoName, display = false)
         } catch (ignored: RemoteServiceException) {
             if (ignored.errorCode == ERROR_REPO_EXISTED) {
                 return

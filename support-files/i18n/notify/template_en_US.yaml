@@ -1243,3 +1243,108 @@
     body: "${publishContent}\n\n[View details](${detailUrl})"
   creator: "system"
   modifior: "system"
+- index: 57
+  id: "b1b2c3d4e5f640718a9b0c1d2e3f4a01"
+  templateCode: "AI_INTERACT_WAITING_NOTIFY_TEMPLATE"
+  templateName: "AI Interaction Waiting Decision Notification Template"
+  notifyTypeScope:
+    - "EMAIL"
+    - "WEWORK"
+    - "WECHAT"
+    - "WEWORK_GROUP"
+  priority: 0
+  source: 0
+  emailTemplate:
+    id: "b1b2c3d4e5f640718a9b0c1d2e3f4a02"
+    title: "[AI Interact] ${taskName} Round ${roundNo} awaiting your decision"
+    body: "<table class=\"template-table\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\" width=\"100%\" style=\"font-size: 14px; background: #fff;\"><tbody><tr><td align=\"center\" valign=\"top\" style=\"padding: 16px;\"><table cellpadding=\"0\" cellspacing=\"0\" width=\"760\" style=\"font-size: 14px; border: 1px solid #e6e6e6;\"><tr><td style=\"padding: 20px 32px; border-bottom: 1px solid #e6e6e6; background: #fff; font-size: 20px;\">[AI Interact] ${taskName} Round ${roundNo} awaiting your decision</td></tr><tr><td style=\"padding: 20px 32px; background: #fff; color: #707070; line-height: 1.8;\"><p>Project: ${projectId}</p><p>Task: ${taskName} (Round ${roundNo})</p><p>Risk Level: ${riskLevel}</p><p>Pending Items: ${cardSummary}</p><p><a href=\"${decisionUrl}\" style=\"color: #3c96ff;\">Open Decision Panel</a></p><p style=\"text-align: right; color: #bebebe;\">${dataTime}</p></td></tr></table></td></tr></tbody></table>"
+    sender: "DevOps"
+    bodyFormat: 1
+    emailType: 1
+  weworkTemplate:
+    id: "b1b2c3d4e5f640718a9b0c1d2e3f4a03"
+    sender: "DevOps"
+    title: "[AI Interact] ${taskName} Round ${roundNo} awaiting your decision"
+    body: "Project: ${projectId}\nRisk Level: ${riskLevel}\nPending Items: ${cardSummary}\n\nOpen Decision Panel: ${decisionUrl}"
+  wechatTemplate:
+    id: "b1b2c3d4e5f640718a9b0c1d2e3f4a04"
+    sender: "DevOps"
+    title: "[AI Interact] ${taskName} Round ${roundNo} awaiting your decision"
+    body: "[AI Interact] ${taskName} Round ${roundNo} awaiting your decision\nProject: ${projectId}\nRisk Level: ${riskLevel}\nPending Items: ${cardSummary}\n\nLink: ${decisionUrl}"
+  weworkGroupTemplate:
+    id: "b1b2c3d4e5f640718a9b0c1d2e3f4a05"
+    sender: "DevOps"
+    title: "[AI Interact] ${taskName} Round ${roundNo} awaiting your decision"
+    body: "Project: ${projectId}\nRisk Level: ${riskLevel}\nPending Items: ${cardSummary}\n\n[Open Decision Panel](${decisionUrl})"
+  creator: "system"
+  modifior: "system"
+- index: 58
+  id: "b1b2c3d4e5f640718a9b0c1d2e3f4a11"
+  templateCode: "AI_INTERACT_REMINDER_NOTIFY_TEMPLATE"
+  templateName: "AI Interaction Decision Reminder Notification Template"
+  notifyTypeScope:
+    - "EMAIL"
+    - "WEWORK"
+    - "WECHAT"
+    - "WEWORK_GROUP"
+  priority: 1
+  source: 0
+  emailTemplate:
+    id: "b1b2c3d4e5f640718a9b0c1d2e3f4a12"
+    title: "[AI Interact Reminder] ${taskName} Round ${roundNo} has ~${remainingTime} left"
+    body: "<table class=\"template-table\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\" width=\"100%\" style=\"font-size: 14px; background: #fff;\"><tbody><tr><td align=\"center\" valign=\"top\" style=\"padding: 16px;\"><table cellpadding=\"0\" cellspacing=\"0\" width=\"760\" style=\"font-size: 14px; border: 1px solid #e6e6e6;\"><tr><td style=\"padding: 20px 32px; border-bottom: 1px solid #e6e6e6; background: #fff; font-size: 20px;\">[AI Interact Reminder] ${taskName} Round ${roundNo} expiring soon</td></tr><tr><td style=\"padding: 20px 32px; background: #fff; color: #707070; line-height: 1.8;\"><p>Project: ${projectId}</p><p>Task: ${taskName} (Round ${roundNo})</p><p>Remaining Time: ~${remainingTime}</p><p>Risk Level: ${riskLevel}</p><p>Pending Items: ${cardSummary}</p><p><a href=\"${decisionUrl}\" style=\"color: #3c96ff;\">Open Decision Panel Now</a></p><p style=\"text-align: right; color: #bebebe;\">${dataTime}</p></td></tr></table></td></tr></tbody></table>"
+    sender: "DevOps"
+    bodyFormat: 1
+    emailType: 1
+  weworkTemplate:
+    id: "b1b2c3d4e5f640718a9b0c1d2e3f4a13"
+    sender: "DevOps"
+    title: "[AI Interact Reminder] ${taskName} Round ${roundNo} has ~${remainingTime} left"
+    body: "Project: ${projectId}\nRisk Level: ${riskLevel}\nPending Items: ${cardSummary}\n\nPlease decide soon: ${decisionUrl}"
+  wechatTemplate:
+    id: "b1b2c3d4e5f640718a9b0c1d2e3f4a14"
+    sender: "DevOps"
+    title: "[AI Interact Reminder] ${taskName} Round ${roundNo} has ~${remainingTime} left"
+    body: "[AI Interact Reminder] ${taskName} Round ${roundNo} (~${remainingTime} left)\nProject: ${projectId}\nRisk Level: ${riskLevel}\nPending Items: ${cardSummary}\n\nLink: ${decisionUrl}"
+  weworkGroupTemplate:
+    id: "b1b2c3d4e5f640718a9b0c1d2e3f4a15"
+    sender: "DevOps"
+    title: "[AI Interact Reminder] ${taskName} Round ${roundNo} has ~${remainingTime} left"
+    body: "Project: ${projectId}\nRisk Level: ${riskLevel}\nPending Items: ${cardSummary}\n\n[Open Decision Panel Now](${decisionUrl})"
+  creator: "system"
+  modifior: "system"
+- index: 59
+  id: "b1b2c3d4e5f640718a9b0c1d2e3f4a21"
+  templateCode: "AI_INTERACT_TIMEOUT_NOTIFY_TEMPLATE"
+  templateName: "AI Interaction Decision Timeout Notification Template"
+  notifyTypeScope:
+    - "EMAIL"
+    - "WEWORK"
+    - "WECHAT"
+    - "WEWORK_GROUP"
+  priority: 1
+  source: 0
+  emailTemplate:
+    id: "b1b2c3d4e5f640718a9b0c1d2e3f4a22"
+    title: "[AI Interact Timeout] ${taskName} Round ${roundNo} terminated on timeout"
+    body: "<table class=\"template-table\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\" width=\"100%\" style=\"font-size: 14px; background: #fff;\"><tbody><tr><td align=\"center\" valign=\"top\" style=\"padding: 16px;\"><table cellpadding=\"0\" cellspacing=\"0\" width=\"760\" style=\"font-size: 14px; border: 1px solid #e6e6e6;\"><tr><td style=\"padding: 20px 32px; border-bottom: 1px solid #e6e6e6; background: #fff; font-size: 20px;\">[AI Interact Timeout] ${taskName} Round ${roundNo} terminated</td></tr><tr><td style=\"padding: 20px 32px; background: #fff; color: #707070; line-height: 1.8;\"><p>Project: ${projectId}</p><p>Task: ${taskName} (Round ${roundNo})</p><p>Unresolved Items: ${cardSummary}</p><p><a href=\"${decisionUrl}\" style=\"color: #3c96ff;\">View Session Details</a></p><p style=\"text-align: right; color: #bebebe;\">${dataTime}</p></td></tr></table></td></tr></tbody></table>"
+    sender: "DevOps"
+    bodyFormat: 1
+    emailType: 1
+  weworkTemplate:
+    id: "b1b2c3d4e5f640718a9b0c1d2e3f4a23"
+    sender: "DevOps"
+    title: "[AI Interact Timeout] ${taskName} Round ${roundNo} terminated on timeout"
+    body: "Project: ${projectId}\nUnresolved Items: ${cardSummary}\n\nView details: ${decisionUrl}"
+  wechatTemplate:
+    id: "b1b2c3d4e5f640718a9b0c1d2e3f4a24"
+    sender: "DevOps"
+    title: "[AI Interact Timeout] ${taskName} Round ${roundNo} terminated on timeout"
+    body: "[AI Interact Timeout] ${taskName} Round ${roundNo} terminated\nProject: ${projectId}\nUnresolved Items: ${cardSummary}\n\nLink: ${decisionUrl}"
+  weworkGroupTemplate:
+    id: "b1b2c3d4e5f640718a9b0c1d2e3f4a25"
+    sender: "DevOps"
+    title: "[AI Interact Timeout] ${taskName} Round ${roundNo} terminated on timeout"
+    body: "Project: ${projectId}\nUnresolved Items: ${cardSummary}\n\n[View Session Details](${decisionUrl})"
+  creator: "system"
+  modifior: "system"

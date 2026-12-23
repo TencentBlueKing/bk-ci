@@ -68,6 +68,7 @@ import com.tencent.devops.store.atom.dao.MarketAtomEnvInfoDao
 import com.tencent.devops.store.atom.dao.MarketAtomFeatureDao
 import com.tencent.devops.store.atom.dao.MarketAtomVersionLogDao
 import com.tencent.devops.store.atom.service.AtomLabelService
+import com.tencent.devops.store.atom.service.MarketAtomClassifyService
 import com.tencent.devops.store.atom.service.AtomPropsService
 import com.tencent.devops.store.atom.service.AtomYamlGenerateService
 import com.tencent.devops.store.atom.service.MarketAtomCommonService
@@ -207,6 +208,9 @@ abstract class MarketAtomServiceImpl @Autowired constructor() : MarketAtomServic
 
     @Autowired
     lateinit var atomLabelService: AtomLabelService
+
+    @Autowired
+    lateinit var marketAtomClassifyService: MarketAtomClassifyService
 
     @Autowired
     lateinit var atomServiceScopeUtil: AtomServiceScopeUtil
@@ -1206,6 +1210,8 @@ abstract class MarketAtomServiceImpl @Autowired constructor() : MarketAtomServic
 
     override fun getAtomInputProps(getAtomInputPropsRequest: GetAtomInputPropsRequest): Map<String, Map<String, Any>> =
         atomPropsService.getAtomInputProps(getAtomInputPropsRequest)
+
+    override fun listAiAtomCodes(): List<String> = marketAtomClassifyService.listAiAtomCodes()
 
     private fun updateAtomRunInfoCache(
         atomCode: String,
