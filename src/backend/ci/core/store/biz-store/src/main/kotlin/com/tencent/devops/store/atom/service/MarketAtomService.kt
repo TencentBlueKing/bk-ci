@@ -217,4 +217,9 @@ interface MarketAtomService {
      * 批量获得插件参数定义（task.json 的 input 部分）
      */
     fun getAtomInputProps(getAtomInputPropsRequest: GetAtomInputPropsRequest): Map<String, Map<String, Any>>
+
+    /**
+     * 获取 AI Agent 分类的插件标识列表
+     */
+    fun listAiAtomCodes(): List<String>
 }

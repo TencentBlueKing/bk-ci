@@ -180,6 +180,10 @@ class UserMarketAtomResourceImpl @Autowired constructor(
         return Result(marketAtomService.getAtomOutput(atomCode))
     }
 
+    override fun listAiAtomCodes(userId: String): Result<List<String>> {
+        return Result(marketAtomService.listAiAtomCodes())
+    }
+
     override fun updateAtomErrorCodeInfo(
         userId: String,
         projectCode: String,

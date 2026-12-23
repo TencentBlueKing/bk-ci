@@ -42,6 +42,7 @@ dependencies {
     api(project(":core:common:common-client"))
     api(project(":core:common:common-web"))
     api(project(":core:common:common-event"))
+    api(project(":core:common:common-archive"))
     api("io.agentscope:agentscope")
     api("io.agentscope:agentscope-agui-spring-boot-starter")
     api("io.agentscope:agentscope-extensions-autocontext-memory")

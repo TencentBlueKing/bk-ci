@@ -183,7 +183,9 @@ abstract class Element(
         title = "步骤结束时间（毫秒时间戳，仅在运行构建时有用的中间参数，不要在编排保存阶段设置值）",
         required = false
     )
-    open var endTime: Long? = null
+    open var endTime: Long? = null,
+    @get:Schema(title = "交互式AI插件步骤级治理配置（不进入 data.input）", required = false)
+    open var aiGovernance: ElementAiGovernance? = null
 ) {
 
     open fun getAtomCode() = getClassType()

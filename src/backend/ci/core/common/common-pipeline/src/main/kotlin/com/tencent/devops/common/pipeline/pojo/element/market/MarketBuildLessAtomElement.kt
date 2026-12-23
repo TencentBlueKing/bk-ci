@@ -29,6 +29,7 @@ package com.tencent.devops.common.pipeline.pojo.element.market
 
 import com.tencent.devops.common.pipeline.NameAndValue
 import com.tencent.devops.common.pipeline.pojo.element.Element
+import com.tencent.devops.common.pipeline.pojo.element.ElementAiGovernance
 import com.tencent.devops.common.pipeline.pojo.transfer.PreStep
 import com.tencent.devops.common.pipeline.utils.TransferUtil
 import io.swagger.v3.oas.annotations.media.Schema
@@ -52,8 +53,10 @@ data class MarketBuildLessAtomElement(
     @get:Schema(title = "用户自定义环境变量（插件运行时写入环境）", required = false)
     override var customEnv: List<NameAndValue>? = null,
     @get:Schema(title = "插件参数数据", required = true)
-    var data: Map<String, Any> = mapOf()
-) : Element(name, id, status) {
+    var data: Map<String, Any> = mapOf(),
+    @get:Schema(title = "交互式AI插件步骤级治理配置", required = false)
+    override var aiGovernance: ElementAiGovernance? = null
+) : Element(name, id, status, aiGovernance = aiGovernance) {
 
     companion object {
         const val classType = "marketBuildLess"

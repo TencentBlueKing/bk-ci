@@ -76,6 +76,7 @@ import com.tencent.devops.store.atom.dao.MarketAtomEnvInfoDao
 import com.tencent.devops.store.atom.dao.MarketAtomFeatureDao
 import com.tencent.devops.store.atom.dao.MarketAtomVersionLogDao
 import com.tencent.devops.store.atom.service.AtomIndexTriggerCalService
+import com.tencent.devops.store.atom.service.MarketAtomClassifyService
 import com.tencent.devops.store.atom.service.AtomNotifyService
 import com.tencent.devops.store.atom.service.AtomQualityService
 import com.tencent.devops.store.atom.service.AtomReleaseService
@@ -179,6 +180,8 @@ abstract class AtomReleaseServiceImpl @Autowired constructor() : AtomReleaseServ
     lateinit var marketAtomFeatureDao: MarketAtomFeatureDao
     @Autowired
     lateinit var atomLabelRelDao: AtomLabelRelDao
+    @Autowired
+    lateinit var marketAtomClassifyService: MarketAtomClassifyService
     @Autowired
     lateinit var storeReleaseDao: StoreReleaseDao
     @Autowired
@@ -1684,6 +1687,11 @@ abstract class AtomReleaseServiceImpl @Autowired constructor() : AtomReleaseServ
         val userId = prepared.userId
         dslContext.transaction { t ->
             val context = DSL.using(t)
+            val effectiveUpdateRequest = marketAtomClassifyService.resolveMarketUpdateRequestWithAiClassify(
+                context = context,
+                request = prepared.updateRequest,
+                propsJson = prepared.props
+            )
             if (!prepared.newVersionFlag) {
                 updateMarketAtom(
                     context = context,
@@ -1692,8 +1700,8 @@ abstract class AtomReleaseServiceImpl @Autowired constructor() : AtomReleaseServ
                     atomStatus = prepared.atomStatus,
                     classType = prepared.classType,
                     props = prepared.props,
-                    releaseType = prepared.updateRequest.releaseType.releaseType.toByte(),
-                    marketAtomUpdateRequest = prepared.updateRequest,
+                    releaseType = effectiveUpdateRequest.releaseType.releaseType.toByte(),
+                    marketAtomUpdateRequest = effectiveUpdateRequest,
                     atomEnvRequests = prepared.atomEnvRequests,
                     repositoryHashId = prepared.atomRecord.repositoryHashId,
                     packageSize = prepared.packageSize
@@ -1701,7 +1709,7 @@ abstract class AtomReleaseServiceImpl @Autowired constructor() : AtomReleaseServ
             } else {
                 // 升级插件
                 upgradeMarketAtom(
-                    marketAtomUpdateRequest = prepared.updateRequest,
+                    marketAtomUpdateRequest = effectiveUpdateRequest,
                     context = context,
                     userId = userId,
                     atomId = atomId,
@@ -1713,7 +1721,7 @@ abstract class AtomReleaseServiceImpl @Autowired constructor() : AtomReleaseServ
                     packageSize = prepared.packageSize
                 )
             }
-            if (!prepared.updateRequest.branchTestFlag && prepared.atomStatus == AtomStatusEnum.TESTING) {
+            if (!effectiveUpdateRequest.branchTestFlag && prepared.atomStatus == AtomStatusEnum.TESTING) {
                 // 插件大版本内有测试版本则写入缓存
                 redisOperation.hset(
                     key = "$ATOM_POST_VERSION_TEST_FLAG_KEY_PREFIX:$atomCode",
@@ -1724,11 +1732,14 @@ abstract class AtomReleaseServiceImpl @Autowired constructor() : AtomReleaseServ
             // 更新标签信息
             // 删除旧的关联关系
             atomLabelRelDao.deleteByAtomId(context, atomId)
-            // 为每个服务范围创建标签关联
-            prepared.serviceScopeConfigs.forEach { config ->
-                val labelIdList = config.labelIdList?.filter { !it.isNullOrBlank() }
-                if (!prepared.updateRequest.branchTestFlag && !labelIdList.isNullOrEmpty()) {
-                    atomLabelRelDao.batchAdd(context, userId = userId, atomId = atomId, labelIdList = labelIdList)
+            // 汇总各服务范围标签关联
+            if (!effectiveUpdateRequest.branchTestFlag) {
+                val allLabelIds = prepared.serviceScopeConfigs
+                    .flatMap { it.labelIdList.orEmpty() }
+                    .filter { !it.isNullOrBlank() }
+                    .distinct()
+                if (allLabelIds.isNotEmpty()) {
+                    atomLabelRelDao.batchAdd(context, userId = userId, atomId = atomId, labelIdList = allLabelIds)
                 }
             }
 
