@@ -40,6 +40,8 @@ export default {
         isAtomPageOver: false,
         atomList: [],
         atomsOutputMap: {},
+        aiAtomCodeMap: {},
+        aiAtomCodesLoaded: false,
         requestAtomData: {
             recommendFlag: true,
             keyword: '',

@@ -167,6 +167,7 @@
                 </template>
             </template>
         </template>
+        <slot name="before-output"></slot>
         <atom-output
             :element="element"
             :atom-props-model="atomPropsModel"

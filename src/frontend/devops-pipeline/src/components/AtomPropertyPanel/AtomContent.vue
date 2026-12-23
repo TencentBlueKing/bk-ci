@@ -189,7 +189,22 @@
                         :pipeline-dialect="pipelineDialect"
                         class="atom-content"
                     >
+                        <AiGovernanceField
+                            v-if="interactiveConfig && supportsBeforeOutputSlot"
+                            slot="before-output"
+                            :value="element.aiGovernance"
+                            :interactive-config="interactiveConfig"
+                            @change="handleUpdateAtom"
+                            :disabled="!editable"
+                        />
                     </div>
+                    <AiGovernanceField
+                        v-if="interactiveConfig && !supportsBeforeOutputSlot"
+                        :value="element.aiGovernance"
+                        :interactive-config="interactiveConfig"
+                        @change="handleUpdateAtom"
+                        :disabled="!editable"
+                    />
                     <CustomEnvField
                         v-if="isVmContainer(container)"
                         :value="element.customEnv"
@@ -239,6 +254,7 @@
 </template>
 
 <script>
+    import AiGovernanceField from '@/components/AiGovernanceField'
     import CustomEnvField from '@/components/CustomEnvField'
     import Logo from '@/components/Logo'
     import QualitygateTips from '@/components/atomFormField/QualitygateTips'
@@ -299,7 +315,8 @@
             SubPipelineCall,
             ManualReviewUserTask,
             Logo,
-            CustomEnvField
+            CustomEnvField,
+            AiGovernanceField
         },
         inject: {
             captureExecutionDetailContext: { default: null }
@@ -387,6 +404,15 @@
                 const { container, elementIndex, getElement } = this
                 const element = getElement(container, elementIndex)
                 return element
+            },
+            interactiveConfig () {
+                const raw = this.atom?.atomModal?.props?.config?.interactive
+                if (raw === true) return { enable: true }
+                if (isObject(raw) && raw.enable) return raw
+                return null
+            },
+            supportsBeforeOutputSlot () {
+                return this.AtomComponent === NormalAtomV2 || this.AtomComponent === RemoteAtom
             },
             pipelineDialect () {
                 if (this.pipelineSetting?.pipelineAsCodeSettings) {

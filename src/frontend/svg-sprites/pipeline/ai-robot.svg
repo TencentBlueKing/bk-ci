@@ -1,0 +1,16 @@
+<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="ai-robot-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6e56cf" />
+      <stop offset="100%" stop-color="#a855f7" />
+    </linearGradient>
+  </defs>
+  <path d="M12 3.2V6.2" fill="none" stroke="url(#ai-robot-grad)" stroke-width="1.7" stroke-linecap="round" />
+  <circle cx="12" cy="2.6" r="1.2" fill="url(#ai-robot-grad)" stroke="none" />
+  <rect x="4.5" y="6.5" width="15" height="12" rx="4" fill="none" stroke="url(#ai-robot-grad)" stroke-width="1.7" />
+  <path d="M2.5 11.2V13.8M21.5 11.2V13.8" fill="none" stroke="url(#ai-robot-grad)" stroke-width="1.7" stroke-linecap="round" />
+  <circle cx="9.2" cy="11.6" r="1.15" fill="url(#ai-robot-grad)" stroke="none" />
+  <circle cx="14.8" cy="11.6" r="1.15" fill="url(#ai-robot-grad)" stroke="none" />
+  <path d="M9.6 15.1C10.3 15.8 11.1 16.1 12 16.1C12.9 16.1 13.7 15.8 14.4 15.1" fill="none" stroke="url(#ai-robot-grad)" stroke-width="1.5" stroke-linecap="round" />
+  <path d="M19.5 15.2L20.1 17L21.9 17.6L20.1 18.2L19.5 20L18.9 18.2L17.1 17.6L18.9 17L19.5 15.2Z" fill="#a855f7" stroke="none" />
+</svg>

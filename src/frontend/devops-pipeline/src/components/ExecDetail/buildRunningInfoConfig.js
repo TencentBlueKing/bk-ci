@@ -26,7 +26,8 @@ export const PENDING_ITEM_TYPE = {
     TASK_REVIEW: 'TASK_REVIEW',
     TASK_QUALITY_GATE: 'TASK_QUALITY_GATE',
     STAGE_REVIEW: 'STAGE_REVIEW',
-    STAGE_QUALITY_GATE: 'STAGE_QUALITY_GATE'
+    STAGE_QUALITY_GATE: 'STAGE_QUALITY_GATE',
+    AI_DECISION: 'AI_DECISION'
 }
 
 export const PENDING_ITEM_ACTION = {
@@ -94,6 +95,12 @@ export const PENDING_ITEM_CONFIG = {
         logoName: 'qualityGateCheck',
         action: PENDING_ITEM_ACTION.VIEW,
         actionLabelKey: 'details.view'
+    },
+    // AI 协作决策
+    [PENDING_ITEM_TYPE.AI_DECISION]: {
+        logoName: 'manualAudit',
+        action: PENDING_ITEM_ACTION.PROCESS,
+        actionLabelKey: 'details.goDecision'
     }
 }
 
@@ -108,7 +115,7 @@ export function getBuildRunningInfoConfig (category) {
  * 待人工处理项配置，未知类型走默认
  */
 export function getPendingItemConfig (itemType) {
-    return PENDING_ITEM_CONFIG[itemType]
+    return PENDING_ITEM_CONFIG[itemType] || PENDING_ITEM_CONFIG[PENDING_ITEM_TYPE.TASK_REVIEW]
 }
 
 /**
