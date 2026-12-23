@@ -951,7 +951,8 @@ class PipelineRuntimeService @Autowired constructor(
         lastTimeBuildContainers: List<PipelineBuildContainer>
     ): Boolean {
         if (container.matrixGroupFlag != true) return false
-        val groupId = container.id?.takeIf { it.isNotBlank() } ?: return false
+        val groupId = pipelineContainerService.resolveMatrixGroupDbId(container, lastTimeBuildContainers)
+            ?: return false
         return lastTimeBuildContainers.any { child ->
             child.matrixGroupId == groupId && child.status.isRetryFailedContainerTarget()
         }
