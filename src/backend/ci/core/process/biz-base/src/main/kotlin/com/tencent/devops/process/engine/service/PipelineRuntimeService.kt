@@ -953,10 +953,14 @@ class PipelineRuntimeService @Autowired constructor(
         // 不强制要求模型上 matrixGroupFlag：详情回放/历史模型偶发丢旗标时，
         // 仍能靠 DB 父壳/子 Job 反查到组键，避免父壳 SUCCEED 被 RETRY_SKIP_SUC_JOB。
         val groupId = pipelineContainerService.resolveMatrixGroupDbId(container, lastTimeBuildContainers)
-            ?: return false
-        return lastTimeBuildContainers.any { child ->
-            child.matrixGroupId == groupId && child.status.isRetryFailedContainerTarget()
+        if (groupId != null) {
+            return lastTimeBuildContainers.any { child ->
+                child.matrixGroupId == groupId && child.status.isRetryFailedContainerTarget()
+            }
         }
+        // 模型明确是矩阵父壳但组键仍解析失败：不能当成普通成功 Job 跳过（fail-open），
+        // 否则会走 RETRY_SKIP_SUC_JOB，父壳绿勾、取消/失败子 Job 第 N 次空壳。
+        return container.matrixGroupFlag == true
     }
 
     /**
