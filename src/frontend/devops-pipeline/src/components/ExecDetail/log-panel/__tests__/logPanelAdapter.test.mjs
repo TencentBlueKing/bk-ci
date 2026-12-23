@@ -3941,7 +3941,7 @@ test('Job queue source owns serialized polling and invalidates stale contexts', 
     assert.match(conclusion, /displayElapsed \(\) \{\s*const elapsed = String\(this\.conclusion\.elapsed \|\| ''\)\s*return this\.conclusion\.queueDetail \? elapsed\.replace/)
     assert.match(conclusion, /elapsed\.replace\(\/ 0s\$\//)
     assert.match(source, /jobTimeoutEvidence[\s\S]*systemCanceledEvidence\s*\? this\.\$t\('logPanel\.status\.systemCanceledDetail'\)\s*: cancelDisplay/)
-    assert.match(source, /statusMessageKey:\s*queueDetail\s*\|\|\s*conditionSkipped\s*\|\|\s*conditionSkipCount\s*\? ''\s*:\s*model\.statusMessageKey/)
+    assert.match(source, /statusMessageKey:\s*queueDetail\s*\|\|\s*conditionSkipped\s*\? ''\s*:\s*model\.statusMessageKey/)
     assert.match(source, /queueDetail\s*\? job\.status === 'LOOP_WAITING' \? job\.status : this\.\$t\('logPanel\.queue\.mutexQueue'\)/)
     assert.match(conclusion, /\.lp-queue-position-label \{ color: #83828c; \}/)
     assert.match(conclusion, /\.lp-queue-position-value \{ color: #f0aa50; \}/)
@@ -7187,7 +7187,7 @@ test('condition-skipped steps are counted when a run condition prevented executi
     ]), 2)
 })
 
-test('condition-skipped steps with a default run condition are included in the job summary', () => {
+test('condition-skipped steps are recognized with a default run condition', () => {
     const skipped = {
         status: 'SKIP',
         additionalOptions: { runCondition: 'PRE_TASK_SUCCESS' },
@@ -7277,6 +7277,57 @@ test('Job skipped by a run condition exposes a conclusion summary', () => {
     const job = readFileSync(new URL('../../job.vue', import.meta.url), 'utf8')
     assert.match(job, /const conditionSkipped = isJobConditionSkipped\(job\)/)
     assert.match(job, /conditionSkipped\s*\?\s*this\.conditionSkipReason \|\| this\.\$t\('logPanel\.status\.conditionSkipped'\)/)
+})
+
+test('Job conclusion omits condition-skipped step counts regardless of status', () => {
+    const jobOptions = loadComponentOptions('../../job.vue', {
+        mapGetters: () => ({}),
+        pluginLog: {},
+        detailContainer: {},
+        ContainerContent: {},
+        LogConclusionBar: {},
+        JobLogPanel: {},
+        LogPanelToolbar: {},
+        MacDebugDialog: {},
+        LogExecuteCountSelect: {},
+        buildConclusion: adapter.buildConclusion,
+        isJobExecTimeoutCancel: adapter.isJobExecTimeoutCancel,
+        isSystemAgentTermination: adapter.isSystemAgentTermination,
+        resolveJobQueueDetail: () => null,
+        shouldShowLocateLog: adapter.shouldShowLocateLog
+    })
+    const skippedStep = { status: 'SKIP', additionalOptions: { runCondition: 'PRE_TASK_SUCCESS' } }
+    const compute = (status, elements, jobFailureStep = null) => jobOptions.computed.logConclusionModel.call({
+        displayJob: { id: 'job-1', status, elements, timeCost: {} },
+        displayExecDetail: { errorInfoList: [], cancelUserId: '' },
+        jobErrorSummary: null,
+        jobFailureStep,
+        isHistoricalExecuteCount: false,
+        conclusionVisible: true,
+        queueDetailModel: null,
+        devLogMock: null,
+        elapsedNow: 0,
+        actionsEnabled: true,
+        retryableStep: null,
+        conditionSkipReason: '',
+        $route: { params: { projectId: 'project-1' }, query: {} },
+        $t: key => key
+    })
+
+    const failedWithoutSkip = compute('FAILED', [{ status: 'FAILED' }], { name: 'A' })
+    for (const count of [0, 1, 2]) {
+        const elements = [{ status: 'FAILED' }, ...Array.from({ length: count }, () => ({ ...skippedStep }))]
+        const conclusion = compute('FAILED', elements, { name: 'A' })
+        assert.equal(conclusion.conditionSkipSummary, '')
+        assert.equal(conclusion.message, failedWithoutSkip.message)
+        assert.equal(conclusion.showNodeMessageDivider, failedWithoutSkip.showNodeMessageDivider)
+    }
+
+    for (const status of ['SUCCEED', 'RUNNING', 'WAITING', 'CANCELED', 'HEARTBEAT_TIMEOUT', 'EXEC_TIMEOUT']) {
+        const conclusion = compute(status, [skippedStep])
+        assert.equal(conclusion.conditionSkipSummary, '', status)
+        assert.equal(conclusion.statusMessageKey, compute(status, []).statusMessageKey, status)
+    }
 })
 
 test('cancel conclusions apply only to matching build-end positions and build parent links', () => {
