@@ -226,7 +226,8 @@ class PipelineContainerService @Autowired constructor(
 
     /**
      * Stage 调度兜底（#13577）：仅当矩阵父壳仍是终态时触发。
-     * 组内若有取消/失败终态子 Job，把父壳与这些子 Job 重置为 QUEUE（成功兄弟保留）。
+     * 1) 组内有取消/失败终态子 Job → 父壳与这些子 Job 重置为 QUEUE（成功兄弟保留）
+     * 2) 子 Job 已是 QUEUE/RUNNING 但父壳仍终态 → 只把父壳拉回 QUEUE（prepare 只改了子、漏了父）
      *
      * 只处理父壳 isFinish：对应「误跳过导致父壳绿勾、Stage 直接成功」的补救。
      * 不处理父壳已 QUEUE 的局部重试——那种场景由 [resetStaleMatrixChildrenForParentStart] 按
@@ -247,19 +248,25 @@ class PipelineContainerService @Autowired constructor(
         val targetContainers = groupContainers.filter {
             it.status.isFinish() && it.status.isRetryFailedContainerTarget()
         }
-        if (targetContainers.isEmpty()) {
+        // 子 Job 已被 prepare 置为 QUEUE，但父壳仍停在 SUCCEED：也必须拉起父壳，
+        // 否则 Stage 不会下发，MATRIX_CONTAINER_REUSE / MatrixExecute 都走不到。
+        val hasActiveChildren = groupContainers.any { !it.status.isFinish() }
+        if (targetContainers.isEmpty() && !hasActiveChildren) {
             return false
         }
         logger.warn(
             "[${parent.buildId}]|MATRIX_STAGE_REQUEUE_STALE|" +
                 "matrix(${parent.containerId})|parentStatus=${parent.status}|" +
-                "retryChildren=${targetContainers.map { it.containerId }}"
+                "retryChildren=${targetContainers.map { it.containerId }}|" +
+                "activeChildren=$hasActiveChildren"
         )
-        resetMatrixChildrenToQueue(
-            parent = parent,
-            targetContainers = targetContainers,
-            executeCount = executeCount
-        )
+        if (targetContainers.isNotEmpty()) {
+            resetMatrixChildrenToQueue(
+                parent = parent,
+                targetContainers = targetContainers,
+                executeCount = executeCount
+            )
+        }
         parent.status = BuildStatus.QUEUE
         parent.endTime = null
         parent.executeCount = executeCount
@@ -551,6 +558,19 @@ class PipelineContainerService @Autowired constructor(
         // 没有可局部重试的目标子容器 → 交回上层按存量逻辑处理
         if (targetContainers.isEmpty()) return false
 
+        // 父壳必须在同一事务里重回 QUEUE。只重置子 Job 而父壳仍是 SUCCEED 时，
+        // Stage pickJob 不会 STAGE_CONTAINER_SEND，也不会走到 MATRIX_CONTAINER_REUSE，
+        // 表现就是子 Job 空壳停住、Stage 直接进入下一阶段（#13577 线上日志已证实）。
+        // 优先读库，保证 batchUpdate 的 seq/stageId 与行一致（batchUpdate 按 seq 定位）。
+        val parentRecord = getContainer(
+            projectId = context.projectId,
+            buildId = context.buildId,
+            stageId = stageId,
+            containerId = matrixGroupId
+        ) ?: lastTimeBuildContainers.firstOrNull {
+            it.containerId == matrixGroupId && it.matrixGroupFlag == true
+        } ?: lastTimeBuildContainers.firstOrNull { it.containerId == matrixGroupId }
+
         dslContext.transaction { configuration ->
             val transactionContext = DSL.using(configuration)
             targetContainers.forEach { child ->
@@ -636,6 +656,33 @@ class PipelineContainerService @Autowired constructor(
                     refreshContainerStart = refreshChildStart
                 )
             }
+            parentRecord?.let { parent ->
+                val oldStatus = parent.status
+                parent.status = BuildStatus.QUEUE
+                parent.endTime = null
+                parent.executeCount = context.executeCount
+                parent.controlOption.agentReuseMutex?.runtimeAgentOrEnvId = null
+                parent.controlOption.mutexGroup?.runtimeMutexGroup = null
+                batchUpdate(transactionContext, listOf(parent))
+                // 同步快照，避免后续 findHistory 仍拿着 SUCCEED 旧对象去覆盖
+                lastTimeBuildContainers.forEach { snap ->
+                    if (snap.containerId == matrixGroupId) {
+                        snap.status = BuildStatus.QUEUE
+                        snap.endTime = null
+                        snap.executeCount = context.executeCount
+                    }
+                }
+                logger.info(
+                    "[${context.buildId}]|MATRIX_PARTIAL_RETRY|" +
+                        "matrix($matrixGroupId)|parentStatus=$oldStatus->QUEUE|" +
+                        "retryChildren=${targetContainers.map { it.containerId }}|" +
+                        "modelId=${matrixContainer.id}"
+                )
+            } ?: logger.warn(
+                "[${context.buildId}]|MATRIX_PARTIAL_RETRY_NO_PARENT|" +
+                    "matrix($matrixGroupId)|modelId=${matrixContainer.id}|" +
+                    "retryChildren=${targetContainers.map { it.containerId }}"
+            )
         }
         return true
     }
@@ -1175,10 +1222,14 @@ class PipelineContainerService @Autowired constructor(
                         }
                     }
                 }
-                // 局部重试已重置子 Job，但父壳 DB 行未命中匹配时强制 QUEUE，否则 Stage 不再下发
-                if (matrixKeptPartial && !closeWithoutStart && !matrixGroupDbId.isNullOrBlank()) {
-                    val queued = updateExistsContainer.any { it.first.containerId == matrixGroupDbId }
-                    if (!queued) {
+                // 矩阵父壳只要本次需要更新，就必须进 updateExistsContainer 且为 QUEUE。
+                // 不能只依赖 matrixKeptPartial：整组重分裂 / 模型 id 对不上时同样会漏更新，
+                // Stage 看到父壳仍是 SUCCEED 就直接进下一 Stage（线上：prepare 了 j6 却无 STAGE_CONTAINER_SEND）。
+                if (isMatrixParent && !closeWithoutStart && !matrixGroupDbId.isNullOrBlank()) {
+                    val parentInUpdate = updateExistsContainer.firstOrNull {
+                        it.first.containerId == matrixGroupDbId
+                    }
+                    if (parentInUpdate == null) {
                         lastTimeBuildContainers.firstOrNull { it.containerId == matrixGroupDbId }?.let { dbRecord ->
                             dbRecord.status = BuildStatus.QUEUE
                             dbRecord.endTime = null
@@ -1188,9 +1239,21 @@ class PipelineContainerService @Autowired constructor(
                             updateExistsContainer.add(Pair(dbRecord, container))
                             logger.warn(
                                 "[${context.buildId}]|MATRIX_PARENT_FORCE_QUEUE|" +
-                                    "matrix($matrixGroupDbId)|modelId=${container.id}"
+                                    "matrix($matrixGroupDbId)|modelId=${container.id}|" +
+                                    "keptPartial=$matrixKeptPartial"
                             )
                         }
+                    } else if (parentInUpdate.first.status.isFinish() ||
+                        !parentInUpdate.first.status.isReadyToRun()
+                    ) {
+                        val oldStatus = parentInUpdate.first.status
+                        parentInUpdate.first.status = BuildStatus.QUEUE
+                        parentInUpdate.first.endTime = null
+                        parentInUpdate.first.executeCount = context.executeCount
+                        logger.warn(
+                            "[${context.buildId}]|MATRIX_PARENT_FIX_QUEUE|" +
+                                "matrix($matrixGroupDbId)|$oldStatus->QUEUE|modelId=${container.id}"
+                        )
                     }
                 }
             } else {
