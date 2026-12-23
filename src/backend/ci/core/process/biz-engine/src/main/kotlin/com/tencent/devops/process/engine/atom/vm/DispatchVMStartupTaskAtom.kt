@@ -306,6 +306,10 @@ class DispatchVMStartupTaskAtom @Autowired constructor(
         pipelineEventDispatcher.dispatch(
             PipelineAgentStartupEvent(
                 source = "vmStartupTaskAtom",
+                dockerStartupAllowed = dispatchType is ThirdPartyAgentEnvDispatchType &&
+                    dispatchType.dockerInfo != null && container.elements.none {
+                        it.additionalOptions?.pauseBeforeExec == true
+                    },
                 projectId = task.projectId,
                 pipelineId = task.pipelineId,
                 pipelineName = pipelineInfo.pipelineName,

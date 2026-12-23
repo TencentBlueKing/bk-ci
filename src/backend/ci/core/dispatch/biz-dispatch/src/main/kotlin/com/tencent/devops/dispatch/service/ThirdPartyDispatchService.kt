@@ -48,6 +48,7 @@ import com.tencent.devops.common.pipeline.type.agent.ThirdPartyDevCloudDispatchT
 import com.tencent.devops.common.redis.RedisLockByValue
 import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.common.web.utils.I18nUtil
+import com.tencent.devops.dispatch.exception.StaleDockerAssignment
 import com.tencent.devops.dispatch.constants.AGENT_REUSE_MUTEX_WAIT_REUSED_ENV
 import com.tencent.devops.dispatch.constants.BK_AGENT_IS_BUSY
 import com.tencent.devops.dispatch.constants.BK_ENV_BUSY
@@ -60,6 +61,7 @@ import com.tencent.devops.dispatch.constants.BK_THIRD_JOB_ENV_CURR
 import com.tencent.devops.dispatch.constants.BK_THIRD_JOB_NODE_CURR
 import com.tencent.devops.dispatch.exception.DispatchRetryMQException
 import com.tencent.devops.dispatch.exception.ErrorCodeEnum
+import com.tencent.devops.dispatch.pojo.DockerWorkerRequest
 import com.tencent.devops.dispatch.pojo.ThirdPartyAgentDispatchData
 import com.tencent.devops.dispatch.service.tpaqueue.TPAQueueService
 import com.tencent.devops.dispatch.service.tpaqueue.TPASingleQueueService
@@ -128,6 +130,14 @@ class ThirdPartyDispatchService @Autowired constructor(
     }
 
     fun startUp(dispatchMessage: DispatchMessage) {
+        try {
+            dispatch(dispatchMessage)
+        } catch (e: StaleDockerAssignment) {
+            logger.info("Ignore duplicate Docker dispatch for " + dispatchMessage.event.buildId)
+        }
+    }
+
+    private fun dispatch(dispatchMessage: DispatchMessage) {
         when (dispatchMessage.event.dispatchType) {
             is ThirdPartyAgentIDDispatchType -> {
                 val dispatchType = dispatchMessage.event.dispatchType as ThirdPartyAgentIDDispatchType
@@ -354,6 +364,24 @@ class ThirdPartyDispatchService @Autowired constructor(
         )
     }
 
+    /** 换机沿用原 Job 的配额，直接复用默认环境选机和锁内准入，不再经过首次派发的队列灰度开关。 */
+    fun reassign(data: ThirdPartyAgentDispatchData, retryTime: Int) = with(data) {
+        val env = dispatchType as ThirdPartyAgentEnvDispatchType
+        require(isStartupReassignment() && env.idType() && !ignoreEnvAgentIds.isNullOrEmpty())
+        val event = PipelineAgentStartupEvent(
+            source = "agentReassignment", projectId = projectId, pipelineId = pipelineId,
+            pipelineName = pipelineName, userId = userId, buildId = buildId, buildNo = buildNo,
+            vmSeqId = vmSeqId, taskName = taskName, os = os, vmNames = vmName.orEmpty(),
+            channelCode = channelCode, dispatchType = env, containerId = vmSeqId, containerHashId = containerHashId,
+            queueTimeoutMinutes = queueTimeoutMinutes, atoms = atoms, executeCount = executeCount,
+            jobId = jobId, ignoreEnvAgentIds = ignoreEnvAgentIds, singleNodeConcurrency = singleNodeConcurrency,
+            allNodeConcurrency = allNodeConcurrency, jobTimeoutMinutes = jobTimeoutMinutes, stageId = stageId,
+            dockerStartupAllowed = dockerStartupAllowed
+        )
+        event.retryTime = retryTime
+        buildByEnvId(DispatchMessage(id = id, secretKey = "", gateway = "", event = event), env)
+    }
+
     @Suppress("ComplexMethod", "LongMethod", "NestedBlockDepth", "MagicNumber")
     private fun buildByEnvId(dispatchMessage: DispatchMessage, dispatchType: ThirdPartyAgentEnvDispatchType) {
         dispatchMessage.event.dispatchQueueStartTimeMilliSecond = LocalDateTime.now().timestampmilli()
@@ -452,6 +480,20 @@ class ThirdPartyDispatchService @Autowired constructor(
             (agentsResult.data as Pair<Long, List<EnvNodeAgent>>)
         }
 
+        val reassignment = dispatchMessage.id.startsWith(DockerWorkerRequest.PREFIX)
+        val ignored = dispatchMessage.event.ignoreEnvAgentIds.orEmpty()
+        val os = dispatchMessage.event.os
+        fun EnvNodeAgent.matchesJob() = enableNode && (os == VMBaseOS.ALL.name || agent.os == os) &&
+            (!reassignment || agent.agentId !in ignored)
+
+        // 暂时离线的备机可以等，只有原机、系统不匹配或已禁用的节点时直接结束换机。
+        if (reassignment && agentResData.none { it.matchesJob() }) {
+            val error = ErrorCodeEnum.BK_ENV_WORKER_ERROR_IGNORE_ALL_ERROR
+            throw BuildFailureException(
+                error.errorType, error.errorCode, error.formatErrorMessage,
+                error.getErrorMessage(arrayOf(ignored.joinToString(",")))
+            )
+        }
         if (agentResData.isEmpty()) {
             logger.warn(
                 "${dispatchMessage.event.buildId}|START_AGENT_FAILED|j(${dispatchMessage.event.vmSeqId})|" +
@@ -485,9 +527,7 @@ class ThirdPartyDispatchService @Autowired constructor(
          * 4. 如果启动可用的agent失败再调用有任务的agent
          */
         val activeAgents = agentResData.filter {
-            it.agent.status == AgentStatus.IMPORT_OK &&
-                    (dispatchMessage.event.os == it.agent.os || dispatchMessage.event.os == VMBaseOS.ALL.name) &&
-                    it.enableNode
+            it.agent.status == AgentStatus.IMPORT_OK && it.matchesJob()
         }.map { it.agent }
         if (activeAgents.isEmpty()) {
             logWarn(
@@ -509,7 +549,7 @@ class ThirdPartyDispatchService @Autowired constructor(
         }
 
         var jobEnvActiveAgents = activeAgents
-        if (!dispatchMessage.event.ignoreEnvAgentIds.isNullOrEmpty()) {
+        if (!reassignment && !dispatchMessage.event.ignoreEnvAgentIds.isNullOrEmpty()) {
             val data = ThirdPartyAgentDispatchData(dispatchMessage, dispatchType)
             val agentMap = activeAgents.associateBy { it.agentId }
             dispatchMessage.event.ignoreEnvAgentIds?.forEach {

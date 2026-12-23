@@ -77,6 +77,7 @@ import com.tencent.devops.process.engine.common.Timeout.transMinuteTimeoutToSec
 import com.tencent.devops.process.engine.common.VMUtils
 import com.tencent.devops.process.engine.control.BuildingHeartBeatUtils
 import com.tencent.devops.process.engine.control.CancelTaskSignalService
+import com.tencent.devops.process.engine.control.DockerWorkerSession
 import com.tencent.devops.process.engine.control.ControlUtils
 import com.tencent.devops.process.engine.control.lock.ContainerIdLock
 import com.tencent.devops.process.engine.pojo.BuildInfo
@@ -186,6 +187,8 @@ class EngineVMBuildService @Autowired(required = false) constructor(
         vmName: String,
         retryCount: Int
     ): BuildVariables {
+        val session = DockerWorkerSession.parse(vmName)
+        session?.confirmStart(client, buildId, vmSeqId)
         val containerIdLock = ContainerIdLock(redisOperation, buildId, vmSeqId)
         try {
             containerIdLock.lock()
@@ -193,8 +196,9 @@ class EngineVMBuildService @Autowired(required = false) constructor(
                 projectId = projectId,
                 buildId = buildId,
                 vmSeqId = vmSeqId,
-                vmName = vmName,
-                retryCount = retryCount
+                vmName = session?.vmName ?: vmName,
+                retryCount = retryCount,
+                session = session
             )
         } finally {
             containerIdLock.unlock()
@@ -207,7 +211,8 @@ class EngineVMBuildService @Autowired(required = false) constructor(
         buildId: String,
         vmSeqId: String,
         vmName: String,
-        retryCount: Int
+        retryCount: Int,
+        session: DockerWorkerSession?
     ): BuildVariables {
         val buildInfo = pipelineRuntimeService.getBuildInfo(projectId, buildId)
             ?: throw NotFoundException("Fail to find build: buildId($buildId)")
@@ -260,6 +265,7 @@ class EngineVMBuildService @Autowired(required = false) constructor(
                         )
                     }
                     val startUpVMTask = getStartUpVMTask(projectId, buildId, vmSeqId)
+                    session?.checkTask(startUpVMTask, starting = true)
                     /**
                      * 处理同一个Job第二次上报环境就绪的情况，说明原构建进程已消失，一般是容器重启或被驱逐。
                      * 也可能是异常情况下同一个Job被拉起了两个容器，两个构建进程会互相抢任务，
@@ -295,7 +301,8 @@ class EngineVMBuildService @Autowired(required = false) constructor(
                         pipelineId = buildInfo.pipelineId,
                         buildId = buildId,
                         vmSeqId = vmSeqId,
-                        buildStatus = BuildStatus.SUCCEED
+                        buildStatus = BuildStatus.SUCCEED,
+                        session = session
                     )
                     // #5109 启动时先清空任务结束上报Key
                     redisOperation.delete(key = completeTaskKey(buildId = buildId, vmSeqId = vmSeqId))
@@ -488,9 +495,11 @@ class EngineVMBuildService @Autowired(required = false) constructor(
         buildStatus: BuildStatus,
         errorType: ErrorType? = null,
         errorCode: Int? = null,
-        errorMsg: String? = null
+        errorMsg: String? = null,
+        session: DockerWorkerSession? = null
     ): Boolean {
         val startUpVMTask = getStartUpVMTask(projectId, buildId, vmSeqId)
+        session?.checkTask(startUpVMTask, starting = true)
         LOG.info("ENGINE|$buildId|SETUP_VM_STATUS|j($vmSeqId)|${startUpVMTask?.taskId}|status=$buildStatus")
         if (startUpVMTask == null) {
             return false
@@ -499,9 +508,12 @@ class EngineVMBuildService @Autowired(required = false) constructor(
 
         // #2043 上报启动构建机状态时，重新刷新开始时间，以防止调度的耗时占用了Job的超时时间
         if (!startUpVMTask.status.isFinish() && finalBuildStatus.isFinish()) { // #2043 构建机当前启动状态是未结束状态，才进行刷新开始时间
-            // 如果是完成状态，则更新构建机启动插件的状态
+            // 随原有启动成功更新持久化归属。结束时复用已读取的启动任务校验迟到回调。
+            val attempt = session?.attemptId?.takeIf { finalBuildStatus == BuildStatus.SUCCEED }
+            if (attempt != null) startUpVMTask.taskParams[DockerWorkerSession.ATTEMPT] = attempt
             pipelineTaskService.updateTaskStatus(
                 task = startUpVMTask,
+                saveTaskParams = attempt != null,
                 userId = startUpVMTask.starter,
                 buildStatus = finalBuildStatus,
                 errorType = errorType,
@@ -1256,12 +1268,15 @@ class EngineVMBuildService @Autowired(required = false) constructor(
         vmName: String,
         buildJobResult: BuildJobResult? = null
     ): Boolean {
+        val session = DockerWorkerSession.parse(vmName)
         val containerIdLock = ContainerIdLock(redisOperation, buildId, vmSeqId)
+        var accepted = session == null
         try {
             containerIdLock.lock()
             val allTasks = pipelineTaskService.listContainerBuildTasks(projectId, buildId, vmSeqId)
+            session?.checkTask(allTasks.firstOrNull { it.taskId == VMUtils.genStartVMTaskId(vmSeqId) })
             val task = allTasks.firstOrNull { it.taskId == VMUtils.genEndPointTaskId(it.taskSeq) }
-
+            accepted = true
             return if (task == null || task.status.isFinish()) {
                 LOG.warn("ENGINE|$buildId|BE_END|$projectId|$vmName|j($vmSeqId)|[${task?.taskName}] ${task?.status}")
                 false
@@ -1285,7 +1300,7 @@ class EngineVMBuildService @Autowired(required = false) constructor(
                 true
             }
         } finally {
-            redisOperation.delete(key = completeTaskKey(buildId = buildId, vmSeqId = vmSeqId))
+            if (accepted) redisOperation.delete(key = completeTaskKey(buildId = buildId, vmSeqId = vmSeqId))
             containerIdLock.unlock()
         }
     }
