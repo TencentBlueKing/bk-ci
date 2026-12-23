@@ -140,9 +140,20 @@ object EnvReplaceShellUtil {
                     ;;
             esac
             bk_ci_encode_env_value "${'$'}bk_ci_setenv_val"
-            printf '%s=\001%s\n' "${'$'}bk_ci_setenv_key" "${'$'}bk_ci_env_encoded" >> ##resultFile##
-            export "${'$'}bk_ci_setenv_key=${'$'}bk_ci_setenv_val"
+            # 先在子 shell 预检 export，避免只读变量失败后仍把新值写给下一步。
+            # 即使 export 在 dash/ksh 中因只读变量退出，影响也只限于预检子 shell。
+            if (export "${'$'}bk_ci_setenv_key=${'$'}bk_ci_setenv_val"); then
+                if printf '%s=\001%s\n' "${'$'}bk_ci_setenv_key" "${'$'}bk_ci_env_encoded" >> ##resultFile## &&
+                    export "${'$'}bk_ci_setenv_key=${'$'}bk_ci_setenv_val"; then
+                    set -- 0
+                else
+                    set -- "${'$'}?"
+                fi
+            else
+                set -- "${'$'}?"
+            fi
             unset bk_ci_setenv_key bk_ci_setenv_val bk_ci_env_encoded
+            return "${'$'}1"
         }
     """.trimIndent() + "\n"
 
@@ -171,28 +182,27 @@ object EnvReplaceShellUtil {
                     ;;
             esac
             bk_ci_encode_env_value "${'$'}bk_ci_setenv_val"
-            printf '%s=\001%s\n' "${'$'}bk_ci_setenv_key" "${'$'}bk_ci_env_encoded" >> ##gateValueFile##
+            if printf '%s=\001%s\n' "${'$'}bk_ci_setenv_key" "${'$'}bk_ci_env_encoded" >> ##gateValueFile##; then
+                set -- 0
+            else
+                set -- "${'$'}?"
+            fi
             unset bk_ci_setenv_key bk_ci_setenv_val bk_ci_env_encoded
+            return "${'$'}1"
         }
     """.trimIndent() + "\n"
 
-    /**
-     * 多行输出函数。外层只用 POSIX 写法，这样 sh、dash、bash、zsh、ksh 都能调用。
-     * 内容以 `\001` 结尾、经管道传入内层 `bash -c` 编码，
-     * 内层校验尾字节后再剥离，尾字节缺失视为读取不完整。
-     * 脚本体中的 `$` 以 `\$` 传入，由外层 shell 还原为字面 `$` 后交给内层 bash；
-     * 管道左侧的 `"$1"` 不加转义，由外层展开为取值内容。
-     * zsh 直接跑 bash 的 ${var//} 会把替换结果写错，所以这里不按 shebang 切换。
-     */
-    private val formatMultipleLinesPosix = """
-        format_multiple_lines() {
-            command -v bash >/dev/null 2>&1 || { echo "format_multiple_lines: bash not found" >&2; return 1; }
-            if ! (LC_ALL=C; [ "${'$'}{#1}" -le ${ScriptEnvUtils.MULTILINE_FILE_MAX_LENGTH} ]); then
-                echo "format_multiple_lines: content too large" >&2
+    // 子 shell 隔离编码器状态，不 exec 外部 Bash；C locale 下按字节检查输入大小。
+    private val formatMultipleLines = """
+        format_multiple_lines() (
+            LC_ALL=C
+            if [ "${'$'}{#1}" -gt ${ScriptEnvUtils.MULTILINE_FILE_MAX_LENGTH} ]; then
+                printf '%s\n' 'format_multiple_lines: content too large' >&2
                 return 1
             fi
-            printf '%s\001' "${'$'}1" | bash -c "LC_ALL=C; IFS= read -r -d '' content || true; case \"\${'$'}content\" in *\${'$'}'\001') content=\"\${'$'}{content%?}\" ;; *) echo 'format_multiple_lines: content read failed' >&2; exit 1 ;; esac; content=\"\${'$'}{content//%/%25}\"; content=\"\${'$'}{content//\${'$'}'\r'/%0D}\"; content=\"\${'$'}{content//\${'$'}'\n'/%0A}\"; printf '%s\n' \"\${'$'}content\"" >> ##multiLineFile##
-        }
+            bk_ci_encode_env_value "${'$'}1"
+            printf '%s\n' "${'$'}bk_ci_env_encoded" >> ##multiLineFile##
+        )
     """.trimIndent() + "\n"
 
     lateinit var buildEnvs: List<BuildEnv>
@@ -402,7 +412,7 @@ object EnvReplaceShellUtil {
             )
         )
         command.append(
-            formatMultipleLinesPosix.replace(
+            formatMultipleLines.replace(
                 oldValue = "##multiLineFile##",
                 newValue = "\"${File(dir, ScriptEnvUtils.getMultipleLineFile(buildId)).absolutePath}\""
             )
@@ -411,8 +421,8 @@ object EnvReplaceShellUtil {
         userScriptFile.writeText(script)
         file.writeText(command.toString())
         if (AgentEnv.getOS() != OSType.WINDOWS) {
-            executeUnixCommand(command = "chmod +x ${file.absolutePath}", sourceDir = dir)
-            executeUnixCommand(command = "chmod +x ${userScriptFile.absolutePath}", sourceDir = dir)
+            executeUnixCommand(command = "chmod +x ${file.absolutePath}", sourceDir = dir, print2Logger = false)
+            executeUnixCommand(command = "chmod +x ${userScriptFile.absolutePath}", sourceDir = dir, print2Logger = false)
         }
 
         return file
@@ -448,7 +458,9 @@ object EnvReplaceShellUtil {
             )
         } catch (ignored: Throwable) {
             val errorInfo = errorMessage ?: "Fail to run the command $command"
-            LoggerService.addNormalLine("$errorInfo because exit code not equal 0")
+            if (print2Logger) {
+                LoggerService.addNormalLine("$errorInfo because exit code not equal 0")
+            }
             throw throw TaskExecuteException(
                 errorType = ErrorType.USER,
                 errorCode = ErrorCode.USER_SCRIPT_COMMAND_INVAILD,

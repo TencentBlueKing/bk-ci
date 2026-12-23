@@ -1,6 +1,11 @@
 package com.tencent.devops.worker.common.utils
 
+import com.tencent.devops.common.api.util.MessageUtil
+import com.tencent.devops.worker.common.constants.WorkerMessageCode
 import com.tencent.devops.worker.common.task.script.ScriptEnvUtils
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import java.io.File
 import java.util.concurrent.TimeUnit
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -137,35 +142,47 @@ class EnvReplaceShellUtilTest {
     fun startupShellEnvWritesOverflowValuesAsFiles() {
         val workspace = newWorkspace("env_replace_spill")
         val wrapper = File(workspace, "w.sh")
-        wrapper.writeText("#!/bin/bash\nprintf ok\\n")
-        val valueDir = EnvReplaceShellUtil.valueDir(wrapper)
-        val fitted = EnvReplaceRules.planPosixStartupEnv(
-            runtimeVariables = mapOf("KEEP" to "k"),
-            reservedEnv = mapOf(
-                "WORKSPACE" to workspace.absolutePath,
-                "DEVOPS_BUILD_SCRIPT_FILE" to wrapper.absolutePath
-            ),
-            valueDirPath = valueDir.absolutePath,
-            blockLimit = EnvReplaceRules.LINUX_EXEC_ENV_LIMIT,
-            margin = 0
-        )
-        val budget = EnvReplaceRules.posixEnvBlockBytes(fitted.environment) +
-            EnvReplaceRules.posixEnvEntryBytes(EnvReplaceRules.VALUE_DIR_ENV, valueDir.absolutePath)
-        val spilledValue = "v".repeat(400)
-        val env = EnvReplaceShellUtil.startupShellEnv(
-            runtimeVariables = mapOf("KEEP" to "k", "SPILL" to spilledValue),
-            workspace = workspace,
-            wrapperFile = wrapper,
-            baseEnv = emptyMap(),
-            blockLimit = budget.toInt(),
-            margin = 0
-        )
-        assertEquals("k", env["KEEP"])
-        assertFalse(env.containsKey("SPILL"))
-        assertEquals(valueDir.absolutePath, env[EnvReplaceRules.VALUE_DIR_ENV])
-        assertEquals(spilledValue, File(valueDir, "SPILL").readText(Charsets.UTF_8))
-        assertFalse(wrapper.readText().contains(spilledValue))
-        workspace.deleteRecursively()
+        mockkObject(MessageUtil)
+        every {
+            MessageUtil.getMessageByLocale(
+                messageCode = WorkerMessageCode.BK_ENV_VALUE_FILE_HINT,
+                language = any(),
+                params = any()
+            )
+        } returns ""
+        try {
+            wrapper.writeText("#!/bin/bash\nprintf ok\\n")
+            val valueDir = EnvReplaceShellUtil.valueDir(wrapper)
+            val fitted = EnvReplaceRules.planPosixStartupEnv(
+                runtimeVariables = mapOf("KEEP" to "k"),
+                reservedEnv = mapOf(
+                    "WORKSPACE" to workspace.absolutePath,
+                    "DEVOPS_BUILD_SCRIPT_FILE" to wrapper.absolutePath
+                ),
+                valueDirPath = valueDir.absolutePath,
+                blockLimit = EnvReplaceRules.LINUX_EXEC_ENV_LIMIT,
+                margin = 0
+            )
+            val budget = EnvReplaceRules.posixEnvBlockBytes(fitted.environment) +
+                EnvReplaceRules.posixEnvEntryBytes(EnvReplaceRules.VALUE_DIR_ENV, valueDir.absolutePath)
+            val spilledValue = "v".repeat(400)
+            val env = EnvReplaceShellUtil.startupShellEnv(
+                runtimeVariables = mapOf("KEEP" to "k", "SPILL" to spilledValue),
+                workspace = workspace,
+                wrapperFile = wrapper,
+                baseEnv = emptyMap(),
+                blockLimit = budget.toInt(),
+                margin = 0
+            )
+            assertEquals("k", env["KEEP"])
+            assertFalse(env.containsKey("SPILL"))
+            assertEquals(valueDir.absolutePath, env[EnvReplaceRules.VALUE_DIR_ENV])
+            assertEquals(spilledValue, File(valueDir, "SPILL").readText(Charsets.UTF_8))
+            assertFalse(wrapper.readText().contains(spilledValue))
+        } finally {
+            unmockkObject(MessageUtil)
+            workspace.deleteRecursively()
+        }
     }
 
     @Test
@@ -224,13 +241,16 @@ class EnvReplaceShellUtilTest {
                     buildId = buildId,
                     script = shebang +
                         "setEnv OUT \"\$GREETING\"\n" +
-                        "format_multiple_lines \"a%b\"\n" +
+                        "PATH=/nonexistent format_multiple_lines \"\$GREETING\" || exit 1\n" +
+                        "if setGateValue CHECK value; then exit 2; fi\n" +
                         "printf '%s' \"\$OUT\"\n",
                     dir = workspace,
                     buildEnvs = emptyList(),
                     runtimeVariables = mapOf("GREETING" to value),
                     workspace = workspace
                 )
+                // A directory cannot be opened for append; exercise the function in conditional context.
+                assertTrue(File(workspace, ScriptEnvUtils.getQualityGatewayEnvFile()).mkdir())
                 val process = ProcessBuilder(file.absolutePath)
                     .directory(workspace)
                     .also {
@@ -247,12 +267,89 @@ class EnvReplaceShellUtilTest {
                 val output = process.inputStream.readBytes().toString(Charsets.UTF_8)
                 assertTrue(process.waitFor(20, TimeUnit.SECONDS), shell)
                 assertEquals(0, process.exitValue(), "$shell $shebang $output")
-                assertEquals(value, output, "$shell $shebang")
+                assertTrue(output.endsWith(value), "$shell $shebang $output")
                 assertEquals(value, ScriptEnvUtils.getEnv(buildId, workspace)["OUT"], "$shell $shebang")
                 val multi = File(workspace, ScriptEnvUtils.getMultipleLineFile(buildId)).readText()
-                assertTrue(multi.contains("a%25b"), "$shell $shebang $multi")
+                assertEquals(" it's a&b%0Aline2%25%0DX%0A\n", multi, "$shell $shebang")
                 workspace.deleteRecursively()
             }
+        }
+    }
+
+    @Test
+    fun setEnvPreservesExportFailureStatus() {
+        val shells = listOf("sh", "dash", "bash", "zsh", "ksh", "ksh93", "mksh", "posh", "yash")
+            .mapNotNull { name ->
+                listOf("/bin/$name", "/usr/bin/$name").firstOrNull { File(it).canExecute() }
+            }
+            .distinct()
+        assertTrue(shells.any { it.endsWith("/sh") || it.endsWith("/bash") }, shells.toString())
+        (listOf("") + shells.map { "#!$it\n" }).forEachIndexed { index, shebang ->
+            val buildId = "env_replace_readonly_$index"
+            val workspace = newWorkspace(buildId)
+            var process: Process? = null
+            try {
+                val file = EnvReplaceShellUtil.getCommandFile(
+                    buildId = buildId,
+                    script = shebang +
+                        "setEnv PROBE hello || exit 39\n" +
+                        "if [ \"${'$'}PROBE\" != hello ]; then exit 40; fi\n" +
+                        "readonly OUT=before\n" +
+                        "if setEnv OUT after; then exit 41; fi\n" +
+                        "if [ \"${'$'}OUT\" != before ]; then exit 42; fi\n" +
+                        "printf 'continued OUT=%s' \"${'$'}OUT\"\n",
+                    dir = workspace,
+                    buildEnvs = emptyList(),
+                    runtimeVariables = emptyMap(),
+                    workspace = workspace
+                )
+                process = ProcessBuilder(file.absolutePath)
+                    .directory(workspace)
+                    .redirectErrorStream(true)
+                    .start()
+                assertTrue(process.waitFor(20, TimeUnit.SECONDS), shebang)
+                val output = process.inputStream.readBytes().toString(Charsets.UTF_8)
+                assertEquals(0, process.exitValue(), "$shebang $output")
+                assertTrue(output.contains("continued OUT=before"), "$shebang $output")
+                val result = ScriptEnvUtils.getEnv(buildId, workspace)
+                assertEquals("hello", result["PROBE"], shebang)
+                assertFalse(result.containsKey("OUT"), "$shebang $result")
+            } finally {
+                process?.destroyForcibly()
+                workspace.deleteRecursively()
+            }
+        }
+    }
+
+    @Test
+    fun setEnvDoesNotExportWhenResultFileWriteFails() {
+        val buildId = "env_replace_write_fail"
+        val workspace = newWorkspace(buildId)
+        var process: Process? = null
+        try {
+            val file = EnvReplaceShellUtil.getCommandFile(
+                buildId = buildId,
+                script = "KEEP=before\n" +
+                    "if setEnv KEEP after; then exit 51; fi\n" +
+                    "if [ \"${'$'}KEEP\" != before ]; then exit 52; fi\n" +
+                    "printf 'continued KEEP=%s' \"${'$'}KEEP\"\n",
+                dir = workspace,
+                buildEnvs = emptyList(),
+                runtimeVariables = emptyMap(),
+                workspace = workspace
+            )
+            assertTrue(File(workspace, ScriptEnvUtils.getEnvFile(buildId)).mkdir())
+            process = ProcessBuilder(file.absolutePath)
+                .directory(workspace)
+                .redirectErrorStream(true)
+                .start()
+            assertTrue(process.waitFor(20, TimeUnit.SECONDS))
+            val output = process.inputStream.readBytes().toString(Charsets.UTF_8)
+            assertEquals(0, process.exitValue(), output)
+            assertTrue(output.contains("continued KEEP=before"), output)
+        } finally {
+            process?.destroyForcibly()
+            workspace.deleteRecursively()
         }
     }
 

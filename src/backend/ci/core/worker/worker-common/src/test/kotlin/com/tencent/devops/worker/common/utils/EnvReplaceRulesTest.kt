@@ -8,6 +8,9 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.EnabledOnOs
+import org.junit.jupiter.api.condition.OS
+import org.junit.jupiter.api.io.TempDir
 
 class EnvReplaceRulesTest {
 
@@ -74,6 +77,67 @@ class EnvReplaceRulesTest {
     }
 
     @Test
+    @EnabledOnOs(OS.WINDOWS)
+    fun windowsMissingVariableDoesNotWriteOrClearTarget(@TempDir workspace: File) {
+        val buildId = "bat_missing_ref"
+        val script = """
+            set "OUT=before"
+            set "BK_TEST_MISSING="
+            call :setEnv OUT @BK_TEST_MISSING
+            if not errorlevel 1 exit /b 11
+            if not "%OUT%"=="before" exit /b 12
+            call :setGateValue OUT @BK_TEST_MISSING
+            if not errorlevel 1 exit /b 13
+            if not "%OUT%"=="before" exit /b 14
+            call :setEnv OUT
+            if not errorlevel 1 exit /b 15
+            if not "%OUT%"=="before" exit /b 16
+            call :setEnv OUT %BK_TEST_MISSING%
+            if not errorlevel 1 exit /b 17
+            if not "%OUT%"=="before" exit /b 18
+            call :setGateValue OUT
+            if not errorlevel 1 exit /b 19
+            if not "%OUT%"=="before" exit /b 20
+            call :setGateValue OUT %BK_TEST_MISSING%
+            if not errorlevel 1 exit /b 21
+            if not "%OUT%"=="before" exit /b 22
+            call :setEnv OUT ""
+            if errorlevel 1 exit /b 23
+            if defined OUT exit /b 24
+            call :setGateValue OUT ""
+            if errorlevel 1 exit /b 25
+            call :setEnv OUT "a&b"
+            if errorlevel 1 exit /b 26
+            if not "%OUT%"=="a&b" exit /b 27
+            exit /b 0
+        """.trimIndent().replace("\n", "\r\n")
+        val generated = EnvReplaceBatScriptUtil.getCommandFile(buildId, script, emptyMap(), workspace)
+        val file = try {
+            generated.copyTo(File(workspace, "verify.bat"))
+        } finally {
+            generated.delete()
+        }
+        val logFile = File(workspace, "cmd.log")
+        val dumpDir = File(workspace, "dump").apply { mkdirs() }
+        val process = ProcessBuilder("cmd.exe", "/d", "/c", "call", file.name)
+            .directory(workspace)
+            .redirectErrorStream(true)
+            .redirectOutput(logFile)
+            .apply {
+                environment()[ScriptEnvUtils.ENV_DUMP_DIR_ENV] = dumpDir.absolutePath
+                environment()[EnvReplaceBatScriptUtil.FLAG_FILE_ENV] = File(workspace, "flags.txt").absolutePath
+            }.start()
+        try {
+            assertTrue(process.waitFor(20, TimeUnit.SECONDS), "cmd.exe timed out")
+            assertEquals(0, process.exitValue(), logFile.readText())
+            assertEquals(2, File(workspace, ScriptEnvUtils.getEnvFile(buildId)).readLines().size)
+            assertEquals(1, File(workspace, ScriptEnvUtils.getQualityGatewayEnvFile()).readLines().size)
+        } finally {
+            process.destroyForcibly()
+        }
+    }
+
+    @Test
     fun windowsSetEnvDoesNotEchoValuesBackToCmd() {
         val workspace = File(System.getProperty("java.io.tmpdir"), "env_replace_bat_safe")
         workspace.deleteRecursively()
@@ -97,7 +161,8 @@ class EnvReplaceRulesTest {
         assertFalse(bat.contains("-Value \"%"))
         assertTrue(bat.contains("BK_ARG2:~0,1"))
         assertFalse(bat.contains("%~2:~0,1"))
-        assertTrue(bat.contains("fromenv BK_ARG2"))
+        assertTrue(bat.contains("literal BK_ARG2"))
+        assertTrue(bat.contains("if /i \"%BK_VALUE_MODE%\"==\"literal\" goto bkEnvEmptyValue"))
         assertFalse(bat.contains("bk_commit_env_"))
         assertFalse(bat.contains("setter.bat"))
         assertFalse(bat.contains("powershell -NoProfile -ExecutionPolicy Bypass -File"))
@@ -108,6 +173,7 @@ class EnvReplaceRulesTest {
         assertFalse(bat.contains(".bkenv-dump"))
         assertTrue(bat.contains("\u0001"))
         assertTrue(bat.contains("findstr /c:\"%%\""))
+        assertTrue(bat.contains("findstr /i /b /c:\"%BK_VALUE_REF%=\""))
         assertTrue(bat.contains("findstr /b /c:\"2:\""))
         assertFalse(bat.contains("| findstr"))
         assertTrue(bat.contains("BK_CI_SETENV_TUNNEL"))
@@ -176,6 +242,19 @@ class EnvReplaceRulesTest {
         assertEquals("a&b", ScriptEnvUtils.extractWindowsSetDump(markerFirst, sentinel))
         val withBom = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + dump
         assertEquals("a&b\"c", ScriptEnvUtils.extractWindowsSetDump(withBom, sentinel))
+        // Windows 环境变量名不区分大小写，转储沿用已存在变量的原始大小写（如 Path / TEMP）
+        val mixedCase = utf16SetDump(
+            "Path=C:\\Windows\r\n" +
+                "PATH\u0001=$sentinel\r\n" +
+                "PATHEXT=.COM\r\n"
+        )
+        assertEquals("C:\\Windows", ScriptEnvUtils.extractWindowsSetDump(mixedCase, sentinel))
+        val mixedCaseMarkerBefore = utf16SetDump(
+            "TEMP\u0001=$sentinel\r\n" +
+                "temp=D:\\tmp\r\n" +
+                "TEMP_EXTRA=nope\r\n"
+        )
+        assertEquals("D:\\tmp", ScriptEnvUtils.extractWindowsSetDump(mixedCaseMarkerBefore, sentinel))
     }
 
     @Test

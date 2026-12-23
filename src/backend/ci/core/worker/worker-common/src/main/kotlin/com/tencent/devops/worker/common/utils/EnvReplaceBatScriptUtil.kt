@@ -84,13 +84,11 @@ object EnvReplaceBatScriptUtil {
         "    goto :bkEnvPostCommit\r\n"
 
     private fun buildSetEnvSub(resultPlaceholder: String): String {
-        val multiArgLabel = if (resultPlaceholder == "##resultFile##") {
-            "bkEnvMultiArg"
-        } else {
-            "bkGateMultiArg"
-        }
+        val isEnv = resultPlaceholder == "##resultFile##"
+        val multiArgLabel = if (isEnv) "bkEnvMultiArg" else "bkGateMultiArg"
+        val checkEmptyLabel = if (isEnv) "bkEnvCheckEmpty" else "bkGateCheckEmpty"
         return ":setEnv\r\n".let { head ->
-            if (resultPlaceholder != "##resultFile##") {
+            if (!isEnv) {
                 head.replace(":setEnv", ":setGateValue")
             } else head
         } +
@@ -99,11 +97,16 @@ object EnvReplaceBatScriptUtil {
         "    set \"BK_ARG2=%~2\"\r\n" +
         "    set \"BK_FROMNAME=%BK_ARG2:~1%\"\r\n" +
         "    if not \"%~3\"==\"\" goto :$multiArgLabel\r\n" +
+        "    if not defined BK_ARG2 goto :$checkEmptyLabel\r\n" +
         "    if \"%BK_ARG2:~0,1%\"==\"@\" (\r\n" +
         "        call :bkEnvCommit \"%BK_ENV_FILE%\" \"%~1\" fromenv \"%BK_FROMNAME%\"\r\n" +
         "        goto :bkEnvPostCommit\r\n" +
         "    )\r\n" +
-        "    call :bkEnvCommit \"%BK_ENV_FILE%\" \"%~1\" fromenv BK_ARG2\r\n" +
+        "    call :bkEnvCommit \"%BK_ENV_FILE%\" \"%~1\" literal BK_ARG2\r\n" +
+        "    goto :bkEnvPostCommit\r\n" +
+        ":$checkEmptyLabel\r\n" +
+        "    if [%2]==[] goto :bkEnvPostFail\r\n" +
+        "    call :bkEnvCommit \"%BK_ENV_FILE%\" \"%~1\" literal BK_ARG2\r\n" +
         "    goto :bkEnvPostCommit\r\n" +
         ":$multiArgLabel\r\n" +
         "    set \"BK_CAPTURE_KEY=%~1\"\r\n" +
@@ -143,11 +146,14 @@ object EnvReplaceBatScriptUtil {
         "    call :bkEnvPrepareDump\r\n" +
         "    if errorlevel 1 goto bkEnvCommitFail\r\n" +
         "    set \"BK_SENTINEL=BKENVEND_%RANDOM%%RANDOM%%RANDOM%\"\r\n" +
-        "    if not defined %BK_VALUE_REF% goto bkEnvEmptyValue\r\n" +
+        "    if defined %BK_VALUE_REF% goto bkEnvDumpValue\r\n" +
+        "    if /i \"%BK_VALUE_MODE%\"==\"literal\" goto bkEnvEmptyValue\r\n" +
+        "    goto bkEnvCommitFail\r\n" +
+        ":bkEnvDumpValue\r\n" +
         "    set \"%BK_VALUE_REF%${'\u0001'}=%BK_SENTINEL%\"\r\n" +
         "    cmd /d /u /v:off /c \"set %BK_VALUE_REF%\">\"%BK_DUMP%\"\r\n" +
         "    cmd /d /v:off /c \"set %BK_VALUE_REF%\">\"%BK_ANSI%\"\r\n" +
-        "    >nul findstr /b /c:\"%BK_VALUE_REF%=\" \"%BK_ANSI%\"\r\n" +
+        "    >nul findstr /i /b /c:\"%BK_VALUE_REF%=\" \"%BK_ANSI%\"\r\n" +
         "    if errorlevel 1 goto bkEnvCommitFail\r\n" +
         "    set \"BK_DO_SET=0\"\r\n" +
         "    set \"BK_SET_MODE=env\"\r\n" +
@@ -209,7 +215,7 @@ object EnvReplaceBatScriptUtil {
         "    endlocal & exit /b 1\r\n" +
         ":bkEnvCommitLiteral\r\n" +
         "    set \"BK_ARG2=%~3\"\r\n" +
-        "    call :bkEnvCommit \"%~1\" \"%~2\" fromenv BK_ARG2\r\n" +
+        "    call :bkEnvCommit \"%~1\" \"%~2\" literal BK_ARG2\r\n" +
         "    exit /b\r\n" +
         ":bkEnvCommitFail\r\n" +
         "    if exist \"%BK_ANSI%\" del /q \"%BK_ANSI%\"\r\n" +

@@ -430,9 +430,10 @@ object ScriptEnvUtils {
         if (markerLineStart < 0 || name.isEmpty()) {
             return null
         }
-        val assign = "$name="
-        val valueLineStart = findAssignmentLine(text, assign) ?: return null
-        val valueStart = valueLineStart + assign.length
+        // Windows 环境变量名不区分大小写，转储里沿用已存在变量的原始大小写（如 path -> Path），
+        // 因此查找赋值行时必须忽略大小写。
+        val valueLineStart = findAssignmentLine(text, name) ?: return null
+        val valueStart = valueLineStart + name.length + 1
         val valueEnd = if (markerLineStart > valueLineStart) {
             markerLineStart
         } else {
@@ -455,17 +456,20 @@ object ScriptEnvUtils {
         return if (previousBreak < 0) 0 else previousBreak + 1
     }
 
-    private fun findAssignmentLine(text: String, assign: String): Int? {
-        var searchFrom = 0
-        while (searchFrom <= text.length - assign.length) {
-            val at = text.indexOf(assign, searchFrom)
-            if (at < 0) {
+    private fun findAssignmentLine(text: String, name: String): Int? {
+        var lineStart = 0
+        while (lineStart < text.length) {
+            if (text.regionMatches(lineStart, name, 0, name.length, ignoreCase = true) &&
+                lineStart + name.length < text.length &&
+                text[lineStart + name.length] == '='
+            ) {
+                return lineStart
+            }
+            val nextBreak = text.indexOf('\n', lineStart)
+            if (nextBreak < 0) {
                 return null
             }
-            if (lineStartOf(text, at) == at) {
-                return at
-            }
-            searchFrom = at + 1
+            lineStart = nextBreak + 1
         }
         return null
     }
@@ -486,7 +490,7 @@ object ScriptEnvUtils {
             val eq = line.indexOf('=')
             if (eq > 0) {
                 val nextName = line.substring(0, eq)
-                if (nextName.startsWith(name) && nextName.none { it == '\u0001' }) {
+                if (nextName.startsWith(name, ignoreCase = true) && nextName.none { it == '\u0001' }) {
                     return lineStart
                 }
             }
