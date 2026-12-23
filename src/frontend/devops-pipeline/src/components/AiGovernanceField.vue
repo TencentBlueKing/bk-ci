@@ -257,7 +257,7 @@
             },
             channelOptions () {
                 return [
-                    { id: 'EMAIL', icon: 'icon-email', label: this.$t('aiGovernance.channelEmail') },
+                    { id: 'EMAIL', icon: 'icon-email-shape', label: this.$t('aiGovernance.channelEmail') },
                     { id: 'VOICE', icon: 'icon-mobile', label: this.$t('aiGovernance.channelVoice') },
                     { id: 'WEWORK', icon: 'icon-wework', label: this.$t('aiGovernance.channelWework') },
                     { id: 'WEWORK_GROUP', icon: 'icon-dialogue', label: this.$t('aiGovernance.channelWeworkGroup') }

@@ -35,7 +35,7 @@
                         v-if="countdownText"
                         :class="['countdown-meta', { 'is-urgent': isUrgentCountdown }]"
                     >
-                        <i class="bk-icon icon-clock" />
+                        <i class="devops-icon icon-clock" />
                         <span>{{ countdownText }}</span>
                     </span>
                     <span
@@ -83,7 +83,7 @@
                             class="resolved-round-static"
                         >
                             <span>第 {{ Number(card.roundNo) || 1 }} 轮</span>
-                            <i class="bk-icon icon-angle-down" />
+                            <i class="devops-icon icon-angle-down" />
                         </span>
                     </div>
                     <span class="header-divider" />
@@ -96,7 +96,7 @@
                     class="collapse-btn"
                     @click="isCollapsed = !isCollapsed"
                 >
-                    <i :class="['bk-icon', isCollapsed ? 'icon-angle-down' : 'icon-angle-up']" />
+                    <i :class="['devops-icon', isCollapsed ? 'icon-angle-down' : 'icon-angle-up']" />
                     <span>{{ isCollapsed ? '展开' : '收起' }}</span>
                 </button>
             </div>
@@ -171,7 +171,7 @@
                             rel="noopener noreferrer"
                         >
                             {{ att.name || att.url }}
-                            <i class="bk-icon icon-jump" />
+                            <i class="devops-icon icon-jump-link" />
                         </a>
                         <span
                             v-else
@@ -381,9 +381,9 @@
                                         target="_blank"
                                         rel="noopener noreferrer"
                                     >
-                                        <i class="bk-icon icon-link plan-file-icon" />
+                                        <i class="devops-icon icon-chain plan-file-icon" />
                                         <span class="plan-file-name">{{ att.name || att.url }}</span>
-                                        <i class="bk-icon icon-jump plan-file-extra-icon" />
+                                        <i class="devops-icon icon-jump-link plan-file-extra-icon" />
                                     </a>
                                     <div
                                         v-else-if="att.kind !== 'LINK'"
@@ -391,7 +391,7 @@
                                         class="plan-file-chip"
                                         @click="handleAttachmentClick(att)"
                                     >
-                                        <i class="bk-icon icon-file plan-file-icon" />
+                                        <i class="devops-icon icon-file plan-file-icon" />
                                         <span
                                             class="plan-file-name"
                                             :title="att.name"
@@ -406,7 +406,7 @@
                                             title="下载"
                                             @click.stop
                                         >
-                                            <i class="bk-icon icon-download" />
+                                            <i class="devops-icon icon-download" />
                                         </a>
                                     </div>
                                 </template>
@@ -504,7 +504,12 @@
                         class="reasoning-toggle"
                         @click="showReasoning = !showReasoning"
                     >
-                        <span class="toggle-arrow">{{ showReasoning ? '▾' : '▸' }}</span>
+                        <i
+                            :class="[
+                                'devops-icon toggle-arrow',
+                                showReasoning ? 'icon-down-shape' : 'icon-right-shape'
+                            ]"
+                        />
                         <span>{{ showReasoning ? '收起 AI 推理过程' : '查看 AI 推理过程' }}</span>
                     </button>
                     <InteractMarkdown
@@ -608,7 +613,7 @@
             <template v-else>
                 <div class="resolved-result-row">
                     <span :class="['resolved-badge', `tone-${resolvedBadgeTone}`]">
-                        <span class="badge-icon">{{ resolvedBadgeIcon }}</span>
+                        <i :class="['devops-icon badge-icon', resolvedBadgeIcon]" />
                         <span class="badge-primary">{{ resolvedPrimaryText }}</span>
                         <span
                             v-if="card.operator"
@@ -635,7 +640,11 @@
                                 isItemCheckedInAnswer(item.id) ? 'is-checked' : 'is-unchecked'
                             ]"
                         >
-                            {{ isItemCheckedInAnswer(item.id) ? '✓' : '—' }}
+                            <i
+                                v-if="isItemCheckedInAnswer(item.id)"
+                                class="devops-icon icon-check-1"
+                            />
+                            <span v-else>—</span>
                         </span>
                         <span class="resolved-plan-title">{{ item.title }}</span>
                     </div>
@@ -667,7 +676,12 @@
                         class="reasoning-toggle"
                         @click="showReasoning = !showReasoning"
                     >
-                        <span class="toggle-arrow">{{ showReasoning ? '▾' : '▸' }}</span>
+                        <i
+                            :class="[
+                                'devops-icon toggle-arrow',
+                                showReasoning ? 'icon-down-shape' : 'icon-right-shape'
+                            ]"
+                        />
                         <span>{{ showReasoning ? '收起 AI 推理过程' : '查看 AI 推理过程' }}</span>
                     </button>
                     <InteractMarkdown
@@ -992,10 +1006,10 @@
                 return 'success'
             },
             resolvedBadgeIcon () {
-                if (this.resolvedBadgeTone === 'success') return '✓'
-                if (this.resolvedBadgeTone === 'danger') return '✕'
-                if (this.resolvedBadgeTone === 'info') return '↺'
-                return '•'
+                if (this.resolvedBadgeTone === 'success') return 'icon-check-1'
+                if (this.resolvedBadgeTone === 'danger') return 'icon-close'
+                if (this.resolvedBadgeTone === 'info') return 'icon-retry'
+                return 'icon-circle-shape'
             },
             resolvedPrimaryText () {
                 if (this.card.status === 'EXPIRED') return '等待已超时'
@@ -1396,7 +1410,7 @@
         background: #ffffff;
         color: #63656e;
         font-size: 12px;
-        .bk-icon {
+        .devops-icon {
             font-size: 12px;
             color: #979ba5;
         }

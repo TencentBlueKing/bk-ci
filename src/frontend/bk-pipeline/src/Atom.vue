@@ -27,27 +27,7 @@
         class="atom-ai-corner-badge"
         aria-hidden="true"
       >
-        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <linearGradient :id="aiSparkleGradId" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#6D5FFD" />
-              <stop offset="55%" stop-color="#8B5CF6" />
-              <stop offset="100%" stop-color="#B76CFF" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M11 3.2C11.4 7.1 12.9 8.6 16.8 9C12.9 9.4 11.4 10.9 11 14.8C10.6 10.9 9.1 9.4 5.2 9C9.1 8.6 10.6 7.1 11 3.2Z"
-            :fill="`url(#${aiSparkleGradId})`"
-          />
-          <path
-            d="M19 2.2C19.2 3.8 19.8 4.4 21.4 4.6C19.8 4.8 19.2 5.4 19 7C18.8 5.4 18.2 4.8 16.6 4.6C18.2 4.4 18.8 3.8 19 2.2Z"
-            :fill="`url(#${aiSparkleGradId})`"
-          />
-          <path
-            d="M4.6 15.2C4.8 16.6 5.4 17.2 6.8 17.4C5.4 17.6 4.8 18.2 4.6 19.6C4.4 18.2 3.8 17.6 2.4 17.4C3.8 17.2 4.4 16.6 4.6 15.2Z"
-            :fill="`url(#${aiSparkleGradId})`"
-          />
-        </svg>
+        <Logo name="ai-sparkle" :size="16" />
       </span>
       <Logo v-if="atom.locateActive" name="location-right" size="18" class="active-atom-location-icon" />
       <p class="atom-retry-indicate-icon-group">
@@ -421,11 +401,6 @@ const isAiAtom = computed(() => {
     || isAiPending.value
     || props.atom?.aiGovernance?.enable
   );
-});
-
-const aiSparkleGradId = computed(() => {
-  const raw = props.atom?.id || props.atom?.atomCode || "default";
-  return `bk-ai-sparkle-${String(raw).replace(/[^a-zA-Z0-9_-]/g, "")}`;
 });
 
 const isInternalAiDecisionLink = computed(() => {

@@ -41,81 +41,10 @@
                         class="banner-ai-icon"
                         aria-hidden="true"
                     >
-                        <svg
-                            viewBox="0 0 24 24"
-                            width="22"
-                            height="22"
-                            fill="none"
-                        >
-                            <defs>
-                                <linearGradient
-                                    id="aiSessionIconGrad"
-                                    x1="0%"
-                                    y1="0%"
-                                    x2="100%"
-                                    y2="100%"
-                                >
-                                    <stop
-                                        offset="0%"
-                                        stop-color="#6e56cf"
-                                    />
-                                    <stop
-                                        offset="100%"
-                                        stop-color="#a855f7"
-                                    />
-                                </linearGradient>
-                            </defs>
-                            <path
-                                d="M12 3.2V6.2"
-                                stroke="url(#aiSessionIconGrad)"
-                                stroke-width="1.7"
-                                stroke-linecap="round"
-                            />
-                            <circle
-                                cx="12"
-                                cy="2.6"
-                                r="1.2"
-                                fill="url(#aiSessionIconGrad)"
-                            />
-                            <rect
-                                x="4.5"
-                                y="6.5"
-                                width="15"
-                                height="12"
-                                rx="4"
-                                stroke="url(#aiSessionIconGrad)"
-                                stroke-width="1.7"
-                            />
-                            <path
-                                d="M2.5 11.2V13.8M21.5 11.2V13.8"
-                                stroke="url(#aiSessionIconGrad)"
-                                stroke-width="1.7"
-                                stroke-linecap="round"
-                            />
-                            <circle
-                                cx="9.2"
-                                cy="11.6"
-                                r="1.15"
-                                fill="url(#aiSessionIconGrad)"
-                            />
-                            <circle
-                                cx="14.8"
-                                cy="11.6"
-                                r="1.15"
-                                fill="url(#aiSessionIconGrad)"
-                            />
-                            <path
-                                d="M9.6 15.1C10.3 15.8 11.1 16.1 12 16.1C12.9 16.1 13.7 15.8 14.4 15.1"
-                                stroke="url(#aiSessionIconGrad)"
-                                stroke-width="1.5"
-                                stroke-linecap="round"
-                            />
-                            <path
-                                d="M19.5 15.2L20.1 17L21.9 17.6L20.1 18.2
-                                    L19.5 20L18.9 18.2L17.1 17.6L18.9 17L19.5 15.2Z"
-                                fill="#a855f7"
-                            />
-                        </svg>
+                        <logo
+                            name="ai-robot"
+                            :size="22"
+                        />
                     </span>
                     <span class="banner-primary-text">{{ bannerTitle }}</span>
                     <template v-if="bannerSecondaryText">
@@ -401,7 +330,7 @@
                         class="timeline-subtle-toggle"
                         @click="toggleTimeline"
                     >
-                        <span>{{ showTimeline ? '▾' : '▸' }}</span>
+                        <i :class="['devops-icon', showTimeline ? 'icon-down-shape' : 'icon-right-shape']" />
                         <span>{{ showTimeline ? '收起实时交互动态' : `查看实时交互动态（${timelineEvents.length}）` }}</span>
                     </button>
 
@@ -509,6 +438,7 @@
 </template>
 
 <script>
+    import Logo from '@/components/Logo'
     import InteractAttachmentDialog from './InteractAttachmentDialog.vue'
     import InteractCardItem from './InteractCardItem.vue'
     import InteractMarkdown from './InteractMarkdown.vue'
@@ -601,6 +531,7 @@
     export default {
         name: 'InteractDecisionPanel',
         components: {
+            Logo,
             InteractAttachmentDialog,
             InteractCardItem,
             InteractMarkdown
