@@ -367,21 +367,40 @@ data class StartBuildContext(
     }
 
     /**
-     * 是否是要重试的失败容器
+     * 是否是要跳过的「仅重试失败 Job」容器。返回 true 表示本次不要准备该容器。
+     *
+     * 普通 Job：父容器成功则跳过。
+     * 矩阵父壳：父壳常显示 SUCCEED，真正取消/失败的是子 Job；若组内仍有失败/取消子 Job，
+     * 不能跳过，否则到不了 prepareMatrixGroupRetry，子 Job 完全不跑、Stage 会提前进入下一阶段。
+     * 模型上 groupContainers 为空时，由 PipelineRuntimeService 结合 DB 子容器再判一次。
      */
     fun isRetryFailedContainer(stage: Stage, container: Container): Boolean {
         return when {
             stage.finally -> {
                 if (stage.id == retryStartTaskId) { // finallyStage的重试
-                    retryFailedContainer && BuildStatus.parse(container.status).isSuccess() // 只重试失败的Job
+                    retryFailedContainer && isSuccessfulSkipCandidate(container)
                 } else {
                     false
                 }
             }
 
             isRetryDependOnContainer(container) -> false
-            else -> retryFailedContainer && BuildStatus.parse(container.status).isSuccess()
+            else -> retryFailedContainer && isSuccessfulSkipCandidate(container)
         }
+    }
+
+    private fun isSuccessfulSkipCandidate(container: Container): Boolean {
+        if (hasRetryableMatrixChild(container)) {
+            return false
+        }
+        return BuildStatus.parse(container.status).isSuccess()
+    }
+
+    private fun hasRetryableMatrixChild(container: Container): Boolean {
+        return container.fetchGroupContainers()?.any { child ->
+            val status = BuildStatus.parse(child.status)
+            status.isFailure() || status.isCancel()
+        } == true
     }
 
     // 失败重试,跳过的dependOn容器也应该被执行
