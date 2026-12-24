@@ -66,7 +66,9 @@ data class PipelineAgentStartupEvent(
     val jobTimeoutMinutes: Int? = null,
     override var actionType: ActionType = ActionType.REFRESH,
     override var delayMills: Int = 0,
-    val stageId: String? = null
+    val stageId: String? = null,
+    // 旧事件、降级事件及可能在同一执行轮次暂停再启动的 Job 沿用原调度。
+    val dockerStartupAllowed: Boolean = false
 ) : IPipelineEvent(
     actionType = actionType,
     source = source,

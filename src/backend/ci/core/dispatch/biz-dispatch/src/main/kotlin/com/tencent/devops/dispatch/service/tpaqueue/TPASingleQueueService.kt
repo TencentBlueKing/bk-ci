@@ -168,7 +168,7 @@ class TPASingleQueueService @Autowired constructor(
         }
 
         // 延迟队列轮训构建机状态监控
-        runPostStep(data, agent, "dispatchAgentMonitor") { dispatchAgentMonitor(data) }
+        runPostStep(data, agent, "dispatchAgentMonitor") { dispatchAgentMonitor(data, agent.agentId) }
     }
 
     private inline fun runPostStep(
@@ -283,7 +283,8 @@ class TPASingleQueueService @Autowired constructor(
     }
 
     private fun dispatchAgentMonitor(
-        data: ThirdPartyAgentDispatchData
+        data: ThirdPartyAgentDispatchData,
+        agentId: String
     ) {
         if (data.jobTimeoutMinutes == null) {
             logger.error("dispatchAgentMonitor|${data.toLog()}|jobTimeoutMinutes is null!")
@@ -299,7 +300,9 @@ class TPASingleQueueService @Autowired constructor(
             vmSeqId = data.vmSeqId,
             containerHashId = data.containerHashId,
             executeCount = data.executeCount,
-            stepId = null
+            stepId = null,
+            agentId = agentId.takeIf { data.dockerStartupAllowed },
+            reassigned = data.isStartupReassignment()
         )
         event.sendTo(streamBridge)
     }

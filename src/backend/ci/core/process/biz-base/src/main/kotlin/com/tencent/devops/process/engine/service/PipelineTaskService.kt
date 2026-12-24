@@ -686,7 +686,8 @@ class PipelineTaskService @Autowired constructor(
         errorCode: Int? = null,
         errorMsg: String? = null,
         platformCode: String? = null,
-        platformErrorCode: Int? = null
+        platformErrorCode: Int? = null,
+        saveTaskParams: Boolean = false
     ) {
         val taskStatus = BuildStatusSwitcher.taskStatusMaker.switchByErrorCode(buildStatus, errorCode)
         val projectId = task.projectId
@@ -712,7 +713,7 @@ class PipelineTaskService @Autowired constructor(
                 errorMsg = errorMsg,
                 platformCode = platformCode,
                 platformErrorCode = platformErrorCode,
-                taskParams = task.taskParams.takeIf { task.additionalOptions?.change == true }, // opt有变需要一起变
+                taskParams = task.taskParams.takeIf { saveTaskParams || task.additionalOptions?.change == true },
                 additionalOptions = task.additionalOptions?.takeIf { task.additionalOptions!!.change }
             )
         )

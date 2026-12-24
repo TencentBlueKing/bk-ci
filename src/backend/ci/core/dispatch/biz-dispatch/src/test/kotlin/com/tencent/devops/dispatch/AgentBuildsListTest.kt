@@ -17,7 +17,7 @@ import java.time.LocalDateTime
 class AgentBuildsListTest {
     private val dao = mockk<ThirdPartyAgentBuildDao>()
     private val service = ThirdPartyAgentService(
-        mockk(), mockk(), mockk(), mockk(), dao, mockk(), mockk(), mockk(), mockk()
+        mockk(), mockk(), mockk(), mockk(), dao, mockk(), mockk(), mockk(), mockk(), mockk()
     )
 
     @Test

@@ -14,6 +14,7 @@ import com.tencent.devops.dispatch.pojo.enums.PipelineTaskStatus
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.AskEnable
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.BuildJobType
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.ThirdPartyAskInfo
+import com.tencent.devops.dispatch.service.DockerStartupService
 import com.tencent.devops.dispatch.service.ThirdPartyAgentDockerService
 import com.tencent.devops.dispatch.service.ThirdPartyAgentService
 import com.tencent.devops.environment.api.thirdpartyagent.ServiceThirdPartyAgentResource
@@ -49,7 +50,8 @@ class ThirdPartyAgentClaimBuildTest {
     private val debugDao = mockk<ThirdPartyAgentDockerDebugDao>()
     private val debug = ThirdPartyAgentDockerService(client, mockk(), redis, debugDao, dao)
     private val service = ThirdPartyAgentService(
-        mockk(), mockk(), client, redis, dao, debug, mockk(), mockk(), events
+        mockk(), mockk(), client, redis, dao, debug, mockk(), mockk(), events,
+        DockerStartupService(mockk(), mockk(), dao, mockk(), mockk(), mockk(), client, mockk(), mockk())
     )
     private val ask = ThirdPartyAskInfo(AskEnable("ALL", false, false, false), mockk(), null)
     private val debugAsk = ask.copy(askEnable = AskEnable("NONE", false, true, false))

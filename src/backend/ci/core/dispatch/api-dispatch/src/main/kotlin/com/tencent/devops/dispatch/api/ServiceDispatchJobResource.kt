@@ -27,7 +27,9 @@
 
 package com.tencent.devops.dispatch.api
 
+import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.dispatch.pojo.AgentStartMonitor
+import com.tencent.devops.dispatch.pojo.DockerWorkerRequest
 import io.swagger.v3.oas.annotations.tags.Tag
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
@@ -42,6 +44,11 @@ import jakarta.ws.rs.core.MediaType
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
 interface ServiceDispatchJobResource {
+
+    @Operation(summary = "确认第三方 Docker Worker 的本次启动资格")
+    @POST
+    @Path("/docker/confirmStartup")
+    fun confirmStartup(request: DockerWorkerRequest): Result<Boolean>
 
     @Operation(summary = "监控")
     @POST

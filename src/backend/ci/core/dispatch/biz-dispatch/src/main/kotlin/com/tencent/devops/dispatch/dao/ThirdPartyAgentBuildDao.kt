@@ -31,6 +31,8 @@ import com.tencent.devops.common.api.util.JsonUtil
 import com.tencent.devops.common.api.util.timestamp
 import com.tencent.devops.common.pipeline.type.agent.ThirdPartyAgentDockerInfoDispatch
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.TPAPipelineBuild
+import com.tencent.devops.dispatch.exception.StaleDockerAssignment
+import com.tencent.devops.dispatch.pojo.DockerWorkerRequest
 import com.tencent.devops.dispatch.pojo.enums.PipelineTaskStatus
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.AgentBuildInfo
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.BuildJobType
@@ -129,7 +131,9 @@ class ThirdPartyAgentBuildDao {
         stageId: String?
     ): Int {
         with(TDispatchThirdpartyAgentBuild.T_DISPATCH_THIRDPARTY_AGENT_BUILD) {
-            val now = LocalDateTime.now()
+            // DATETIME(0) 写入时避免亚秒进位，防止第 180 秒的领单检查多等一轮。
+            val managed = dockerInfo?.agentId?.startsWith(DockerWorkerRequest.PREFIX) == true
+            val now = if (managed) LocalDateTime.now().withNano(0) else LocalDateTime.now()
             val ignoreEnvAgentIdsJson = if (ignoreEnvAgentIds.isNullOrEmpty()) {
                 null
             } else {
@@ -147,6 +151,14 @@ class ThirdPartyAgentBuildDao {
                 )
                 .fetchAny()
             if (preRecord != null) { // 支持更新，让用户进行步骤重试时继续能使用
+                // 同一轮只能由已通过 bind 的换机覆盖受管记录。开关变化、旧消息和重复投递不得切换模式。
+                val previous = preRecord.dockerInfo?.data()
+                val wasManaged = previous != null && previous.contains(DockerWorkerRequest.PREFIX) &&
+                    JsonUtil.to(previous, ThirdPartyAgentDockerInfoDispatch::class.java)
+                        .agentId.startsWith(DockerWorkerRequest.PREFIX)
+                if (managed != wasManaged || (managed && ignoreEnvAgentIds.isNullOrEmpty())) {
+                    throw StaleDockerAssignment()
+                }
                 return dslContext.update(this)
                     .set(PROJECT_ID, projectId)
                     .set(AGENT_ID, agentId) // agentId 会变化存在于构建机集群的场景下出现飘移（合法）
@@ -295,6 +307,21 @@ class ThirdPartyAgentBuildDao {
                 .where(ID.eq(id))
                 .and(AGENT_ID.eq(agentId))
                 .and(STATUS.eq(PipelineTaskStatus.QUEUE.status))
+                .execute() == 1
+        }
+    }
+
+    /** 与 claimQueueBuild 竞争同一条 QUEUE 记录。过期的监控不能撤回已领单或重新入队的任务。 */
+    fun withdrawUnclaimed(tx: DSLContext, record: TDispatchThirdpartyAgentBuildRecord): Boolean {
+        with(TDispatchThirdpartyAgentBuild.T_DISPATCH_THIRDPARTY_AGENT_BUILD) {
+            return tx.update(this)
+                .set(STATUS, PipelineTaskStatus.FAILURE.status)
+                .set(UPDATED_TIME, LocalDateTime.now())
+                .where(ID.eq(record.id))
+                .and(AGENT_ID.eq(record.agentId))
+                .and(EXECUTE_COUNT.eq(record.executeCount))
+                .and(STATUS.eq(PipelineTaskStatus.QUEUE.status))
+                .and(UPDATED_TIME.eq(record.updatedTime))
                 .execute() == 1
         }
     }
