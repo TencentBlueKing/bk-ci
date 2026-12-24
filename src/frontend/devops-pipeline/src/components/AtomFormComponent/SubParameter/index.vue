@@ -33,6 +33,7 @@
             <ul
                 v-if="parameters.length"
                 v-bkloading="{ isLoading }"
+                v-bk-clickoutside="closeValueList"
             >
                 <li
                     class="param-input"
@@ -108,6 +109,32 @@
                             :name="option.name"
                         />
                     </bk-select>
+                    <section
+                        v-else-if="isSelectValueParam(parameter)"
+                        class="input-com parameter-select"
+                    >
+                        <bk-input
+                            :value="formatSelectDisplay(parameter)"
+                            :disabled="disabled || parameter.disabled"
+                            :placeholder="valueSelectPlaceholder"
+                            :title="formatSelectDisplay(parameter)"
+                            @change="(val) => handleSelectInput(val, index)"
+                            @focus="openValueList(index)"
+                        />
+                        <ul
+                            v-if="openValueListIndex === index && getValueOptions(parameter).length"
+                            class="parameter-list"
+                        >
+                            <li
+                                v-for="option in getValueOptions(parameter)"
+                                :key="option.id"
+                                :class="{ 'is-active': isValueOptionActive(option.id, parameter) }"
+                                @click="chooseValueOption(option, index)"
+                            >
+                                {{ option.name }}
+                            </li>
+                        </ul>
+                    </section>
                     <bk-input
                         v-else
                         v-model="parameter.value"
@@ -167,7 +194,8 @@
                 parameters: [],
                 subParamsKeyList: [],
                 pipelineRequiredParams: {},
-                paramIdCounter: 0
+                paramIdCounter: 0,
+                openValueListIndex: -1
             }
         },
         computed: {
@@ -194,8 +222,10 @@
                 this.subParamsKeyList.forEach(item => {
                     map.set(item.key, {
                         type: item.type,
+                        valueType: item.valueType,
                         defaultValue: item.value,
-                        options: item.options || item.list || []
+                        options: item.options || item.list || item.valueList || [],
+                        valueMultiple: item.valueMultiple || String(item.type || '').toUpperCase() === 'MULTIPLE'
                     })
                 })
                 return map
@@ -291,11 +321,25 @@
                         id,
                         type: type || i.key || 'text',
                         operator: condition.operator,
-                        value: this.normalizeValue(condition.value, condition.operator),
+                        value: this.normalizeValue(condition.value, {
+                            operator: condition.operator,
+                            key: i.key,
+                            type
+                        }),
                         hasKey,
                         disabled: !type && !!i.key
                     }
                 })
+                // 历史脏数据：MULTIPLE 以数组落在 store 时，打开即 join 写回，避免 UI/提交不一致
+                // 等 typeMap 就绪后再同步，防止未识别 MULTIPLE 时截断数组丢值
+                const needSync = !this.hasOperatorList
+                    && this.subParamsKeyList.length > 0
+                    && values.some(i => Array.isArray(i.value))
+                if (needSync) {
+                    this.$nextTick(() => {
+                        this.updateParameters()
+                    })
+                }
             },
             addParam () {
                 this.parameters.push({
@@ -308,6 +352,7 @@
             },
             cutParam (index) {
                 this.parameters.splice(index, 1)
+                this.closeValueList()
                 this.updateParameters()
             },
 
@@ -315,12 +360,16 @@
                 this.parameters[index].key = isObject(key) ? JSON.stringify(key) : key
                 const info = this.typeMap.get(key)
                 const { type, defaultValue } = info || {}
-                if (defaultValue) {
-                    this.parameters[index].value = isObject(defaultValue) ? JSON.stringify(defaultValue) : defaultValue
-                } else {
-                    this.parameters[index].value = ''
-                }
                 this.parameters[index].type = type || 'text'
+                if (defaultValue !== undefined && defaultValue !== null && defaultValue !== '') {
+                    this.parameters[index].value = this.normalizeValue(defaultValue, {
+                        operator: this.parameters[index].operator,
+                        key,
+                        type
+                    })
+                } else {
+                    this.parameters[index].value = this.isMultipleType(key, type) ? [] : ''
+                }
                 if (this.isInOperator(this.parameters[index]) && !this.supportInOperator(this.parameters[index])) {
                     this.parameters[index].operator = DEFAULT_OPERATOR
                 }
@@ -331,7 +380,11 @@
                 this.parameters[index].operator = operator || DEFAULT_OPERATOR
                 this.parameters[index].value = this.normalizeValue(
                     this.parameters[index].value,
-                    this.parameters[index].operator
+                    {
+                        operator: this.parameters[index].operator,
+                        key: this.parameters[index].key,
+                        type: this.parameters[index].type
+                    }
                 )
                 this.updateParameters()
             },
@@ -344,7 +397,16 @@
             updateParameters () {
                 const res = this.parameters.map((parameter) => {
                     const key = parameter.key
-                    const value = isObject(parameter.value) ? JSON.stringify(parameter.value) : parameter.value
+                    let value = parameter.value
+                    // 定时启动参数 MULTIPLE：数组统一 join 为逗号串，保证 store / YAML / 提交一致
+                    // condition 的 IN 运算符仍保留数组
+                    if (Array.isArray(value)) {
+                        value = (!this.hasOperatorList || this.isMultipleParam(parameter))
+                            ? value.join(',')
+                            : value
+                    } else if (isObject(value)) {
+                        value = JSON.stringify(value)
+                    }
                     if (this.hasOperatorList) {
                         return {
                             key,
@@ -440,17 +502,107 @@
                 return operatorMap[value] || value
             },
 
-            normalizeValue (value, operator) {
-                if (operator === IN_OPERATOR) {
+            normalizeValue (value, { operator, key, type } = {}) {
+                const isMultiSelect = operator === IN_OPERATOR || this.isMultipleType(key, type)
+                if (isMultiSelect) {
                     if (Array.isArray(value)) {
                         return value
+                    }
+                    // 启动参数 MULTIPLE 的变量整串保留，避免 ${{ variables.xxx }} 被按逗号拆开
+                    if (!this.hasOperatorList && typeof value === 'string' && this.isVariableValue(value)) {
+                        return value
+                    }
+                    if (typeof value === 'string' && value) {
+                        return value.split(',').filter(item => item !== '')
                     }
                     return value ? [value] : []
                 }
                 if (Array.isArray(value)) {
+                    // typeMap 未就绪时保留数组，避免先截断再写回导致丢值
+                    if (key && !this.typeMap.has(key)) {
+                        return value
+                    }
                     return value[0] || ''
                 }
                 return isObject(value) ? JSON.stringify(value) : value
+            },
+
+            isMultipleType (key, type) {
+                const info = this.typeMap.get(key)
+                const resolvedType = String(info?.type || type || '').toUpperCase()
+                return !!(info?.valueMultiple || resolvedType === 'MULTIPLE')
+            },
+
+            isMultipleParam (parameter) {
+                return !this.hasOperatorList && this.isMultipleType(parameter.key, parameter.type)
+            },
+
+            isEnumParam (parameter) {
+                const info = this.typeMap.get(parameter.key)
+                const type = String(info?.type || parameter.type || '').toUpperCase()
+                return type === 'ENUM' || (info?.valueType === 'select' && !this.isMultipleType(parameter.key, parameter.type))
+            },
+
+            isSelectValueParam (parameter) {
+                return !this.hasOperatorList
+                    && this.getValueOptions(parameter).length > 0
+                    && (this.isMultipleParam(parameter) || this.isEnumParam(parameter))
+            },
+
+            isVariableValue (value) {
+                if (typeof value !== 'string' || !value) return false
+                return value.includes('${')
+            },
+
+            formatSelectDisplay (parameter) {
+                return Array.isArray(parameter.value) ? parameter.value.join(',') : (parameter.value || '')
+            },
+
+            openValueList (index) {
+                if (this.disabled || this.parameters[index]?.disabled) return
+                this.openValueListIndex = index
+            },
+
+            closeValueList () {
+                this.openValueListIndex = -1
+            },
+
+            handleSelectInput (val, index) {
+                const parameter = this.parameters[index]
+                if (this.isMultipleParam(parameter)) {
+                    if (!val) {
+                        parameter.value = []
+                    } else if (this.isVariableValue(val)) {
+                        parameter.value = val
+                    } else {
+                        parameter.value = String(val).split(',').filter(item => item !== '')
+                    }
+                } else {
+                    parameter.value = val
+                }
+                this.updateParameters()
+            },
+
+            chooseValueOption (option, index) {
+                const parameter = this.parameters[index]
+                if (this.isMultipleParam(parameter)) {
+                    const current = Array.isArray(parameter.value) ? [...parameter.value] : []
+                    const optionIndex = current.findIndex(item => item === option.id)
+                    if (optionIndex > -1) current.splice(optionIndex, 1)
+                    else current.push(option.id)
+                    parameter.value = current
+                } else {
+                    parameter.value = option.id
+                    this.closeValueList()
+                }
+                this.updateParameters()
+            },
+
+            isValueOptionActive (id, parameter) {
+                if (Array.isArray(parameter.value)) {
+                    return parameter.value.includes(id)
+                }
+                return parameter.value === id
             },
 
             isInOperator (parameter) {
@@ -517,6 +669,49 @@
             font-size: 14px;
             margin-left: 5px;
             cursor: pointer;
+        }
+        .parameter-select {
+            position: relative;
+            .parameter-list {
+                position: absolute;
+                top: 32px;
+                left: 0;
+                right: 0;
+                padding: 6px 0;
+                list-style: none;
+                border: 1px solid #dcdee5;
+                border-radius: 2px;
+                line-height: 32px;
+                background: #fff;
+                color: #63656e;
+                overflow: auto;
+                max-height: 216px;
+                z-index: 10;
+                li {
+                    padding: 0 16px;
+                    position: relative;
+                    cursor: pointer;
+                    &:hover {
+                        color: #3a84ff;
+                        background-color: #eaf3ff;
+                    }
+                }
+                .is-active {
+                    color: #3a84ff;
+                    background-color: #f4f6fa;
+                    &:after {
+                        content: '';
+                        position: absolute;
+                        right: 16px;
+                        top: 11px;
+                        height: 7px;
+                        width: 3px;
+                        transform: rotate(45deg);
+                        border-bottom: 1px solid #3a84ff;
+                        border-right: 1px solid #3a84ff;
+                    }
+                }
+            }
         }
     }
     .sub-parameter-condition {

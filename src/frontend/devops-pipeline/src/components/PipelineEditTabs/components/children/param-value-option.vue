@@ -176,7 +176,7 @@
                         :disabled="disabled && !isOverride"
                         :handle-change="handleChange"
                         name="defaultValue"
-                        v-validate="{ required: valueRequired }"
+                        v-validate="varLengthRule"
                         :data-vv-scope="'pipelineParam'"
                         :click-unfold="true"
                         :placeholder="$t('editPage.defaultValueTips')"
@@ -197,7 +197,7 @@
                         :disabled="disabled && !isOverride"
                         :handle-change="handleChange"
                         name="defaultValue"
-                        v-validate="{ required: valueRequired }"
+                        v-validate="varLengthRule"
                         :data-vv-scope="'pipelineParam'"
                         :placeholder="$t('editPage.defaultValueTips')"
                         :value="param.defaultValue"
@@ -406,19 +406,13 @@
         },
         computed: {
             ...mapGetters('atom', [
-                'osList',
-                'failIfVariableInvalid'
+                'osList'
             ]),
             ...mapState('atom', [
                 'pipeline'
             ]),
             varLengthRule () {
-
-                return Object.assign({
-                    required: this.valueRequired
-                }, this.failIfVariableInvalid ? {
-                    max: VAR_MAX_LENGTH
-                } : {})
+                return { required: this.valueRequired, max: VAR_MAX_LENGTH }
             },
             baseOSList () {
                 return this.osList.filter(os => os.value !== 'NONE').map(os => ({

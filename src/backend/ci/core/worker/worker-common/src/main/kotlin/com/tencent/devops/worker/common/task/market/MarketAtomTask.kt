@@ -70,11 +70,13 @@ import com.tencent.devops.process.pojo.BuildTask
 import com.tencent.devops.process.pojo.BuildTemplateAcrossInfo
 import com.tencent.devops.process.pojo.BuildVariables
 import com.tencent.devops.process.pojo.report.enums.ReportTypeEnum
+import com.tencent.devops.process.utils.BuildVarOverflowUtils
 import com.tencent.devops.process.utils.PIPELINE_ATOM_CODE
 import com.tencent.devops.process.utils.PIPELINE_ATOM_NAME
 import com.tencent.devops.process.utils.PIPELINE_ATOM_TIMEOUT
 import com.tencent.devops.process.utils.PIPELINE_ATOM_VERSION
 import com.tencent.devops.process.utils.PIPELINE_DIALECT
+import com.tencent.devops.process.utils.PIPELINE_FAIL_IF_VARIABLE_INVALID_FLAG
 import com.tencent.devops.process.utils.PIPELINE_START_CHANNEL
 import com.tencent.devops.process.utils.PIPELINE_START_USER_ID
 import com.tencent.devops.process.utils.PIPELINE_STEP_ID
@@ -104,6 +106,7 @@ import com.tencent.devops.worker.common.api.quality.QualityGatewaySDKApi
 import com.tencent.devops.worker.common.constants.WorkerMessageCode.BK_ATOM_HAS_BEEN_REMOVED
 import com.tencent.devops.worker.common.constants.WorkerMessageCode.BK_ATOM_IS_IN_THE_TRANSITION_PERIOD_OF_DELISTING
 import com.tencent.devops.worker.common.constants.WorkerMessageCode.BK_GET_OUTPUT_ARTIFACTVALUE_ERROR
+import com.tencent.devops.worker.common.constants.WorkerMessageCode.BK_VARIABLE_PARAM_MAX_LENGTH
 import com.tencent.devops.worker.common.env.AgentEnv
 import com.tencent.devops.worker.common.env.BuildEnv
 import com.tencent.devops.worker.common.env.BuildType
@@ -113,19 +116,24 @@ import com.tencent.devops.worker.common.logger.LoggerService
 import com.tencent.devops.worker.common.service.CIKeywordsService
 import com.tencent.devops.worker.common.service.SensitiveValueService
 import com.tencent.devops.worker.common.task.ITask
+import com.tencent.devops.worker.common.task.TaskDaemon
 import com.tencent.devops.worker.common.task.TaskFactory
+import com.tencent.devops.worker.common.task.script.ScriptEnvUtils
 import com.tencent.devops.worker.common.utils.ArchiveUtils
 import com.tencent.devops.worker.common.utils.BatScriptUtil
+import com.tencent.devops.worker.common.utils.BuildVarOverflowExprSupport
 import com.tencent.devops.worker.common.utils.CredentialUtils
 import com.tencent.devops.worker.common.utils.CredentialUtils.parseCredentialValue
+import com.tencent.devops.worker.common.utils.EnvReplaceBatScriptUtil
 import com.tencent.devops.worker.common.utils.FileUtils
-import com.tencent.devops.worker.common.utils.ShellUtil
+import com.tencent.devops.worker.common.utils.LargeVariableStore
+import com.tencent.devops.worker.common.utils.ScriptEnvCommand
 import com.tencent.devops.worker.common.utils.TaskUtil
 import com.tencent.devops.worker.common.utils.TemplateAcrossInfoUtil
+import org.slf4j.LoggerFactory
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Paths
-import org.slf4j.LoggerFactory
 
 /**
  * 构建脚本任务
@@ -168,6 +176,7 @@ open class MarketAtomTask : ITask() {
             "${buildTask.buildId}|RUN_ATOM|taskName=$taskName|ver=$atomVersion|code=$atomCode" +
                 "|workspace=$workspacePath"
         )
+        ScriptEnvUtils.deleteEnvDump(buildTask.buildId, buildTask.taskId)
 
         // 获取插件基本信息
         val atomEnvResult = atomApi.getAtomEnv(
@@ -203,12 +212,22 @@ open class MarketAtomTask : ITask() {
         // 将Job传入的流水线变量先进行凭据替换
         // 插件接收的流水线参数 = Job级别参数 + Task调度时参数 + 本插件上下文 + 编译机环境参数
         val acrossInfo by lazy { TemplateAcrossInfoUtil.getAcrossInfo(buildVariables.variables, buildTask.taskId) }
-        var variables = buildVariables.variables.plus(buildTask.buildVariable ?: emptyMap()).map {
-            it.key to it.value.parseCredentialValue(
-                context = buildTask.buildVariable,
-                acrossProjectId = acrossInfo?.targetProjectId
-            )
-        }.toMap()
+        val mergedVariables = buildVariables.variables.plus(buildTask.buildVariable ?: emptyMap())
+        val dialect = PipelineDialectUtil.getPipelineDialect(mergedVariables[PIPELINE_DIALECT])
+        var variables = CredentialUtils.parseCredentialVariables(
+            variables = mergedVariables,
+            context = buildTask.buildVariable,
+            acrossProjectId = acrossInfo?.targetProjectId,
+            dialect = dialect
+        )
+
+        // 支持大变量时不向插件透传该开关，改由平台按单值上限校验插件输出，见 [output]
+        val checkOutputLength = variables[PIPELINE_FAIL_IF_VARIABLE_INVALID_FLAG]?.toBooleanStrictOrNull() == true &&
+            LargeVariableStore.isSupported()
+        if (checkOutputLength) {
+            LargeVariableStore.ensureLargeValueLimit()
+            variables = variables.plus(PIPELINE_FAIL_IF_VARIABLE_INVALID_FLAG to false.toString())
+        }
 
         // 解析输入输出字段模板
         val props = JsonUtil.toMutableMap(atomData.props!!)
@@ -236,7 +255,6 @@ open class MarketAtomTask : ITask() {
             )
         )
 
-        val dialect = PipelineDialectUtil.getPipelineDialect(variables[PIPELINE_DIALECT])
         // 解析并打印插件执行传入的所有参数
         val inputParams = map["input"]?.let { input ->
             parseInputParams(
@@ -374,7 +392,7 @@ open class MarketAtomTask : ITask() {
                         val script = runCmds.joinToString(
                             separator = "\r\n"
                         ) { "\r\n$it" }
-                        BatScriptUtil.execute(
+                        ScriptEnvCommand.executeBat(
                             buildId = buildVariables.buildId,
                             script = script,
                             runtimeVariables = runtimeVariables,
@@ -391,7 +409,7 @@ open class MarketAtomTask : ITask() {
                         val script = runCmds.joinToString(
                             separator = "\n"
                         ) { "\n$it" }
-                        ShellUtil.execute(
+                        ScriptEnvCommand.executeShell(
                             buildId = buildVariables.buildId,
                             script = script,
                             dir = atomTmpSpace,
@@ -419,7 +437,17 @@ open class MarketAtomTask : ITask() {
         } catch (e: Throwable) {
             error = TaskExecuteExceptionDecorator.decorate(e)
         } finally {
-            output(buildTask, atomTmpSpace, File(bkWorkspacePath), buildVariables, outputTemplate, namespace, atomCode)
+            output(
+                buildTask = buildTask,
+                atomTmpSpace = atomTmpSpace,
+                bkWorkspace = File(bkWorkspacePath),
+                buildVariables = buildVariables,
+                outputTemplate = outputTemplate,
+                namespace = namespace,
+                atomCode = atomCode,
+                checkOutputLength = checkOutputLength
+            )
+            ScriptEnvUtils.deleteEnvDump(buildTask.buildId, buildTask.taskId)
             atomData.finishKillFlag?.let { addFinishKillFlag(it) }
             if (error != null) {
                 throw if (error is TaskExecuteException) {
@@ -578,22 +606,30 @@ open class MarketAtomTask : ITask() {
         val atomParams = mutableMapOf<String, String>()
         try {
             if (dialect.supportUseExpression()) {
+                val (overflowKeys, overflowLoader) = BuildVarOverflowExprSupport.resolveOverflowOptions(
+                    variables = variables,
+                    prefetchTexts = inputMap.values.map { JsonUtil.toJson(it) }
+                )
                 val customReplacement = EnvReplacementParser.getCustomExecutionContextByMap(
                     variables = variables,
                     extendNamedValueMap = listOf(
                         CredentialUtils.CredentialRuntimeNamedValue(targetProjectId = acrossInfo?.targetProjectId),
                         CIKeywordsService.CIKeywordsRuntimeNamedValue()
-                    )
+                    ),
+                    overflowKeys = overflowKeys,
+                    overflowLoader = overflowLoader
                 )
                 inputMap.forEach { (name, value) ->
                     logger.info("parseInputParams|name=$name|value=$value")
                     atomParams[name] = EnvReplacementParser.parse(
-                        value = JsonUtil.toJson(value),
+                        value = copyInputValue(value),
                         contextMap = variables,
                         dialect = dialect,
                         contextPair = customReplacement,
                         functions = SpecialFunctions.functions,
-                        output = SpecialFunctions.output
+                        output = SpecialFunctions.output,
+                        overflowKeys = overflowKeys,
+                        overflowLoader = overflowLoader
                     ).parseCredentialValue(null, acrossInfo?.targetProjectId)
                 }
             } else {
@@ -614,6 +650,22 @@ open class MarketAtomTask : ITask() {
             )
         }
         return atomParams
+    }
+
+    /**
+     * 表达式替换会递归写入 Map/List，先复制一份，避免修改原始插件模型或遇到只读集合。
+     */
+    private fun copyInputValue(value: Any?): Any? = when (value) {
+        is Map<*, *> -> LinkedHashMap<Any?, Any?>(value.size).apply {
+            value.forEach { (key, item) -> this[key] = copyInputValue(item) }
+        }
+        is List<*> -> ArrayList<Any?>(value.size).apply {
+            value.forEach { add(copyInputValue(it)) }
+        }
+        is Set<*> -> LinkedHashSet<Any?>(value.size).apply {
+            value.forEach { add(copyInputValue(it)) }
+        }
+        else -> value
     }
 
     private fun getAtomSensitiveConfMap(atomCode: String): Map<String, MutableMap<String, String>> {
@@ -677,10 +729,12 @@ open class MarketAtomTask : ITask() {
                     }
                     LoggerService.addWarnLine("input(sensitive): (${def["label"]})$key=******")
                 } else {
-                    LoggerService.addNormalLine("input(normal): (${def["label"]})$key=$value")
+                    // 超长入参不刷进构建日志，插件通过 input.json 拿到的仍是真实值。
+                    // 入参名不是变量名，点查取不到它，所以不打 __BK_OVF__ 引用格式、不给「查看」入口。
+                    LoggerService.addNormalLine("input(normal): (${def["label"]})$key=${inputDisplay(value)}")
                 }
             } else {
-                LoggerService.addWarnLine("input(except): $key=$value")
+                LoggerService.addWarnLine("input(except): $key=${inputDisplay(value)}")
             }
         }
         LoggerService.addFoldEndLine("-----")
@@ -798,7 +852,8 @@ open class MarketAtomTask : ITask() {
         buildVariables: BuildVariables,
         outputTemplate: Map<String, Map<String, Any>>,
         namespace: String?,
-        atomCode: String
+        atomCode: String,
+        checkOutputLength: Boolean = false
     ) {
         val atomResult = readOutputFile(atomTmpSpace)
         logger.info("the atomResult from Market is :\n$atomResult")
@@ -809,13 +864,15 @@ open class MarketAtomTask : ITask() {
             addMonitorData(monitorData)
         }
         // 对windows市场插件bat启动脚本执行失败进行监控
-        if (BatScriptUtil.retryTimes() > 0) {
+        val batRetryTimes = maxOf(BatScriptUtil.retryTimes(), EnvReplaceBatScriptUtil.retryTimes())
+        if (batRetryTimes > 0) {
             val extData: MutableMap<String, Any> = getMonitorData()[AtomMonitorData::extData.name]?.let {
                 JsonUtil.toMutableMap(it)
             } ?: mutableMapOf()
-            extData["market-atom-start-bat-auto-retry-times"] = BatScriptUtil.retryTimes()
+            extData["market-atom-start-bat-auto-retry-times"] = batRetryTimes
             addMonitorData(mapOf(AtomMonitorData::extData.name to extData))
             BatScriptUtil.retryClean()
+            EnvReplaceBatScriptUtil.retryClean()
         }
         // 校验插件对接平台错误码信息失败
         val platformCode = atomResult?.platformCode
@@ -851,6 +908,7 @@ open class MarketAtomTask : ITask() {
 
             val outputData = atomResult.data
             val env = mutableMapOf<String, String>()
+            val oversizeOutputs = mutableMapOf<String, String>()
             LoggerService.addNormalLine("")
             LoggerService.addFoldStartLine("[Output]")
             outputData?.forEach { (varKey, output) ->
@@ -905,6 +963,11 @@ open class MarketAtomTask : ITask() {
                 // #4518 如果定义了插件上下文标识ID，进行上下文outputs输出
                 // 即使没有jobId也以containerId前缀输出
                 val value = env[key] ?: ""
+                if (checkOutputLength && value.length > TaskDaemon.PARAM_MAX_LENGTH &&
+                    BuildVarOverflowUtils.exceedsLargeValueLimit(value)
+                ) {
+                    oversizeOutputs[key] = value
+                }
 
                 // 检查是否为敏感输出（来自 task.json 定义或运行时输出）
                 val sensitiveFlag = outputTemplate[varKey]?.let {
@@ -941,11 +1004,19 @@ open class MarketAtomTask : ITask() {
                 if (outputTemplate.containsKey(varKey)) {
                     if (isSensitiveOutput) {
                         LoggerService.addNormalLine("output(sensitive): $key=******")
+                    } else if (value.length > TaskDaemon.PARAM_MAX_LENGTH) {
+                        // 超长输出不打印真实值：约定 output(overflow) 前缀，前端可渲染「查看」按钮并调 variables/value
+                        LoggerService.addNormalLine("output(overflow): $key=${overflowOutputDisplay(value)}")
                     } else {
                         LoggerService.addNormalLine("output(normal): $key=$value")
                     }
                 } else {
-                    LoggerService.addWarnLine("output(except): $key=${if (isSensitive) "******" else value}")
+                    val display = when {
+                        isSensitive -> "******"
+                        value.length > TaskDaemon.PARAM_MAX_LENGTH -> overflowOutputDisplay(value)
+                        else -> value
+                    }
+                    LoggerService.addWarnLine("output(except): $key=$display")
                 }
             }
 
@@ -1007,7 +1078,48 @@ open class MarketAtomTask : ITask() {
                     errorCode = atomResult.errorCode ?: ErrorCode.PLUGIN_DEFAULT_ERROR
                 )
             }
+            checkOversizeOutputs(oversizeOutputs)
         }
+    }
+
+    private fun inputDisplay(value: String): String =
+        if (value.length > TaskDaemon.PARAM_MAX_LENGTH) "(omitted, len=${value.length})" else value
+
+    /**
+     * 超长输出在日志里的展示。只有能存入制品库的值才打 `__BK_OVF__:<长度>`（前端据此渲染「查看」）；
+     * 超过单值上限或制品库不可用的值会被丢弃，点查只会退回到别处写入的同名变量，不能给出入口。
+     */
+    private fun overflowOutputDisplay(value: String): String {
+        LargeVariableStore.ensureLargeValueLimit()
+        return if (LargeVariableStore.isSupported() && !BuildVarOverflowUtils.exceedsLargeValueLimit(value)) {
+            "${BuildVarOverflowUtils.OVERFLOW_PREFIX}${value.length}"
+        } else {
+            "(discarded, len=${value.length})"
+        }
+    }
+
+    /** 与 ScriptTask 的变量长度校验口径一致：超过大变量单值上限即失败。 */
+    private fun checkOversizeOutputs(oversizeOutputs: Map<String, String>) {
+        if (oversizeOutputs.isEmpty()) return
+        oversizeOutputs.forEach { (key, value) ->
+            LoggerService.addErrorLine(
+                MessageUtil.getMessageByLocale(
+                    messageCode = BK_VARIABLE_PARAM_MAX_LENGTH,
+                    language = AgentEnv.getLocaleLanguage(),
+                    params = arrayOf(
+                        key,
+                        BuildVarOverflowUtils.largeValueMaxBytes().toString(),
+                        BuildVarOverflowUtils.utf8Length(value).toString()
+                    )
+                )
+            )
+        }
+        throw TaskExecuteException(
+            errorMsg = "[Finish task] status: false, errorType: ${ErrorType.USER.num}, " +
+                "errorCode: ${ErrorCode.USER_INPUT_INVAILD}, message: variable length is illegal.",
+            errorType = ErrorType.USER,
+            errorCode = ErrorCode.USER_INPUT_INVAILD
+        )
     }
 
     /**

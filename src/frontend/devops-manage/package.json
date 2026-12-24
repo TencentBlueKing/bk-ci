@@ -62,8 +62,9 @@
     "targets": {
       "public:master": {
         "inputs": [
-          "{workspaceRoot}/locale/manage/*.json",
-          "{projectRoot}"
+          "default",
+          "^default",
+          "{workspaceRoot}/locale/manage/*.json"
         ],
         "outputs": [
           "{workspaceRoot}/frontend/manage"

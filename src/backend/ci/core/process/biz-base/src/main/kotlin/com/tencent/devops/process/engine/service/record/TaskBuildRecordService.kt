@@ -41,9 +41,13 @@ import com.tencent.devops.common.pipeline.pojo.element.matrix.MatrixStatusElemen
 import com.tencent.devops.common.pipeline.pojo.element.quality.QualityGateInElement
 import com.tencent.devops.common.pipeline.pojo.element.quality.QualityGateOutElement
 import com.tencent.devops.common.pipeline.pojo.time.BuildTimestampType
+import com.tencent.devops.common.pipeline.utils.RecordTaskOutputUtils
 import com.tencent.devops.common.redis.RedisOperation
+import com.tencent.devops.process.dao.record.BuildRecordContainerDao
 import com.tencent.devops.process.dao.record.BuildRecordModelDao
+import com.tencent.devops.process.dao.record.BuildRecordStageDao
 import com.tencent.devops.process.dao.record.BuildRecordTaskDao
+import com.tencent.devops.process.dao.record.BuildRecordVarPath
 import com.tencent.devops.process.engine.common.BuildTimeCostUtils.generateTaskTimeCost
 import com.tencent.devops.process.engine.common.VMUtils
 import com.tencent.devops.process.engine.dao.PipelineBuildDao
@@ -53,6 +57,8 @@ import com.tencent.devops.process.engine.dao.PipelineResourceDraftVersionDao
 import com.tencent.devops.process.engine.dao.PipelineResourceVersionDao
 import com.tencent.devops.process.engine.pojo.PipelineTaskStatusInfo
 import com.tencent.devops.process.pojo.pipeline.record.BuildRecordTask
+import com.tencent.devops.process.pojo.record.LargeVariableRecordQuery
+import com.tencent.devops.process.pojo.record.LargeVariableScope
 import com.tencent.devops.process.pojo.task.TaskBuildEndParam
 import com.tencent.devops.process.service.StageTagService
 import com.tencent.devops.process.service.record.PipelineRecordModelService
@@ -76,6 +82,8 @@ import java.time.LocalDateTime
 class TaskBuildRecordService(
     private val dslContext: DSLContext,
     private val recordTaskDao: BuildRecordTaskDao,
+    private val recordContainerDao: BuildRecordContainerDao,
+    private val recordStageDao: BuildRecordStageDao,
     private val pipelineBuildTaskDao: PipelineBuildTaskDao,
     private val containerBuildRecordService: ContainerBuildRecordService,
     recordModelService: PipelineRecordModelService,
@@ -83,7 +91,7 @@ class TaskBuildRecordService(
     pipelineBuildDao: PipelineBuildDao,
     pipelineResourceVersionDao: PipelineResourceVersionDao,
     stageTagService: StageTagService,
-    buildRecordModelDao: BuildRecordModelDao,
+    private val buildRecordModelDao: BuildRecordModelDao,
     pipelineEventDispatcher: PipelineEventDispatcher,
     redisOperation: RedisOperation,
     pipelineResourceDraftVersionDao: PipelineResourceDraftVersionDao
@@ -108,7 +116,8 @@ class TaskBuildRecordService(
         executeCount: Int,
         buildStatus: BuildStatus,
         operation: String,
-        timestamps: Map<BuildTimestampType, BuildRecordTimeStamp>? = null
+        timestamps: Map<BuildTimestampType, BuildRecordTimeStamp>? = null,
+        fallbackStartTime: LocalDateTime? = null
     ) {
         updateTaskRecord(
             projectId = projectId,
@@ -119,7 +128,8 @@ class TaskBuildRecordService(
             buildStatus = buildStatus,
             taskVar = emptyMap(),
             timestamps = timestamps,
-            operation = operation
+            operation = operation,
+            fallbackStartTime = fallbackStartTime
         )
     }
 
@@ -312,6 +322,37 @@ class TaskBuildRecordService(
         )
     }
 
+    /**
+     * 取 [query] 指定范围内、某一次执行的大变量引用串。
+     *
+     * 先按组件查：插件写的大变量落在自己那一行 `TASK_VAR` 上，同名变量各留各的。
+     * Job、Stage 记录里没有，再查流水线级快照——Stage 审核入参、Job 级互斥信息这类不经插件产生的大变量
+     * 只在构建结束时统一快照进 `MODEL_VAR`，不落到 Job、Stage 的记录行上。
+     *
+     * 插件级只认自己那一行：没有就返回 null，不回退到快照，否则会拿到别的插件写入的同名变量。
+     * Job、Stage、流水线级两处都没有时返回 null，调用方退回变量表里的当前值（最后一次写入，
+     * 不区分执行次数）；构建还在跑、快照还没写时就是这种情况。
+     */
+    fun getLargeVariableReference(
+        query: LargeVariableRecordQuery,
+        queryDslContext: DSLContext? = null
+    ): String? {
+        val context = queryDslContext ?: dslContext
+        val componentReference = when (query.scope) {
+            is LargeVariableScope.Task -> return recordTaskDao.getLargeVariableReference(context, query)
+            is LargeVariableScope.Job -> recordContainerDao.getLargeVariableReference(context, query)
+            is LargeVariableScope.Stage -> recordStageDao.getLargeVariableReference(context, query)
+            LargeVariableScope.Pipeline -> null
+        }
+        if (componentReference != null) return componentReference
+        val pipelineQuery = if (query.scope == LargeVariableScope.Pipeline) {
+            query
+        } else {
+            query.copy(scope = LargeVariableScope.Pipeline)
+        }
+        return buildRecordModelDao.getLargeVariableReference(context, pipelineQuery)
+    }
+
     fun taskEnd(taskBuildEndParam: TaskBuildEndParam): Pair<List<PipelineTaskStatusInfo>, BuildRecordTask?> {
 
         val projectId = taskBuildEndParam.projectId
@@ -364,15 +405,17 @@ class TaskBuildRecordService(
                         taskVar[MarketBuildAtomElement::version.name] = INIT_VERSION
                     }
                 }
+                // 插件在等待中直接结束（人工审核超时、Job超时、构建取消）时等待时间戳没有收尾，
+                // 这里按结束时刻补齐，让记录表自洽。耗时计算另有兜底，见 generateTaskTimeCost
                 var timestamps: MutableMap<BuildTimestampType, BuildRecordTimeStamp>? = null
-                if (recordTask.status == BuildStatus.PAUSE.name) {
+                val unclosedWait = recordTask.timestamps.filterKeys { it.taskCheckWait() }
+                    .filterValues { it.startTime != null && it.endTime == null }
+                if (unclosedWait.isNotEmpty()) {
                     timestamps = mergeTimestamps(
-                        recordTask.timestamps,
-                        mapOf(
-                            BuildTimestampType.TASK_REVIEW_PAUSE_WAITING to
-                                BuildRecordTimeStamp(null, now.timestampmilli())
-                        )
+                        unclosedWait.mapValues { BuildRecordTimeStamp(null, now.timestampmilli()) },
+                        recordTask.timestamps
                     )
+                    recordTask.timestamps = timestamps
                 }
                 // 重置暂停任务暂停状态位
                 recordTask.taskVar.remove(TASK_PAUSE_TAG_VAR)
@@ -384,11 +427,26 @@ class TaskBuildRecordService(
                 recordTask.generateTaskTimeCost()?.let {
                     taskVar[Element::timeCost.name] = it
                 }
+                // 只写本插件这一次执行的引用串。别的插件、Job、Stage 上的同名变量留在它们自己的记录行里
+                // 同一执行次数内自动重试会多次上报，合并保留前几次的引用串，同名以最后一次为准
+                taskBuildEndParam.largeVariables?.let { refs ->
+                    val merged = mutableMapOf<String, String>()
+                    (recordTask.taskVar[BK_LARGE_VARIABLES_TASK_VAR] as? Map<*, *>)?.forEach { (k, v) ->
+                        if (k is String && v is String) merged[k] = v
+                    }
+                    merged.putAll(refs)
+                    taskVar[BK_LARGE_VARIABLES_TASK_VAR] = merged
+                }
                 // 自动重试时，retryCountAuto + 1
                 if (taskBuildEndParam.buildStatus == BuildStatus.RETRY) {
                     taskVar[Element::retryCountAuto.name] =
                         (recordTask.taskVar[Element::retryCountAuto.name] as Int?)?.plus(1) ?: 1
                 }
+                RecordTaskOutputUtils.mergeOutputValues(
+                    target = taskVar,
+                    existingTaskVar = recordTask.taskVar,
+                    outputValues = taskBuildEndParam.outputValues.orEmpty()
+                )
                 recordTask.taskVar.putAll(taskVar)
                 recordTaskDao.updateRecord(
                     dslContext = context,
@@ -567,7 +625,12 @@ class TaskBuildRecordService(
         taskVar: Map<String, Any>,
         buildStatus: BuildStatus?,
         operation: String,
-        timestamps: Map<BuildTimestampType, BuildRecordTimeStamp>? = null
+        timestamps: Map<BuildTimestampType, BuildRecordTimeStamp>? = null,
+        /**
+         * 一步到位完成、没有运行态刷新的步骤（如触发步骤）由调用方补一个真实的开始时间，
+         * 否则记录表只有结束时间，详情页无法展示起止区间。仅在记录本身还没有开始时间时生效。
+         */
+        fallbackStartTime: LocalDateTime? = null
     ) {
         update(
             projectId = projectId, pipelineId = pipelineId, buildId = buildId,
@@ -591,8 +654,10 @@ class TaskBuildRecordService(
                 var endTime: LocalDateTime? = null
                 val now = LocalDateTime.now()
                 val newTimestamps = mutableMapOf<BuildTimestampType, BuildRecordTimeStamp>()
+                if (recordTask.startTime == null) {
+                    startTime = if (buildStatus?.isRunning() == true) now else fallbackStartTime
+                }
                 if (buildStatus?.isRunning() == true) {
-                    if (recordTask.startTime == null) startTime = now
                     // #10751 增加对运行中重试的兼容，因为不新增执行次数，需要刷新上一次失败的结束时间
                     if (recordTask.endTime != null) recordTaskDao.flushEndTimeWhenRetry(
                         dslContext = transactionContext, projectId = projectId, pipelineId = pipelineId,
@@ -662,5 +727,17 @@ class TaskBuildRecordService(
     companion object {
         private val logger = LoggerFactory.getLogger(TaskBuildRecordService::class.java)
         private const val TASK_PAUSE_TAG_VAR = "taskPause"
+
+        /**
+         * 插件执行记录里存放大变量引用串的键，值为 `变量名 -> __BK_OVF__:<len>:<executeCount>:<sha256>`。
+         *
+         * 放在 T_PIPELINE_BUILD_RECORD_TASK 而不是 T_PIPELINE_BUILD_VAR / T_PIPELINE_BUILD_TASK：
+         * 后两者是分区表，只保留数周，且变量表按 (projectId, buildId, key) 唯一，重试会把上一次的值覆盖掉；
+         * 只有 T_PIPELINE_BUILD_RECORD_* 按执行次数逐次留存，才能回看任意一次执行当时的内容。
+         *
+         * 这个键不属于构建详情模型，合成详情模型时由 PipelineRecordModelService 摘掉；
+         * 取用一律走 [getLargeVariableReference]。
+         */
+        const val BK_LARGE_VARIABLES_TASK_VAR = BuildRecordVarPath.BK_LARGE_VARIABLES
     }
 }

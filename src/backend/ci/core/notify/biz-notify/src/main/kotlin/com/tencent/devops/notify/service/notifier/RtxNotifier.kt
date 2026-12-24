@@ -71,6 +71,12 @@ class RtxNotifier @Autowired constructor(
         } else {
             "$finalTitle\n\n$finalBody"
         }
+        // 没有按钮卡片时正文是 markdown。模板表没有 BODY_MD 也不能把标记清掉，否则企微按纯文本发出去。
+        val outboundRequest = if (reviewCard != null && reviewCard.receiverCards.isEmpty()) {
+            request.copy(markdownContent = true)
+        } else {
+            effectiveRequest
+        }
         logger.info(
             "reviewNotifyTrace|hop=notify.rtx|" +
                 "template=${request.templateCode}|hasCard=${reviewCard != null}|" +
@@ -78,7 +84,7 @@ class RtxNotifier @Autowired constructor(
         )
         NotifierUtils.sendWeworkNotifyMessage(
             commonNotifyMessageTemplate = commonNotifyMessageTemplateRecord,
-            sendNotifyMessageTemplateRequest = effectiveRequest,
+            sendNotifyMessageTemplateRequest = outboundRequest,
             body = body,
             sender = weworkTplRecord.sender,
             weworkService = weworkService,

@@ -13,6 +13,17 @@
                 slot="prepend"
             >
                 <div
+                    v-if="hasDesc"
+                    class="group-text"
+                    :style="{ 'width': `${labelWidth}px` }"
+                >
+                    <span
+                        class="has-desc"
+                        v-bk-tooltips="{ content: desc, allowHTML: false }"
+                    >{{ prependText }}</span>
+                </div>
+                <div
+                    v-else
                     class="group-text"
                     :style="{ 'width': `${labelWidth}px` }"
                     v-bk-overflow-tips="prependText"
@@ -56,7 +67,16 @@
             iconDesc: String,
             placeholder: String,
             labelWidth: String,
-            width: String
+            width: String,
+            desc: {
+                type: String,
+                default: ''
+            }
+        },
+        computed: {
+            hasDesc () {
+                return !!(this.desc && this.desc.trim())
+            }
         },
         methods: {
             handleChangeValue (val) {
@@ -74,6 +94,12 @@
             margin-left: 10px;
             line-height: 32px;
             cursor: pointer;
+        }
+        .group-text .has-desc {
+            display: inline-block;
+            border-bottom: 1px dashed #979BA5;
+            cursor: pointer;
+            line-height: 20px;
         }
     }
 </style>

@@ -14,28 +14,23 @@ const { t } = useI18n();
 import {
   InfoLine,
 } from 'bkui-vue/lib/icon';
-import dayjs from 'dayjs';
-import duration from 'dayjs/plugin/duration';
-dayjs.extend(duration);
-
-interface IShowTime {
-  h?: number,
-  m?: number,
-  s: number
-}
+import {
+  formatCostTime,
+  type ICostTime,
+} from '@/common/util';
 
 interface IData {
   successExecuteCount: number,
   totalExecuteCount: number,
-  totalCostTime: IShowTime,
+  totalCostTime: ICostTime,
   totalSuccessRate: number,
-  totalAvgCostTime: IShowTime,
+  totalAvgCostTime: ICostTime,
   resolvedDefectNum: number,
   repoCodeccAvgScore: number,
   qualityInterceptionRate: number,
   interceptionCount: number,
   totalQualityExecuteCount: number,
-  turboSaveTime: IShowTime
+  turboSaveTime: ICostTime
 }
 
 // 状态
@@ -61,20 +56,6 @@ const data = ref<IData>({
   },
 });
 
-// 方法
-const timeFormatter = (val) => {
-  const time = dayjs.duration(val);
-  const h = time.hours();
-  const m = time.minutes();
-  const s = time.seconds();
-  const showTime: IShowTime = {
-    s,
-  };
-  if (m) showTime.m = m;
-  if (h) showTime.h = h;
-  return showTime;
-};
-
 const init = () => {
   isLoading.value = true;
   Promise
@@ -94,13 +75,13 @@ const init = () => {
     ]) => {
       data.value.successExecuteCount = pipelineSumInfoDO?.successExecuteCount;
       data.value.totalExecuteCount = pipelineSumInfoDO?.totalExecuteCount;
-      data.value.totalCostTime = timeFormatter(pipelineSumInfoDO?.totalCostTime);
+      data.value.totalCostTime = formatCostTime(pipelineSumInfoDO?.totalCostTime);
       data.value.totalSuccessRate = pipelineSumInfoDO?.totalSuccessRate;
-      data.value.totalAvgCostTime = timeFormatter(pipelineSumInfoDO?.totalAvgCostTime);
+      data.value.totalAvgCostTime = formatCostTime(pipelineSumInfoDO?.totalAvgCostTime);
       data.value.resolvedDefectNum = codeCheckInfo?.resolvedDefectNum;
       data.value.repoCodeccAvgScore = codeCheckInfo?.repoCodeccAvgScore;
       data.value.qualityInterceptionRate = qualityInfo?.qualityInterceptionRate;
-      data.value.turboSaveTime = timeFormatter(turboInfo?.turboSaveTime || 0 * 1000);
+      data.value.turboSaveTime = formatCostTime(turboInfo?.turboSaveTime || 0 * 1000);
       data.value.interceptionCount = qualityInfo?.interceptionCount
       data.value.totalQualityExecuteCount = qualityInfo?.totalExecuteCount
     })

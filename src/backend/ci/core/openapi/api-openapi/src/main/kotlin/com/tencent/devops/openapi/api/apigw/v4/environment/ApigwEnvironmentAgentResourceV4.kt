@@ -66,7 +66,7 @@ import jakarta.ws.rs.core.MediaType
 @BkApigwApi(version = "v4")
 interface ApigwEnvironmentAgentResourceV4 {
 
-    @Operation(summary = "获取项目下第三方构建机列表", tags = ["v4_app_node_list", "v4_user_node_list"])
+    @Operation(summary = "获取项目下第三方构建机列表", tags = ["v4_app_node_list", "v4_user_node_list", "ai_user_node_list"])
     @GET
     @Path("/third_part_agent_nodes")
     fun thirdPartAgentList(
@@ -84,7 +84,7 @@ interface ApigwEnvironmentAgentResourceV4 {
         projectId: String
     ): Result<List<NodeBaseInfo>>
 
-    @Operation(summary = "获取指定第三方构建机状态", tags = ["v4_user_node_status", "v4_app_node_status"])
+    @Operation(summary = "获取指定第三方构建机状态", tags = ["v4_user_node_status", "v4_app_node_status", "ai_user_node_status"])
     @Path("/third_part_agent_node_status")
     @GET
     fun getNodeStatus(
@@ -113,7 +113,11 @@ interface ApigwEnvironmentAgentResourceV4 {
 
     @Operation(
         summary = "获取指定第三方构建机详情信息",
-        tags = ["v4_user_node_third_part_detail", "v4_app_node_third_part_detail"]
+        tags = [
+            "v4_user_node_third_part_detail",
+            "v4_app_node_third_part_detail",
+            "ai_user_node_third_part_detail"
+        ]
     )
     @Path("/third_part_agent_node_detail")
     @GET
@@ -143,7 +147,11 @@ interface ApigwEnvironmentAgentResourceV4 {
 
     @Operation(
         summary = "获取第三方构建机任务",
-        tags = ["v4_user_node_third_part_builds", "v4_app_node_third_part_builds"]
+        tags = [
+            "v4_user_node_third_part_builds",
+            "v4_app_node_third_part_builds",
+            "ai_user_node_third_part_builds"
+        ]
     )
     @GET
     @Path("/third_part_agent_builds")

@@ -51,6 +51,7 @@ import com.tencent.devops.common.api.util.timestamp
 import com.tencent.devops.common.api.util.timestampmilli
 import com.tencent.devops.common.archive.FileDigestUtils
 import com.tencent.devops.common.archive.util.MimeUtil
+import com.tencent.devops.common.archive.util.PathUtil
 import com.tencent.devops.common.auth.api.AuthPermission
 import com.tencent.devops.common.auth.api.AuthResourceType
 import com.tencent.devops.common.service.utils.HomeHostUtil
@@ -58,7 +59,6 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.net.URLDecoder
 import java.net.URLEncoder
 import java.time.LocalDateTime
 import jakarta.servlet.http.HttpServletResponse
@@ -98,8 +98,7 @@ class DiskArchiveFileServiceImpl : ArchiveFileServiceImpl() {
                 meta = emptyMap()
             )
         } else {
-            val filePath = getRealPath(path)
-            val file = File(filePath)
+            val file = FileUtil.resolveSafeDecodedChildFile(getBasePath(), path)
             val inputFiles = arrayOf(file.absolutePath)
             return FileDetail(
                 name = infoRecord.fileName,
@@ -160,21 +159,16 @@ class DiskArchiveFileServiceImpl : ArchiveFileServiceImpl() {
     }
 
     private fun getSourcePath(projectId: String, artifactoryType: ArtifactoryType, path: String?): String {
-        val pathBuilder = StringBuilder(getBasePath())
-        if (artifactoryType == ArtifactoryType.CUSTOM_DIR) {
-            pathBuilder.append(FileTypeEnum.BK_CUSTOM.fileType).append(fileSeparator)
-        } else {
-            pathBuilder.append(FileTypeEnum.BK_ARCHIVE.fileType).append(fileSeparator)
-        }
-        pathBuilder.append(projectId).append(fileSeparator)
         if (path == null) {
             throw ErrorCodeException(errorCode = CommonMessageCode.PARAMETER_IS_NULL, params = arrayOf("path"))
         }
-        if (path.contains("..")) {
-            // 非法路径则抛出错误提示
-            throw ErrorCodeException(errorCode = CommonMessageCode.PARAMETER_IS_INVALID, params = arrayOf(path))
+        val fileType = if (artifactoryType == ArtifactoryType.CUSTOM_DIR) {
+            FileTypeEnum.BK_CUSTOM.fileType
+        } else {
+            FileTypeEnum.BK_ARCHIVE.fileType
         }
-        return pathBuilder.append(path.removePrefix("/")).toString()
+        val scopedBase = File("${getBasePath()}$fileType$fileSeparator$projectId")
+        return FileUtil.resolveSafeDecodedChildFile(scopedBase, path).path
     }
 
     fun uploadFileToRepo(destPath: String, file: File) {
@@ -263,8 +257,6 @@ class DiskArchiveFileServiceImpl : ArchiveFileServiceImpl() {
         )
     }
 
-    private fun getRealPath(filePath: String) = "${getBasePath()}$fileSeparator$filePath"
-
     override fun generateDestPath(
         fileType: FileTypeEnum,
         projectId: String,
@@ -341,7 +333,10 @@ class DiskArchiveFileServiceImpl : ArchiveFileServiceImpl() {
         elementId: String,
         path: String
     ) {
-        val filePath = "${FileTypeEnum.BK_REPORT.fileType}/$projectId/$pipelineId/$buildId/$elementId/$path"
+        val reportSubDir = "${FileTypeEnum.BK_REPORT.fileType}/$projectId/$pipelineId/$buildId/$elementId"
+        val reportBase = File(getBasePath(), reportSubDir)
+        val targetFile = FileUtil.resolveSafeDecodedChildFile(reportBase, path)
+        val filePath = targetFile.path.removePrefix(getBasePath())
         val response = (RequestContextHolder.getRequestAttributes() as ServletRequestAttributes).response!!
         downloadFile(userId, filePath, response)
     }
@@ -446,18 +441,23 @@ class DiskArchiveFileServiceImpl : ArchiveFileServiceImpl() {
         fileChannelType: FileChannelTypeEnum,
         fullUrl: Boolean
     ): GetFileDownloadUrlsResponse {
-        if (filePath.contains("..")) {
+        val baseDir = File(getBasePath())
+        val baseCanonical = baseDir.canonicalFile
+        val rawFile = File(filePath)
+        // 通配符方式的路径遍历父目录下的所有文件
+        val targetPatternFile = if (
+            rawFile.isAbsolute &&
+            rawFile.canonicalFile.toPath().startsWith(baseCanonical.toPath())
+        ) {
+            rawFile
+        } else {
+            FileUtil.resolveSafeDecodedChildFile(baseDir, filePath)
+        }
+        val file = targetPatternFile.parentFile
+        if (file == null || !file.canonicalFile.toPath().startsWith(baseCanonical.toPath())) {
             throw ErrorCodeException(errorCode = CommonMessageCode.PARAMETER_IS_INVALID, params = arrayOf(filePath))
         }
-
-        var pathPattern: String = filePath
-        // 通配符方式的路径遍历父目录下的所有文件
-        val file = if (filePath.startsWith(getBasePath())) {
-            File(filePath).parentFile
-        } else {
-            pathPattern = "${getBasePath()}/${filePath.removePrefix("/")}"
-            File(getBasePath(), filePath).parentFile
-        }
+        val pathPattern = targetPatternFile.path
 
         if (!file.exists()) {
             throw ErrorCodeException(errorCode = CommonMessageCode.PARAMETER_IS_INVALID, params = arrayOf(filePath))
@@ -584,8 +584,8 @@ class DiskArchiveFileServiceImpl : ArchiveFileServiceImpl() {
 
     override fun validateUserDownloadFilePermission(userId: String, filePath: String): Boolean {
         logger.info("validateUserDownloadFilePermission, userId: =$userId, filePath: $filePath")
-        val realFilePath = URLDecoder.decode(filePath, "UTF-8")
-        val realFilePathParts = realFilePath.split(fileSeparator)
+        val normalizedFilePath = PathUtil.getNormalizedPath(filePath)
+        val realFilePathParts = normalizedFilePath.split("/")
         // 兼容用户路径里面带多个/的情况，先把路径里的文件类型、项目代码和流水线ID放到集合里
         var num = 0
         val dataList = mutableListOf<String>()
@@ -597,6 +597,9 @@ class DiskArchiveFileServiceImpl : ArchiveFileServiceImpl() {
                 dataList.add(it)
                 num++
             }
+        }
+        if (dataList.isEmpty()) {
+            return false
         }
         val fileType = dataList[0]
         var flag = true
@@ -661,7 +664,11 @@ class DiskArchiveFileServiceImpl : ArchiveFileServiceImpl() {
     }
 
     override fun deleteFile(userId: String, filePath: String) {
+        val baseCanonical = File(getBasePath()).canonicalFile
         val file = FileUtil.resolveSafeDecodedChildFile(getBasePath(), filePath)
+        if (file.canonicalFile == baseCanonical) {
+            throw ErrorCodeException(errorCode = CommonMessageCode.PARAMETER_IS_INVALID, params = arrayOf(filePath))
+        }
         FileSystemUtils.deleteRecursively(file)
     }
 

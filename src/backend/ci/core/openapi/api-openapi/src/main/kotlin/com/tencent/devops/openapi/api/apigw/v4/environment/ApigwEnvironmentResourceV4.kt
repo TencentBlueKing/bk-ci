@@ -69,7 +69,7 @@ import jakarta.ws.rs.core.MediaType
 @BkApigwApi(version = "v4")
 interface ApigwEnvironmentResourceV4 {
 
-    @Operation(summary = "获取环境列表", tags = ["v4_app_env_list", "v4_user_env_list"])
+    @Operation(summary = "获取环境列表", tags = ["v4_app_env_list", "v4_user_env_list", "ai_user_env_list"])
     @GET
     @Path("/envs/list")
     fun listEnvs(
@@ -101,7 +101,11 @@ interface ApigwEnvironmentResourceV4 {
 
     @Operation(
         summary = "获取用户有权限使用的CMDB服务器列表",
-        tags = ["v4_user_env_list_usable_nodes", "v4_app_env_list_usable_nodes"]
+        tags = [
+            "v4_user_env_list_usable_nodes",
+            "v4_app_env_list_usable_nodes",
+            "ai_user_env_list_usable_nodes"
+        ]
     )
     @GET
     @Path("/usable_server_nodes")
@@ -120,7 +124,7 @@ interface ApigwEnvironmentResourceV4 {
         projectId: String
     ): Result<List<NodeWithPermission>>
 
-    @Operation(summary = "创建环境", tags = ["v4_app_env_create", "v4_user_env_create"])
+    @Operation(summary = "创建环境", tags = ["v4_app_env_create", "v4_user_env_create", "ai_user_env_create"])
     @POST
     @Path("/envs")
     fun createEnv(
@@ -140,7 +144,7 @@ interface ApigwEnvironmentResourceV4 {
         environment: EnvCreateInfo
     ): Result<EnvironmentId>
 
-    @Operation(summary = "删除环境", tags = ["v4_app_env_delete", "v4_user_env_delete"])
+    @Operation(summary = "删除环境", tags = ["v4_app_env_delete", "v4_user_env_delete", "ai_user_env_delete"])
     @DELETE
     @Path("/envs")
     fun deleteEnv(
@@ -181,7 +185,7 @@ interface ApigwEnvironmentResourceV4 {
         nodeHashIds: List<String>
     ): Result<Boolean>
 
-    @Operation(summary = "添加节点到环境", tags = ["v4_app_env_add_node", "v4_user_env_add_node"])
+    @Operation(summary = "添加节点到环境", tags = ["v4_app_env_add_node", "v4_user_env_add_node", "ai_user_env_add_node"])
     @POST
     @Path("/env_add_nodes")
     fun envAddNodes(
@@ -204,7 +208,10 @@ interface ApigwEnvironmentResourceV4 {
         nodeHashIds: List<String>
     ): Result<Boolean>
 
-    @Operation(summary = "从环境删除节点", tags = ["v4_app_env_delete_node", "v4_user_env_delete_node"])
+    @Operation(
+        summary = "从环境删除节点",
+        tags = ["v4_app_env_delete_node", "v4_user_env_delete_node", "ai_user_env_delete_node"]
+    )
     @POST
     @Path("/env_delete_nodes")
     fun envDeleteNodes(
@@ -229,7 +236,7 @@ interface ApigwEnvironmentResourceV4 {
 
     @Operation(
         summary = "获取环境的节点列表",
-        tags = ["v4_app_env_list_nodes_new", "v4_user_env_list_nodes_new"]
+        tags = ["v4_app_env_list_nodes_new", "v4_user_env_list_nodes_new", "ai_user_env_list_nodes_new"]
     )
     @GET
     @Path("/envs/{envHashId}/nodes_list")
@@ -266,12 +273,50 @@ interface ApigwEnvironmentResourceV4 {
         pageSize: Int? = 20,
         @Parameter(description = "环境 hashId", required = true)
         @PathParam("envHashId")
-        envHashId: String
+        envHashId: String,
+        @Parameter(description = "Agent 版本", required = false)
+        @QueryParam("agentVersion")
+        agentVersion: String? = null,
+        @Parameter(description = "操作系统", required = false)
+        @QueryParam("osName")
+        osName: String? = null,
+        @Parameter(description = "关键字", required = false)
+        @QueryParam("keywords")
+        keywords: String? = null,
+        @Parameter(description = "最后修改人", required = false)
+        @QueryParam("lastModifiedUser")
+        lastModifiedUser: String? = null,
+        @Parameter(description = "构建并发上限（整数或 DEFAULT）", required = false)
+        @QueryParam("parallelTaskCount")
+        parallelTaskCount: String? = null,
+        @Parameter(description = "Docker 构建并发上限（整数或 DEFAULT）", required = false)
+        @QueryParam("dockerParallelTaskCount")
+        dockerParallelTaskCount: String? = null,
+        @Parameter(description = "CPU 核数", required = false)
+        @QueryParam("ncpus")
+        ncpus: Int? = null,
+        @Parameter(description = "内存（展示数字精确匹配）", required = false)
+        @QueryParam("memTotal")
+        memTotal: String? = null,
+        @Parameter(
+            description = "排序字段，支持 busyTaskSize(构建并发占用)/dockerBusyTaskSize(Docker并发占用)/" +
+                "ncpus(CPU核数)/memTotal(内存) 等，无值的行始终排在最后",
+            required = false
+        )
+        @QueryParam("sortType")
+        sortType: String? = null,
+        @Parameter(description = "正序ASC/倒序DESC (默认倒序)", required = false)
+        @QueryParam("collation")
+        collation: String? = null
     ): Result<Page<NodeBaseInfo>>
 
     @Operation(
         summary = "获取用户有权限使用的CMDB环境列表",
-        tags = ["v4_app_env_list_usable_envs", "v4_user_env_list_usable_envs"]
+        tags = [
+            "v4_app_env_list_usable_envs",
+            "v4_user_env_list_usable_envs",
+            "ai_user_env_list_usable_envs"
+        ]
     )
     @GET
     @Path("/usable_server_envs")
@@ -473,7 +518,7 @@ interface ApigwEnvironmentResourceV4 {
 
     @Operation(
         summary = "获取项目节点列表",
-        tags = ["v4_user_env_nodes", "v4_app_env_nodes"]
+        tags = ["v4_user_env_nodes", "v4_app_env_nodes", "ai_user_env_nodes"]
     )
     @POST
     @Path("/fetch_nodes")
@@ -529,7 +574,11 @@ interface ApigwEnvironmentResourceV4 {
         @Parameter(description = "最近构建执行时间 (结束)", required = false)
         @QueryParam("latestBuildTimeEnd")
         latestBuildTimeEnd: Long?,
-        @Parameter(description = "排序字段", required = false)
+        @Parameter(
+            description = "排序字段，支持 busyTaskSize(构建并发占用)/dockerBusyTaskSize(Docker并发占用)/" +
+                "ncpus(CPU核数)/memTotal(内存)，无值的行始终排在最后",
+            required = false
+        )
         @QueryParam("sortType")
         sortType: String?,
         @Parameter(description = "正序ASC/倒序DESC (默认倒序)", required = false)
@@ -541,7 +590,10 @@ interface ApigwEnvironmentResourceV4 {
         data: NodeFetchReq?
     ): Result<Page<NodeWithPermission>>
 
-    @Operation(summary = "环境中启用/停用节点", tags = ["v4_user_enable_env_node", "v4_app_enable_env_node"])
+    @Operation(
+        summary = "环境中启用/停用节点，请求体带 nodeHashIds/nodeNames 时为批量模式（仅构建环境）",
+        tags = ["v4_user_enable_env_node", "v4_app_enable_env_node"]
+    )
     @PUT
     @Path("/enable_env_node")
     fun enableEnvNode(
@@ -557,15 +609,16 @@ interface ApigwEnvironmentResourceV4 {
         @Parameter(description = "环境名称（与环境 hashId 二选一）", required = true)
         @QueryParam("envName")
         envName: String?,
-        @Parameter(description = "节点 hashId（优先）", required = true)
+        @Parameter(description = "节点 hashId（优先），批量模式下可不传", required = true)
         @QueryParam("nodeHashId")
         nodeHashId: String?,
-        @Parameter(description = "节点名称（与节点 hashId 二选一）", required = true)
+        @Parameter(description = "节点名称（与节点 hashId 二选一），批量模式下可不传", required = true)
         @QueryParam("nodeName")
         nodeName: String?,
         @Parameter(description = "启动true/停用false", required = true)
         @QueryParam("enable")
         enable: Boolean,
+        @Parameter(description = "原因；带节点列表时为批量模式，原因必填且最多200字", required = false)
         data: EnableNodeEnvData?
     ): Result<Boolean>
 }

@@ -52,6 +52,13 @@ data class AgentReuseMutex(
         const val AGENT_LOCK_TIMEOUT = 60 * 60 * 24 * 7L
         const val CONTEXT_KEY_SUFFIX = ".container.agent_id"
         fun genAgentContextKey(jobId: String) = "jobs.$jobId$CONTEXT_KEY_SUFFIX"
+        fun genEnvContextKey(jobId: String) = "jobs.$jobId.container.env_id"
+
+        fun jobIdFromAgentContextKey(key: String): String? {
+            if (!key.startsWith("jobs.") || !key.endsWith(CONTEXT_KEY_SUFFIX)) return null
+            return key.removePrefix("jobs.").removeSuffix(CONTEXT_KEY_SUFFIX).takeIf { it.isNotBlank() }
+        }
+
         fun genAgentReuseMutexLockKey(projectId: String, agentId: String) =
             "lock:agent:reuse:project:$projectId:agent:$agentId:lock"
 

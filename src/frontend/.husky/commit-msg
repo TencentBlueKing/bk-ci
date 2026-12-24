@@ -1,1 +1,8 @@
-npx --no -- commitlint --edit ${1}
+case "$1" in
+    /*) commit_msg_file="$1" ;;
+    *) commit_msg_file="$PWD/$1" ;;
+esac
+
+cd -- "$(dirname -- "$0")/.." || exit 1
+
+exec ./node_modules/.bin/commitlint --edit "$commit_msg_file"

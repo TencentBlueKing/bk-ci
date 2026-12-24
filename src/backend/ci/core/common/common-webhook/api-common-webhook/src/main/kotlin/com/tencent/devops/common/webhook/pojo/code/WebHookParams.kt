@@ -87,5 +87,7 @@ data class WebHookParams(
     // 包含的label
     var includeLabels: String? = null,
     // 排查的label
-    var excludeLabels: String? = null
+    var excludeLabels: String? = null,
+    // 变更文件数超过1000个时跳过路径过滤（仅Git事件触发插件的PUSH/MR事件生效）
+    var skipPathsOnLimit: Boolean = false
 )

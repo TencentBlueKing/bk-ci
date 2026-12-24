@@ -131,7 +131,8 @@ object OkhttpUtils {
         .dns(object : Dns {
             override fun lookup(hostname: String): List<InetAddress> {
                 return if (hostname == host) {
-                    ips.map { InetAddress.getByName(it) }.toList()
+                    val inets = ips.map { InetAddress.getByName(it) }.toList()
+                    inets
                 } else {
                     Dns.SYSTEM.lookup(hostname)
                 }
@@ -144,7 +145,8 @@ object OkhttpUtils {
         .hostnameVerifier { _, _ -> true }
         .build()
 
-    private fun getOkHttpClientWithCustomTimeout(
+    /** 每次调用都新建 client，频繁调用的场景应由调用方缓存复用。 */
+    fun getOkHttpClientWithCustomTimeout(
         connectTimeout: Long,
         readTimeout: Long,
         writeTimeout: Long,

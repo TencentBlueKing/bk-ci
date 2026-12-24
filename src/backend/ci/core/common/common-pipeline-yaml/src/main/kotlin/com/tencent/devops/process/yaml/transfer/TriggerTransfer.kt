@@ -121,7 +121,8 @@ class TriggerTransfer @Autowired(required = false) constructor(
                     repositoryName = triggerOn.repoName,
                     enableThirdFilter = !push.custom?.url.isNullOrBlank(),
                     thirdUrl = push.custom?.url,
-                    thirdSecretToken = push.custom?.credentials
+                    thirdSecretToken = push.custom?.credentials,
+                    skipPathsOnLimit = push.skipPathsOnLimit
                 ).checkTriggerElementEnable(push.enable).apply {
                     version = "2.*"
                 }
@@ -261,7 +262,8 @@ class TriggerTransfer @Autowired(required = false) constructor(
                     custom = if (git.enableThirdFilter == true) CustomFilter(
                         url = git.thirdUrl,
                         credentials = git.thirdSecretToken
-                    ) else null
+                    ) else null,
+                    skipPathsOnLimit = git.skipPathsOnLimit.nullIfDefault(false)
                 )
 
                 CodeEventType.TAG_PUSH -> nowExist.tag = TagRule(
@@ -300,7 +302,8 @@ class TriggerTransfer @Autowired(required = false) constructor(
                     ) else null,
                     skipWip = git.skipWip.nullIfDefault(false),
                     labels = git.includeLabels?.disjoin(),
-                    labelsIgnore = git.excludeLabels?.disjoin()
+                    labelsIgnore = git.excludeLabels?.disjoin(),
+                    skipPathsOnLimit = git.skipPathsOnLimit.nullIfDefault(false)
                 )
                 CodeEventType.MERGE_REQUEST_ACCEPT -> nowExist.mrMerged = MrRule(
                     id = git.id,
@@ -568,7 +571,7 @@ class TriggerTransfer @Autowired(required = false) constructor(
                     excludeBranchName = push.branchesIgnore.nonEmptyOrNull()?.join(),
                     includePaths = push.paths.nonEmptyOrNull()?.join(),
                     excludePaths = push.pathsIgnore.nonEmptyOrNull()?.join(),
-                    includeUsers = push.users,
+                    includeUsers = push.users.nonEmptyOrNull()?.join(),
                     excludeUsers = push.usersIgnore.nonEmptyOrNull()?.join(),
                     pathFilterType = push.pathFilterType?.let { PathFilterType.valueOf(it) }
                         ?: PathFilterType.NamePrefixFilter,
@@ -588,7 +591,7 @@ class TriggerTransfer @Autowired(required = false) constructor(
                     tagName = tag.tags.nonEmptyOrNull()?.join(),
                     excludeTagName = tag.tagsIgnore.nonEmptyOrNull()?.join(),
                     fromBranches = tag.fromBranches.nonEmptyOrNull()?.join(),
-                    includeUsers = tag.users,
+                    includeUsers = tag.users.nonEmptyOrNull()?.join(),
                     excludeUsers = tag.usersIgnore.nonEmptyOrNull()?.join(),
                     eventType = CodeEventType.TAG_PUSH,
                     repositoryType = repositoryType,
@@ -608,7 +611,7 @@ class TriggerTransfer @Autowired(required = false) constructor(
                     excludeSourceBranchName = mr.sourceBranchesIgnore.nonEmptyOrNull()?.join(),
                     includePaths = mr.paths.nonEmptyOrNull()?.join(),
                     excludePaths = mr.pathsIgnore.nonEmptyOrNull()?.join(),
-                    includeUsers = mr.users,
+                    includeUsers = mr.users.nonEmptyOrNull()?.join(),
                     excludeUsers = mr.usersIgnore.nonEmptyOrNull()?.join(),
                     includeAssignees = mr.assignees.nonEmptyOrNull()?.join(),
                     excludeAssignees = mr.assigneesIgnore.nonEmptyOrNull()?.join(),
@@ -874,6 +877,8 @@ class TriggerTransfer @Autowired(required = false) constructor(
                     includeLabels = rule.labels?.join(),
                     excludeLabels = rule.labelsIgnore?.join(),
                     includePriority = rule.priorities?.join(),
+                    includeStatuses = rule.states?.join(),
+                    excludeStatuses = rule.statesIgnore?.join(),
                     includeOwner = rule.owners,
                     excludeOwner = rule.ownersIgnore
                 )
@@ -1143,7 +1148,8 @@ class TriggerTransfer @Autowired(required = false) constructor(
             thirdSecretToken = mr.custom?.credentials,
             skipWip = mr.skipWip,
             includeLabels = mr.labels.nonEmptyOrNull()?.join(),
-            excludeLabels = mr.labelsIgnore.nonEmptyOrNull()?.join()
+            excludeLabels = mr.labelsIgnore.nonEmptyOrNull()?.join(),
+            skipPathsOnLimit = mr.skipPathsOnLimit
         ).checkTriggerElementEnable(mr.enable).apply {
             version = elementVersion
         }

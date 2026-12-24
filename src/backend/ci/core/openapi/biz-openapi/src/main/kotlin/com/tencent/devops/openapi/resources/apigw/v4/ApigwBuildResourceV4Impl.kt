@@ -262,6 +262,35 @@ class ApigwBuildResourceV4Impl @Autowired constructor(
         )
     }
 
+    override fun replayByBuild(
+        appCode: String?,
+        apigwType: String?,
+        userId: String,
+        projectId: String,
+        pipelineId: String?,
+        buildId: String?,
+        buildNumber: Int?
+    ): Result<BuildId> {
+        logger.info("OPENAPI_BUILD_V4|$userId|replay by build|$projectId|$pipelineId|$buildId|$buildNumber")
+
+        val checkPipelineId = if (buildId.isNullOrBlank()) {
+            pipelineId ?: throw ParamBlankException("pipelineId and buildId cannot be empty at the same time")
+        } else checkPipelineId(projectId, pipelineId, buildId)
+
+        val checkBuildId = if (buildId.isNullOrBlank()) {
+            val buildNum = buildNumber
+                ?: throw ParamBlankException("buildId and buildNumber cannot be empty at the same time")
+            checkBuildId(projectId, checkPipelineId, buildNum)
+        } else buildId
+
+        return client.get(ServiceBuildResource::class).replayByBuild(
+            userId = userId,
+            projectId = projectId,
+            pipelineId = checkPipelineId,
+            buildId = checkBuildId
+        )
+    }
+
     override fun getStatus(
         appCode: String?,
         apigwType: String?,
@@ -277,6 +306,25 @@ class ApigwBuildResourceV4Impl @Autowired constructor(
             pipelineId = checkPipelineId(projectId, pipelineId, buildId),
             buildId = buildId,
             channelCode = apiGatewayUtil.getChannelCode()
+        )
+    }
+
+    override fun genBuildDetailUrl(
+        appCode: String?,
+        apigwType: String?,
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        buildId: String,
+        expireDays: Int?
+    ): Result<String> {
+        return client.get(ServiceBuildResource::class).genBuildDetailUrl(
+            userId = userId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            buildId = buildId,
+            channelCode = apiGatewayUtil.getChannelCode(),
+            expireDays = expireDays
         )
     }
 

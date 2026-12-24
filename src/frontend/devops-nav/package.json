@@ -5,7 +5,7 @@
   "private": true,
   "main": "index.ts",
   "scripts": {
-    "dev": "cross-env NODE_ENV=dev nx exec -- webpack-dev-server --mode development",
+    "dev": "cross-env NODE_ENV=dev webpack-dev-server --mode development",
     "dll": "webpack --config webpack.dll.config.js --mode production",
     "public": "npm run dll && webpack --mode production",
     "public:dev": "cross-env NODE_ENV=dev  npm run public --",
@@ -47,7 +47,6 @@
     "css-loader": "^6.4.0",
     "css-minimizer-webpack-plugin": "^4.2.1",
     "eslint": "^7.3.1",   
-    "eslint-friendly-formatter": "~4.0.1",
     "eslint-import-resolver-node": "^0.3.9",
     "eslint-loader": "^2.1.2",  
     "eslint-plugin-promise": "^5.1.1",    
@@ -67,6 +66,7 @@
   "dependencies": {
     "@blueking/login-modal": "1.0.4",
     "@blueking/platform-config": "^1.0.4",
+    "@blueking/xss-filter": "0.0.10",
     "@icon-cool/bk-icon-devops": "^0.1.13",
     "axios": "1.15.2",
     "bk-magic-vue": "2.5.10-beta.12",
@@ -89,14 +89,16 @@
   },
   "nx": {
     "targets": {
-      "inputs": [
-        "{workspaceRoot}/locale/console/*.json",
-        "{workspaceRoot}/locale/index.js",
-        "{projectRoot}"
-      ],
       "public:master": {
+        "inputs": [
+          "default",
+          "^default",
+          "{workspaceRoot}/locale/nav/*.json",
+          "{workspaceRoot}/locale/index.js"
+        ],
         "outputs": [
-          "{workspaceRoot}/frontend/console"
+          "{workspaceRoot}/frontend/console",
+          "{workspaceRoot}/frontend/entry's/main.json"
         ]
       }
     }

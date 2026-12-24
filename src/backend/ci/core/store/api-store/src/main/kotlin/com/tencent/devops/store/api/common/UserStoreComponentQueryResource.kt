@@ -42,6 +42,7 @@ import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.ws.rs.Consumes
+import jakarta.ws.rs.DefaultValue
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.Path
@@ -173,7 +174,11 @@ interface UserStoreComponentQueryResource {
         @QueryParam("updateFlag")
         @BkField(patternStyle = BkStyleEnum.BOOLEAN_STYLE, required = false)
         updateFlag: Boolean?,
-        @Parameter(description = "是否查询项目下组件标识", required = true)
+        @Parameter(
+            description = "是否只查询项目下组件。true：返回该项目已安装组件和公共组件；false：按可见范围返回可安装组件，包含未安装组件。默认false",
+            required = true
+        )
+        @DefaultValue("false")
         @QueryParam("queryProjectComponentFlag")
         queryProjectComponentFlag: Boolean = false,
         @Parameter(description = "排序", required = false)

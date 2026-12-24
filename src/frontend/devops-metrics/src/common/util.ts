@@ -1,4 +1,13 @@
 import dayjs from 'dayjs';
+import duration from 'dayjs/plugin/duration';
+
+dayjs.extend(duration);
+
+export interface ICostTime {
+  h?: number,
+  m?: number,
+  s: number
+}
 // 获取 cookie object
 export function getCookie (key) {
   const cookieStr = document.cookie || ''
@@ -53,6 +62,23 @@ export function deepMerge(...objectArray) {
  */
 export function timeFormatter(val, format = 'YYYY-MM-DD HH:mm:ss') {
   return val ? dayjs(val).format(format) : '--';
+}
+
+/**
+ * 将毫秒耗时格式化为时分秒。
+ * 超过 24 小时时使用总小时数，避免 duration.hours() 丢掉整天数。
+ */
+export function formatCostTime(val): ICostTime {
+  const time = dayjs.duration(val || 0);
+  const h = Math.floor(time.asHours());
+  const m = time.minutes();
+  const s = time.seconds();
+  const showTime: ICostTime = {
+    s,
+  };
+  if (m) showTime.m = m;
+  if (h) showTime.h = h;
+  return showTime;
 }
 
 

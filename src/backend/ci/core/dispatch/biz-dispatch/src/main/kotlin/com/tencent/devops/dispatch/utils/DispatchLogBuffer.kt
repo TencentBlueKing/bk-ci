@@ -76,27 +76,31 @@ object DispatchLogBuffer {
         red: Boolean = false
     ): Boolean {
         val buffer = current.get()?.takeIf { it.buildId == null || it.buildId == buildId } ?: return false
-        // 必须返回 true，避免调用方回退到锁内 RPC；先判断限额，省略时不再格式化或创建构建条目。
-        if (!buffer.tryReserve(logType, yellow, red)) return true
-        val text = when {
-            yellow -> Ansi().bold().fgYellow().a(message).reset().toString()
-            red -> Ansi().bold().fgRed().a(message).reset().toString()
-            logType == LogType.DEBUG -> "##[debug]${message.replace("\n", "\n##[debug]")}"
-            else -> message
-        }
         val tag = VMUtils.genStartVMTaskId(vmSeqId)
-        buffer.messages.getOrPut(buildId) { ArrayDeque() }.addLast(
-            LogMessage(
-                message = text,
-                timestamp = System.currentTimeMillis(),
-                tag = tag,
-                containerHashId = containerHashId ?: "",
-                logType = logType,
-                executeCount = executeCount ?: 1,
-                jobId = jobId ?: "",
-                stepId = if (yellow) "" else tag
+        val timestamp = System.currentTimeMillis()
+        val lines = BuildLogPrinter.splitLines(message)
+        for (line in lines) {
+            // 必须返回 true，避免调用方回退到锁内 RPC；先判断限额，省略时不再格式化或创建构建条目。
+            if (!buffer.tryReserve(logType, yellow, red)) return true
+            val text = when {
+                yellow -> Ansi().bold().fgYellow().a(line).reset().toString()
+                red -> Ansi().bold().fgRed().a(line).reset().toString()
+                logType == LogType.DEBUG -> "##[debug]$line"
+                else -> line
+            }
+            buffer.messages.getOrPut(buildId) { ArrayDeque() }.addLast(
+                LogMessage(
+                    message = text,
+                    timestamp = timestamp,
+                    tag = tag,
+                    containerHashId = containerHashId ?: "",
+                    logType = logType,
+                    executeCount = executeCount ?: 1,
+                    jobId = jobId ?: "",
+                    stepId = if (yellow) "" else tag
+                )
             )
-        )
+        }
         return true
     }
 

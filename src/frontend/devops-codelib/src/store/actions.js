@@ -38,6 +38,17 @@ import {
     SET_PROVIDER_CONFIG
 } from './constants'
 const vue = new Vue()
+const oauthRequestSeq = {}
+
+function nextOAuthRequestSeq (type) {
+    const seq = (oauthRequestSeq[type] || 0) + 1
+    oauthRequestSeq[type] = seq
+    return seq
+}
+
+function isLatestOAuthRequest (type, seq) {
+    return oauthRequestSeq[type] === seq
+}
 
 const actions = {
     async fetchCodeTypeList ({
@@ -309,11 +320,12 @@ const actions = {
                 oAuth: res,
                 type
             })
-            commit(DIALOG_LOADING_MUTATION, false)
         } catch (e) {
             commit(FETCH_ERROR, e, {
                 root: true
             })
+        } finally {
+            commit(DIALOG_LOADING_MUTATION, false)
         }
     },
     /**
@@ -330,6 +342,8 @@ const actions = {
         type = 'git',
         username
     }) {
+        if (!type) return
+        const seq = nextOAuthRequestSeq(type)
         try {
             const query = {
                 projectId,
@@ -340,22 +354,31 @@ const actions = {
             commit(DIALOG_LOADING_MUTATION, true)
             const queryStr = Object.keys(query).filter(key => query[key]).map(key => `${key}=${query[key]}`).join('&')
             const res = await vue.$ajax.get(`/repository/api/user/${type}/getProject?${queryStr}`)
-            const projectIndex = res?.project?.findIndex(project => project.httpUrl === state.templateCodeLib?.url)
-            if (projectIndex < 0 && state.templateCodeLib?.url) {
-                res.project.push({
+            if (!isLatestOAuthRequest(type, seq)) return
+            const projects = Array.isArray(res?.project) ? res.project : []
+            // 搜索结果以接口为准；无匹配时保持空列表，不把当前地址补回去
+            if (!search && state.templateCodeLib?.url && !projects.some(project => project.httpUrl === state.templateCodeLib.url)) {
+                projects.push({
                     nameWithNameSpace: state.templateCodeLib?.aliasName,
-                    httpUrl: state.templateCodeLib?.url
+                    httpUrl: state.templateCodeLib.url
                 })
             }
             commit(SET_OAUTH_MUTATION, {
-                oAuth: res,
+                oAuth: {
+                    ...res,
+                    project: projects
+                },
                 type
             })
-            commit(DIALOG_LOADING_MUTATION, false)
         } catch (e) {
+            if (!isLatestOAuthRequest(type, seq)) return
             commit(FETCH_ERROR, e, {
                 root: true
             })
+        } finally {
+            if (isLatestOAuthRequest(type, seq)) {
+                commit(DIALOG_LOADING_MUTATION, false)
+            }
         }
     },
     /**
@@ -535,9 +558,25 @@ const actions = {
         pipelineId = '',
         startTime = '',
         endTime = '',
-        reason = ''
+        reason = '',
+        eventSubject = ''
     }) {
-        return vue.$ajax.get(`${PROCESS_API_URL_PREFIX}/user/trigger/event/${projectId}/${repositoryHashId}/listRepoTriggerEvent?page=${page}&pageSize=${pageSize}&triggerType=${triggerType}&eventType=${eventType}&triggerUser=${triggerUser}&pipelineId=${pipelineId}&startTime=${startTime}&endTime=${endTime}&eventId=${eventId}&reason=${reason}`)
+        const prefix = `${PROCESS_API_URL_PREFIX}/user/trigger/event/${projectId}/${repositoryHashId}`
+        return vue.$ajax.get(`${prefix}/listRepoTriggerEvent`, {
+            params: {
+                page,
+                pageSize,
+                triggerType,
+                eventType,
+                triggerUser,
+                pipelineId,
+                startTime,
+                endTime,
+                eventId,
+                reason,
+                eventSubject
+            }
+        })
     },
 
     /**
@@ -551,9 +590,20 @@ const actions = {
         reason,
         pipelineId
     }) {
-        let queryUrl = ''
-        queryUrl = pipelineId ? `page=${page}&pageSize=${pageSize}&reason=${reason}&pipelineId=${pipelineId}` : `reason=${reason}&page=${page}&pageSize=${pageSize}`
-        return vue.$ajax.get(`${PROCESS_API_URL_PREFIX}/user/trigger/event/${projectId}/${eventId}/listEventDetail?${queryUrl}`)
+        const params = {
+            page,
+            pageSize
+        }
+        if (reason) {
+            params.reason = reason
+        }
+        if (pipelineId) {
+            params.pipelineId = pipelineId
+        }
+        return vue.$ajax.get(
+            `${PROCESS_API_URL_PREFIX}/user/trigger/event/${projectId}/${eventId}/listEventDetail`,
+            { params }
+        )
     },
 
     /**
@@ -675,7 +725,14 @@ const actions = {
         eventId,
         pipelineId
     }) {
-        return vue.$ajax.get(`${PROCESS_API_URL_PREFIX}/user/trigger/event/${projectId}/${eventId}/triggerReasonStatistics?pipelineId=${pipelineId}`)
+        const params = {}
+        if (pipelineId) {
+            params.pipelineId = pipelineId
+        }
+        return vue.$ajax.get(
+            `${PROCESS_API_URL_PREFIX}/user/trigger/event/${projectId}/${eventId}/triggerReasonStatistics`,
+            { params }
+        )
     },
     setProviderConfig ({
         commit

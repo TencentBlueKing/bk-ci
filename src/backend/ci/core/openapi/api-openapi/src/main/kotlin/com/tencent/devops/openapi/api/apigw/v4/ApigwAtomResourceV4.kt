@@ -135,7 +135,7 @@ interface ApigwAtomResourceV4 {
         pageSize: Int?
     ): Result<Page<AtomPipeline>>
 
-    @Operation(summary = "安装插件到项目", tags = ["v4_user_atom_install", "v4_app_atom_install"])
+    @Operation(summary = "安装插件到项目", tags = ["v4_user_atom_install", "v4_app_atom_install", "ai_user_atom_install"])
     @POST
     @Path("/install_atom")
     fun installAtom(
@@ -155,7 +155,10 @@ interface ApigwAtomResourceV4 {
         installAtomReq: InstallAtomReq
     ): Result<Boolean>
 
-    @Operation(summary = "查看插件的yml 2.0信息", tags = ["v4_user_atom_yml_v2_detail", "v4_app_atom_yml_v2_detail"])
+    @Operation(
+        summary = "查看插件的yml 2.0信息",
+        tags = ["v4_user_atom_yml_v2_detail", "v4_app_atom_yml_v2_detail", "ai_user_atom_yml_v2_detail"]
+    )
     @GET
     @Path("/atom_yml_v2_detail")
     fun getAtomYmlV2Info(
@@ -176,7 +179,7 @@ interface ApigwAtomResourceV4 {
         defaultShowFlag: Boolean?
     ): Result<String?>
 
-    @Operation(summary = "根据插件代码获取插件详细信息", tags = ["v4_user_atom_detail"])
+    @Operation(summary = "根据插件代码获取插件详细信息", tags = ["v4_user_atom_detail", "ai_user_atom_detail"])
     @GET
     @Path("/atom_detail")
     fun getAtomDetail(
@@ -200,7 +203,10 @@ interface ApigwAtomResourceV4 {
         serviceScope: ServiceScopeEnum? = null
     ): Result<PipelineAtom?>
 
-    @Operation(summary = "获取插件运行时契约，没有契约时返回空", tags = ["v4_user_atom_contract", "v4_app_atom_contract"])
+    @Operation(
+        summary = "获取插件运行时契约，没有契约时返回空",
+        tags = ["v4_user_atom_contract", "v4_app_atom_contract", "ai_user_atom_contract"]
+    )
     @GET
     @Path("/atom_contract")
     fun getAtomContract(
@@ -224,7 +230,7 @@ interface ApigwAtomResourceV4 {
 
     @Operation(
         summary = "插件选型检索：按检索词从全商店召回有运行时契约的插件，返回可用状态与不适用场景",
-        tags = ["v4_user_atom_select", "v4_app_atom_select"]
+        tags = ["v4_user_atom_select", "v4_app_atom_select", "ai_user_atom_select"]
     )
     @GET
     @Path("/atom_select")
@@ -241,7 +247,10 @@ interface ApigwAtomResourceV4 {
         @Parameter(description = "项目编码", required = true)
         @QueryParam("projectCode")
         projectCode: String,
-        @Parameter(description = "英文逗号分隔的检索词，最多 8 个，例如 COS,对象存储,上传,upload", required = true)
+        @Parameter(
+            description = "检索词，逗号、顿号或空白分隔，最多 8 个，例如 COS,对象存储,上传,upload；等于插件代码或插件名时置顶",
+            required = true
+        )
         @QueryParam("keywords")
         keywords: String,
         @Parameter(description = "job类型：AGENT（编译环境）/ AGENT_LESS（无编译环境）", required = false)
@@ -258,7 +267,7 @@ interface ApigwAtomResourceV4 {
         limit: Int? = null
     ): Result<AtomSelectResp>
 
-    @Operation(summary = "获取所有流水线插件信息", tags = ["v4_user_atom_search"])
+    @Operation(summary = "获取所有流水线插件信息", tags = ["v4_user_atom_search", "ai_user_atom_search"])
     @GET
     @Path("/atom_search")
     fun list(
@@ -312,7 +321,7 @@ interface ApigwAtomResourceV4 {
 
     @Operation(
         summary = "获取所有流水线插件信息",
-        tags = ["v4_user_atom_list_all", "v4_app_atom_list_all"]
+        tags = ["v4_user_atom_list_all", "v4_app_atom_list_all", "ai_user_atom_list_all"]
     )
     @GET
     @Path("/atom_list")

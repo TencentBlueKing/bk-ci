@@ -15,12 +15,21 @@ on:
       labels:
         - label1
         - label2
+      states:
+        - 实现中
+        - 已实现
+      states-ignore:
+        - 已拒绝
       priorities:
         - high
     bug:
       id: trigger_bug
       action:
         - create
+      states:
+        - 新
+      states-ignore:
+        - 已关闭
 stages:
   - name: stage-1
     jobs:

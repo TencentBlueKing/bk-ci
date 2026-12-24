@@ -51,7 +51,9 @@ data class GitPushEvent(
     val pushTimestamp: String?,
     val create_and_update: Boolean?,
     @JsonProperty("diff_files")
-    val diffFiles: List<GitDiffFile>?
+    val diffFiles: List<GitDiffFile>?,
+    @JsonProperty("truncated_diff_files")
+    val truncatedDiffFiles: Boolean? = null
 ) : GitEvent() {
     companion object {
         const val classType = "push"

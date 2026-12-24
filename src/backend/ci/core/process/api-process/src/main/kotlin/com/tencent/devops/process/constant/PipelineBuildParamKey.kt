@@ -127,12 +127,12 @@ object PipelineBuildParamKey {
 
     // 流水线标识， 可选值为 PIPELINE、CREATIVE_STREAM
     const val CI_CATEGORY = "ci.category"
-    // 创作节点相关信息
-    // 云桌面ID
+    // 启动时指定的节点信息
+    // 节点 ID
     const val CI_NODE_ID = "ci.node_id"
-    // 云桌面名称
+    // 节点名称
     const val CI_NODE_NAME = "ci.node_name"
-    // 云桌面IP
+    // 节点 IP
     const val CI_NODE_IP = "ci.node_ip"
 
     // TAPD 变量
@@ -140,6 +140,10 @@ object PipelineBuildParamKey {
     const val CI_TAPD_ID = "ci.tapd_id"
     const val CI_TAPD_PARENT_ID = "ci.tapd_parent_id"
     const val CI_TAPD_PRIORITY_ID = "ci.tapd_priority"
+    const val CI_TAPD_OWNER = "ci.tapd_owner"
+    const val CI_TAPD_STATUS = "ci.tapd_status"
+    const val CI_TAPD_STATUS_ID = "ci.tapd_status_id"
+    const val CI_TAPD_WORKITEM_TYPE_ID = "ci.tapd_workitem_type_id"
     const val CI_TAPD_LINK_ID = "ci.tapd_link_id"
     const val CI_TAPD_LINK_TYPE = "ci.tapd_link_type"
     const val CI_EVENT_FROM = "ci.event_from"

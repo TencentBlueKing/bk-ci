@@ -335,12 +335,11 @@ class ScmRepositoryApiService @Autowired constructor(
     fun createHook(
         projectId: String,
         events: List<String>,
-        secret: String? = null,
         authRepository: AuthRepository,
         scmType: ScmType,
         scmCode: String
     ): List<Hook> {
-        val hookUrl = getHookUrl(scmType, scmCode)
+        val (hookUrl, secret) = getHookConfig(scmType, scmCode)
         return invokeApi(
             projectId = projectId,
             authRepository = authRepository
@@ -572,31 +571,20 @@ class ScmRepositoryApiService @Autowired constructor(
         return existsEvents
     }
 
-    private fun getHookUrl(type: ScmType, scmCode: String): String {
+    private fun getHookConfig(type: ScmType, scmCode: String): Pair<String, String?> {
         return when (type) {
-            ScmType.CODE_GIT -> {
-                gitConfig.gitHookUrl
-            }
-
-            ScmType.CODE_GITLAB -> {
-                gitConfig.gitlabHookUrl
-            }
-
-            ScmType.CODE_TGIT -> {
-                gitConfig.tGitHookUrl
-            }
-
-            ScmType.CODE_P4 -> {
-                p4Config.p4HookUrl
-            }
-
+            ScmType.CODE_GIT -> gitConfig.gitHookUrl to null
+            ScmType.CODE_GITLAB -> gitConfig.gitlabHookUrl to null
+            ScmType.CODE_TGIT -> gitConfig.tGitHookUrl to gitConfig.tGitHookSecret
+            ScmType.CODE_P4 -> p4Config.p4HookUrl to null
             ScmType.SCM_GIT, ScmType.SCM_SVN -> {
-                scmConfig.outerHookUrl.replace("{scmCode}", scmCode)
+                val providerCode = repositoryScmConfigService.get(scmCode).providerCode
+                scmConfig.outerHookUrl
+                    .replace("{scmType}", type.name)
+                    .replace("{providerCode}", providerCode)
+                    .replace("{scmCode}", scmCode) to null
             }
-
-            else -> {
-                webhookUrl
-            }
+            else -> webhookUrl to null
         }
     }
 

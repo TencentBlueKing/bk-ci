@@ -78,27 +78,26 @@ import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_TARGET_BRANC
 import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_TARGET_PROJECT_ID
 import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_TARGET_REPO_NAME
 import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_TARGET_URL
-import com.tencent.devops.common.webhook.pojo.code.PathFilterConfig
 import com.tencent.devops.common.webhook.pojo.code.WebHookParams
 import com.tencent.devops.common.webhook.pojo.code.git.GitMergeRequestEvent
 import com.tencent.devops.common.webhook.service.code.EventCacheService
 import com.tencent.devops.common.webhook.service.code.GitScmService
 import com.tencent.devops.common.webhook.service.code.filter.BranchFilter
 import com.tencent.devops.common.webhook.service.code.filter.ContainsFilter
-import com.tencent.devops.common.webhook.service.code.filter.PathFilterFactory
 import com.tencent.devops.common.webhook.service.code.filter.KeywordSkipFilter
 import com.tencent.devops.common.webhook.service.code.filter.KeywordSkipFilter.Companion.KEYWORD_SKIP_CI
 import com.tencent.devops.common.webhook.service.code.filter.KeywordSkipFilter.Companion.KEYWORD_SKIP_WIP
 import com.tencent.devops.common.webhook.service.code.filter.ListContainsFilter
+import com.tencent.devops.common.webhook.service.code.filter.PathFilterFactory.newPathFilter
 import com.tencent.devops.common.webhook.service.code.filter.ThirdFilter
 import com.tencent.devops.common.webhook.service.code.filter.UserFilter
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
-import com.tencent.devops.common.webhook.service.code.filter.WebhookFilterResponse
 import com.tencent.devops.common.webhook.service.code.handler.GitHookTriggerHandler
 import com.tencent.devops.common.webhook.util.WebhookUtils
 import com.tencent.devops.common.webhook.util.WebhookUtils.convert
 import com.tencent.devops.common.webhook.util.WebhookUtils.getBranch
-import com.tencent.devops.process.engine.service.code.filter.CommitMessageFilter
+import com.tencent.devops.common.webhook.service.code.filter.CommitMessageFilter
+import com.tencent.devops.process.constant.TriggerMessageCode
 import com.tencent.devops.process.utils.PIPELINE_BUILD_MSG
 import com.tencent.devops.repository.pojo.CodeGitlabRepository
 import com.tencent.devops.repository.pojo.Repository
@@ -122,6 +121,7 @@ class TGitMrTriggerHandler(
 
     companion object {
         private val logger = LoggerFactory.getLogger(TGitMrTriggerHandler::class.java)
+        private const val CHANGE_FILE_LIMIT = 1000
     }
 
     override fun eventClass(): Class<GitMergeRequestEvent> {
@@ -183,6 +183,10 @@ class TGitMrTriggerHandler(
         ).toJsonStr()
     }
 
+    override fun getEventSubject(event: GitMergeRequestEvent): String? {
+        return event.object_attributes.iid.toString()
+    }
+
     override fun getExternalId(event: GitMergeRequestEvent): String {
         return event.object_attributes.target_project_id.toString()
     }
@@ -216,11 +220,11 @@ class TGitMrTriggerHandler(
                 includedUsers = convert(includeUsers),
                 excludedUsers = convert(excludeUsers),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_NOT_MATCH_V2,
                     params = listOf(userId)
                 ).toJsonStr(),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.USER_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_USER_IGNORED_V2,
                     params = listOf(userId)
                 ).toJsonStr()
             )
@@ -231,11 +235,11 @@ class TGitMrTriggerHandler(
                 includedBranches = convert(branchName),
                 excludedBranches = convert(excludeBranchName),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.TARGET_BRANCH_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_TARGET_BRANCH_NOT_MATCH_V2,
                     params = listOf(targetBranch)
                 ).toJsonStr(),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.TARGET_BRANCH_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_TARGET_BRANCH_IGNORED_V2,
                     params = listOf(targetBranch)
                 ).toJsonStr()
             )
@@ -246,18 +250,19 @@ class TGitMrTriggerHandler(
                 includedBranches = convert(includeSourceBranchName),
                 excludedBranches = convert(excludeSourceBranchName),
                 includedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.SOURCE_BRANCH_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_SOURCE_BRANCH_NOT_MATCH_V2,
                     params = listOf(sourceBranch)
                 ).toJsonStr(),
                 excludedFailedReason = I18Variable(
-                    code = WebhookI18nConstants.SOURCE_BRANCH_IGNORED,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_SOURCE_BRANCH_IGNORED_V2,
                     params = listOf(sourceBranch)
                 ).toJsonStr()
             )
             val skipCiFilter = KeywordSkipFilter(
                 pipelineId = pipelineId,
                 keyWord = KEYWORD_SKIP_CI,
-                triggerOnMessage = event.object_attributes.last_commit?.message ?: ""
+                triggerOnMessage = event.object_attributes.last_commit?.message ?: "",
+                failedReason = I18Variable(code = TriggerMessageCode.BK_REPO_TRIGGER_SKIP_CI).toJsonStr()
             )
             val actionFilter = ContainsFilter(
                 pipelineId = pipelineId,
@@ -271,7 +276,7 @@ class TGitMrTriggerHandler(
                     listOf("empty-action")
                 },
                 failedReason = I18Variable(
-                    code = WebhookI18nConstants.MR_ACTION_NOT_MATCH,
+                    code = TriggerMessageCode.BK_REPO_TRIGGER_MR_ACTION_NOT_MATCH_V2,
                     params = listOf(getAction(event) ?: "")
                 ).toJsonStr()
             )
@@ -287,19 +292,18 @@ class TGitMrTriggerHandler(
                 excluded = convert(excludeLabels),
                 includeFailedReason = { item ->
                     I18Variable(
-                        WebhookI18nConstants.MR_LABEL_NOT_MATCH,
+                        TriggerMessageCode.BK_REPO_TRIGGER_MR_LABEL_NOT_MATCH_V2,
                         params = listOf(item)
                     ).toJsonStr()
                 },
                 excludedFailedReason = { item ->
                     I18Variable(
-                        WebhookI18nConstants.MR_LABEL_IGNORED,
+                        TriggerMessageCode.BK_REPO_TRIGGER_MR_LABEL_IGNORED_V2,
                         params = listOf(item)
                     ).toJsonStr()
                 },
                 includeItemKey = MATCH_LABEL
             )
-            // 只有开启路径匹配时才查询mr change file list
             val changeFiles = if (tryGetChangeFilePath(this)) {
                 val mrId = if (repository is CodeGitlabRepository) {
                     event.object_attributes.iid
@@ -308,29 +312,13 @@ class TGitMrTriggerHandler(
                 }
                 eventCacheService.getMergeRequestChangeInfo(projectId, mrId, repository)
             } else {
+                emptySet()
+            }
+            val skipPathFilter = skipPathsOnLimit && changeFiles.size >= CHANGE_FILE_LIMIT
+            val pathFilter = if (skipPathFilter) {
                 null
-            }?.toList() ?: emptyList()
-            // 懒加载请求修改的路径,只有前面所有匹配通过,再去查询
-            val pathFilter = object : WebhookFilter {
-                override fun doFilter(response: WebhookFilterResponse): Boolean {
-                    return PathFilterFactory.newPathFilter(
-                        PathFilterConfig(
-                            pathFilterType = pathFilterType,
-                            pipelineId = pipelineId,
-                            triggerOnPath = changeFiles,
-                            includedPaths = convert(includePaths),
-                            excludedPaths = convert(excludePaths),
-                            includedFailedReason = I18Variable(
-                                code = WebhookI18nConstants.PATH_NOT_MATCH,
-                                params = listOf()
-                            ).toJsonStr(),
-                            excludedFailedReason = I18Variable(
-                                code = WebhookI18nConstants.PATH_IGNORED,
-                                params = listOf()
-                            ).toJsonStr()
-                        )
-                    ).doFilter(response)
-                }
+            } else {
+                newPathFilter(pipelineId = pipelineId, params = webHookParams, paths = changeFiles)
             }
             val commitMessageFilter = CommitMessageFilter(
                 includeCommitMsg,
@@ -342,7 +330,7 @@ class TGitMrTriggerHandler(
                 projectId = projectId,
                 pipelineId = pipelineId,
                 event = event,
-                changeFiles = changeFiles.toSet(),
+                changeFiles = changeFiles,
                 enableThirdFilter = enableThirdFilter,
                 thirdUrl = thirdUrl,
                 secretToken = lazy { gitScmService.getCredential(projectId, thirdSecretToken) }.value,
@@ -351,7 +339,7 @@ class TGitMrTriggerHandler(
                 eventType = getEventType().name
             )
             // 不需要请求外部接口的filter放在优先处理
-            return listOf(
+            return listOfNotNull(
                 wipFilter, userFilter, targetBranchFilter,
                 sourceBranchFilter, skipCiFilter, commitMessageFilter,
                 actionFilter, labelFilter, pathFilter, thirdFilter

@@ -43,7 +43,6 @@ import com.tencent.devops.auth.dao.AuthItsmCallbackDao
 import com.tencent.devops.auth.dao.AuthMonitorSpaceDao
 import com.tencent.devops.auth.dao.AuthResourceGroupConfigDao
 import com.tencent.devops.auth.pojo.ItsmCancelApplicationInfo
-import com.tencent.devops.auth.provider.rbac.pojo.event.AuthResourceGroupCreateEvent
 import com.tencent.devops.auth.provider.rbac.pojo.event.AuthResourceGroupModifyEvent
 import com.tencent.devops.auth.service.AuthAuthorizationScopesService
 import com.tencent.devops.auth.service.DeptService
@@ -255,7 +254,8 @@ class PermissionGradeManagerService @Autowired constructor(
                 params = arrayOf(projectCode),
                 defaultMessage = "the resource not exists, projectCode:$projectCode"
             )
-        logger.info("modify grade manager:$projectApprovalInfo")
+        val context = "modify grade manager|project=$projectCode|roleId=$gradeManagerId"
+        logger.info("$context|load group config|registerMonitorPermission=$registerMonitorPermission")
         val name = IamGroupUtils.buildGradeManagerName(
             projectName = projectName
         )
@@ -268,6 +268,7 @@ class PermissionGradeManagerService @Autowired constructor(
             params = arrayOf(DefaultGroupType.MANAGER.value),
             defaultMessage = "group config ${DefaultGroupType.MANAGER.value} not exist"
         )
+        logger.info("$context|generate authorization scopes")
         val authorizationScopes = generateAuthorizationScopes(
             projectCode = projectCode,
             projectName = projectName,
@@ -275,7 +276,6 @@ class PermissionGradeManagerService @Autowired constructor(
             bkciManagerGroupConfig = groupConfig.authorizationScopes,
             registerMonitorPermission = registerMonitorPermission
         )
-        logger.info("PermissionGradeManagerService|modifyGradeManager|$authorizationScopes")
         val subjectScopes = projectApprovalInfo.subjectScopes?.map {
             when (it.type) {
                 SubjectScopeType.DEPARTMENT.value -> ManagerScopes(DEPARTMENT, it.id)
@@ -284,6 +284,7 @@ class PermissionGradeManagerService @Autowired constructor(
             }
         } ?: listOf(ManagerScopes(ALL_MEMBERS, ALL_MEMBERS))
 
+        logger.info("$context|get IAM manager details|scopeCount=${authorizationScopes.size}")
         val gradeManagerDetail = iamV2ManagerService.getGradeManagerDetail(gradeManagerId)
         val finalMembers = gradeManagerDetail.members.filterNot {
             deptService.isUserDeparted(it)
@@ -302,7 +303,7 @@ class PermissionGradeManagerService @Autowired constructor(
                 .groupName(groupConfig.groupName)
                 .let { if (enabled != null) it.enabled(enabled) else it }
                 .build()
-            logger.info("update grade manager|$name|$finalMembers")
+            logger.info("$context|update IAM manager|memberCount=${finalMembers.size}")
             iamV2ManagerService.updateManagerV2(gradeManagerId, updateManagerDTO)
             true
         } else {
@@ -414,8 +415,23 @@ class PermissionGradeManagerService @Autowired constructor(
         gradeManagerId: Int,
         userId: String,
         projectCode: String,
-        projectName: String
+        projectName: String,
+        itsmSn: String? = null
     ) {
+        val logPrefix = "project=$projectCode|roleId=$gradeManagerId|sn=$itsmSn|step=groups.consume"
+        if (itsmSn != null) {
+            // OP 清理重放后，延迟到达的旧消息不能再给已删除的分级管理员建组
+            val currentBinding = authResourceService.getOrNull(
+                projectCode = projectCode,
+                resourceType = AuthResourceType.PROJECT.value,
+                resourceCode = projectCode
+            )
+            if (currentBinding?.relationId != gradeManagerId.toString()) {
+                logger.warn("$logPrefix|skip stale event|currentRoleId=${currentBinding?.relationId}")
+                return
+            }
+        }
+        logger.info("$logPrefix|sync manager group")
         permissionResourceGroupService.syncManagerGroup(
             projectCode = projectCode,
             managerId = gradeManagerId,
@@ -431,6 +447,7 @@ class PermissionGradeManagerService @Autowired constructor(
             groupType = GroupType.DEFAULT.value
         )
         defaultGroupConfigs.forEach { groupConfig ->
+            logger.info("$logPrefix|create group=${groupConfig.groupCode}")
             permissionResourceGroupService.createGroupAndPermissionsByGroupCode(
                 projectId = projectCode,
                 resourceType = AuthResourceType.PROJECT.value,
@@ -440,6 +457,7 @@ class PermissionGradeManagerService @Autowired constructor(
         }
         // 分级管理员创建后,需要同步下组、成员和分级管理员
         resourceGroupSyncService.syncGroupAndMember(projectCode = projectCode)
+        logger.info("$logPrefix|done")
     }
 
     fun modifyGradeDefaultGroup(
@@ -508,54 +526,37 @@ class PermissionGradeManagerService @Autowired constructor(
     }
 
     fun handleItsmCreateCallback(
-        userId: String,
-        projectCode: String,
-        projectName: String,
         sn: String,
         callBackId: String,
         currentStatus: String
     ): Int {
-        logger.info("handle itsm create callback|$userId|$projectCode|$sn|$callBackId|$currentStatus")
-        val callbackApplicationDTO = CallbackApplicationDTO
-            .builder()
+        val callbackApplicationDTO = CallbackApplicationDTO.builder()
             .sn(sn)
             .currentStatus(currentStatus)
-            .approveResult(true).build()
-        val gradeManagerId =
-            iamV2ManagerService.handleCallbackApplication(callBackId, callbackApplicationDTO).roleId
+            .approveResult(true)
+            .build()
+        return iamV2ManagerService.handleCallbackApplication(callBackId, callbackApplicationDTO).roleId
+    }
 
-        // 审批通过后，需要修改分级管理员，注册监控中心权限资源
-        modifyGradeManager(
-            gradeManagerId = gradeManagerId.toString(),
-            projectCode = projectCode,
-            projectName = projectName,
-            registerMonitorPermission = true
-        )
-
-        authResourceService.create(
-            userId = userId,
-            projectCode = projectCode,
-            resourceType = AuthResourceType.PROJECT.value,
-            resourceCode = projectCode,
-            resourceName = projectName,
-            iamResourceCode = projectCode,
-            // 项目默认开启权限管理
-            enable = true,
-            relationId = gradeManagerId.toString()
-        )
-        traceEventDispatcher.dispatch(
-            AuthResourceGroupCreateEvent(
-                managerId = gradeManagerId,
-                userId = userId,
-                projectCode = projectCode,
-                projectName = projectName,
-                resourceType = AuthResourceType.PROJECT.value,
-                resourceCode = projectCode,
-                resourceName = projectName,
-                iamResourceCode = projectCode
-            )
-        )
-        return gradeManagerId
+    /**
+     * 校验权限中心分级管理员确实归属于指定项目与申请人，防止误删或复用错误角色。
+     */
+    fun verifyProjectManager(
+        managerId: Int,
+        projectName: String,
+        applicant: String
+    ) {
+        val managerDetail = iamV2ManagerService.getGradeManagerDetail(managerId.toString())
+        val expectedName = IamGroupUtils.buildGradeManagerName(projectName = projectName)
+        check(managerDetail.id.toString() == managerId.toString()) {
+            "IAM manager id mismatch: expected=$managerId, actual=${managerDetail.id}"
+        }
+        check(managerDetail.name == expectedName) {
+            "IAM manager name mismatch: expected=$expectedName, actual=${managerDetail.name}"
+        }
+        check(applicant in managerDetail.members) {
+            "Applicant($applicant) is not a member of IAM manager($managerId)"
+        }
     }
 
     fun handleItsmUpdateCallback(

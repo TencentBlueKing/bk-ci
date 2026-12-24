@@ -293,6 +293,27 @@ interface ServiceBuildResource {
         checkManualStartup: Boolean? = false
     ): Result<BuildId>
 
+    @Operation(summary = "重新构建-按原触发方式和启动参数重新触发")
+    @POST
+    @Path("/{projectId}/{pipelineId}/{buildId}/replayByBuild")
+    fun replayByBuild(
+        @Parameter(description = "用户ID", required = true, example = AUTH_HEADER_USER_ID_DEFAULT_VALUE)
+        @HeaderParam(AUTH_HEADER_USER_ID)
+        userId: String,
+        @Parameter(description = "项目ID", required = true)
+        @PathParam("projectId")
+        projectId: String,
+        @Parameter(description = "流水线ID", required = true)
+        @PathParam("pipelineId")
+        pipelineId: String,
+        @Parameter(description = "构建ID", required = true)
+        @PathParam("buildId")
+        buildId: String,
+        @Parameter(description = "强制触发", required = false)
+        @QueryParam("forceTrigger")
+        forceTrigger: Boolean? = false
+    ): Result<BuildId>
+
     @Operation(summary = "手动停止流水线")
     @DELETE
     // @Path("/projects/{projectId}/pipelines/{pipelineId}/builds/{buildId}/stop")
@@ -670,6 +691,18 @@ interface ServiceBuildResource {
         @QueryParam("channelCode")
         channelCode: ChannelCode
     ): Result<BuildHistoryWithVars>
+
+    @Operation(summary = "生成流水线构建详情短链接")
+    @POST
+    @Path("/{projectId}/{pipelineId}/{buildId}/detailShortUrl")
+    fun genBuildDetailUrl(
+        @HeaderParam(AUTH_HEADER_USER_ID) userId: String,
+        @PathParam("projectId") projectId: String,
+        @PathParam("pipelineId") pipelineId: String,
+        @PathParam("buildId") buildId: String,
+        @QueryParam("channelCode") channelCode: ChannelCode,
+        @QueryParam("expireDays") expireDays: Int?
+    ): Result<String>
 
     @Operation(summary = "获取构建详情（平台调用，不鉴权）")
     @GET

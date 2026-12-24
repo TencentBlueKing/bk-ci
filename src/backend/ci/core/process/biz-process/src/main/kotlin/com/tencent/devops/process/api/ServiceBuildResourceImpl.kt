@@ -266,6 +266,29 @@ class ServiceBuildResourceImpl @Autowired constructor(
         )
     }
 
+    override fun replayByBuild(
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        buildId: String,
+        forceTrigger: Boolean?
+    ): Result<BuildId> {
+        checkUserId(userId)
+        checkParam(projectId, pipelineId)
+        if (buildId.isBlank()) {
+            throw ParamBlankException("Invalid buildId")
+        }
+        return Result(
+            pipelineBuildFacadeService.replayBuild(
+                projectId = projectId,
+                pipelineId = pipelineId,
+                buildId = buildId,
+                userId = userId,
+                forceTrigger = forceTrigger ?: false
+            )
+        )
+    }
+
     override fun manualShutdown(
         userId: String,
         projectId: String,
@@ -584,6 +607,31 @@ class ServiceBuildResourceImpl @Autowired constructor(
             throw ParamBlankException("Invalid buildId")
         }
         return Result(pipelineBuildFacadeService.serviceBuildBasicInfo(projectId, buildId))
+    }
+
+    override fun genBuildDetailUrl(
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        buildId: String,
+        channelCode: ChannelCode,
+        expireDays: Int?
+    ): Result<String> {
+        checkUserId(userId)
+        checkParam(projectId, pipelineId)
+        if (buildId.isBlank()) {
+            throw ParamBlankException("Invalid buildId")
+        }
+        return Result(
+            pipelineBuildFacadeService.genBuildDetailUrl(
+                userId = userId,
+                projectId = projectId,
+                pipelineId = pipelineId,
+                buildId = buildId,
+                channelCode = channelCode,
+                expireDays = expireDays
+            )
+        )
     }
 
     override fun getBuildStatus(

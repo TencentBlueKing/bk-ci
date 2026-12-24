@@ -38,6 +38,7 @@ import com.tencent.devops.common.auth.api.AuthPermission
 import com.tencent.devops.common.service.prometheus.BkTimed
 import com.tencent.devops.common.web.RestResource
 import com.tencent.devops.environment.api.ServiceNodeResource
+import com.tencent.devops.environment.pojo.NodeAgentDetail
 import com.tencent.devops.environment.pojo.NodeBaseInfo
 import com.tencent.devops.environment.pojo.NodeFetchReq
 import com.tencent.devops.environment.pojo.NodeWithPermission
@@ -56,6 +57,34 @@ class ServiceNodeResourceImpl @Autowired constructor(
     private val envService: EnvService,
     private val agentService: ThirdPartAgentService
 ) : ServiceNodeResource {
+
+    @BkTimed(extraTags = ["operate", "getNode"])
+    override fun getNodeAgentDetailByWorkspaceName(
+        userId: String,
+        projectId: String,
+        workspaceName: String
+    ): Result<NodeAgentDetail?> {
+        return Result(nodeService.getNodeAgentDetailByWorkspaceName(projectId, workspaceName))
+    }
+
+    @BkTimed(extraTags = ["operate", "getNode"])
+    override fun listRawEnvAgentHashIds(
+        userId: String,
+        projectId: String,
+        envHashId: String
+    ): Result<List<String>> {
+        return Result(envService.listRawEnvAgentHashIds(projectId, envHashId))
+    }
+
+    @BkTimed(extraTags = ["operate", "getNode"])
+    override fun checkEnvAgentExists(
+        userId: String,
+        projectId: String,
+        envHashId: String,
+        agentHashId: String
+    ): Result<Boolean> {
+        return Result(envService.checkEnvAgentExists(projectId, envHashId, agentHashId))
+    }
 
     @BkTimed(extraTags = ["operate", "getNode"])
     override fun listNodeByNodeType(projectId: String, nodeType: NodeType): Result<List<NodeBaseInfo>> {
@@ -251,7 +280,9 @@ class ServiceNodeResourceImpl @Autowired constructor(
                 sortType = sortType,
                 collation = collation,
                 createMode = createMode,
-                data = data
+                data = data,
+                // 静态规格已落 T_NODE_SPEC 纯 SQL 查询（无监控 HTTP 兜底），放开 OpenAPI/服务间调用
+                includeRuntime = true
             )
         )
     }
