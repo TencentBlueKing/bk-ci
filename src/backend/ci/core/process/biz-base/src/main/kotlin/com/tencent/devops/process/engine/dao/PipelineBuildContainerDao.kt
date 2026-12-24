@@ -151,12 +151,11 @@ class PipelineBuildContainerDao {
     fun batchUpdate(dslContext: DSLContext, containerList: List<PipelineBuildContainer>) {
         with(T_PIPELINE_BUILD_CONTAINER) {
             containerList.forEach {
-                // 按 containerId 定位。矩阵子 Job seq=groupId*1000+i，内存里 seq/stageId 若与库不一致，
-                // 旧 SEQ 条件会更新 0 行，子 Job 停在取消空壳、父壳却已结束（#13577）。
                 dslContext.update(this)
                     .set(PIPELINE_ID, it.pipelineId)
                     .set(MATRIX_GROUP_ID, it.matrixGroupId)
                     .set(CONTAINER_TYPE, it.containerType)
+                    .set(CONTAINER_ID, it.containerId)
                     .set(CONTAINER_HASH_ID, it.containerHashId)
                     .set(JOB_ID, it.jobId)
                     .set(STATUS, it.status.ordinal)
@@ -168,7 +167,8 @@ class PipelineBuildContainerDao {
                     .where(
                         BUILD_ID.eq(it.buildId)
                             .and(PROJECT_ID.eq(it.projectId))
-                            .and(CONTAINER_ID.eq(it.containerId))
+                            .and(STAGE_ID.eq(it.stageId))
+                            .and(SEQ.eq(it.seq))
                     )
                     .execute()
             }

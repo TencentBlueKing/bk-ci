@@ -72,6 +72,8 @@ class PipelineRecordModelService @Autowired constructor(
 
     companion object {
         private const val QUALITY_FLAG = "qualityFlag"
+        // 仅用于组装详情：任务记录保留原失败结果，不能再由模板恢复重试/跳过按钮。
+        internal const val SKIPPED_FAILED_TASK_IDS = "skippedFailedTaskIds"
 
         // 阶段/作业/步骤三层模型的起止时间字段同名，共用一套写入口径
         private val START_TIME_FIELD = Stage::startTime.name
@@ -326,6 +328,7 @@ class PipelineRecordModelService @Autowired constructor(
         matrixTaskFlag: Boolean = false
     ) {
         val containerId = buildRecordContainer.containerId
+        val skipped = (containerVarMap.remove(SKIPPED_FAILED_TASK_IDS) as? Collection<*>)?.toSet().orEmpty()
         // 过滤出job下的task变量数据
         val containerRecordTasks = stageRecordTasks.filter { it.containerId == containerId }.sortedBy { it.taskSeq }
         val tasks = mutableListOf<Map<String, Any>>()
@@ -353,6 +356,11 @@ class PipelineRecordModelService @Autowired constructor(
                 containerBaseMap = originContainerBaseMap, matrixTaskFlag = matrixTaskFlag,
                 taskBaseMaps = taskBaseMaps
             )
+            if (containerRecordTask.taskId in skipped) {
+                // 这个模型还会作为下一次重试的编排输入，不能改写原插件的失败处理策略。
+                taskVarMap[Element::canSkip.name] = false
+                taskVarMap[Element::canRetry.name] = false
+            }
             while (containerRecordTask.taskSeq - preContainerRecordTaskSeq > 1) {
                 // 补充跳过的task对象
                 val taskBaseMap = taskBaseMaps[preContainerRecordTaskSeq - 1]

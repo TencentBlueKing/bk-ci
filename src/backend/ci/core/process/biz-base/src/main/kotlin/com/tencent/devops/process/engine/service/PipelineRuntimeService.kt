@@ -66,6 +66,7 @@ import com.tencent.devops.common.pipeline.extend.ModelCheckPlugin
 import com.tencent.devops.common.pipeline.option.StageControlOption
 import com.tencent.devops.common.pipeline.pojo.BuildParameters
 import com.tencent.devops.common.pipeline.pojo.PipelineBuildQuery
+import com.tencent.devops.common.pipeline.pojo.element.Element
 import com.tencent.devops.common.pipeline.pojo.element.agent.ManualReviewUserTaskElement
 import com.tencent.devops.common.pipeline.pojo.element.atom.ManualReviewParam
 import com.tencent.devops.common.pipeline.pojo.element.quality.QualityGateInElement
@@ -155,6 +156,7 @@ import com.tencent.devops.process.pojo.pipeline.record.BuildRecordTask.Companion
 import com.tencent.devops.process.service.BuildVariableService
 import com.tencent.devops.process.service.SubPipelineStatusService
 import com.tencent.devops.process.service.StageTagService
+import com.tencent.devops.process.service.record.PipelineRecordModelService.Companion.SKIPPED_FAILED_TASK_IDS
 import com.tencent.devops.process.util.BuildMsgUtils
 import com.tencent.devops.process.util.TaskUtils
 import com.tencent.devops.process.utils.DependOnUtils
@@ -943,30 +945,6 @@ class PipelineRuntimeService @Autowired constructor(
     }
 
     /**
-     * Stage「仅重试失败 Job」时，若模型上的矩阵父壳缺 groupContainers，
-     * 用已加载的 DB 子容器判断是否仍有未成功完成的子 Job，避免误跳过父壳导致矩阵不重跑。
-     * 除失败/取消外，QUEUE/RUNNING（上轮父壳漏下发残留）也必须挡住跳过。
-     * 组键与 prepareMatrixGroupRetry 一致：子 Job 的 matrixGroupId = 父壳 id/containerId。
-     */
-    private fun hasRetryableMatrixChildrenInDb(
-        container: Container,
-        lastTimeBuildContainers: List<PipelineBuildContainer>
-    ): Boolean {
-        val groupIds = listOfNotNull(
-            container.id?.takeIf { it.isNotBlank() },
-            container.containerId?.takeIf { it.isNotBlank() }
-        ).distinct()
-        if (groupIds.isEmpty()) {
-            return false
-        }
-        return lastTimeBuildContainers.any { child ->
-            child.matrixGroupId in groupIds &&
-                !child.status.isSuccess() &&
-                child.status != BuildStatus.SKIP
-        }
-    }
-
-    /**
      * 初始化Stage内Job的dependOn映射：
      * 插件/Stage重试与运行中重试沿用上次持久化的映射，运行中重试据此判断需要刷新的Job；
      * 构建/重新构建按启动参数预算并校验循环依赖，最终以Stage启动时DependOnStageCmd重算的结果为准
@@ -1043,9 +1021,9 @@ class PipelineRuntimeService @Autowired constructor(
         var afterRetryStage = false
         // #10082 针对构建容器的第三方构建机组装复用互斥信息
         val agentReuseMutexTree = AgentReuseMutexTree(context.executeCount, mutableListOf())
-        // #13577 复用链上的 Job 必须按原流程启动构建机，而 rewriteModel 要等所有 Job 准备完才回写
-        // reusedInfo，所以这里先从编排里把复用关系的两端都收集出来，供 Job 准备阶段判断。
-        context.agentReuseJobIds = collectAgentReuseJobIds(fullModel, context.variables)
+        if (context.skipFailedTask) {
+            context.agentReuseJobIds = collectAgentReuseJobIds(fullModel, context.variables)
+        }
         fullModel.stages.forEachIndexed nextStage@{ index, stage ->
             // 先标记是否已到达重试目标 Stage，后续跳过/禁止重置 checkIn 都依赖该标记
             if (context.isRetryTargetStage(stage)) {
@@ -1195,10 +1173,7 @@ class PipelineRuntimeService @Autowired constructor(
                     #3138 整合重试Stage下所有失败Job的功能，并对finallyStage做了特殊处理：
                     finallyStage如果不是属于重试的Stage，则需要将所有状态重置，不允许跳过
                 */
-                // 矩阵父壳：详情模型常缺 groupContainers，再用 DB 子容器判定是否仍有失败/取消可重试
-                if (context.isRetryFailedContainer(container = container, stage = stage) &&
-                    !hasRetryableMatrixChildrenInDb(container, lastTimeBuildContainers)
-                ) {
+                if (context.isRetryFailedContainer(container = container, stage = stage)) {
                     logger.info("[${context.buildId}|RETRY_SKIP_SUC_JOB|j(${container.containerId})|${container.name}")
                     context.containerSeq++
                     return@nextContainer
@@ -1434,6 +1409,7 @@ class PipelineRuntimeService @Autowired constructor(
             saveBuildRuntimeRecord(
                 transactionContext = transactionContext,
                 context = context,
+                lastTimeBuildTasks = lastTimeBuildTasks,
                 updateExistsStage = updateExistsStage,
                 updateExistsContainer = updateExistsContainerWithDetail,
                 updateExistsTask = updateExistsTask,
@@ -1539,6 +1515,7 @@ class PipelineRuntimeService @Autowired constructor(
     private fun saveBuildRuntimeRecord(
         transactionContext: DSLContext,
         context: StartBuildContext,
+        lastTimeBuildTasks: Collection<PipelineBuildTask>,
         updateExistsStage: MutableList<PipelineBuildStage>,
         updateExistsContainer: MutableList<Pair<PipelineBuildContainer, Container>>,
         updateExistsTask: MutableList<PipelineBuildTask>,
@@ -1594,12 +1571,11 @@ class PipelineRuntimeService @Autowired constructor(
         val taskBuildRecordResult = mutableListOf<BuildRecordTask>()
         if (updateExistsTask.isNotEmpty()) {
             pipelineTaskService.batchUpdate(transactionContext, updateExistsTask)
-            // #13577 失败跳过的步骤运行态已经更新，这里不再写本次执行记录。
-            // addRecords 会按新的执行次数落一条记录，详情就会盖住上一次的失败结果。
-            val tasksToRecord = updateExistsTask.filter { it.status != BuildStatus.SKIP }
-            if (tasksToRecord.isNotEmpty()) {
-                taskBuildRecordResult.addRecords(tasksToRecord.toMutableList(), context.resourceVersion)
-            }
+            // 运行态写 SKIP，详情沿用上一次实际执行的结果。
+            val tasksToRecord = if (context.skipFailedTask) {
+                updateExistsTask.filterNotTo(mutableListOf()) { it.status == BuildStatus.SKIP }
+            } else updateExistsTask
+            taskBuildRecordResult.addRecords(tasksToRecord, context.resourceVersion)
         }
         if (buildTaskList.isNotEmpty()) {
             pipelineTaskService.batchSave(transactionContext, buildTaskList)
@@ -1611,6 +1587,13 @@ class PipelineRuntimeService @Autowired constructor(
                 transactionContext, updateExistsContainer.map { it.first }
             )
             saveContainerRecords(transactionContext, updateExistsContainer, containerBuildRecords, context)
+            // 准备阶段在原任务上更新状态。连续局部重试（包括同轮重试）时，前置已跳过的步骤也要保留。
+            val skipped = lastTimeBuildTasks.asSequence()
+                .filter { it.status == BuildStatus.SKIP && it.taskParams[Element::canSkip.name] == false }
+                .groupBy({ it.containerId }, { it.taskId })
+            containerBuildRecords.forEach { record ->
+                skipped[record.containerId]?.let { record.containerVar[SKIPPED_FAILED_TASK_IDS] = it }
+            }
         }
         if (buildContainers.isNotEmpty()) {
             pipelineContainerService.batchSave(
@@ -1644,18 +1627,21 @@ class PipelineRuntimeService @Autowired constructor(
     }
 
     /**
-     * 本轮续上了上一轮的 Job 时返回上一轮的记录，整体重跑、首次执行、运行中重试都返回 null。
+     * 局部重试取上一轮记录。运行中跳过且不再启动时，保留即将被覆盖的同轮记录。
      * 运行时表的起始时间在整体重跑时已被清空，留着值就说明是中途续上。
      */
     private fun previousContainerRecord(
         transactionContext: DSLContext,
         build: PipelineBuildContainer,
-        context: StartBuildContext
+        context: StartBuildContext,
+        closed: Boolean
     ): BuildRecordContainer? {
-        if (context.retryOnRunningBuild || context.executeCount <= 1 || build.startTime == null) return null
+        if (build.startTime == null || (context.retryOnRunningBuild && !closed)) return null
+        val count = if (context.retryOnRunningBuild) context.executeCount else context.executeCount - 1
+        if (count < 1) return null
         return recordContainerDao.getLatestRecord(
             dslContext = transactionContext, projectId = build.projectId, pipelineId = build.pipelineId,
-            buildId = build.buildId, containerId = build.containerId, executeCount = context.executeCount - 1
+            buildId = build.buildId, containerId = build.containerId, executeCount = count
         )
     }
 
@@ -1695,7 +1681,19 @@ class PipelineRuntimeService @Autowired constructor(
             }
             // 局部重试续上的 Job：记录表只留本轮的起止，否则两轮之间等人重试的空档会被算进本轮耗时；
             // 最初那次的起始时间转存到变量里，只给详情页展示
-            val previous = previousContainerRecord(transactionContext, build, context)
+            val closed = context.skipFailedTask && build.status == BuildStatus.SUCCEED
+            val previous = previousContainerRecord(transactionContext, build, context, closed)
+            if (closed && previous != null) {
+                // 没有新一轮执行，沿用上次的耗时、开机结果和展示起点。
+                containerBuildRecords.add(
+                    previous.copy(
+                        executeCount = build.executeCount, status = build.status.name,
+                        startTime = previous.startTime ?: build.startTime, endTime = previous.endTime ?: build.endTime,
+                        containerVar = previous.containerVar.toMutableMap()
+                    )
+                )
+                return@forEach
+            }
             if (previous != null) {
                 containerVar[Container::startTime.name] = inheritedStartTime(
                     recordVar = previous.containerVar, recordStartTime = previous.startTime
@@ -1709,11 +1707,8 @@ class PipelineRuntimeService @Autowired constructor(
                     containerType = build.containerType, executeCount = build.executeCount,
                     containPostTaskFlag = build.containPostTaskFlag, matrixGroupFlag = build.matrixGroupFlag,
                     matrixGroupId = build.matrixGroupId,
-                    // #13577 未结束的重试保持 status 为空，详情不会提前转圈。
-                    // 单步骤失败跳过的 Job 已是成功态，结束状态要写进本次记录。
-                    status = build.status.takeIf { it.isFinish() }?.name,
-                    // 局部重试续上：记录表只留本轮起止；失败跳过收口已是结束态，直接用运行态起止。
-                    startTime = if (previous != null && !build.status.isFinish()) null else build.startTime,
+                    status = if (closed) BuildStatus.SUCCEED.name else null,
+                    startTime = if (previous != null) null else build.startTime,
                     endTime = build.endTime, timestamps = mapOf(), containerVar = containerVar
                 )
             )
@@ -1728,10 +1723,10 @@ class PipelineRuntimeService @Autowired constructor(
     private fun collectAgentReuseJobIds(fullModel: Model, variables: Map<String, String>): Set<String> {
         val jobIds = mutableSetOf<String>()
         fullModel.stages.forEach { stage ->
-            stage.containers.forEach { container ->
+            stage.containers.forEach nextJob@{ container ->
                 val dispatch = (container as? VMBuildContainer)?.dispatchType as? ThirdPartyAgentDispatch
-                    ?: return@forEach
-                if (!dispatch.agentType.isReuse()) return@forEach
+                    ?: return@nextJob
+                if (!dispatch.agentType.isReuse()) return@nextJob
                 container.jobId?.let { jobIds.add(it) }
                 jobIds.add(dispatch.value)
                 // 这里只是为了判断“是否在复用链上”，表达式解析失败不应该影响构建启动，

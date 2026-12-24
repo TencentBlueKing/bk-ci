@@ -49,7 +49,6 @@ import com.tencent.devops.common.pipeline.pojo.element.RunCondition
 import com.tencent.devops.common.pipeline.pojo.element.agent.LinuxScriptElement
 import com.tencent.devops.process.utils.PIPELINE_RETRY_ALL_FAILED_CONTAINER
 import com.tencent.devops.process.utils.PIPELINE_RETRY_COUNT
-import com.tencent.devops.process.utils.PIPELINE_RETRY_MATRIX_GROUP_ID
 import com.tencent.devops.process.utils.PIPELINE_RETRY_RUNNING_BUILD
 import com.tencent.devops.process.utils.PIPELINE_RETRY_START_TASK_ID
 import com.tencent.devops.process.utils.PIPELINE_RETRY_TASK_IN_CONTAINER_ID
@@ -298,86 +297,6 @@ class StartBuildContextTest : TestBase() {
             false,
             stageRetryContext.needSkipCompletedContainerWhenTaskRetry(stage, skippedDependOn)
         )
-    }
-
-    @Test
-    fun isRetryFailedContainerKeepsMatrixParentWhenChildrenNeedRetry() {
-        val canceledChild = NormalContainer(
-            id = "1001",
-            containerId = "1001",
-            name = "matrix-job (os=linux)",
-            status = BuildStatus.CANCELED.name,
-            elements = emptyList()
-        )
-        val failedChild = NormalContainer(
-            id = "1002",
-            containerId = "1002",
-            name = "matrix-job (os=windows)",
-            status = BuildStatus.FAILED.name,
-            elements = emptyList()
-        )
-        val successChild = NormalContainer(
-            id = "1003",
-            containerId = "1003",
-            name = "matrix-job (os=macos)",
-            status = BuildStatus.SUCCEED.name,
-            elements = emptyList()
-        )
-        val matrixParent = NormalContainer(
-            id = "2",
-            containerId = "2",
-            name = "matrix-job",
-            status = BuildStatus.SUCCEED.name,
-            matrixGroupFlag = true,
-            elements = emptyList(),
-            groupContainers = mutableListOf(canceledChild)
-        )
-        val successJob = NormalContainer(
-            id = "1",
-            containerId = "1",
-            name = "normal-job",
-            status = BuildStatus.SUCCEED.name,
-            elements = emptyList()
-        )
-        val failedJob = NormalContainer(
-            id = "3",
-            containerId = "3",
-            name = "failed-job",
-            status = BuildStatus.FAILED.name,
-            elements = emptyList()
-        )
-        val stage = Stage(id = "stage-2", containers = listOf(successJob, matrixParent, failedJob))
-        params[PIPELINE_RETRY_START_TASK_ID] = stage.id!!
-        params[PIPELINE_RETRY_ALL_FAILED_CONTAINER] = true.toString()
-        val context = initDefaultStartBuildContext()
-
-        // 普通 Job：成功跳过，失败不跳过
-        Assertions.assertEquals(true, context.isRetryFailedContainer(stage, successJob))
-        Assertions.assertEquals(false, context.isRetryFailedContainer(stage, failedJob))
-
-        // 父壳 SUCCEED 但有取消/失败子 Job → 不能跳过（否则子 Job 完全不跑）
-        Assertions.assertEquals(false, context.isRetryFailedContainer(stage, matrixParent))
-        matrixParent.groupContainers = mutableListOf(failedChild, successChild)
-        Assertions.assertEquals(false, context.isRetryFailedContainer(stage, matrixParent))
-
-        // 子 Job 已是 QUEUE（上轮父壳漏下发残留）→ 同样不能跳过
-        val queuedChild = NormalContainer(
-            id = "1004",
-            containerId = "1004",
-            name = "matrix-job (queued)",
-            status = BuildStatus.QUEUE.name,
-            elements = emptyList()
-        )
-        matrixParent.groupContainers = mutableListOf(queuedChild, successChild)
-        Assertions.assertEquals(false, context.isRetryFailedContainer(stage, matrixParent))
-
-        // 子 Job 全部成功 → 父壳可以跳过
-        matrixParent.groupContainers = mutableListOf(successChild)
-        Assertions.assertEquals(true, context.isRetryFailedContainer(stage, matrixParent))
-
-        // 模型缺 groupContainers 时单靠父壳会判跳过，需 RuntimeService 用 DB 兜底
-        matrixParent.groupContainers = mutableListOf()
-        Assertions.assertEquals(true, context.isRetryFailedContainer(stage, matrixParent))
     }
 
     @Test
