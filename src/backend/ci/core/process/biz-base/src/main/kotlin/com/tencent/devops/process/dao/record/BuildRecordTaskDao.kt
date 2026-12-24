@@ -77,7 +77,8 @@ class BuildRecordTaskDao {
                 TIMESTAMPS,
                 POST_INFO,
                 START_TIME,
-                END_TIME
+                END_TIME,
+                ASYNC_STATUS
             ).also { insert ->
                 records.forEach { record ->
                     insert.values(
@@ -98,7 +99,8 @@ class BuildRecordTaskDao {
                         JsonUtil.toJson(record.timestamps, false),
                         record.elementPostInfo?.let { JsonUtil.toJson(it, false) },
                         record.startTime,
-                        record.endTime
+                        record.endTime,
+                        record.asyncStatus
                     )
                 }
             }.onDuplicateKeyUpdate()

@@ -56,6 +56,7 @@ import com.tencent.devops.process.pojo.pipeline.record.BuildRecordContainer
 import com.tencent.devops.process.pojo.pipeline.record.BuildRecordTask
 import com.tencent.devops.process.service.StageTagService
 import com.tencent.devops.process.service.record.PipelineRecordModelService
+import com.tencent.devops.process.service.record.PipelineRecordModelService.Companion.SKIPPED_FAILED_TASK_IDS
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
 import org.slf4j.LoggerFactory
@@ -160,6 +161,10 @@ class ContainerBuildRecordService(
      * 前端 StatusIcon 将 QUEUE 与 RUNNING/PREPARE_ENV 同样渲染为“转圈”，
      * 若此处置 QUEUE 会导致子Job/插件在真正被调度运行前就提前出现“运行中”转圈；
      * 置 null 时走 defaultStatus 不转圈，待引擎实际下发后再刷新为运行态。
+     *
+     * [skipTaskIds] 里的插件（本次失败跳过的）原样克隆，保留上一次的状态与耗时；
+     * [closedWithoutStart] 时子 Job 不再执行，保留原有起止时间和耗时。
+     * [refreshContainerStart] 子 Job 整体重跑时清掉起始时间；只重跑中间插件时保留上一轮起始时间。
      */
     fun cloneMatrixChildRecordsForRetry(
         transactionContext: DSLContext?,
@@ -171,10 +176,8 @@ class ContainerBuildRecordService(
         newExecuteCount: Int,
         resetTaskIds: Set<String>,
         skipTaskIds: Set<String>,
-        /**
-         * 子 Job 整体重跑时清掉起始时间。只重跑中间插件时保留上一轮起始时间，结束时间置空，本轮结束再写。
-         */
-        refreshContainerStart: Boolean = true
+        refreshContainerStart: Boolean = true,
+        closedWithoutStart: Boolean = false
     ) {
         val ctx = transactionContext ?: dslContext
         val oldContainer = recordContainerDao.getRecord(
@@ -185,45 +188,49 @@ class ContainerBuildRecordService(
         // 不进耗时计算，否则两轮之间等人重试的空档会被算成本轮的系统耗时
         val resumed = !refreshContainerStart && newExecuteCount != oldExecuteCount
         val newContainerVar = oldContainer.containerVar.toMutableMap()
-        newContainerVar.remove(Container::timeCost.name)
-        newContainerVar.remove(Container::startEpoch.name)
-        newContainerVar.remove(Container::startVMStatus.name)
-        // 详情组装时 elementElapsed/systemElapsed 优先于插件耗时求和，残留会让未启动的子Job带出上一轮耗时
-        newContainerVar.remove(Container::elementElapsed.name)
-        newContainerVar.remove(Container::systemElapsed.name)
-        // 执行次数变了才动展示起点：续上时保留最早记下的那个，整体重跑则清掉，本轮重新记
-        val inheritedStart = oldContainer.startTime?.timestampmilli()
-        when {
-            newExecuteCount == oldExecuteCount -> Unit
-            resumed && inheritedStart != null ->
-                newContainerVar.putIfAbsent(Container::startTime.name, inheritedStart)
-            !resumed -> newContainerVar.remove(Container::startTime.name)
+        val previousSkips = (newContainerVar.remove(SKIPPED_FAILED_TASK_IDS) as? Collection<*>).orEmpty()
+        val skipped = previousSkips.filterIsInstance<String>().toSet() - resetTaskIds + skipTaskIds
+        if (skipped.isNotEmpty()) newContainerVar[SKIPPED_FAILED_TASK_IDS] = skipped
+        val newContainer = if (closedWithoutStart) {
+            val end = oldContainer.endTime ?: LocalDateTime.now()
+            oldContainer.copy(
+                executeCount = newExecuteCount, status = BuildStatus.SUCCEED.name,
+                startTime = oldContainer.startTime ?: end, endTime = end, containerVar = newContainerVar
+            )
+        } else {
+            newContainerVar.remove(Container::timeCost.name)
+            newContainerVar.remove(Container::startEpoch.name)
+            newContainerVar.remove(Container::startVMStatus.name)
+            // 详情组装时 elementElapsed/systemElapsed 优先于插件耗时求和，残留会让未启动的子Job带出上一轮耗时
+            newContainerVar.remove(Container::elementElapsed.name)
+            newContainerVar.remove(Container::systemElapsed.name)
+            // 执行次数变了才动展示起点：续上时保留最早记下的那个，整体重跑则清掉，本轮重新记
+            val inheritedStart = oldContainer.startTime?.timestampmilli()
+            when {
+                newExecuteCount == oldExecuteCount -> Unit
+                resumed && inheritedStart != null ->
+                    newContainerVar.putIfAbsent(Container::startTime.name, inheritedStart)
+                !resumed -> newContainerVar.remove(Container::startTime.name)
+            }
+            oldContainer.copy(
+                executeCount = newExecuteCount, status = null,
+                startTime = if (refreshContainerStart || resumed) null else oldContainer.startTime,
+                endTime = null, timestamps = mapOf(), containerVar = newContainerVar
+            )
         }
-        val newContainer = oldContainer.copy(
-            executeCount = newExecuteCount, status = null,
-            startTime = if (refreshContainerStart || resumed) null else oldContainer.startTime,
-            endTime = null, timestamps = mapOf(), containerVar = newContainerVar
-        )
         val oldTasks = recordTaskDao.getRecords(
             ctx, projectId, pipelineId, buildId, oldExecuteCount, childContainerId
         )
         val newTasks = oldTasks.map { task ->
-            val skip = skipTaskIds.contains(task.taskId)
-            val reset = skip || resetTaskIds.contains(task.taskId)
-            task.copy(
-                executeCount = newExecuteCount,
-                status = when {
-                    skip -> BuildStatus.SKIP.name
-                    reset -> null
-                    else -> task.status
-                },
-                startTime = if (reset) null else task.startTime,
-                endTime = if (reset) null else task.endTime,
-                timestamps = if (reset) mapOf() else task.timestamps,
-                asyncStatus = if (reset) null else task.asyncStatus,
-                // 保留下来的前置插件仍带上一轮耗时；只有本轮要重跑或跳过的才清
-                taskVar = if (reset) task.taskVar.withoutLastRunVar() else task.taskVar
-            )
+            // 矩阵按子容器整批取最新记录，跳过的步骤也必须克隆，否则详情会丢步骤。
+            if (task.taskId in resetTaskIds && task.taskId !in skipTaskIds) {
+                task.copy(
+                    executeCount = newExecuteCount, status = null, startTime = null, endTime = null,
+                    timestamps = mapOf(), asyncStatus = null, taskVar = task.taskVar.withoutLastRunVar()
+                )
+            } else {
+                task.copy(executeCount = newExecuteCount)
+            }
         }
         batchSave(ctx, listOf(newContainer), newTasks)
     }

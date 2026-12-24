@@ -49,11 +49,11 @@ import com.tencent.devops.common.pipeline.pojo.element.Element
 import com.tencent.devops.common.pipeline.pojo.element.market.MarketBuildAtomElement
 import com.tencent.devops.common.pipeline.pojo.element.market.MarketBuildLessAtomElement
 import com.tencent.devops.common.pipeline.pojo.element.matrix.MatrixStatusElement
+import com.tencent.devops.common.pipeline.type.agent.ThirdPartyAgentDispatch
 import com.tencent.devops.common.pipeline.utils.ElementUtils
 import com.tencent.devops.common.pipeline.utils.ModelUtils
 import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.common.web.utils.I18nUtil
-import com.tencent.devops.process.constant.ProcessMessageCode.BK_MANUALLY_SKIPPED
 import com.tencent.devops.process.constant.ProcessMessageCode.BK_START_USER
 import com.tencent.devops.process.constant.ProcessMessageCode.BK_TRIGGER_USER
 import com.tencent.devops.process.engine.common.VMUtils
@@ -350,6 +350,17 @@ class PipelineContainerService @Autowired constructor(
                     skipFailedTask = context.skipFailedTask,
                     wholeJob = batchRetry
                 )
+                // 仅本次明确跳过的子插件可以免开机；整组/子 Job 重试仍重置全部任务。
+                val closeChild = skipTaskIds.isNotEmpty() &&
+                    !tiedToAgentReuse(context, matrixContainer) &&
+                    childTasks.all { task ->
+                        when {
+                            task.taskId in skipTaskIds -> task.isUserStep() && task.status.isFailure()
+                            task.isUserStep() -> task.taskId !in resetTaskIds && task.status.isSuccess()
+                            else -> !task.status.isFailure() && !task.status.isCancel()
+                        }
+                    }
+                val tasksToReset = if (closeChild) emptySet() else resetTaskIds
                 val updateTasks = mutableListOf<PipelineBuildTask>()
                 childTasks.forEach { task ->
                     when {
@@ -361,7 +372,7 @@ class PipelineContainerService @Autowired constructor(
                             updateTasks.add(task)
                         }
 
-                        resetTaskIds.contains(task.taskId) -> {
+                        tasksToReset.contains(task.taskId) -> {
                             setRetryBuildTask(target = task, executeCount = context.executeCount, atomElement = null)
                             updateTasks.add(task)
                         }
@@ -370,14 +381,10 @@ class PipelineContainerService @Autowired constructor(
                 if (updateTasks.isNotEmpty()) {
                     pipelineTaskService.batchUpdate(transactionContext, updateTasks)
                 }
-                child.status = BuildStatus.QUEUE
                 // 子 Job 整体重跑才清起始时间；只重跑中间插件时保留，结束时间留到本轮结束再写
                 val refreshChildStart = skipTaskIds.isEmpty() &&
                     resetTaskIds.containsAll(childTasks.map { it.taskId })
-                if (refreshChildStart) {
-                    child.startTime = null
-                }
-                child.endTime = null
+                child.prepareRetry(closeChild, refreshChildStart, context.now)
                 child.executeCount = context.executeCount
                 child.controlOption.agentReuseMutex?.runtimeAgentOrEnvId = null
                 child.controlOption.mutexGroup?.runtimeMutexGroup = null
@@ -390,8 +397,9 @@ class PipelineContainerService @Autowired constructor(
                     childContainerId = child.containerId,
                     oldExecuteCount = oldExecuteCount,
                     newExecuteCount = context.executeCount,
-                    resetTaskIds = resetTaskIds,
+                    resetTaskIds = tasksToReset,
                     skipTaskIds = skipTaskIds,
+                    closedWithoutStart = closeChild,
                     refreshContainerStart = refreshChildStart
                 )
             }
@@ -595,6 +603,11 @@ class PipelineContainerService @Autowired constructor(
         }
         if (!containerEnable) container.setContainerEnable(false)
 
+        // 必须在重置 post 和插件之前判断，否则上轮失败状态已被覆盖。
+        val closeWithoutStart = context.skipFailedTask && !newBuildFlag && container.matrixGroupFlag != true &&
+            !tiedToAgentReuse(context, container) &&
+            canCloseWithoutStart(context, stage, container, lastTimeBuildTasks)
+
         containerElements.forEach nextElement@{ atomElement ->
             modelCheckPlugin.checkElementTimeoutVar(container, atomElement, contextMap = context.variables)
             taskSeq++ // 跳过的也要+1，Seq不需要连续性
@@ -678,9 +691,9 @@ class PipelineContainerService @Autowired constructor(
                 }
 
                 // Rebuild/Stage-Retry/Fail-Task-Retry  重跑/Stage重试/失败的插件重试
-                val skipWhenFailed = context.inSkipStage(stage, atomElement)
+                // 免启动时，遍历到 post 自身也不能把它重新置为排队。
+                val skipWhenFailed = closeWithoutStart || context.inSkipStage(stage, atomElement)
                 val buildStatus = if (skipWhenFailed) BuildStatus.SKIP else null
-                val recordStatus = if (skipWhenFailed) BuildStatus.SKIP.name else null
                 val taskRecord = retryDetailModelStatus(
                     lastTimeBuildTasks = lastTimeBuildTasks,
                     container = container,
@@ -702,26 +715,31 @@ class PipelineContainerService @Autowired constructor(
                             setRetryBuildTask(
                                 target = pair.first,
                                 executeCount = context.executeCount,
-                                atomElement = pair.second
+                                atomElement = pair.second,
+                                // 本次不再启动 Job 时，收尾步骤不能留在排队，否则引擎仍会去拉起容器
+                                initialStatus = if (closeWithoutStart) BuildStatus.SKIP else null
                             )
                             updateExistsTask.add(pair.first)
                         }
                     }
-                    // #8955 针对被跳过或重试插件单独保留原状态
-                    taskBuildRecords.add(
-                        BuildRecordTask(
-                            projectId = context.projectId, pipelineId = context.pipelineId,
-                            buildId = context.buildId, stageId = taskRecord.stageId,
-                            containerId = taskRecord.containerId, taskSeq = taskRecord.taskSeq,
-                            taskId = taskRecord.taskId, classType = taskRecord.taskType,
-                            atomCode = taskRecord.atomCode ?: taskRecord.taskAtom, timestamps = mapOf(),
-                            executeCount = taskRecord.executeCount ?: 1, taskVar = atomElement.initTaskVar(),
-                            status = recordStatus, resourceVersion = context.resourceVersion,
-                            elementPostInfo = taskRecord.additionalOptions?.elementPostInfo?.takeIf { info ->
-                                info.parentElementId != taskRecord.taskId
-                            }
+                    // 普通任务按 taskId 回查最新记录，跳过时不覆盖原失败详情。
+                    if (!skipWhenFailed) {
+                        taskBuildRecords.add(
+                            BuildRecordTask(
+                                projectId = context.projectId, pipelineId = context.pipelineId,
+                                buildId = context.buildId, stageId = taskRecord.stageId,
+                                containerId = taskRecord.containerId, taskSeq = taskRecord.taskSeq,
+                                taskId = taskRecord.taskId, classType = taskRecord.taskType,
+                                atomCode = taskRecord.atomCode ?: taskRecord.taskAtom, timestamps = mapOf(),
+                                executeCount = taskRecord.executeCount ?: 1,
+                                taskVar = atomElement.initTaskVar(),
+                                resourceVersion = context.resourceVersion,
+                                elementPostInfo = taskRecord.additionalOptions?.elementPostInfo?.takeIf { info ->
+                                    info.parentElementId != taskRecord.taskId
+                                }
+                            )
                         )
-                    )
+                    }
                     needUpdateContainer = true
                 }
             }
@@ -785,6 +803,7 @@ class PipelineContainerService @Autowired constructor(
             }
         }
 
+        if (closeWithoutStart) needStartVM = false
         // 填入: 构建机或无编译环境的环境处理，需要启动和结束构建机/环境的插件任务
         if (needStartVM) {
             supplyVMTask(
@@ -808,23 +827,20 @@ class PipelineContainerService @Autowired constructor(
                 "needStartVM=$needStartVM|startVMTaskSeq=$startVMTaskSeq|"
         )
         if (needUpdateContainer) {
-            container.resetBuildOption(context.executeCount)
+            if (closeWithoutStart) {
+                container.status = BuildStatus.SUCCEED.name
+                container.executeCount = context.executeCount
+            } else {
+                container.resetBuildOption(context.executeCount)
+            }
             if (lastTimeBuildContainers.isNotEmpty()) {
                 run findHistoryContainer@{
                     lastTimeBuildContainers.forEach { dbRecord ->
                         if (dbRecord.containerId == container.id) { // #958 在Element.initStatus 位置确认重试插件
                             dbRecord.run {
-                                status = BuildStatus.QUEUE
-                                // 矩阵父容器在局部重试里只是续上。其余按 Stage/Job 是否整体重跑决定
-                                val refreshStart = if (matrixKeptPartial) {
-                                    false
-                                } else {
+                                val refreshStart = !closeWithoutStart && !matrixKeptPartial &&
                                     context.refreshContainerRuntime(stage, container)
-                                }
-                                if (refreshStart) {
-                                    startTime = null
-                                }
-                                endTime = null
+                                prepareRetry(closeWithoutStart, refreshStart, context.now)
                                 executeCount = context.executeCount
                                 /*重试时重置构建机互斥组名称，以便变量更改时能生效*/
                                 controlOption.agentReuseMutex?.runtimeAgentOrEnvId = null
@@ -877,7 +893,10 @@ class PipelineContainerService @Autowired constructor(
                             jobId = container.jobId,
                             containerType = container.getClassType(),
                             seq = context.containerSeq,
-                            status = BuildStatus.QUEUE,
+                            status = if (closeWithoutStart) BuildStatus.SUCCEED else BuildStatus.QUEUE,
+                            startTime = if (closeWithoutStart) context.now else null,
+                            endTime = if (closeWithoutStart) context.now else null,
+                            executeCount = if (closeWithoutStart) context.executeCount else 1,
                             controlOption = controlOption,
                             containPostTaskFlag = container.containPostTaskFlag,
                             matrixGroupFlag = container.matrixGroupFlag,
@@ -1047,31 +1066,38 @@ class PipelineContainerService @Autowired constructor(
         atomElement: Element?,
         initialStatus: BuildStatus? = null
     ) {
-        target.startTime = null
-        target.endTime = null
+        val skipping = initialStatus == BuildStatus.SKIP
         // 换机标记只对原执行轮次有效，重试开机时不能带入新一轮。
         if (target.taskAtom == VmOperateTaskGenerator.START_VM_TASK_ATOM) {
             target.taskParams.remove("RETRY_THIRD_AGENT_ENV")
         }
         target.executeCount = executeCount
         target.status = initialStatus ?: BuildStatus.QUEUE // 如未指定状态，则默认进入排队状态
-        if (target.status != BuildStatus.SKIP) { // 排队要准备执行，要清除掉上次失败状态
+        if (!skipping) { // 排队要准备执行，要清除掉上次失败状态
+            target.startTime = null
+            target.endTime = null
             target.errorMsg = null
             target.errorCode = null
             target.errorType = null
-        } else { // 跳过的需要保留下跳过的信息
-            target.errorMsg = I18nUtil.getCodeLanMessage(BK_MANUALLY_SKIPPED)
+        } else if (target.endTime == null) {
+            // StartActionTaskContainerCmd 只处理 endTime 为空的 SKIP。补上结束时间后，引擎直接走过这一步，
+            // 后面的插件继续执行。原始错误和开始时间保留在运行态上，不改成“未执行”。
+            target.endTime = LocalDateTime.now()
         }
         if (atomElement != null) { // 将原子状态重置
-            if (initialStatus == null) { // 未指定状态的，将重新运行
+            if (!skipping) { // 未指定跳过的，将重新运行
                 atomElement.status = null
-            } else { // 指定了状态了，表示不会再运行，需要将重试与跳过关闭，因为已经跳过
+                // 上次手动跳过的标记不能带入真正重跑的任务。
+                if (atomElement.canSkip == false) atomElement.canSkip = null
+                atomElement.elapsed = null
+                atomElement.startEpoch = null
+            } else {
+                // 失败跳过只关掉重试/跳过按钮。步骤展示仍用上一次失败记录，不改成“未执行的跳过”
+                atomElement.canSkip = false
                 atomElement.additionalOptions =
                     atomElement.additionalOptions?.copy(manualSkip = false, manualRetry = false)
             }
             atomElement.executeCount = executeCount
-            atomElement.elapsed = null
-            atomElement.startEpoch = null
             atomElement.canRetry = false
             val originVersion = JsonUtil.toMutableMap(target.taskParams)["version"] as String
             if (originVersion.contains("*")) {
@@ -1079,6 +1105,59 @@ class PipelineContainerService @Autowired constructor(
             }
             target.taskParams = atomElement.genTaskParams() // 更新参数
         }
+    }
+
+    private fun PipelineBuildContainer.prepareRetry(close: Boolean, refreshStart: Boolean, now: LocalDateTime) {
+        if (close) {
+            status = BuildStatus.SUCCEED
+            startTime = startTime ?: endTime ?: now
+            endTime = endTime ?: now
+        } else {
+            status = BuildStatus.QUEUE
+            if (refreshStart) startTime = null
+            endTime = null
+        }
+    }
+
+    private fun PipelineBuildTask.isUserStep() =
+        !VMUtils.isVMTask(taskId) && additionalOptions?.elementPostInfo == null
+
+    private fun canCloseWithoutStart(
+        context: StartBuildContext,
+        stage: Stage,
+        container: Container,
+        history: Collection<PipelineBuildTask>
+    ): Boolean {
+        val steps = container.elements.filter { it.elementEnabled() && it.additionalOptions?.elementPostInfo == null }
+        val skipped = steps.filter { context.inSkipStage(stage, it) }.mapNotNull { it.id }.toSet()
+        if (skipped.isEmpty()) return false
+        val tasks = history.asSequence().filter { it.containerId == container.id }.associateBy { it.taskId }
+        // 不能把未跳过的失败/取消（包括 post 和开关机）算成成功。
+        if (tasks.values.any { it.taskId !in skipped && (it.status.isFailure() || it.status.isCancel()) }) {
+            return false
+        }
+        return steps.all { step ->
+            val task = tasks[step.id] ?: return false
+            if (step.id in skipped) {
+                task.status.isFailure()
+            } else {
+                // 前置成功步骤可保留；后续步骤、Stage 整体重试和 finally 仍需重新判定。
+                task.status.isSuccess() && context.needSkipTaskWhenRetry(stage, container, step.id)
+            }
+        }
+    }
+
+    /**
+     * 构建机复用链上的 Job 仍走原来的启动流程，避免复用方拿不到机器。
+     *
+     * 不能只看 dispatchType：reusedInfo 要等所有 Job 准备完、AgentReuseMutexTree.rewriteModel 才回写，
+     * 而且被复用的那一端自身的 agentType 就是普通的 ID/ENV，从它身上看不出有人在复用它。
+     * 所以以 [StartBuildContext.agentReuseJobIds] 为准，它在遍历编排前就从复用方反查出了两端的 jobId。
+     */
+    private fun tiedToAgentReuse(context: StartBuildContext, container: Container): Boolean {
+        val dispatch = (container as? VMBuildContainer)?.dispatchType as? ThirdPartyAgentDispatch ?: return false
+        if (dispatch.hasReuseMutex()) return true
+        return container.jobId?.let { context.agentReuseJobIds.contains(it) } == true
     }
 
     private fun findPostTask(

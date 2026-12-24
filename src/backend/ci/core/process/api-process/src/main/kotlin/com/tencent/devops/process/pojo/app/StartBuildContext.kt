@@ -168,6 +168,9 @@ data class StartBuildContext(
      */
     var reachedRetryTargetStage: Boolean = false
 
+    // 失败跳过时不能提前结束被复用的 Job。准备容器时复用树还未回写 reusedInfo。
+    var agentReuseJobIds: Set<String> = emptySet()
+
     /**
      * 是否为矩阵组内的局部重试（子Job/子插件重试、跳过或矩阵级批量重试）
      */
