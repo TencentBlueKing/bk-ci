@@ -275,16 +275,14 @@ class PipelineContainerService @Autowired constructor(
     }
 
     /**
-     * 矩阵父壳启动/调度补救（#13577）：
-     * 父壳已重入，但组内仍是取消/失败/UNEXEC 空壳、且本轮还没有任何可跑子 Job 时，
-     * 才把这些空壳重置为 QUEUE，供 MatrixExecute 下发。
+     * 矩阵父壳启动/调度补救（#13577）——唯一硬规则：
      *
-     * 明确不碰这些历史合理场景：
-     * 1) 成功/SKIP 兄弟 —— 不是 isRetryFailedContainerTarget
-     * 2) 单子 Job / 子插件局部重试 —— 本轮已有 QUEUE/RUNNING 子 Job，保留失败兄弟原结果
-     * 3) 本轮刚失败的子 Job —— 父壳已 RUNNING 且 executeCount 已对齐时不会重置
-     * 4) 正常首次分裂后的 QUEUE 子 Job —— isMatrixChildDispatchable，不会进目标集
-     * 5) UNEXEC 空壳 —— needsMatrixChildReset=true；不能因 !isFinish 被当成「本轮已有可跑」
+     * **没有任何可调度子 Job，但存在取消/失败/UNEXEC 空壳 → 把空壳重置为 QUEUE。**
+     *
+     * 不碰：
+     * 1) 已有 QUEUE/RUNNING 子 Job（单子 Job / 子插件局部重试，保留失败兄弟）
+     * 2) 成功/SKIP 兄弟（needsMatrixChildReset=false）
+     * 3) 本轮刚失败且 executeCount 已对齐、父壳已非 isReadyToRun（避免 MatrixExecute 轮询死循环）
      */
     fun resetStaleMatrixChildrenForParentStart(
         parent: PipelineBuildContainer,
@@ -298,25 +296,16 @@ class PipelineContainerService @Autowired constructor(
             buildId = parent.buildId,
             matrixGroupId = parent.containerId
         )
-        // 本轮已有排队/运行中的子 Job → 局部重试已准备好目标，禁止动历史失败兄弟。
-        // 必须用 isMatrixChildDispatchable：UNEXEC 的 !isFinish 不能误判为已可跑。
-        val hasCurrentRoundActive = groupContainers.any { child ->
-            child.executeCount >= executeCount && child.status.isMatrixChildDispatchable()
-        }
-        if (hasCurrentRoundActive) {
+        // 已有可调度子 Job → 局部重试目标已就绪，禁止动失败兄弟
+        if (groupContainers.any { it.status.isMatrixChildDispatchable() }) {
             return 0
         }
-        // 优先：executeCount 仍落后于父壳的上轮取消/失败/UNEXEC 空壳
+        // 上轮空壳（executeCount 落后）：父壳 RUNNING 轮询时也能补救「prepare 写库失败」
         var targetContainers = groupContainers.filter { child ->
             child.status.needsMatrixChildReset() && child.executeCount < executeCount
         }
-        // 父壳仍待启动，且没有可调度子 Job：本轮无法推进时，把空壳补重置。
-        // 只在 isReadyToRun 时启用，避免 MatrixExecute 轮询中把本轮刚失败的子 Job 拉起死循环。
-        if (targetContainers.isEmpty() &&
-            parent.status.isReadyToRun() &&
-            groupContainers.isNotEmpty() &&
-            groupContainers.none { it.status.isMatrixChildDispatchable() }
-        ) {
+        // 父壳刚进入（QUEUE）：即便 executeCount 已对齐的空壳也重置（prepare 只改了 ec、状态没落下等）
+        if (targetContainers.isEmpty() && parent.status.isReadyToRun()) {
             targetContainers = groupContainers.filter { it.status.needsMatrixChildReset() }
         }
         if (targetContainers.isEmpty()) {
@@ -374,7 +363,7 @@ class PipelineContainerService @Autowired constructor(
                     newExecuteCount = executeCount,
                     resetTaskIds = resetTaskIds,
                     skipTaskIds = emptySet(),
-                    containerStatus = null,
+                    containerStatus = BuildStatus.QUEUE,
                     refreshContainerStart = true
                 )
             }
@@ -638,6 +627,8 @@ class PipelineContainerService @Autowired constructor(
                 child.controlOption.agentReuseMutex?.runtimeAgentOrEnvId = null
                 child.controlOption.mutexGroup?.runtimeMutexGroup = null
                 batchUpdate(transactionContext, listOf(child))
+                // 必须显式写 QUEUE：status=null 时详情按最新 executeCount 取到空状态，
+                // 前端会回落到上一轮 CANCELED，看起来像「子 Job 仍是取消空壳」。
                 containerBuildRecordService.cloneMatrixChildRecordsForRetry(
                     transactionContext = transactionContext,
                     projectId = context.projectId,
@@ -648,7 +639,7 @@ class PipelineContainerService @Autowired constructor(
                     newExecuteCount = context.executeCount,
                     resetTaskIds = tasksToReset,
                     skipTaskIds = tasksToSkip,
-                    containerStatus = if (closeChild) BuildStatus.SUCCEED else null,
+                    containerStatus = if (closeChild) BuildStatus.SUCCEED else BuildStatus.QUEUE,
                     refreshContainerStart = refreshChildStart
                 )
             }
