@@ -226,7 +226,7 @@ class PipelineContainerService @Autowired constructor(
 
     /**
      * Stage 调度兜底（#13577）：仅当矩阵父壳仍是终态时触发。
-     * 1) 组内有取消/失败终态子 Job → 父壳与这些子 Job 重置为 QUEUE（成功兄弟保留）
+     * 1) 组内有取消/失败/UNEXEC 空壳子 Job → 父壳与这些子 Job 重置为 QUEUE（成功兄弟保留）
      * 2) 子 Job 已是 QUEUE/RUNNING 但父壳仍终态 → 只把父壳拉回 QUEUE（prepare 只改了子、漏了父）
      *
      * 只处理父壳 isFinish：对应「误跳过导致父壳绿勾、Stage 直接成功」的补救。
@@ -245,19 +245,17 @@ class PipelineContainerService @Autowired constructor(
             buildId = parent.buildId,
             matrixGroupId = parent.containerId
         )
-        val targetContainers = groupContainers.filter {
-            it.status.isFinish() && it.status.isRetryFailedContainerTarget()
-        }
-        // 子 Job 已被 prepare 置为 QUEUE，但父壳仍停在 SUCCEED：也必须拉起父壳，
-        // 否则 Stage 不会下发，MATRIX_CONTAINER_REUSE / MatrixExecute 都走不到。
-        val hasActiveChildren = groupContainers.any { !it.status.isFinish() }
+        // needsMatrixChildReset：含 UNEXEC；不含 QUEUE/RUNNING（避免误重置）
+        val targetContainers = groupContainers.filter { it.status.needsMatrixChildReset() }
+        // 仅 QUEUE/RUNNING 算「本轮已有可跑」；UNEXEC 的 isFinish=false，不能当成已可跑
+        val hasActiveChildren = groupContainers.any { it.status.isMatrixChildDispatchable() }
         if (targetContainers.isEmpty() && !hasActiveChildren) {
             return false
         }
         logger.warn(
             "[${parent.buildId}]|MATRIX_STAGE_REQUEUE_STALE|" +
                 "matrix(${parent.containerId})|parentStatus=${parent.status}|" +
-                "retryChildren=${targetContainers.map { it.containerId }}|" +
+                "retryChildren=${targetContainers.map { "${it.containerId}:${it.status}" }}|" +
                 "activeChildren=$hasActiveChildren"
         )
         if (targetContainers.isNotEmpty()) {
@@ -278,14 +276,15 @@ class PipelineContainerService @Autowired constructor(
 
     /**
      * 矩阵父壳启动/调度补救（#13577）：
-     * 父壳已重入，但组内仍是取消/失败终态空壳、且本轮还没有任何可跑子 Job 时，
+     * 父壳已重入，但组内仍是取消/失败/UNEXEC 空壳、且本轮还没有任何可跑子 Job 时，
      * 才把这些空壳重置为 QUEUE，供 MatrixExecute 下发。
      *
      * 明确不碰这些历史合理场景：
      * 1) 成功/SKIP 兄弟 —— 不是 isRetryFailedContainerTarget
      * 2) 单子 Job / 子插件局部重试 —— 本轮已有 QUEUE/RUNNING 子 Job，保留失败兄弟原结果
      * 3) 本轮刚失败的子 Job —— 父壳已 RUNNING 且 executeCount 已对齐时不会重置
-     * 4) 正常首次分裂后的 QUEUE 子 Job —— 不是 isFinish，不会进目标集
+     * 4) 正常首次分裂后的 QUEUE 子 Job —— isMatrixChildDispatchable，不会进目标集
+     * 5) UNEXEC 空壳 —— needsMatrixChildReset=true；不能因 !isFinish 被当成「本轮已有可跑」
      */
     fun resetStaleMatrixChildrenForParentStart(
         parent: PipelineBuildContainer,
@@ -299,29 +298,26 @@ class PipelineContainerService @Autowired constructor(
             buildId = parent.buildId,
             matrixGroupId = parent.containerId
         )
-        // 本轮已有排队/运行中的子 Job → 局部重试已准备好目标，禁止动历史失败兄弟
+        // 本轮已有排队/运行中的子 Job → 局部重试已准备好目标，禁止动历史失败兄弟。
+        // 必须用 isMatrixChildDispatchable：UNEXEC 的 !isFinish 不能误判为已可跑。
         val hasCurrentRoundActive = groupContainers.any { child ->
-            child.executeCount >= executeCount && !child.status.isFinish()
+            child.executeCount >= executeCount && child.status.isMatrixChildDispatchable()
         }
         if (hasCurrentRoundActive) {
             return 0
         }
-        // 优先：executeCount 仍落后于父壳的上轮取消/失败空壳
+        // 优先：executeCount 仍落后于父壳的上轮取消/失败/UNEXEC 空壳
         var targetContainers = groupContainers.filter { child ->
-            child.status.isFinish() &&
-                child.status.isRetryFailedContainerTarget() &&
-                child.executeCount < executeCount
+            child.status.needsMatrixChildReset() && child.executeCount < executeCount
         }
-        // 父壳仍待启动，且所有子 Job 都已结束：本轮无法推进时，把取消/失败终态补重置。
+        // 父壳仍待启动，且没有可调度子 Job：本轮无法推进时，把空壳补重置。
         // 只在 isReadyToRun 时启用，避免 MatrixExecute 轮询中把本轮刚失败的子 Job 拉起死循环。
         if (targetContainers.isEmpty() &&
             parent.status.isReadyToRun() &&
             groupContainers.isNotEmpty() &&
-            groupContainers.all { it.status.isFinish() }
+            groupContainers.none { it.status.isMatrixChildDispatchable() }
         ) {
-            targetContainers = groupContainers.filter {
-                it.status.isFinish() && it.status.isRetryFailedContainerTarget()
-            }
+            targetContainers = groupContainers.filter { it.status.needsMatrixChildReset() }
         }
         if (targetContainers.isEmpty()) {
             return 0

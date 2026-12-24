@@ -91,6 +91,21 @@ enum class BuildStatus(
      */
     fun isRetryFailedContainerTarget(): Boolean = !isSuccess()
 
+    /**
+     * 矩阵子 Job 空壳/坏态，需要重置回 QUEUE 才能再下发。
+     *
+     * 在 [isRetryFailedContainerTarget] 基础上排除已可调度/运行中的状态，避免把 QUEUE/RUNNING 拉进重置死循环。
+     * 相对 `isFinish() && isRetryFailedContainerTarget()`：补上 UNEXEC（[isFinish] 不含 UNEXEC）。
+     */
+    fun needsMatrixChildReset(): Boolean =
+        isRetryFailedContainerTarget() && !isReadyToRun() && !isRunning()
+
+    /**
+     * 矩阵子 Job 本轮已被 MatrixExecute 视为可调度（排队或运行中）。
+     * UNEXEC 不是可调度态——[isFinish] 为 false 时不能把它当成「本轮已有可跑子 Job」。
+     */
+    fun isMatrixChildDispatchable(): Boolean = isReadyToRun() || isRunning()
+
     fun isSkip(): Boolean = this == SKIP
 
     fun isTerminate(): Boolean = this == TERMINATE
