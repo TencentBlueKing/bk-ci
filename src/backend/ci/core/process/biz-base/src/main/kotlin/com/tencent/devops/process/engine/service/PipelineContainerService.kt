@@ -328,15 +328,45 @@ class PipelineContainerService @Autowired constructor(
         lastTimeBuildContainers: Collection<PipelineBuildContainer>,
         stageId: String?
     ): Boolean {
-        // 矩阵分裂入库时，子Job的matrixGroupId写入的是父壳运行时containerId（见initTaskBuildDetail），
-        // 与模型上的id通常一致；MatrixExecute 也按父壳 containerId 查组。优先用能查到子 Job 的键。
-        val matrixGroupId = resolveMatrixGroupIdForRetry(matrixContainer, context)
-            ?: return false
-        val groupContainers = listGroupContainers(
+        // 先锁定父壳，组键必须用父壳 DB containerId（与 MatrixExecute / InitializeMatrix 一致）。
+        // 找不到父壳时禁止改子 Job，否则子 Job 变 QUEUE、父壳仍 SUCCEED，Stage 会直接放行下一阶段。
+        val parentRecord = findMatrixParentRecord(
+            matrixContainer = matrixContainer,
+            projectId = context.projectId,
+            buildId = context.buildId,
+            stageId = stageId,
+            lastTimeBuildContainers = lastTimeBuildContainers
+        ) ?: run {
+            logger.warn(
+                "[${context.buildId}]|MATRIX_PARTIAL_RETRY_NO_PARENT|" +
+                    "modelId=${matrixContainer.id}|containerId=${matrixContainer.containerId}"
+            )
+            return false
+        }
+        val matrixGroupId = parentRecord.containerId
+        var groupContainers = listGroupContainers(
             projectId = context.projectId, buildId = context.buildId, matrixGroupId = matrixGroupId
         )
+        // 子 Job 若挂在模型 id 等旧键上，先归并到父壳 containerId，再交给 MatrixExecute
+        if (groupContainers.isEmpty()) {
+            val altKey = resolveAlternateMatrixGroupKey(
+                matrixContainer = matrixContainer,
+                context = context,
+                canonicalParentId = matrixGroupId
+            )
+            if (altKey != null) {
+                groupContainers = listGroupContainers(
+                    projectId = context.projectId, buildId = context.buildId, matrixGroupId = altKey
+                )
+                logger.warn(
+                    "[${context.buildId}]|MATRIX_GROUP_KEY_REMAP|" +
+                        "from=$altKey|to=$matrixGroupId|childCount=${groupContainers.size}"
+                )
+            }
+        }
         // 子容器已被清空（如历史全量/Stage重试已删空）→ 交回上层做整组重新分裂
         if (groupContainers.isEmpty()) return false
+        val needRemapGroupKey = groupContainers.any { it.matrixGroupId != matrixGroupId }
         val batchRetry = context.retryMatrixContainerId.isNullOrBlank()
         val targetContainers = if (batchRetry) {
             // 与普通 Job「只重试失败」对称：只重置失败/取消子Job，成功兄弟保留
@@ -344,26 +374,30 @@ class PipelineContainerService @Autowired constructor(
         } else {
             groupContainers.filter { it.containerId == context.retryMatrixContainerId }
         }
-        // 父壳必须与子 Job 同一事务重回 QUEUE。只改子、父壳仍 SUCCEED 时 Stage 不会下发，
-        // MatrixExecute 不会跑，子 Job 会一直停在 QUEUE（详情转圈、下一 Stage 提前开）。
-        // stageId 偶发对不上时退到不带 stage 查询；旗标丢失时仍按 containerId 认父壳。
-        val parentRecord = findMatrixParentRecord(
-            projectId = context.projectId,
-            buildId = context.buildId,
-            stageId = stageId,
-            matrixGroupId = matrixGroupId,
-            lastTimeBuildContainers = lastTimeBuildContainers
-        )
         // 没有失败/取消目标：若子 Job 已是 QUEUE/RUNNING（上轮漏下发残留）而父壳仍终态，
-        // 只拉回父壳，避免整组重分裂，也避免 RETRY_SKIP 后再被 Stage 直接判成功。
+        // 只拉回父壳（必要时归并组键），避免整组重分裂。
         if (targetContainers.isEmpty()) {
             val hasActiveChildren = groupContainers.any { !it.status.isFinish() }
-            if (hasActiveChildren && parentRecord != null && parentRecord.status.isFinish()) {
-                requeueMatrixParentOnly(
-                    parent = parentRecord,
-                    matrixGroupId = matrixGroupId,
-                    executeCount = context.executeCount,
-                    lastTimeBuildContainers = lastTimeBuildContainers
+            if (hasActiveChildren && parentRecord.status.isFinish()) {
+                dslContext.transaction { configuration ->
+                    val transactionContext = DSL.using(configuration)
+                    if (needRemapGroupKey) {
+                        remapMatrixChildrenGroupId(
+                            transactionContext = transactionContext,
+                            children = groupContainers,
+                            canonicalParentId = matrixGroupId
+                        )
+                    }
+                    applyMatrixParentQueue(
+                        transactionContext = transactionContext,
+                        parent = parentRecord,
+                        executeCount = context.executeCount,
+                        lastTimeBuildContainers = lastTimeBuildContainers
+                    )
+                }
+                logger.info(
+                    "[${context.buildId}]|MATRIX_PARTIAL_RETRY_PARENT_ONLY|" +
+                        "matrix($matrixGroupId)|parentStatus->QUEUE|remap=$needRemapGroupKey"
                 )
                 return true
             }
@@ -372,6 +406,13 @@ class PipelineContainerService @Autowired constructor(
 
         dslContext.transaction { configuration ->
             val transactionContext = DSL.using(configuration)
+            if (needRemapGroupKey) {
+                remapMatrixChildrenGroupId(
+                    transactionContext = transactionContext,
+                    children = groupContainers,
+                    canonicalParentId = matrixGroupId
+                )
+            }
             targetContainers.forEach { child ->
                 val oldExecuteCount = child.executeCount
                 val childTasks = pipelineTaskService.listContainerBuildTasks(
@@ -438,6 +479,7 @@ class PipelineContainerService @Autowired constructor(
                     child.endTime = null
                 }
                 child.executeCount = context.executeCount
+                child.matrixGroupId = matrixGroupId
                 child.controlOption.agentReuseMutex?.runtimeAgentOrEnvId = null
                 child.controlOption.mutexGroup?.runtimeMutexGroup = null
                 batchUpdate(transactionContext, listOf(child))
@@ -456,38 +498,33 @@ class PipelineContainerService @Autowired constructor(
                     refreshContainerStart = refreshChildStart
                 )
             }
-            parentRecord?.let { parent ->
-                applyMatrixParentQueue(
-                    transactionContext = transactionContext,
-                    parent = parent,
-                    executeCount = context.executeCount,
-                    lastTimeBuildContainers = lastTimeBuildContainers
-                )
-                logger.info(
-                    "[${context.buildId}]|MATRIX_PARTIAL_RETRY|" +
-                        "matrix($matrixGroupId)|parentStatus->QUEUE|" +
-                        "retryChildren=${targetContainers.map { it.containerId }}"
-                )
-            } ?: logger.warn(
-                "[${context.buildId}]|MATRIX_PARTIAL_RETRY_NO_PARENT|" +
-                    "matrix($matrixGroupId)|modelId=${matrixContainer.id}|" +
-                    "retryChildren=${targetContainers.map { it.containerId }}"
+            applyMatrixParentQueue(
+                transactionContext = transactionContext,
+                parent = parentRecord,
+                executeCount = context.executeCount,
+                lastTimeBuildContainers = lastTimeBuildContainers
+            )
+            logger.info(
+                "[${context.buildId}]|MATRIX_PARTIAL_RETRY|" +
+                    "matrix($matrixGroupId)|parentStatus->QUEUE|" +
+                    "retryChildren=${targetContainers.map { it.containerId }}|remap=$needRemapGroupKey"
             )
         }
         return true
     }
 
     /**
-     * 解析矩阵组键：与分裂入库、MatrixExecute 一致，优先能查到子 Job 的 containerId/id。
+     * 当父壳 containerId 下查不到子 Job 时，用模型 id/containerId 试探旧组键。
      */
-    private fun resolveMatrixGroupIdForRetry(
+    private fun resolveAlternateMatrixGroupKey(
         matrixContainer: Container,
-        context: StartBuildContext
+        context: StartBuildContext,
+        canonicalParentId: String
     ): String? {
         val candidates = listOfNotNull(
             matrixContainer.containerId?.takeIf { it.isNotBlank() },
             matrixContainer.id?.takeIf { it.isNotBlank() }
-        ).distinct()
+        ).distinct().filter { it != canonicalParentId }
         for (key in candidates) {
             if (listGroupContainers(
                     projectId = context.projectId,
@@ -498,43 +535,55 @@ class PipelineContainerService @Autowired constructor(
                 return key
             }
         }
-        return candidates.firstOrNull()
+        return null
     }
 
     private fun findMatrixParentRecord(
+        matrixContainer: Container,
         projectId: String,
         buildId: String,
         stageId: String?,
-        matrixGroupId: String,
         lastTimeBuildContainers: Collection<PipelineBuildContainer>
     ): PipelineBuildContainer? {
-        return getContainer(projectId, buildId, stageId, matrixGroupId)
-            ?: getContainer(projectId, buildId, null, matrixGroupId)
-            ?: lastTimeBuildContainers.firstOrNull {
-                it.containerId == matrixGroupId && it.matrixGroupFlag == true
-            }
-            ?: lastTimeBuildContainers.firstOrNull { it.containerId == matrixGroupId }
+        val hints = listOfNotNull(
+            matrixContainer.containerId?.takeIf { it.isNotBlank() },
+            matrixContainer.id?.takeIf { it.isNotBlank() },
+            matrixContainer.containerHashId?.takeIf { it.isNotBlank() }
+        ).distinct()
+        val jobId = matrixContainer.jobId?.takeIf { it.isNotBlank() }
+        lastTimeBuildContainers.firstOrNull { db ->
+            db.matrixGroupFlag == true && (
+                db.containerId in hints ||
+                    (!db.containerHashId.isNullOrBlank() && db.containerHashId in hints) ||
+                    (jobId != null && db.jobId == jobId)
+                )
+        }?.let { return it }
+        for (hint in hints) {
+            getContainer(projectId, buildId, stageId, hint)?.takeIf { it.matrixGroupFlag == true }?.let { return it }
+            getContainer(projectId, buildId, null, hint)?.takeIf { it.matrixGroupFlag == true }?.let { return it }
+        }
+        // 模型丢旗标时：同 Stage / 整次构建唯一矩阵父壳
+        val stageParents = lastTimeBuildContainers.filter { db ->
+            db.matrixGroupFlag == true && (stageId.isNullOrBlank() || db.stageId == stageId)
+        }
+        if (stageParents.size == 1) {
+            return stageParents.first()
+        }
+        val buildParents = lastTimeBuildContainers.filter { it.matrixGroupFlag == true }
+        return buildParents.singleOrNull()
     }
 
-    private fun requeueMatrixParentOnly(
-        parent: PipelineBuildContainer,
-        matrixGroupId: String,
-        executeCount: Int,
-        lastTimeBuildContainers: Collection<PipelineBuildContainer>
+    private fun remapMatrixChildrenGroupId(
+        transactionContext: DSLContext,
+        children: List<PipelineBuildContainer>,
+        canonicalParentId: String
     ) {
-        val oldStatus = parent.status
-        dslContext.transaction { configuration ->
-            applyMatrixParentQueue(
-                transactionContext = DSL.using(configuration),
-                parent = parent,
-                executeCount = executeCount,
-                lastTimeBuildContainers = lastTimeBuildContainers
-            )
+        children.forEach { child ->
+            if (child.matrixGroupId != canonicalParentId) {
+                child.matrixGroupId = canonicalParentId
+                batchUpdate(transactionContext, listOf(child))
+            }
         }
-        logger.info(
-            "[${parent.buildId}]|MATRIX_PARTIAL_RETRY_PARENT_ONLY|" +
-                "matrix($matrixGroupId)|parentStatus=$oldStatus->QUEUE"
-        )
     }
 
     private fun applyMatrixParentQueue(
@@ -1038,7 +1087,22 @@ class PipelineContainerService @Autowired constructor(
                 matrixKeptPartial = true
                 needUpdateContainer = true
             } else {
-                val cleanGroupId = resolveMatrixGroupIdForRetry(container, context) ?: container.id!!
+                val cleanParent = findMatrixParentRecord(
+                    matrixContainer = container,
+                    projectId = context.projectId,
+                    buildId = context.buildId,
+                    stageId = stage.id,
+                    lastTimeBuildContainers = lastTimeBuildContainers
+                )
+                val cleanGroupId = cleanParent?.containerId
+                    ?: container.containerId?.takeIf { it.isNotBlank() }
+                    ?: container.id!!
+                // 旧键上若还有子 Job，一并清掉，避免残留
+                val altCleanKey = resolveAlternateMatrixGroupKey(
+                    matrixContainer = container,
+                    context = context,
+                    canonicalParentId = cleanGroupId
+                )
                 container.retryFreshMatrixOption()
                 cleanContainersInMatrixGroup(
                     transactionContext = dslContext,
@@ -1047,10 +1111,27 @@ class PipelineContainerService @Autowired constructor(
                     buildId = context.buildId,
                     matrixGroupId = cleanGroupId
                 )
+                if (altCleanKey != null) {
+                    cleanContainersInMatrixGroup(
+                        transactionContext = dslContext,
+                        projectId = context.projectId,
+                        pipelineId = context.pipelineId,
+                        buildId = context.buildId,
+                        matrixGroupId = altCleanKey
+                    )
+                }
                 // 去掉要重试的矩阵内部数据
-                updateExistsTask.removeIf { it.containerId == container.id || it.containerId == cleanGroupId }
+                updateExistsTask.removeIf {
+                    it.containerId == container.id ||
+                        it.containerId == cleanGroupId ||
+                        (altCleanKey != null && it.containerId == altCleanKey)
+                }
                 updateExistsContainer.removeIf {
-                    it.first.matrixGroupId == cleanGroupId || it.first.containerId == cleanGroupId
+                    it.first.matrixGroupId == cleanGroupId ||
+                        it.first.containerId == cleanGroupId ||
+                        (altCleanKey != null && (
+                            it.first.matrixGroupId == altCleanKey || it.first.containerId == altCleanKey
+                            ))
                 }
                 needUpdateContainer = true
             }

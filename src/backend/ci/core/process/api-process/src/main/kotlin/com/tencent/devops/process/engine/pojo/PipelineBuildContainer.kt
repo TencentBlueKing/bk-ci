@@ -40,7 +40,7 @@ data class PipelineBuildContainer(
     val containPostTaskFlag: Boolean?,
     val jobId: String?,
     val matrixGroupFlag: Boolean?,
-    val matrixGroupId: String?,
+    var matrixGroupId: String?,
     val containerType: String,
     val seq: Int,
     var status: BuildStatus,
