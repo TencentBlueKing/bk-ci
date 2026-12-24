@@ -324,11 +324,14 @@ class PipelineContainerService @Autowired constructor(
      */
     private fun prepareMatrixGroupRetry(
         context: StartBuildContext,
-        matrixContainer: Container
+        matrixContainer: Container,
+        lastTimeBuildContainers: Collection<PipelineBuildContainer>,
+        stageId: String?
     ): Boolean {
         // 矩阵分裂入库时，子Job的matrixGroupId写入的是父壳运行时containerId（见initTaskBuildDetail），
-        // 与模型上的id一致；这里必须用id查询，不能用containerHashId。
-        val matrixGroupId = matrixContainer.id!!
+        // 与模型上的id通常一致；MatrixExecute 也按父壳 containerId 查组。优先用能查到子 Job 的键。
+        val matrixGroupId = resolveMatrixGroupIdForRetry(matrixContainer, context)
+            ?: return false
         val groupContainers = listGroupContainers(
             projectId = context.projectId, buildId = context.buildId, matrixGroupId = matrixGroupId
         )
@@ -343,6 +346,17 @@ class PipelineContainerService @Autowired constructor(
         }
         // 没有可局部重试的目标子容器 → 交回上层按存量逻辑处理
         if (targetContainers.isEmpty()) return false
+
+        // 父壳必须与子 Job 同一事务重回 QUEUE。只改子、父壳仍 SUCCEED 时 Stage 不会下发，
+        // MatrixExecute 不会跑，子 Job 会一直停在 QUEUE（详情转圈、下一 Stage 提前开）。
+        val parentRecord = lastTimeBuildContainers.firstOrNull {
+            it.matrixGroupFlag == true && it.containerId == matrixGroupId
+        } ?: getContainer(
+            projectId = context.projectId,
+            buildId = context.buildId,
+            stageId = stageId,
+            containerId = matrixGroupId
+        )
 
         dslContext.transaction { configuration ->
             val transactionContext = DSL.using(configuration)
@@ -415,7 +429,7 @@ class PipelineContainerService @Autowired constructor(
                 child.controlOption.agentReuseMutex?.runtimeAgentOrEnvId = null
                 child.controlOption.mutexGroup?.runtimeMutexGroup = null
                 batchUpdate(transactionContext, listOf(child))
-                // closeChild 时详情记成功；否则 containerStatus=null，沿用历史口径，由调度再写运行态
+                // closeChild 时详情记成功；否则写 QUEUE，避免详情按新 executeCount 取空状态回落到上轮取消空壳
                 containerBuildRecordService.cloneMatrixChildRecordsForRetry(
                     transactionContext = transactionContext,
                     projectId = context.projectId,
@@ -426,12 +440,62 @@ class PipelineContainerService @Autowired constructor(
                     newExecuteCount = context.executeCount,
                     resetTaskIds = tasksToReset,
                     skipTaskIds = tasksToSkip,
-                    containerStatus = if (closeChild) BuildStatus.SUCCEED else null,
+                    containerStatus = if (closeChild) BuildStatus.SUCCEED else BuildStatus.QUEUE,
                     refreshContainerStart = refreshChildStart
                 )
             }
+            parentRecord?.let { parent ->
+                val oldStatus = parent.status
+                parent.status = BuildStatus.QUEUE
+                parent.endTime = null
+                parent.executeCount = context.executeCount
+                parent.controlOption.agentReuseMutex?.runtimeAgentOrEnvId = null
+                parent.controlOption.mutexGroup?.runtimeMutexGroup = null
+                batchUpdate(transactionContext, listOf(parent))
+                // 同步内存快照，避免后续 findHistory 仍拿着 SUCCEED 覆盖回库
+                lastTimeBuildContainers.forEach { snap ->
+                    if (snap.containerId == parent.containerId) {
+                        snap.status = BuildStatus.QUEUE
+                        snap.endTime = null
+                        snap.executeCount = context.executeCount
+                    }
+                }
+                logger.info(
+                    "[${context.buildId}]|MATRIX_PARTIAL_RETRY|" +
+                        "matrix($matrixGroupId)|parentStatus=$oldStatus->QUEUE|" +
+                        "retryChildren=${targetContainers.map { it.containerId }}"
+                )
+            } ?: logger.warn(
+                "[${context.buildId}]|MATRIX_PARTIAL_RETRY_NO_PARENT|" +
+                    "matrix($matrixGroupId)|modelId=${matrixContainer.id}|" +
+                    "retryChildren=${targetContainers.map { it.containerId }}"
+            )
         }
         return true
+    }
+
+    /**
+     * 解析矩阵组键：与分裂入库、MatrixExecute 一致，优先能查到子 Job 的 containerId/id。
+     */
+    private fun resolveMatrixGroupIdForRetry(
+        matrixContainer: Container,
+        context: StartBuildContext
+    ): String? {
+        val candidates = listOfNotNull(
+            matrixContainer.containerId?.takeIf { it.isNotBlank() },
+            matrixContainer.id?.takeIf { it.isNotBlank() }
+        ).distinct()
+        for (key in candidates) {
+            if (listGroupContainers(
+                    projectId = context.projectId,
+                    buildId = context.buildId,
+                    matrixGroupId = key
+                ).isNotEmpty()
+            ) {
+                return key
+            }
+        }
+        return candidates.firstOrNull()
     }
 
     /**
@@ -836,23 +900,31 @@ class PipelineContainerService @Autowired constructor(
             // prepareMatrixGroupRetry 命中并成功重置目标子容器时返回true；若子容器已被清空或无可重试目标，
             // 则返回false回退到原整组重新分裂逻辑（保持全量重试/存量行为不变）。
             val partialRetried = (context.isRetryMatrixGroup(container) || context.retryFailedContainer) &&
-                prepareMatrixGroupRetry(context = context, matrixContainer = container)
+                prepareMatrixGroupRetry(
+                    context = context,
+                    matrixContainer = container,
+                    lastTimeBuildContainers = lastTimeBuildContainers,
+                    stageId = stage.id
+                )
             if (partialRetried) {
-                // 让父矩阵容器重新进入排队（走下方 needUpdateContainer 分支重置状态），并保留 groupContainers
+                // 父壳已在 prepareMatrixGroupRetry 事务内写回 QUEUE；这里仍走 needUpdateContainer 保持模型一致
                 matrixKeptPartial = true
                 needUpdateContainer = true
             } else {
+                val cleanGroupId = resolveMatrixGroupIdForRetry(container, context) ?: container.id!!
                 container.retryFreshMatrixOption()
                 cleanContainersInMatrixGroup(
                     transactionContext = dslContext,
                     projectId = context.projectId,
                     pipelineId = context.pipelineId,
                     buildId = context.buildId,
-                    matrixGroupId = container.id!!
+                    matrixGroupId = cleanGroupId
                 )
                 // 去掉要重试的矩阵内部数据
-                updateExistsTask.removeIf { it.containerId == container.id }
-                updateExistsContainer.removeIf { it.first.matrixGroupId == container.id }
+                updateExistsTask.removeIf { it.containerId == container.id || it.containerId == cleanGroupId }
+                updateExistsContainer.removeIf {
+                    it.first.matrixGroupId == cleanGroupId || it.first.containerId == cleanGroupId
+                }
                 needUpdateContainer = true
             }
         }
@@ -892,7 +964,15 @@ class PipelineContainerService @Autowired constructor(
             if (lastTimeBuildContainers.isNotEmpty()) {
                 run findHistoryContainer@{
                     lastTimeBuildContainers.forEach { dbRecord ->
-                        if (dbRecord.containerId == container.id) { // #958 在Element.initStatus 位置确认重试插件
+                        // 矩阵父壳：模型 id 与 DB containerId 偶发不一致，只比 id 会漏更新，父壳继续 SUCCEED
+                        val idHit = dbRecord.containerId == container.id ||
+                            (!container.containerId.isNullOrBlank() &&
+                                dbRecord.containerId == container.containerId)
+                        val hashHit = container.matrixGroupFlag == true &&
+                            !container.containerHashId.isNullOrBlank() &&
+                            !dbRecord.containerHashId.isNullOrBlank() &&
+                            dbRecord.containerHashId == container.containerHashId
+                        if (idHit || hashHit) { // #958 在Element.initStatus 位置确认重试插件
                             dbRecord.run {
                                 if (closeWithoutStart) {
                                     // 保留开始时间，只补结束时间。Job 耗时停在失败那一次，不会再叠一段开机时间。
