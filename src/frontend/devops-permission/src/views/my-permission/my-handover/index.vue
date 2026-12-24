@@ -530,10 +530,7 @@
         isSelectAll.value = false;
       }
     } catch (e) {
-      Message({
-        theme: 'error',
-        message: e.message || e
-      })
+      console.error(e)
     } finally {
       isFetchLoading.value = false
       handleCancelBatch()
