@@ -47,7 +47,6 @@ import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.engine.control.lock.BuildIdLock
 import com.tencent.devops.process.engine.control.lock.StageIdLock
 import com.tencent.devops.process.engine.pojo.BuildInfo
-import com.tencent.devops.process.engine.pojo.PipelineBuildContainer
 import com.tencent.devops.process.engine.pojo.PipelineInfo
 import com.tencent.devops.process.engine.service.PipelineContainerService
 import com.tencent.devops.process.engine.service.PipelineRepositoryService
@@ -485,7 +484,6 @@ class PipelineBuildRetryService @Autowired constructor(
             paramMap[param.key] = param
         }
         // stage/job/task级重试
-        val lastTimeBuildContainers = pipelineContainerService.listByBuildId(projectId, buildId)
         resource.model.stages.forEach { s ->
             // stage 级重试
             if (s.id == taskId) {
@@ -495,13 +493,7 @@ class PipelineBuildRetryService @Autowired constructor(
             s.containers.forEach { c ->
                 // 矩阵父容器：支持子Job整体/子插件/矩阵级批量的局部重试（子容器在DB中已存在）。
                 // 未命中局部重试（如对整个矩阵Job做普通重试）时继续走下方普通逻辑（全量重分裂），保持存量行为不变。
-                // 模型偶发丢失 matrixGroupFlag 时，用 DB 组键识别真实矩阵父壳，避免误入普通 Job。
-                val matrixGroupDbId = pipelineContainerService.resolveMatrixGroupDbId(
-                    matrixContainer = c,
-                    lastTimeBuildContainers = lastTimeBuildContainers,
-                    stageId = s.id
-                )
-                if ((c.matrixGroupFlag == true || matrixGroupDbId != null) &&
+                if (c.matrixGroupFlag == true &&
                     findRetryInMatrixGroup(
                         userId = userId,
                         projectId = projectId,
@@ -512,9 +504,7 @@ class PipelineBuildRetryService @Autowired constructor(
                         buildInfo = buildInfo,
                         paramMap = paramMap,
                         stage = s,
-                        matrixContainer = c,
-                        lastTimeBuildContainers = lastTimeBuildContainers,
-                        matrixGroupDbId = matrixGroupDbId ?: c.id ?: return@forEach
+                        matrixContainer = c
                     )
                 ) {
                     return
@@ -570,32 +560,22 @@ class PipelineBuildRetryService @Autowired constructor(
         buildInfo: BuildInfo,
         paramMap: MutableMap<String, BuildParameters>,
         stage: Stage,
-        matrixContainer: Container,
-        lastTimeBuildContainers: List<PipelineBuildContainer>,
-        matrixGroupDbId: String
+        matrixContainer: Container
     ): Boolean {
         val matrixGroupId = matrixContainer.id ?: return false
         // 矩阵级批量重试：重试该矩阵下所有失败/取消的子Job。
         // 仅当显式勾选"重试所有失败Job"(failedContainer=true)时走局部批量重试；
         // 否则对整个矩阵Job的普通重试仍走原全量重分裂逻辑，保持存量行为。
-        // taskId 可能是模型 id / containerId / containerHashId / DB 组键，任一命中即视为点父壳。
-        val hitMatrixParent = taskId != null && (
-            taskId == matrixGroupId ||
-                taskId == matrixContainer.containerId ||
-                taskId == matrixContainer.containerHashId ||
-                taskId == matrixGroupDbId
-            )
-        if (hitMatrixParent) {
+        if (matrixGroupId == taskId) {
             if (failedContainer != true) return false
-            pipelineContainerService.getContainer(projectId, buildId, stage.id, matrixGroupDbId)
-                ?: pipelineContainerService.getContainer(projectId, buildId, stage.id, matrixGroupId)
+            pipelineContainerService.getContainer(projectId, buildId, stage.id, matrixGroupId)
                 ?: throw ErrorCodeException(errorCode = ProcessMessageCode.ERROR_BUILD_EXPIRED_CANT_RETRY)
-            // 以父矩阵容器ID作为重试起点哨兵，避免被识别为整条流水线重跑；组键统一写 DB containerId
+            // 以父矩阵容器ID作为重试起点哨兵，避免被识别为整条流水线重跑
             paramMap[PIPELINE_RETRY_START_TASK_ID] = BuildParameters(
-                key = PIPELINE_RETRY_START_TASK_ID, value = matrixGroupDbId
+                key = PIPELINE_RETRY_START_TASK_ID, value = matrixGroupId
             )
             paramMap[PIPELINE_RETRY_MATRIX_GROUP_ID] = BuildParameters(
-                key = PIPELINE_RETRY_MATRIX_GROUP_ID, value = matrixGroupDbId,
+                key = PIPELINE_RETRY_MATRIX_GROUP_ID, value = matrixGroupId,
                 valueType = BuildFormPropertyType.TEMPORARY
             )
             paramMap[PIPELINE_RETRY_ALL_FAILED_CONTAINER] = BuildParameters(
@@ -609,9 +589,9 @@ class PipelineBuildRetryService @Autowired constructor(
             putRetryTaskInStageId(paramMap, stage.id!!)
             return true
         }
-        // 子Job/子插件级重试：优先模型 groupContainers；为空时用 DB 子容器兜底（取消后详情模型常缺组）
-        val modelChildren = matrixContainer.fetchGroupContainers().orEmpty()
-        modelChildren.forEach { child ->
+        // 子Job/子插件级重试
+        val groupContainers = matrixContainer.fetchGroupContainers() ?: return false
+        groupContainers.forEach { child ->
             val childId = child.id ?: return@forEach
             // 子Job整体重试：取子Job第一个插件作为重试起点
             if (childId == taskId) {
@@ -621,7 +601,7 @@ class PipelineBuildRetryService @Autowired constructor(
                     ?: throw ErrorCodeException(errorCode = ProcessMessageCode.ERROR_BUILD_EXPIRED_CANT_RETRY)
                 fillMatrixRetryParams(
                     paramMap = paramMap,
-                    matrixGroupId = matrixGroupDbId,
+                    matrixGroupId = matrixGroupId,
                     childContainerId = childId,
                     retryStartTaskId = firstElement.id!!,
                     skipFailedTask = false,
@@ -648,7 +628,7 @@ class PipelineBuildRetryService @Autowired constructor(
                     ) ?: throw ErrorCodeException(errorCode = ProcessMessageCode.ERROR_BUILD_EXPIRED_CANT_RETRY)
                     fillMatrixRetryParams(
                         paramMap = paramMap,
-                        matrixGroupId = matrixGroupDbId,
+                        matrixGroupId = matrixGroupId,
                         childContainerId = childId,
                         retryStartTaskId = element.id!!,
                         skipFailedTask = skipFailedTask ?: false,
@@ -658,39 +638,6 @@ class PipelineBuildRetryService @Autowired constructor(
                     return true
                 }
             }
-        }
-        if (taskId.isNullOrBlank()) return false
-        // 模型无 groupContainers：用 DB 判断 taskId 是否为本矩阵下的子容器，或子容器内的插件
-        val taskRecord = pipelineTaskService.getByTaskId(
-            transactionContext = null, projectId = projectId, buildId = buildId, taskId = taskId
-        )
-        val dbChild = lastTimeBuildContainers.firstOrNull { child ->
-            child.matrixGroupId == matrixGroupDbId &&
-                (child.containerId == taskId || child.containerHashId == taskId)
-        } ?: taskRecord?.let { task ->
-            lastTimeBuildContainers.firstOrNull { child ->
-                child.matrixGroupId == matrixGroupDbId && child.containerId == task.containerId
-            }
-        }
-        if (dbChild != null) {
-            val childTasks = pipelineTaskService.listContainerBuildTasks(
-                projectId = projectId, buildId = buildId, containerSeqId = dbChild.containerId
-            ).sortedBy { it.taskSeq }
-            val retryTaskId = when {
-                taskRecord != null -> taskId
-                else -> childTasks.firstOrNull()?.taskId
-                    ?: throw ErrorCodeException(errorCode = ProcessMessageCode.ERROR_BUILD_EXPIRED_CANT_RETRY)
-            }
-            fillMatrixRetryParams(
-                paramMap = paramMap,
-                matrixGroupId = matrixGroupDbId,
-                childContainerId = dbChild.containerId,
-                retryStartTaskId = retryTaskId,
-                skipFailedTask = skipFailedTask ?: false,
-                buildInfo = buildInfo,
-                stage = stage
-            )
-            return true
         }
         return false
     }

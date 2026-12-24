@@ -141,16 +141,9 @@ class InitializeMatrixGroupStageCmd(
             matrixGroupId = parentContainer.containerId
         )
         if (existingChildren.isNotEmpty()) {
-            // #13577 父壳重入时若子 Job 仍是取消/失败终态，必须先重置回 QUEUE。
-            // 否则 MatrixExecute 只调度未结束子 Job，会出现「父壳 RUNNING、子 Job 空壳取消」。
-            val resetCount = pipelineContainerService.resetStaleMatrixChildrenForParentStart(
-                parent = parentContainer,
-                executeCount = commandContext.executeCount
-            )
             LOG.info(
                 "ENGINE|${parentContainer.buildId}|MATRIX_CONTAINER_REUSE|" +
-                    "matrix(${parentContainer.containerId})|reuseChildCount=${existingChildren.size}|" +
-                    "resetStale=$resetCount"
+                    "matrix(${parentContainer.containerId})|reuseChildCount=${existingChildren.size}"
             )
             // 局部重试不重新分裂，但最大并发数可能由变量配置，仍需解析校验后交给下游调度，
             // 否则会沿用解析前的旧值，变相绕过有效性要求

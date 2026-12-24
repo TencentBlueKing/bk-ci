@@ -943,42 +943,6 @@ class PipelineRuntimeService @Autowired constructor(
     }
 
     /**
-     * Stage/矩阵「仅重试失败 Job」时，若模型上的矩阵父壳缺 groupContainers，
-     * 用 DB 子容器判断是否仍有 [BuildStatus.isRetryFailedContainerTarget] 目标，
-     * 避免误跳过父壳导致矩阵不重跑。口径与 prepareMatrixGroupRetry / 普通 Job 一致。
-     */
-    private fun hasRetryableMatrixChildrenInDb(
-        container: Container,
-        lastTimeBuildContainers: List<PipelineBuildContainer>,
-        stageId: String? = null
-    ): Boolean {
-        // 不强制要求模型上 matrixGroupFlag：详情回放/历史模型偶发丢旗标时，
-        // 仍能靠 DB 父壳/子 Job 反查到组键，避免父壳 SUCCEED 被 RETRY_SKIP_SUC_JOB。
-        val groupId = pipelineContainerService.resolveMatrixGroupDbId(
-            matrixContainer = container,
-            lastTimeBuildContainers = lastTimeBuildContainers,
-            stageId = stageId
-        )
-        if (groupId != null) {
-            return lastTimeBuildContainers.any { child ->
-                child.matrixGroupId == groupId && child.status.isRetryFailedContainerTarget()
-            }
-        }
-        // 组键仍解析失败：模型标明矩阵，或 DB 能认出这就是矩阵父壳时，都不能当普通成功 Job 跳过。
-        if (container.matrixGroupFlag == true) {
-            return true
-        }
-        return lastTimeBuildContainers.any { db ->
-            db.matrixGroupFlag == true && (
-                db.containerId == container.id ||
-                    db.containerId == container.containerId ||
-                    (!db.containerHashId.isNullOrBlank() && db.containerHashId == container.containerHashId) ||
-                    (!container.jobId.isNullOrBlank() && db.jobId == container.jobId)
-                )
-        }
-    }
-
-    /**
      * 初始化Stage内Job的dependOn映射：
      * 插件/Stage重试与运行中重试沿用上次持久化的映射，运行中重试据此判断需要刷新的Job；
      * 构建/重新构建按启动参数预算并校验循环依赖，最终以Stage启动时DependOnStageCmd重算的结果为准
@@ -1207,10 +1171,7 @@ class PipelineRuntimeService @Autowired constructor(
                     #3138 整合重试Stage下所有失败Job的功能，并对finallyStage做了特殊处理：
                     finallyStage如果不是属于重试的Stage，则需要将所有状态重置，不允许跳过
                 */
-                // 矩阵父壳：模型里可能缺 groupContainers，再用 DB 子容器判定是否仍有失败/取消可重试
-                if (context.isRetryFailedContainer(container = container, stage = stage) &&
-                    !hasRetryableMatrixChildrenInDb(container, lastTimeBuildContainers, stage.id)
-                ) {
+                if (context.isRetryFailedContainer(container = container, stage = stage)) {
                     logger.info("[${context.buildId}|RETRY_SKIP_SUC_JOB|j(${container.containerId})|${container.name}")
                     context.containerSeq++
                     return@nextContainer

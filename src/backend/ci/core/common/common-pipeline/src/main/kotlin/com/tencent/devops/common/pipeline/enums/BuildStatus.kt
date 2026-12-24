@@ -84,28 +84,6 @@ enum class BuildStatus(
 
     fun isCancel(): Boolean = this == CANCELED
 
-    /**
-     * Stage / 矩阵「只重试失败 Job」的统一目标判定：与普通 Job 跳过条件对称——**非成功即重试**。
-     * - 包含：失败、取消，以及 UNEXEC 等未完成态（Stage 取消后常见，不重置会留下空壳）
-     * - 排除：成功类（SUCCEED/SKIP 等），保留上次结果
-     */
-    fun isRetryFailedContainerTarget(): Boolean = !isSuccess()
-
-    /**
-     * 矩阵子 Job 空壳/坏态，需要重置回 QUEUE 才能再下发。
-     *
-     * 在 [isRetryFailedContainerTarget] 基础上排除已可调度/运行中的状态，避免把 QUEUE/RUNNING 拉进重置死循环。
-     * 相对 `isFinish() && isRetryFailedContainerTarget()`：补上 UNEXEC（[isFinish] 不含 UNEXEC）。
-     */
-    fun needsMatrixChildReset(): Boolean =
-        isRetryFailedContainerTarget() && !isReadyToRun() && !isRunning()
-
-    /**
-     * 矩阵子 Job 本轮已被 MatrixExecute 视为可调度（排队或运行中）。
-     * UNEXEC 不是可调度态——[isFinish] 为 false 时不能把它当成「本轮已有可跑子 Job」。
-     */
-    fun isMatrixChildDispatchable(): Boolean = isReadyToRun() || isRunning()
-
     fun isSkip(): Boolean = this == SKIP
 
     fun isTerminate(): Boolean = this == TERMINATE

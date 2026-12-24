@@ -108,8 +108,7 @@ const val PIPELINE_RETRY_TASK_IN_CONTAINER_ID = "BK_CI_RETRY_TASK_IN_CONTAINER_I
 // 矩阵局部重试：目标父矩阵容器ID（存在则表示本次为矩阵组内的局部重试，不做整组重新分裂）
 const val PIPELINE_RETRY_MATRIX_GROUP_ID = "BK_CI_RETRY_MATRIX_GROUP_ID"
 
-// 矩阵局部重试：目标子容器ID（为空时配合 PIPELINE_RETRY_ALL_FAILED_CONTAINER，
-// 按 BuildStatus.isRetryFailedContainerTarget 批量重试非成功子 Job，与普通 Job 口径一致）
+// 矩阵局部重试：目标子容器ID（为空时配合 PIPELINE_RETRY_ALL_FAILED_CONTAINER 表示重试该矩阵下所有失败子Job）
 const val PIPELINE_RETRY_MATRIX_CONTAINER_ID = "BK_CI_RETRY_MATRIX_CONTAINER_ID"
 
 const val BK_CI_BUILD_FAIL_TASKS = "BK_CI_BUILD_FAIL_TASKS"
