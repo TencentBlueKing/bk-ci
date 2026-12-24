@@ -344,19 +344,31 @@ class PipelineContainerService @Autowired constructor(
         } else {
             groupContainers.filter { it.containerId == context.retryMatrixContainerId }
         }
-        // 没有可局部重试的目标子容器 → 交回上层按存量逻辑处理
-        if (targetContainers.isEmpty()) return false
-
         // 父壳必须与子 Job 同一事务重回 QUEUE。只改子、父壳仍 SUCCEED 时 Stage 不会下发，
         // MatrixExecute 不会跑，子 Job 会一直停在 QUEUE（详情转圈、下一 Stage 提前开）。
-        val parentRecord = lastTimeBuildContainers.firstOrNull {
-            it.matrixGroupFlag == true && it.containerId == matrixGroupId
-        } ?: getContainer(
+        // stageId 偶发对不上时退到不带 stage 查询；旗标丢失时仍按 containerId 认父壳。
+        val parentRecord = findMatrixParentRecord(
             projectId = context.projectId,
             buildId = context.buildId,
             stageId = stageId,
-            containerId = matrixGroupId
+            matrixGroupId = matrixGroupId,
+            lastTimeBuildContainers = lastTimeBuildContainers
         )
+        // 没有失败/取消目标：若子 Job 已是 QUEUE/RUNNING（上轮漏下发残留）而父壳仍终态，
+        // 只拉回父壳，避免整组重分裂，也避免 RETRY_SKIP 后再被 Stage 直接判成功。
+        if (targetContainers.isEmpty()) {
+            val hasActiveChildren = groupContainers.any { !it.status.isFinish() }
+            if (hasActiveChildren && parentRecord != null && parentRecord.status.isFinish()) {
+                requeueMatrixParentOnly(
+                    parent = parentRecord,
+                    matrixGroupId = matrixGroupId,
+                    executeCount = context.executeCount,
+                    lastTimeBuildContainers = lastTimeBuildContainers
+                )
+                return true
+            }
+            return false
+        }
 
         dslContext.transaction { configuration ->
             val transactionContext = DSL.using(configuration)
@@ -445,24 +457,15 @@ class PipelineContainerService @Autowired constructor(
                 )
             }
             parentRecord?.let { parent ->
-                val oldStatus = parent.status
-                parent.status = BuildStatus.QUEUE
-                parent.endTime = null
-                parent.executeCount = context.executeCount
-                parent.controlOption.agentReuseMutex?.runtimeAgentOrEnvId = null
-                parent.controlOption.mutexGroup?.runtimeMutexGroup = null
-                batchUpdate(transactionContext, listOf(parent))
-                // 同步内存快照，避免后续 findHistory 仍拿着 SUCCEED 覆盖回库
-                lastTimeBuildContainers.forEach { snap ->
-                    if (snap.containerId == parent.containerId) {
-                        snap.status = BuildStatus.QUEUE
-                        snap.endTime = null
-                        snap.executeCount = context.executeCount
-                    }
-                }
+                applyMatrixParentQueue(
+                    transactionContext = transactionContext,
+                    parent = parent,
+                    executeCount = context.executeCount,
+                    lastTimeBuildContainers = lastTimeBuildContainers
+                )
                 logger.info(
                     "[${context.buildId}]|MATRIX_PARTIAL_RETRY|" +
-                        "matrix($matrixGroupId)|parentStatus=$oldStatus->QUEUE|" +
+                        "matrix($matrixGroupId)|parentStatus->QUEUE|" +
                         "retryChildren=${targetContainers.map { it.containerId }}"
                 )
             } ?: logger.warn(
@@ -496,6 +499,130 @@ class PipelineContainerService @Autowired constructor(
             }
         }
         return candidates.firstOrNull()
+    }
+
+    private fun findMatrixParentRecord(
+        projectId: String,
+        buildId: String,
+        stageId: String?,
+        matrixGroupId: String,
+        lastTimeBuildContainers: Collection<PipelineBuildContainer>
+    ): PipelineBuildContainer? {
+        return getContainer(projectId, buildId, stageId, matrixGroupId)
+            ?: getContainer(projectId, buildId, null, matrixGroupId)
+            ?: lastTimeBuildContainers.firstOrNull {
+                it.containerId == matrixGroupId && it.matrixGroupFlag == true
+            }
+            ?: lastTimeBuildContainers.firstOrNull { it.containerId == matrixGroupId }
+    }
+
+    private fun requeueMatrixParentOnly(
+        parent: PipelineBuildContainer,
+        matrixGroupId: String,
+        executeCount: Int,
+        lastTimeBuildContainers: Collection<PipelineBuildContainer>
+    ) {
+        val oldStatus = parent.status
+        dslContext.transaction { configuration ->
+            applyMatrixParentQueue(
+                transactionContext = DSL.using(configuration),
+                parent = parent,
+                executeCount = executeCount,
+                lastTimeBuildContainers = lastTimeBuildContainers
+            )
+        }
+        logger.info(
+            "[${parent.buildId}]|MATRIX_PARTIAL_RETRY_PARENT_ONLY|" +
+                "matrix($matrixGroupId)|parentStatus=$oldStatus->QUEUE"
+        )
+    }
+
+    private fun applyMatrixParentQueue(
+        transactionContext: DSLContext,
+        parent: PipelineBuildContainer,
+        executeCount: Int,
+        lastTimeBuildContainers: Collection<PipelineBuildContainer>
+    ) {
+        parent.status = BuildStatus.QUEUE
+        parent.endTime = null
+        parent.executeCount = executeCount
+        parent.controlOption.agentReuseMutex?.runtimeAgentOrEnvId = null
+        parent.controlOption.mutexGroup?.runtimeMutexGroup = null
+        batchUpdate(transactionContext, listOf(parent))
+        lastTimeBuildContainers.forEach { snap ->
+            if (snap.containerId == parent.containerId) {
+                snap.status = BuildStatus.QUEUE
+                snap.endTime = null
+                snap.executeCount = executeCount
+            }
+        }
+    }
+
+    /**
+     * Stage 行已终态时，是否仍有矩阵组需要拉回（未结束或失败/取消子 Job）。
+     */
+    fun matrixGroupNeedsStageRescue(parent: PipelineBuildContainer): Boolean {
+        if (parent.matrixGroupFlag != true) {
+            return false
+        }
+        val groupContainers = listGroupContainers(
+            projectId = parent.projectId,
+            buildId = parent.buildId,
+            matrixGroupId = parent.containerId
+        )
+        return groupContainers.any {
+            !it.status.isFinish() || it.status.isFailure() || it.status.isCancel()
+        }
+    }
+
+    /**
+     * Stage 调度兜底：矩阵父壳已终态，但组内仍有未结束子 Job（QUEUE/RUNNING），
+     * 或仍有失败/取消空壳时，把父壳拉回 QUEUE 并允许本轮下发。
+     * 只在 Stage START/RETRY 触发，避免 REFRESH 轮询误拉起。
+     */
+    fun requeueMatrixGroupIfStaleFinish(
+        parent: PipelineBuildContainer,
+        executeCount: Int
+    ): Boolean {
+        if (parent.matrixGroupFlag != true || !parent.status.isFinish()) {
+            return false
+        }
+        if (!matrixGroupNeedsStageRescue(parent)) {
+            return false
+        }
+        val groupContainers = listGroupContainers(
+            projectId = parent.projectId,
+            buildId = parent.buildId,
+            matrixGroupId = parent.containerId
+        )
+        val staleChildren = groupContainers.filter { it.status.isFailure() || it.status.isCancel() }
+        val hasActiveChildren = groupContainers.any { !it.status.isFinish() }
+        logger.warn(
+            "[${parent.buildId}]|MATRIX_STAGE_REQUEUE_STALE|" +
+                "matrix(${parent.containerId})|parentStatus=${parent.status}|" +
+                "staleChildren=${staleChildren.map { "${it.containerId}:${it.status}" }}|" +
+                "activeChildren=$hasActiveChildren"
+        )
+        if (staleChildren.isNotEmpty()) {
+            dslContext.transaction { configuration ->
+                val transactionContext = DSL.using(configuration)
+                staleChildren.forEach { child ->
+                    child.status = BuildStatus.QUEUE
+                    child.endTime = null
+                    child.executeCount = executeCount
+                    child.controlOption.agentReuseMutex?.runtimeAgentOrEnvId = null
+                    child.controlOption.mutexGroup?.runtimeMutexGroup = null
+                    batchUpdate(transactionContext, listOf(child))
+                }
+            }
+        }
+        parent.status = BuildStatus.QUEUE
+        parent.endTime = null
+        parent.executeCount = executeCount
+        parent.controlOption.agentReuseMutex?.runtimeAgentOrEnvId = null
+        parent.controlOption.mutexGroup?.runtimeMutexGroup = null
+        batchUpdate(null, listOf(parent))
+        return true
     }
 
     /**

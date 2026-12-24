@@ -360,6 +360,17 @@ class StartBuildContextTest : TestBase() {
         matrixParent.groupContainers = mutableListOf(failedChild, successChild)
         Assertions.assertEquals(false, context.isRetryFailedContainer(stage, matrixParent))
 
+        // 子 Job 已是 QUEUE（上轮父壳漏下发残留）→ 同样不能跳过
+        val queuedChild = NormalContainer(
+            id = "1004",
+            containerId = "1004",
+            name = "matrix-job (queued)",
+            status = BuildStatus.QUEUE.name,
+            elements = emptyList()
+        )
+        matrixParent.groupContainers = mutableListOf(queuedChild, successChild)
+        Assertions.assertEquals(false, context.isRetryFailedContainer(stage, matrixParent))
+
         // 子 Job 全部成功 → 父壳可以跳过
         matrixParent.groupContainers = mutableListOf(successChild)
         Assertions.assertEquals(true, context.isRetryFailedContainer(stage, matrixParent))

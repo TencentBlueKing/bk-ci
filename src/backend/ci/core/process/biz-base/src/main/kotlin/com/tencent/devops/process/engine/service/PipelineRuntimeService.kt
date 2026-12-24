@@ -944,7 +944,8 @@ class PipelineRuntimeService @Autowired constructor(
 
     /**
      * Stage「仅重试失败 Job」时，若模型上的矩阵父壳缺 groupContainers，
-     * 用已加载的 DB 子容器判断是否仍有失败/取消目标，避免误跳过父壳导致矩阵不重跑。
+     * 用已加载的 DB 子容器判断是否仍有未成功完成的子 Job，避免误跳过父壳导致矩阵不重跑。
+     * 除失败/取消外，QUEUE/RUNNING（上轮父壳漏下发残留）也必须挡住跳过。
      * 组键与 prepareMatrixGroupRetry 一致：子 Job 的 matrixGroupId = 父壳 id/containerId。
      */
     private fun hasRetryableMatrixChildrenInDb(
@@ -960,7 +961,8 @@ class PipelineRuntimeService @Autowired constructor(
         }
         return lastTimeBuildContainers.any { child ->
             child.matrixGroupId in groupIds &&
-                (child.status.isFailure() || child.status.isCancel())
+                !child.status.isSuccess() &&
+                child.status != BuildStatus.SKIP
         }
     }
 

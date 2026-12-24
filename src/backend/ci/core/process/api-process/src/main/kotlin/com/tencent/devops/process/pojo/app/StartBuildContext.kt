@@ -185,7 +185,11 @@ data class StartBuildContext(
      * 前端/参数可能传 id、containerId 或 containerHashId，任一命中即视为目标父壳。
      */
     fun isRetryMatrixGroup(container: Container): Boolean {
-        return isMatrixPartialRetry() && retryMatrixGroupId == container.id
+        if (!isMatrixPartialRetry()) return false
+        val groupId = retryMatrixGroupId ?: return false
+        return groupId == container.id ||
+            groupId == container.containerId ||
+            groupId == container.containerHashId
     }
 
     /**
@@ -370,8 +374,9 @@ data class StartBuildContext(
      * 是否是要跳过的「仅重试失败 Job」容器。返回 true 表示本次不要准备该容器。
      *
      * 普通 Job：父容器成功则跳过。
-     * 矩阵父壳：父壳常显示 SUCCEED，真正取消/失败的是子 Job；若组内仍有失败/取消子 Job，
-     * 不能跳过，否则到不了 prepareMatrixGroupRetry，子 Job 完全不跑、Stage 会提前进入下一阶段。
+     * 矩阵父壳：父壳常显示 SUCCEED，真正未完成的是子 Job；若组内仍有失败/取消，
+     * 或上轮准备留下的 QUEUE/RUNNING（父壳漏重排），都不能跳过，否则到不了
+     * prepareMatrixGroupRetry，子 Job 只转圈、Stage 会提前进入下一阶段。
      * 模型上 groupContainers 为空时，由 PipelineRuntimeService 结合 DB 子容器再判一次。
      */
     fun isRetryFailedContainer(stage: Stage, container: Container): Boolean {
@@ -398,8 +403,9 @@ data class StartBuildContext(
 
     private fun hasRetryableMatrixChild(container: Container): Boolean {
         return container.fetchGroupContainers()?.any { child ->
+            // 失败/取消要重跑；QUEUE/RUNNING 是父壳漏下发时的残留，同样不能跳过
             val status = BuildStatus.parse(child.status)
-            status.isFailure() || status.isCancel()
+            !status.isSuccess() && status != BuildStatus.SKIP
         } == true
     }
 

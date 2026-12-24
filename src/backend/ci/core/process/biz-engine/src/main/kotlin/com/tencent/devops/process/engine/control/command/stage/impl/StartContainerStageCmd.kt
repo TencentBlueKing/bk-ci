@@ -44,6 +44,7 @@ import com.tencent.devops.process.engine.control.command.stage.StageCmd
 import com.tencent.devops.process.engine.control.command.stage.StageContext
 import com.tencent.devops.process.engine.pojo.PipelineBuildContainer
 import com.tencent.devops.process.engine.pojo.event.PipelineBuildContainerEvent
+import com.tencent.devops.process.engine.service.PipelineContainerService
 import java.time.LocalDateTime
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -54,7 +55,8 @@ import org.springframework.stereotype.Service
 @Service
 class StartContainerStageCmd(
     private val pipelineEventDispatcher: PipelineEventDispatcher,
-    private val redisOperation: RedisOperation
+    private val redisOperation: RedisOperation,
+    private val pipelineContainerService: PipelineContainerService
 ) : StageCmd {
 
     companion object {
@@ -96,12 +98,23 @@ class StartContainerStageCmd(
             }
         }
 
-        if (stageStatus.isFinish() || stageStatus == BuildStatus.STAGE_SUCCESS) {
-            commandContext.buildStatus = stageStatus // 已经是结束或者是STAGE_SUCCESS就直接返回
+        // 仅拦截「Stage 被误判成功」：父壳/子 Job 仍未真正跑完却已绿勾并放行下一 Stage。
+        // 取消/失败终态不走这条拉回，避免把已取消的 Stage 误重启。
+        val stagePrematureSuccess = stageStatus.isSuccess() || stageStatus == BuildStatus.STAGE_SUCCESS
+        val matrixNeedsRescue = stagePrematureSuccess && commandContext.containers.any { container ->
+            container.matrixGroupFlag == true && (
+                !container.status.isFinish() ||
+                    pipelineContainerService.matrixGroupNeedsStageRescue(container)
+                )
+        }
+        if ((stageStatus.isFinish() || stageStatus == BuildStatus.STAGE_SUCCESS) && !matrixNeedsRescue) {
+            commandContext.buildStatus = stageStatus
         } else if (commandContext.containers.isEmpty()) {
             commandContext.buildStatus = BuildStatus.SUCCEED
         } else {
-            stageStatus = pickJob(commandContext, actionType = newActionType, userId = event.userId)
+            // 误成功 Stage 被矩阵残留拉回时，按 START 重新下发父壳
+            val dispatchAction = if (matrixNeedsRescue) ActionType.START else newActionType
+            stageStatus = pickJob(commandContext, actionType = dispatchAction, userId = event.userId)
 
             if (commandContext.skipContainerNum == commandContext.containers.size) {
                 stageStatus = BuildStatus.SKIP
@@ -155,6 +168,22 @@ class StartContainerStageCmd(
         // 同一Stage下的多个Container是并行
         commandContext.containers.forEach { container ->
             val jobCount = container.controlOption.matrixControlOption?.totalCount ?: 1 // MatrixGroup存在裂变计算
+            // 矩阵父壳已终态但组内仍有 QUEUE/失败子 Job 时，先拉回父壳再下发，避免 Stage 直接成功放行下一阶段
+            val matrixRequeued = actionType.isStart() &&
+                pipelineContainerService.requeueMatrixGroupIfStaleFinish(
+                    parent = container,
+                    executeCount = commandContext.executeCount
+                )
+            if (matrixRequeued) {
+                running = BuildStatus.RUNNING
+                commandContext.concurrency += jobCount
+                sendBuildContainerEvent(commandContext, container, actionType = actionType, userId = userId)
+                LOG.info(
+                    "ENGINE|${container.buildId}|STAGE_MATRIX_REQUEUE_SEND|s(${container.stageId})|" +
+                        "j(${container.containerId})|newActonType=$actionType"
+                )
+                return@forEach
+            }
             if (container.status.isCancel()) {
                 commandContext.cancelContainerNum++
                 cancel = BuildStatusSwitcher.stageStatusMaker.cancel(container.status)
