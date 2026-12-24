@@ -2,9 +2,8 @@ import { ref, computed, nextTick, type ComputedRef } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Message } from 'bkui-vue'
 import { useOutputsStore } from '@/stores/outputsStore'
-import { convertFileSize, copyToClipboard, getConsoleOrigin } from '@/utils/util'
+import { convertFileSize, getConsoleOrigin } from '@/utils/util'
 import { repoTypeNameMap, ARTIFACTORY_TYPE } from '@/utils/flowConst'
 import type { Output } from '@/api/outputs'
 
@@ -17,18 +16,6 @@ interface FilterItem {
   multiable?: boolean
   values?: Array<{ id: string; name: string }>
   children?: Array<{ id: string; name: string }>
-}
-
-/**
- * 基础信息行配置
- */
-interface BaseInfoRow {
-  key: string
-  name: string
-  // 是否展示「复制」
-  copyable?: boolean
-  // 复制成功提示
-  successMsg?: string
 }
 
 /**
@@ -138,7 +125,9 @@ export function useOutputs(currentTab: ComputedRef<string>) {
         let url = `${urlPrefix}/generic?repoName=${repoName}&path=${encodeURIComponent(fileName)}/default`
 
         if (activeOutput.value.isImageOutput) {
-          const imageVerion = store.getImageTag(activeOutput.value.fullName)
+          const imageVerion = activeOutput.value.fullName?.slice(
+            activeOutput.value.fullName.lastIndexOf(':') + 1,
+          )
           url = `${urlPrefix}/docker/package?repoName=${repoName}&packageKey=${encodeURIComponent(`docker://${activeOutput.value.name}`)}&version=${imageVerion}`
         }
         window.open(url, '_blank')
@@ -155,30 +144,8 @@ export function useOutputs(currentTab: ComputedRef<string>) {
   ])
 
   // 基础信息行配置
-  const baseInfoRows = computed<BaseInfoRow[]>(() => {
-    // 镜像：按镜像名称、Tag、镜像地址、摘要展示
-    if (activeOutputDetail.value?.isImageOutput) {
-      return [
-        { key: 'name', name: t('flow.execute.imageName') },
-        { key: 'imageTag', name: t('flow.execute.imageTag') },
-        {
-          key: 'imageAddress',
-          name: t('flow.execute.imageAddress'),
-          copyable: true,
-          successMsg: t('flow.execute.copyImageAddressSuccess'),
-        },
-        {
-          key: 'imageDigest',
-          name: t('flow.execute.imageDigest'),
-          copyable: true,
-          successMsg: t('flow.execute.copyImageDigestSuccess'),
-        },
-        { key: 'size', name: t('flow.execute.imageSize') },
-        { key: 'createdTime', name: t('flow.execute.created') },
-        { key: 'modifiedTime', name: t('flow.execute.lastModified') },
-      ]
-    }
-    return activeOutputDetail.value?.folder
+  const baseInfoRows = computed(() =>
+    activeOutputDetail.value?.folder
       ? [
           { key: 'name', name: t('flow.execute.directoryName') },
           { key: 'fullName', name: t('flow.execute.directoryPath') },
@@ -193,8 +160,8 @@ export function useOutputs(currentTab: ComputedRef<string>) {
           { key: 'size', name: t('flow.execute.size') },
           { key: 'createdTime', name: t('flow.execute.created') },
           { key: 'modifiedTime', name: t('flow.execute.lastModified') },
-        ]
-  })
+        ],
+  )
 
   // 校验和行配置
   const checkSumRows = computed(() => [
@@ -216,20 +183,13 @@ export function useOutputs(currentTab: ComputedRef<string>) {
       return [baseInfoBlock]
     }
 
-    const metaBlock = {
-      key: 'meta',
-      title: t('flow.execute.metaData'),
-      value: activeOutputDetail.value.nodeMetadata,
-    }
-
-    // 镜像不展示校验和
-    if (activeOutputDetail.value.isImageOutput) {
-      return [baseInfoBlock, metaBlock]
-    }
-
     return [
       baseInfoBlock,
-      metaBlock,
+      {
+        key: 'meta',
+        title: t('flow.execute.metaData'),
+        value: activeOutputDetail.value.nodeMetadata,
+      },
       {
         key: 'checkSum',
         title: t('flow.execute.checkSum'),
@@ -238,20 +198,6 @@ export function useOutputs(currentTab: ComputedRef<string>) {
       },
     ]
   })
-
-  /**
-   * 复制镜像地址 / 摘要
-   */
-  async function copyImageInfo(row: BaseInfoRow) {
-    const text = activeOutputDetail.value?.[row.key]
-    if (!text) return
-    try {
-      await copyToClipboard(text)
-      Message({ message: row.successMsg || t('flow.execute.copy'), theme: 'success' })
-    } catch (err) {
-      Message({ message: t('flow.execute.copyFailed'), theme: 'error' })
-    }
-  }
 
   // ========== 方法 ==========
 
@@ -371,6 +317,5 @@ export function useOutputs(currentTab: ComputedRef<string>) {
     updateSearchKey,
     initializeArtifactValue,
     getFolderSize,
-    copyImageInfo,
   }
 }

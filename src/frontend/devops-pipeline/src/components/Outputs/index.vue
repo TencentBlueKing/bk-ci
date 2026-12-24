@@ -437,13 +437,17 @@
                         title: this.$t('settings.baseInfo'),
                         block: this.baseInfoRows,
                         value: this.activeOutputDetail
-                    },
-                    {
-                        key: 'meta',
-                        title: this.$t('metaData'),
-                        value: this.activeOutputDetail.nodeMetadata
                     }
                 ]
+                // 元数据没有数据时不展示
+                const nodeMetadata = this.activeOutputDetail.nodeMetadata
+                if (nodeMetadata?.length) {
+                    blocks.push({
+                        key: 'meta',
+                        title: this.$t('metaData'),
+                        value: nodeMetadata
+                    })
+                }
                 // 镜像不展示校验和
                 if (!this.activeOutputDetail.isImageOutput) {
                     blocks.push({
@@ -861,7 +865,7 @@
                         include: this.getInclude(output)
                     }
                     this.activeOutputDetail = output.isImageOutput
-                        ? this.getImageDetail(output, detail, projectId)
+                        ? this.getImageDetail(output, detail)
                         : detail
                 } catch (err) {
                     this.handleError(err, {
@@ -874,41 +878,27 @@
                 }
             },
             /**
-             * 从镜像全名（name:tag）中取 Tag
+             * 从镜像全名中取 Tag（兼容 name:tag 与完整镜像地址 域名/项目/仓库/镜像:Tag）
              */
             getImageTag (fullName = '') {
                 const index = fullName.lastIndexOf(':')
                 return index > -1 ? fullName.slice(index + 1) : ''
             },
             /**
-             * 镜像拉取地址：域名/项目/仓库名/镜像名称:Tag
-             */
-            getImageAddress ({ registry, projectId, repoName, name, tag }) {
-                const domain = (registry || '').replace(/^https?:\/\//, '').replace(/\/+$/, '')
-                if (!domain || !projectId || !repoName || !name) return ''
-                return `${domain}/${projectId}/${repoName}/${name}${tag ? `:${tag}` : ''}`
-            },
-            /**
              * 镜像详情：按镜像名称、Tag、镜像地址、摘要展示，不使用仓库内的包路径和校验和
+             * 镜像地址直接取详情接口返回的 fullName 字段内容，不做任何转换
              */
-            getImageDetail (output, detail, projectId) {
+            getImageDetail (output, detail) {
                 const tag = this.getImageTag(output.fullName)
                 const sha256 = detail.checksums?.sha256
                 return {
                     ...detail,
                     name: output.name,
-                    fullName: output.fullName,
                     fullPath: output.fullPath,
                     icon: output.icon,
                     size: output.size || '--',
                     imageTag: tag,
-                    imageAddress: this.getImageAddress({
-                        registry: output.registry,
-                        projectId,
-                        repoName: output.repoName || repoTypeNameMap[output.artifactoryType],
-                        name: output.name,
-                        tag
-                    }),
+                    imageAddress: detail.fullName,
                     imageDigest: sha256 ? (sha256.startsWith('sha256:') ? sha256 : `sha256:${sha256}`) : ''
                 }
             },

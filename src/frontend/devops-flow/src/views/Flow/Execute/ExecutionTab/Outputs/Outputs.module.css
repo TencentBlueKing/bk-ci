@@ -235,10 +235,3 @@
   line-height: 1.5;
   word-break: break-all;
 }
-
-.pipelineExecOutputBlockRowCopy {
-  margin-left: 8px;
-  height: auto;
-  line-height: 1.5;
-  vertical-align: baseline;
-}
