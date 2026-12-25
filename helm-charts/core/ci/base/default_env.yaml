@@ -44,6 +44,7 @@ bkCiDevopsToken: ""
 bkCiAppToken: test
 bkCiNotifyEmailSendChannel: blueking
 bkCiInitLocale: zh-CN
+bkCiRedisProxy: false
 bkCiRedisSsl: false
 bkCiEsHttps: false
 bkCiFrontendIndex: "rewrite .* /$subsystem/index.html break"
