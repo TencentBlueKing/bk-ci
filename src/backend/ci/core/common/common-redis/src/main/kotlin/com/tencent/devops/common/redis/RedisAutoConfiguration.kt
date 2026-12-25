@@ -75,7 +75,8 @@ class RedisAutoConfiguration {
     fun redisOperation(
         redisConnectionFactory: RedisConnectionFactory,
         redisSplitProperties: RedisSplitProperties,
-        redisLockProperties: RedisLockProperties
+        redisLockProperties: RedisLockProperties,
+        meterRegistry: MeterRegistry
     ): RedisOperation {
         val redisTemplate = getRedisTemplate(redisConnectionFactory)
         // 备库
@@ -86,10 +87,9 @@ class RedisAutoConfiguration {
         val lockRedisTemplate = lockRedisConnectionFactory?.let { getRedisTemplate(it) }
         return RedisOperation(
             masterRedisTemplate = redisTemplate,
-            slaveRedisTemplate = slaveRedisTemplate,
             lockRedisTemplate = lockRedisTemplate,
-            splitMode = redisSplitProperties.mode,
-            redisName = redisName
+            redisName = redisName,
+            splitExecutor = RedisSplitExecutor(slaveRedisTemplate, redisSplitProperties, meterRegistry)
         )
     }
 
@@ -97,7 +97,8 @@ class RedisAutoConfiguration {
     fun redisStringHashOperation(
         redisConnectionFactory: RedisConnectionFactory,
         redisSplitProperties: RedisSplitProperties,
-        redisLockProperties: RedisLockProperties
+        redisLockProperties: RedisLockProperties,
+        meterRegistry: MeterRegistry
     ): RedisOperation {
         val redisTemplate = getRedisTemplate(redisConnectionFactory, true)
         // 备库
@@ -108,10 +109,9 @@ class RedisAutoConfiguration {
         val lockRedisTemplate = lockRedisConnectionFactory?.let { getRedisTemplate(it) }
         return RedisOperation(
             masterRedisTemplate = redisTemplate,
-            slaveRedisTemplate = slaveRedisTemplate,
             lockRedisTemplate = lockRedisTemplate,
-            splitMode = redisSplitProperties.mode,
-            redisName = redisName
+            redisName = redisName,
+            splitExecutor = RedisSplitExecutor(slaveRedisTemplate, redisSplitProperties, meterRegistry)
         )
     }
 

@@ -55,6 +55,8 @@ spring:
       port: __BK_CI_REDIS_PORT__
       password: __BK_CI_REDIS_PASSWORD__
       database: __BK_CI_REDIS_DB__
+      # 主连接使用 Redis Proxy 时启用兼容的健康检查，不改变连接方式
+      proxy: __BK_CI_REDIS_PROXY__
       ssl:
         enabled: __BK_CI_REDIS_SSL__
       pool:
