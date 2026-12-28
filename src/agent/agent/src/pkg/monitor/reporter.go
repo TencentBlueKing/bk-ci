@@ -33,6 +33,7 @@ import (
 
 const (
 	reportTimeout              = 30 * time.Second
+	snapshotReportTimeout      = 5 * time.Second
 	maxReportResponseBodyBytes = 64 << 10
 )
 
@@ -118,6 +119,17 @@ func (r *Reporter) Report(ctx context.Context, metrics []Metric) error {
 	reportCtx, cancel := context.WithTimeout(ctx, reportTimeout)
 	defer cancel()
 
+	// Stream 项目主通道仍走 InfluxDB，额外通过 JSON 副通道上报调度用的资源剩余快照。
+	// 副通道放在主通道之后（defer 晚于 cancel 注册、先执行），使用独立的短超时，
+	// 失败只打日志，既不推迟主通道上报，也不影响主通道结果。
+	if isStream {
+		defer func() {
+			snapshotCtx, snapshotCancel := context.WithTimeout(ctx, snapshotReportTimeout)
+			defer snapshotCancel()
+			r.reportResourceSnapshot(snapshotCtx, gateway, metrics)
+		}()
+	}
+
 	status, respBody, err := r.doPost(reportCtx, url, headers, body)
 	if err != nil {
 		return errors.Wrap(err, "reporter: POST failed")
@@ -129,6 +141,30 @@ func (r *Reporter) Report(ctx context.Context, metrics []Metric) error {
 	logs.Debugf("monitor|report ok: metrics=%d, status=%d, stream=%v",
 		len(metrics), status, isStream)
 	return nil
+}
+
+func (r *Reporter) reportResourceSnapshot(ctx context.Context, gateway string, metrics []Metric) {
+	selected := make([]Metric, 0, 4)
+	for _, metric := range metrics {
+		if metric.Name == "mem" || metric.Name == "disk" ||
+			((metric.Name == "cpu" || metric.Name == "cpu_detail" || metric.Name == "win_cpu") &&
+				(metric.Tags["cpu"] == "cpu-total" || metric.Tags["instance"] == "_Total" ||
+					metric.Tags["instance"] == "cpu-total")) {
+			selected = append(selected, metric)
+		}
+	}
+	if len(selected) == 0 {
+		return
+	}
+	body, err := r.encodeJSON(selected)
+	if err != nil {
+		logs.WithError(err).Warn("monitor|encode scheduling snapshot failed")
+		return
+	}
+	status, _, err := r.doPost(ctx, gateway+ReportPathMetrics, r.buildHeaders(ContentTypeJSON), body)
+	if err != nil || status < 200 || status >= 300 {
+		logs.Warnf("monitor|scheduling snapshot failed: status=%d error=%v", status, err)
+	}
 }
 
 // encodeJSON 把 metrics 序列化成后端 TelegrafMulData 期望的对象结构
