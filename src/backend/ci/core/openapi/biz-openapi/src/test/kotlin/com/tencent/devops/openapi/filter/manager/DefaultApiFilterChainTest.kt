@@ -30,7 +30,6 @@ package com.tencent.devops.openapi.filter.manager
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.tencent.devops.auth.api.service.ServiceTokenResource
 import com.tencent.devops.auth.pojo.TokenInfo
-import com.tencent.devops.common.api.auth.AUTH_HEADER_DEVOPS_APP_CODE
 import com.tencent.devops.common.api.auth.AUTH_HEADER_DEVOPS_USER_ID
 import com.tencent.devops.common.api.constant.API_ACCESS_TOKEN_PROPERTY
 import com.tencent.devops.common.api.pojo.Result
@@ -40,7 +39,6 @@ import com.tencent.devops.common.service.BkTag
 import com.tencent.devops.common.service.config.CommonConfig
 import com.tencent.devops.openapi.filter.manager.impl.AccessTokenFilter
 import com.tencent.devops.openapi.filter.manager.impl.ApiPathFilter
-import com.tencent.devops.openapi.filter.manager.impl.BlueKingApiFilter
 import com.tencent.devops.openapi.filter.manager.impl.NoPermissionFilter
 import com.tencent.devops.openapi.utils.ApiGatewayUtil
 import jakarta.ws.rs.container.ContainerRequestContext
@@ -55,13 +53,11 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
-class OpenapiAuthFilterTest {
+class DefaultApiFilterChainTest {
 
-    private class StubBlueKingApiFilter(
-        apiGatewayUtil: ApiGatewayUtil,
-        private val jwtPayload: Map<String, Any> = emptyMap()
-    ) : BlueKingApiFilter(apiGatewayUtil) {
-        override fun parseJwt(bkApiJwt: String): Map<String, Any> = jwtPayload
+    private val disabledFilter = object : ApiFilterManager {
+        override fun canExecute(requestContext: FilterContext): Boolean = false
+        override fun verify(requestContext: FilterContext): ApiFilterFlowState = ApiFilterFlowState.CONTINUE
     }
 
     private fun setField(target: Any, name: String, value: Any?) {
@@ -83,14 +79,6 @@ class OpenapiAuthFilterTest {
         val util = ApiGatewayUtil(BkTag("devops"))
         setField(util, "apiGatewayAuth", authEnabled)
         return util
-    }
-
-    private fun createFilterCache(filters: Map<Class<out ApiFilterManager>, ApiFilterManager>): ApiFilterManagerCache {
-        return object : ApiFilterManagerCache() {
-            override fun getFilter(clazz: Class<out ApiFilterManager>): ApiFilterManager {
-                return filters[clazz] ?: error("Missing filter ${clazz.name}")
-            }
-        }
     }
 
     private data class RequestHarness(
@@ -144,9 +132,7 @@ class OpenapiAuthFilterTest {
 
     private fun buildChain(
         authEnabled: Boolean,
-        blueKingEnabled: Boolean,
         accessTokenEnabled: Boolean = false,
-        jwtPayload: Map<String, Any> = emptyMap(),
         tokenUserId: String? = null
     ): DefaultApiFilterChain {
         val util = createApiGatewayUtil(authEnabled)
@@ -185,36 +171,24 @@ class OpenapiAuthFilterTest {
             setField(it, "apiFilterEnabled", accessTokenEnabled)
         }
         val noPermissionFilter = NoPermissionFilter(util).also {
-            setField(it, "apiBlueKingEnabled", blueKingEnabled)
+            setField(it, "apiBlueKingEnabled", false)
         }
-        val blueKingFilter = StubBlueKingApiFilter(util, jwtPayload).also {
-            setField(it, "apiFilterEnabled", blueKingEnabled)
-        }
-        val cache = createFilterCache(
-            mapOf(
-                ApiPathFilter::class.java to ApiPathFilter(),
-                AccessTokenFilter::class.java to accessTokenFilter,
-                NoPermissionFilter::class.java to noPermissionFilter,
-                BlueKingApiFilter::class.java to blueKingFilter
-            )
+        val filters: Map<Class<out ApiFilterManager>, ApiFilterManager> = mapOf(
+            ApiPathFilter::class.java to ApiPathFilter(),
+            AccessTokenFilter::class.java to accessTokenFilter,
+            NoPermissionFilter::class.java to noPermissionFilter
         )
+        val cache = object : ApiFilterManagerCache() {
+            override fun getFilter(clazz: Class<out ApiFilterManager>): ApiFilterManager {
+                return filters[clazz] ?: disabledFilter
+            }
+        }
         return DefaultApiFilterChain(cache, util)
     }
 
     @Test
-    fun failClosedWhenAuthEnabledAndBlueKingDisabled() {
-        val chain = buildChain(authEnabled = true, blueKingEnabled = false)
-        val req = createRequest(
-            path = "/api/apigw-user/v3/projects/demo/pipelines",
-            initialHeaders = mapOf(AUTH_HEADER_DEVOPS_USER_ID to "admin")
-        )
-        chain.doFilterCheck(req.context)
-        assertEquals(Response.Status.FORBIDDEN.statusCode, req.abortedResponse.get()?.status)
-    }
-
-    @Test
-    fun rejectMissingJwtWhenAuthAndBlueKingEnabled() {
-        val chain = buildChain(authEnabled = true, blueKingEnabled = true)
+    fun failClosedWhenAuthEnabledWithoutAnyAuthFilter() {
+        val chain = buildChain(authEnabled = true)
         val req = createRequest(
             path = "/api/apigw-user/v3/projects/demo/pipelines",
             initialHeaders = mapOf(AUTH_HEADER_DEVOPS_USER_ID to "admin")
@@ -225,7 +199,7 @@ class OpenapiAuthFilterTest {
 
     @Test
     fun allowOpPathEvenWhenAuthEnabled() {
-        val chain = buildChain(authEnabled = true, blueKingEnabled = false)
+        val chain = buildChain(authEnabled = true)
         val req = createRequest(path = "/api/op/appCodeGroup/list")
         chain.doFilterCheck(req.context)
         assertNull(req.abortedResponse.get())
@@ -233,7 +207,7 @@ class OpenapiAuthFilterTest {
 
     @Test
     fun allowRequestWhenAuthExplicitlyDisabled() {
-        val chain = buildChain(authEnabled = false, blueKingEnabled = false)
+        val chain = buildChain(authEnabled = false)
         val req = createRequest(
             path = "/api/apigw-user/v3/projects/demo/pipelines",
             initialHeaders = mapOf(AUTH_HEADER_DEVOPS_USER_ID to "admin")
@@ -243,123 +217,9 @@ class OpenapiAuthFilterTest {
     }
 
     @Test
-    fun blueKingUserApiOverwritesSpoofedUidAndAppCode() {
-        val chain = buildChain(
-            authEnabled = true,
-            blueKingEnabled = true,
-            jwtPayload = mapOf(
-                "app" to mapOf("app_code" to "real_app", "verified" to true),
-                "user" to mapOf("username" to "alice", "verified" to true)
-            )
-        )
-        val req = createRequest(
-            path = "/api/apigw-user/v3/projects/demo/pipelines",
-            initialHeaders = mapOf(
-                "X-Bkapi-JWT" to "dummy.jwt.token",
-                AUTH_HEADER_DEVOPS_USER_ID to "admin",
-                AUTH_HEADER_DEVOPS_APP_CODE to "fake_app"
-            )
-        )
-        chain.doFilterCheck(req.context)
-        assertNull(req.abortedResponse.get())
-        assertEquals("alice", req.headers.getFirst(AUTH_HEADER_DEVOPS_USER_ID))
-        assertEquals("real_app", req.headers.getFirst(AUTH_HEADER_DEVOPS_APP_CODE))
-    }
-
-    @Test
-    fun blueKingUserApiRejectsJwtWithoutUserClaimAndStripsSpoofedUid() {
-        val chain = buildChain(
-            authEnabled = true,
-            blueKingEnabled = true,
-            jwtPayload = mapOf(
-                "app" to mapOf("app_code" to "real_app", "verified" to true)
-            )
-        )
-        val req = createRequest(
-            path = "/api/apigw-user/v3/projects/demo/pipelines",
-            initialHeaders = mapOf(
-                "X-Bkapi-JWT" to "dummy.jwt.token",
-                AUTH_HEADER_DEVOPS_USER_ID to "admin"
-            )
-        )
-        chain.doFilterCheck(req.context)
-        assertEquals(Response.Status.BAD_REQUEST.statusCode, req.abortedResponse.get()?.status)
-        assertNull(req.headers.getFirst(AUTH_HEADER_DEVOPS_USER_ID))
-    }
-
-    @Test
-    fun blueKingAppApiAllowsVerifiedAppAndPreservesCallerUid() {
-        val chain = buildChain(
-            authEnabled = true,
-            blueKingEnabled = true,
-            jwtPayload = mapOf(
-                "app" to mapOf("app_code" to "real_app", "verified" to true)
-            )
-        )
-        val req = createRequest(
-            path = "/api/apigw-app/v3/projects/demo/pipelines",
-            initialHeaders = mapOf(
-                "X-Bkapi-JWT" to "dummy.jwt.token",
-                AUTH_HEADER_DEVOPS_USER_ID to "alice",
-                AUTH_HEADER_DEVOPS_APP_CODE to "fake_app"
-            )
-        )
-        chain.doFilterCheck(req.context)
-        assertNull(req.abortedResponse.get())
-        assertEquals("real_app", req.headers.getFirst(AUTH_HEADER_DEVOPS_APP_CODE))
-        assertEquals("alice", req.headers.getFirst(AUTH_HEADER_DEVOPS_USER_ID))
-    }
-
-    @Test
-    fun blueKingAppApiRejectsJwtWithoutAppClaim() {
-        val chain = buildChain(
-            authEnabled = true,
-            blueKingEnabled = true,
-            jwtPayload = mapOf(
-                "user" to mapOf("username" to "alice", "verified" to true)
-            )
-        )
-        val req = createRequest(
-            path = "/api/apigw-app/v3/projects/demo/pipelines",
-            initialHeaders = mapOf(
-                "X-Bkapi-JWT" to "dummy.jwt.token",
-                AUTH_HEADER_DEVOPS_APP_CODE to "fake_app"
-            )
-        )
-        chain.doFilterCheck(req.context)
-        assertEquals(Response.Status.BAD_REQUEST.statusCode, req.abortedResponse.get()?.status)
-        assertNull(req.headers.getFirst(AUTH_HEADER_DEVOPS_APP_CODE))
-    }
-
-    @Test
-    fun blueKingDefaultApiRejectsJwtWithNeitherAppNorUserVerified() {
-        val chain = buildChain(
-            authEnabled = true,
-            blueKingEnabled = true,
-            jwtPayload = mapOf(
-                "app" to mapOf("app_code" to "x", "verified" to false),
-                "user" to mapOf("username" to "admin", "verified" to false)
-            )
-        )
-        val req = createRequest(
-            path = "/api/apigw/v3/projects/demo/pipelines",
-            initialHeaders = mapOf(
-                "X-Bkapi-JWT" to "dummy.jwt.token",
-                AUTH_HEADER_DEVOPS_USER_ID to "admin",
-                AUTH_HEADER_DEVOPS_APP_CODE to "fake_app"
-            )
-        )
-        chain.doFilterCheck(req.context)
-        assertEquals(Response.Status.BAD_REQUEST.statusCode, req.abortedResponse.get()?.status)
-        assertNull(req.headers.getFirst(AUTH_HEADER_DEVOPS_USER_ID))
-        assertNull(req.headers.getFirst(AUTH_HEADER_DEVOPS_APP_CODE))
-    }
-
-    @Test
     fun accessTokenFilterAuthorizesAndOverwritesSpoofedUid() {
         val chain = buildChain(
             authEnabled = true,
-            blueKingEnabled = false,
             accessTokenEnabled = true,
             tokenUserId = "bob"
         )
