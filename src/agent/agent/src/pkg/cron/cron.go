@@ -28,8 +28,10 @@
 package cron
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -186,27 +188,44 @@ func cleanDebugContainer() {
 	if !config.GAgentConfig.EnableDockerBuild {
 		return
 	}
+	// 任务可以覆盖机器默认引擎，旧配置还可能指定 CLI 的完整路径。
+	engines := []string{"docker", "podman"}
+	if binary := dockercli.RuntimeBinary(); binary != "docker" && binary != "podman" {
+		engines = append(engines, binary)
+	}
+	for _, engine := range engines {
+		if _, err := exec.LookPath(engine); err == nil {
+			cleanDebugContainersForRuntime(engine)
+		}
+	}
+}
+
+func cleanDebugContainersForRuntime(engine string) {
+	// 单个引擎无响应时，不能阻塞其他引擎和后续的定时清理。
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
 	runner := dockercli.NewRunner(systemutil.GetWorkDir(), func(format string, args ...interface{}) {
 		logs.Infof(format, args...)
-	})
-	conList, err := runner.ListContainers(nil, false)
+	}).WithRuntime(engine)
+	conList, err := runner.ListContainers(ctx, true)
 	if err != nil {
-		logs.WithError(err).Warn("cleanDebugContainer get container list error")
+		logs.WithError(err).Warnf("cleanDebugContainer list %s containers error", engine)
 		return
 	}
 
 	for _, c := range conList {
-		if strings.Contains(c.Name, imagedebug.DebugContainerHeader+"b-") &&
-			dockercli.DebugContainerCreatedLongAgo(c.CreatedAt, imagedebug.ImageDebugMaxHoldHour*time.Hour) {
-			logs.Infof("cleanDebugContainer find debug container %s created %s than 24 hour will remove", c.ID, c.CreatedAt)
-			if err := runner.StopContainer(nil, c.ID); err != nil {
-				logs.WithError(err).Warnf("cleanDebugContainer stop container %s error", c.ID)
-			}
-			if err = runner.RemoveContainer(nil, c.ID); err != nil {
-				logs.WithError(err).Warnf("remove container %s error", c.ID)
+		if !strings.HasPrefix(c.Name, imagedebug.DebugContainerHeader+"b-") ||
+			!dockercli.DebugContainerCreatedLongAgo(c.CreatedAt, imagedebug.ImageDebugMaxHoldHour*time.Hour) {
+			continue
+		}
+		logs.Infof("cleanDebugContainer remove expired %s container %s created at %s", engine, c.ID, c.CreatedAt)
+		if c.State == "running" {
+			if err := runner.StopContainer(ctx, c.ID); err != nil {
+				logs.WithError(err).Warnf("cleanDebugContainer stop %s container %s error", engine, c.ID)
 			}
 		}
+		if err := runner.RemoveContainer(ctx, c.ID); err != nil {
+			logs.WithError(err).Warnf("cleanDebugContainer remove %s container %s error", engine, c.ID)
+		}
 	}
-
-	return
 }

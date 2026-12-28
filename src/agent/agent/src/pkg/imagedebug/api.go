@@ -34,8 +34,8 @@ type ResizeExecReq struct {
 	Height      int    `json:"height,omitempty"`
 }
 
-// InitRouter return api server
-func InitRouter(ctx context.Context, b Manager, conf *ConsoleProxyConfig, errorChan chan error) *http.Server {
+// InitRouter binds the debug port before the caller reports the session URL.
+func InitRouter(ctx context.Context, b Manager, conf *ConsoleProxyConfig, errorChan chan error) (*http.Server, error) {
 	r := &Router{
 		backend: b,
 		conf:    conf,
@@ -50,15 +50,17 @@ func InitRouter(ctx context.Context, b Manager, conf *ConsoleProxyConfig, errorC
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 
-	imageDebugLogs.Infof("Start http service on(%s:%d)", r.conf.Address, r.conf.Port)
-
+	listener, err := net.Listen("tcp", s.Addr)
+	if err != nil {
+		return nil, err
+	}
+	imageDebugLogs.Infof("Start http service on(%s)", listener.Addr())
 	go func() {
-		err := s.ListenAndServe()
-		if err != nil {
+		if err := s.Serve(listener); err != nil && err != http.ErrServerClosed {
 			errorChan <- err
 		}
 	}()
-	return s
+	return s, nil
 }
 
 func (r *Router) auth(next http.HandlerFunc) http.HandlerFunc {

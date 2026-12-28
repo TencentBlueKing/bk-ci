@@ -106,14 +106,15 @@ func checkDebugStatus(
 	debugId int64,
 	debugDone *OnceChan[struct{}],
 ) error {
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
 	for {
 		select {
 		case <-debugDone.C:
 			return nil
 		case <-ctx.Done():
 			return nil
-		default:
-			time.Sleep(5 * time.Minute)
+		case <-ticker.C:
 			result, err := api.FetchDockerDebugStatus(debugId)
 			if err != nil {
 				imageDebugLogs.WithError(err).Error("request FetchDockerDebugStatus error")
@@ -162,6 +163,7 @@ func CreateDebugContainer(
 	containerReady *OnceChan[string],
 	debugDone *OnceChan[struct{}],
 ) error {
+	defer containerReady.SafeClose()
 	runner := dockercli.NewRunner(systemutil.GetWorkDir(), func(format string, args ...interface{}) {
 		imageDebugLogs.Infof(format, args...)
 	}).WithRuntime(debugInfo.ContainerRuntime)
@@ -235,7 +237,6 @@ func CreateDebugContainer(
 		if err = runner.RemoveContainer(context.Background(), creatID); err != nil {
 			imageDebugLogs.Errorf("remove container %s error %s", creatID, err.Error())
 		}
-		containerReady.SafeClose()
 	}()
 
 	// 启动容器
@@ -244,9 +245,13 @@ func CreateDebugContainer(
 		return errors.New(i18n.Localize("StartContainerError", map[string]interface{}{"name": containerName, "err": err.Error()}))
 	}
 
-	// 等待容器结束，处理错误信息
-	// docker 容器已经准备就绪了
-	containerReady.C <- creatID
+	select {
+	case containerReady.C <- creatID:
+	case <-debugDone.C:
+		return nil
+	case <-ctx.Done():
+		return nil
+	}
 
 	waitDone := make(chan struct{})
 	var waitCode int64
@@ -276,22 +281,6 @@ func CreateDebugContainer(
 		return nil
 	}
 	return nil
-}
-
-func checkLoclRunningContainer(ctx context.Context, runner *dockercli.Runner, buildId string, vmId string) (string, bool, error) {
-	conList, err := runner.ListContainers(ctx, false)
-	if err != nil {
-		return "", false, err
-	}
-
-	findName := fmt.Sprintf("dispatch-%s-%s-", buildId, vmId)
-	for _, c := range conList {
-		if strings.Contains(c.Name, findName) {
-			return c.ID, true, nil
-		}
-	}
-
-	return "", false, nil
 }
 
 func buildDebugCreateArgs(containerName, image string, debugInfo *api.ImageDebug) ([]string, error) {
@@ -368,6 +357,20 @@ func CreateExecServer(
 	containerReady *OnceChan[string],
 	debugDone *OnceChan[struct{}],
 ) error {
+	// 容器启动成功后再分配调试端口，创建失败时保留创建方返回的错误。
+	var containerId string
+	select {
+	case id, ok := <-containerReady.C:
+		if !ok {
+			return nil
+		}
+		containerId = id
+	case <-debugDone.C:
+		return nil
+	case <-ctx.Done():
+		return nil
+	}
+
 	port, err := NewPortAllocator().AllocateNodePort()
 	if err != nil {
 		imageDebugLogs.WithError(err).Error("allocator port error")
@@ -401,29 +404,17 @@ func CreateExecServer(
 		return err
 	}
 
-	imageDebugLogs.WithField("port", port).Info("debug server start")
-	errChan := make(chan error)
-	server := InitRouter(ctx, backend, conf, errChan)
+	errChan := make(chan error, 1)
+	server, err := InitRouter(ctx, backend, conf, errChan)
+	if err != nil {
+		return errors.Wrap(err, "start exec server error")
+	}
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		server.Shutdown(ctx)
 		imageDebugLogs.WithField("port", port).Info("debug server stop")
 		cancel()
 	}()
-
-	// 等待容器启动后创建登录调试链接
-	containerId, ok := <-containerReady.C
-	if !ok {
-		imageDebugLogs.Warn("CreateExecServer containerReady chan is closed")
-		return nil
-	}
-
-	// 检查下httpserver 是否有报错有报错直接退出，没有则继续
-	if len(errChan) > 0 {
-		err = <-errChan
-		imageDebugLogs.WithError(err).Error("start exec server error")
-		return errors.Wrap(err, "start exec server error")
-	}
 
 	exec, err := backend.CreateExecNoHttp(&WebSocketConfig{
 		ContainerID: containerId,
@@ -445,6 +436,8 @@ func CreateExecServer(
 	}
 
 	select {
+	case err := <-errChan:
+		return errors.Wrap(err, "exec server error")
 	case <-debugDone.C:
 		return nil
 	case <-ctx.Done():

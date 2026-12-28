@@ -352,6 +352,7 @@ func looksLikeWarning(output string) bool {
 func DebugContainerCreatedLongAgo(createdAt string, maxAge time.Duration) bool {
 	for _, layout := range []string{
 		"2006-01-02 15:04:05 -0700 MST",
+		"2006-01-02 15:04:05 -0700 -0700", // Podman 未提供时区名称时会重复输出偏移量
 		time.RFC3339,
 		time.RFC3339Nano,
 	} {
