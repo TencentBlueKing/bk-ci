@@ -58,7 +58,7 @@ function _M:new()
         end
     end
 
-    if redisConfig['database'] ~= nil then
+    if not redisConfig['proxy'] and redisConfig['database'] ~= nil then
         res, err = red:select(redisConfig['database'])
         if not res then
             ngx.log(ngx.ERR, "red select error:", err)
