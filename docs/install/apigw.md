@@ -24,7 +24,7 @@
 
 | 含义 | Helm `config` | `scripts/bkenv.properties` | 默认 |
 |---|---|---|---|
-| 网关鉴权模式 | `bkCiOpenapiApiAuth` | `BK_CI_OPENAPI_API_AUTH` | Helm `false`，脚本 `true` |
+| 网关鉴权模式 | `bkCiOpenapiApiAuth` | `BK_CI_OPENAPI_API_AUTH` | `true` |
 | 启用 BlueKingApiFilter | `bkCiOpenapiApiBluekingEnable` | `BK_CI_OPENAPI_API_BLUEKING_ENABLE` | `false` |
 | 公钥文件路径 | `bkCiOpenapiApiPubOuter` | `BK_CI_OPENAPI_API_PUB_OUTER` | 空 |
 
