@@ -34,6 +34,7 @@ import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.common.service.config.CommonConfig
 import com.tencent.devops.common.stream.ScsConsumerBuilder
 import com.tencent.devops.process.engine.service.PipelineRepositoryService
+import com.tencent.devops.process.service.ProjectCacheService
 import com.tencent.devops.process.trigger.PipelineTriggerMeasureService
 import com.tencent.devops.process.trigger.event.PipelineTimerChangeEvent
 import com.tencent.devops.process.trigger.timer.listener.PipelineTimerChangerListener
@@ -72,7 +73,8 @@ class PipelineTimerScheduleConfiguration {
         redisOperation: RedisOperation,
         client: Client,
         pipelineRepositoryService: PipelineRepositoryService,
-        commonConfig: CommonConfig
+        commonConfig: CommonConfig,
+        projectCacheService: ProjectCacheService
     ): PipelineJobBean {
         return PipelineJobBean(
             pipelineEventDispatcher = pipelineEventDispatcher,
@@ -81,7 +83,8 @@ class PipelineTimerScheduleConfiguration {
             redisOperation = redisOperation,
             client = client,
             pipelineRepositoryService = pipelineRepositoryService,
-            commonConfig = commonConfig
+            commonConfig = commonConfig,
+            projectCacheService = projectCacheService
         )
     }
 

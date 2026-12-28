@@ -154,7 +154,7 @@
 
 <style lang="scss" scoped>
     .job-log-panel { display: flex; flex: 1; min-width: 0; min-height: 0; }
-    .job-log-directory { display: flex; flex: 0 0 280px; flex-direction: column; overflow: auto; padding: 0; background: #232429; border-right: 1px solid #4d4f56; font: 12px/20px "Microsoft YaHei", sans-serif; }
+    .job-log-directory { display: flex; flex: 0 0 280px; flex-direction: column; overflow: auto; padding: 0; background: var(--lp-content-bg, #2c2d34); border-right: 1px solid #4d4f56; font: 12px/20px "Microsoft YaHei", sans-serif; }
     .job-log-directory button { box-sizing: border-box; display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; width: 100%; height: 36px; padding: 0 12px; color: #c4c6cc; text-align: left; background: transparent; border: 0; cursor: pointer; font: 12px/20px "Microsoft YaHei", sans-serif; }
     .job-log-directory button:hover { color: #f0f1f5; background: #2e3342; }
     .job-log-directory button:focus-visible { outline: 2px solid #3c96ff; outline-offset: -2px; }
@@ -163,6 +163,6 @@
     .job-log-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 12px/20px "Microsoft YaHei", sans-serif; }
     .job-log-name .log-status { flex: 0 0 16px; width: 16px; height: 16px; padding: 0; line-height: 16px; }
     .job-log-directory button.active { color: #fff; background: #2c2d34; } .job-log-directory button.is-hook { margin-top: 8px; border-top: 1px solid #4d4f56; } .job-log-directory small { flex-shrink: 0; margin-left: 8px; color: #83828c; font: 12px/20px "Microsoft YaHei", sans-serif; font-variant-numeric: tabular-nums; }
-    .job-log-empty { display: flex; flex: 1; align-items: center; justify-content: center; color: #83828c; background: #2c2d34; font: 12px/20px "Microsoft YaHei", sans-serif; }
+    .job-log-empty { display: flex; flex: 1; align-items: center; justify-content: center; color: #83828c; background: var(--lp-content-bg, #2c2d34); font: 12px/20px "Microsoft YaHei", sans-serif; }
     @media (max-width: 900px) { .job-log-directory { flex-basis: 180px; } }
 </style>

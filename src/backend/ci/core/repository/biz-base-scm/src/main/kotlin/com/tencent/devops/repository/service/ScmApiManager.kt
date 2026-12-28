@@ -61,6 +61,8 @@ import com.tencent.devops.scm.api.pojo.auth.IScmAuth
 import com.tencent.devops.scm.api.pojo.repository.ScmProviderRepository
 import com.tencent.devops.scm.api.pojo.repository.ScmServerRepository
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
+import com.tencent.devops.scm.api.pojo.webhook.WebhookDelta
+import com.tencent.devops.scm.api.pojo.webhook.WebhookDeltaRequest
 import com.tencent.devops.scm.spring.manager.ScmProviderManager
 import com.tencent.devops.scm.spring.properties.ScmProviderProperties
 import org.slf4j.LoggerFactory
@@ -485,6 +487,22 @@ class ScmApiManager constructor(
         webhook: Webhook
     ): Webhook {
         return scmProviderManager.webhookEnricher(providerProperties).enrich(providerRepository, webhook)
+    }
+
+    fun webhookDelta(
+        providerProperties: ScmProviderProperties,
+        providerRepository: ScmProviderRepository,
+        request: WebhookDeltaRequest
+    ): WebhookDelta {
+        return scmProviderManager.webhookEnricher(providerProperties).fetchDelta(providerRepository, request)
+    }
+
+    fun webhookVerify(
+        providerProperties: ScmProviderProperties,
+        providerRepository: ScmProviderRepository,
+        request: WebhookDeltaRequest
+    ) {
+        scmProviderManager.webhookEnricher(providerProperties).verifyAccess(providerRepository, request)
     }
 
     /*============================================token============================================*/

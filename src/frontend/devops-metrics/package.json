@@ -50,8 +50,9 @@
     "targets": {
       "public:master": {
         "inputs": [
-          "{workspaceRoot}/locale/metrics/*.json",
-          "{projectRoot}"
+          "default",
+          "^default",
+          "{workspaceRoot}/locale/metrics/*.json"
         ],
         "outputs": [
           "{workspaceRoot}/frontend/metrics"

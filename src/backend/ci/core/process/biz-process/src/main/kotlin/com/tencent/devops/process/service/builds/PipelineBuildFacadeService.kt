@@ -86,6 +86,7 @@ import com.tencent.devops.common.service.utils.HomeHostUtil
 import com.tencent.devops.common.service.utils.SpringContextUtil
 import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.common.webhook.pojo.code.BK_REPO_GIT_WEBHOOK_BRANCH
+import com.tencent.devops.process.bean.PipelineUrlBean
 import com.tencent.devops.process.constant.PipelineBuildParamKey
 import com.tencent.devops.process.constant.ProcessMessageCode
 import com.tencent.devops.process.constant.ProcessMessageCode.BK_BUILD_HISTORY
@@ -158,6 +159,7 @@ import com.tencent.devops.process.pojo.pipeline.SubPipelineBuildLocateResult
 import com.tencent.devops.process.pojo.pipeline.toBuildDetailSimple
 import com.tencent.devops.process.service.BuildVariableService
 import com.tencent.devops.process.service.ParamFacadeService
+import com.tencent.devops.process.service.PipelineContextService
 import com.tencent.devops.process.service.creative.CreativeStreamImateStageReviewService
 import com.tencent.devops.process.service.pipeline.PipelineBuildService
 import com.tencent.devops.process.service.pipeline.RuntimeResourceResolver
@@ -191,6 +193,7 @@ import jakarta.ws.rs.core.UriBuilder
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
+import java.util.concurrent.TimeUnit
 
 /**
  *
@@ -204,6 +207,7 @@ class PipelineBuildFacadeService(
     private val pipelineBuildService: PipelineBuildService,
     private val pipelineRepositoryService: PipelineRepositoryService,
     private val pipelineRuntimeService: PipelineRuntimeService,
+    private val pipelineUrlBean: PipelineUrlBean,
     private val buildVariableService: BuildVariableService,
     private val pipelineTaskService: PipelineTaskService,
     private val pipelineContainerService: PipelineContainerService,
@@ -230,7 +234,8 @@ class PipelineBuildFacadeService(
     private val createStreamService: CreateStreamTriggerSupportService,
     private val creativeStreamImateStageReviewService: CreativeStreamImateStageReviewService,
     private val buildRunningInfoResolver: BuildRunningInfoResolver,
-    private val runtimeResourceResolver: RuntimeResourceResolver
+    private val runtimeResourceResolver: RuntimeResourceResolver,
+    private val pipelineContextService: PipelineContextService
 ) {
 
     @Value("\${pipeline.build.cancel.intervalLimitTime:60}")
@@ -239,6 +244,7 @@ class PipelineBuildFacadeService(
     companion object {
         private val logger = LoggerFactory.getLogger(PipelineBuildFacadeService::class.java)
         private const val RETRY_THIRD_AGENT_ENV = "RETRY_THIRD_AGENT_ENV"
+        private const val DEFAULT_SHORT_URL_DAYS = 15
         private val VERSION_PARAMS = listOf(MAJORVERSION, MINORVERSION, FIXVERSION)
     }
 
@@ -1439,6 +1445,18 @@ class PipelineBuildFacadeService(
             errorCode = ProcessMessageCode.ERROR_PIPELINE_MODEL_NOT_EXISTS
         )
 
+        // 与插件执行时一致：构建变量 + 审核插件所在 Job 的上下文，否则 steps.xxx.outputs.xxx 等上下文取不到
+        fun reviewContext(stageId: String?, containerId: String?, taskId: String?): Map<String, String> {
+            val variables = buildVariableService.getAllVariable(projectId, pipelineId, buildId)
+            return variables.plus(
+                pipelineContextService.buildContext(
+                    projectId = projectId, pipelineId = pipelineId, buildId = buildId,
+                    stageId = stageId, containerId = containerId, taskId = taskId,
+                    variables = variables, model = model, executeCount = buildInfo.executeCount
+                )
+            )
+        }
+
         model.stages.forEachIndexed { index, s ->
             if (index == 0) {
                 return@forEachIndexed
@@ -1454,7 +1472,8 @@ class PipelineBuildFacadeService(
                             reviewUsers = el.actualReviewUsers ?: el.reviewUsers,
                             params = el.params,
                             desc = el.desc ?: "",
-                            suggestRequired = el.suggestRequired
+                            suggestRequired = el.suggestRequired,
+                            contextMap = reviewContext(s.id, cc.id, el.id)
                         )
                     }
                 }
@@ -1473,7 +1492,8 @@ class PipelineBuildFacadeService(
                                     reviewUsers = el.actualReviewUsers ?: el.reviewUsers ?: emptyList(),
                                     params = el.params ?: mutableListOf(),
                                     desc = el.desc ?: "",
-                                    suggestRequired = el.suggestRequired
+                                    suggestRequired = el.suggestRequired,
+                                    contextMap = reviewContext(s.id, gc.id, el.id)
                                 )
                             }
                         }
@@ -1492,7 +1512,8 @@ class PipelineBuildFacadeService(
         reviewUsers: List<String>,
         params: MutableList<ManualReviewParam>,
         desc: String,
-        suggestRequired: Boolean? = false
+        suggestRequired: Boolean? = false,
+        contextMap: Map<String, String>
     ): ReviewParam {
         val reviewUser = mutableListOf<String>()
         reviewUsers.forEach { user ->
@@ -1511,7 +1532,8 @@ class PipelineBuildFacadeService(
                     param.value = buildVariableService.replaceTemplate(
                         projectId = projectId,
                         buildId = buildId,
-                        template = param.value.toString()
+                        template = param.value.toString(),
+                        contextMap = contextMap
                     )
                 }
             }
@@ -1528,7 +1550,7 @@ class PipelineBuildFacadeService(
             buildId = buildId,
             reviewUsers = reviewUser,
             status = null,
-            desc = buildVariableService.replaceTemplate(projectId, buildId, desc),
+            desc = buildVariableService.replaceTemplate(projectId, buildId, desc, contextMap),
             suggest = "",
             params = params,
             suggestRequired = suggestRequired
@@ -2206,6 +2228,50 @@ class PipelineBuildFacadeService(
         }
         val uri = UriBuilder.fromUri(redirectURL).build()
         return Response.temporaryRedirect(uri).build()
+    }
+
+    fun genBuildDetailUrl(
+        userId: String,
+        projectId: String,
+        pipelineId: String,
+        buildId: String,
+        channelCode: ChannelCode,
+        expireDays: Int?
+    ): String {
+        val days = expireDays ?: DEFAULT_SHORT_URL_DAYS
+        if (days !in 1..DEFAULT_SHORT_URL_DAYS) {
+            throw ErrorCodeException(
+                errorCode = CommonMessageCode.ERROR_INVALID_PARAM_,
+                params = arrayOf("expireDays=$days, min=1, max=$DEFAULT_SHORT_URL_DAYS")
+            )
+        }
+        pipelinePermissionService.validPipelinePermission(
+            userId = userId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            permission = AuthPermission.VIEW,
+            message = MessageUtil.getMessageByLocale(
+                ERROR_USER_NO_PERMISSION_GET_PIPELINE_INFO,
+                I18nUtil.getLanguage(userId),
+                arrayOf(userId, pipelineId, I18nUtil.getCodeLanMessage(BK_DETAIL))
+            )
+        )
+        if (pipelineRuntimeService.getBuildInfo(projectId, pipelineId, buildId) == null) {
+            throw ErrorCodeException(
+                statusCode = Response.Status.NOT_FOUND.statusCode,
+                errorCode = ProcessMessageCode.ERROR_NO_BUILD_EXISTS_BY_ID,
+                params = arrayOf(buildId)
+            )
+        }
+        return pipelineUrlBean.genBuildDetailUrl(
+            projectCode = projectId,
+            pipelineId = pipelineId,
+            buildId = buildId,
+            position = null,
+            stageId = null,
+            channelCode = channelCode,
+            ttl = TimeUnit.DAYS.toSeconds(days.toLong()).toInt()
+        )
     }
 
     fun getBuildStatusWithVars(

@@ -67,7 +67,11 @@ data class PushRule(
 
     @get:Schema(title = "custom-filter")
     @JsonProperty("custom-filter")
-    val custom: CustomFilter? = null
+    val custom: CustomFilter? = null,
+
+    @get:Schema(title = "skip-paths-on-limit")
+    @JsonProperty("skip-paths-on-limit")
+    val skipPathsOnLimit: Boolean? = null
 ) : Rule(id, name, enable)
 
 data class CustomFilter(

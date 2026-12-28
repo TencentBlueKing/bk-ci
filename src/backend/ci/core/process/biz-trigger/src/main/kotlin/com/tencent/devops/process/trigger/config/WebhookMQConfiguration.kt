@@ -1,4 +1,4 @@
-package com.tencent.devops.process.trigger
+package com.tencent.devops.process.trigger.config
 
 import com.tencent.devops.common.event.annotation.EventConsumer
 import com.tencent.devops.common.stream.ScsConsumerBuilder

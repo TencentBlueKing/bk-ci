@@ -224,8 +224,7 @@ class GithubIssueTriggerHandler : CodeWebhookTriggerHandler<GithubIssuesEvent> {
                             code = TriggerMessageCode.BK_REPO_TRIGGER_OWNER_IGNORED_V2,
                             params = listOf(excludedAssignee)
                         ).toJsonStr()
-                    },
-                    exactMatch = true
+                    }
                 )
                 filters.add(assigneeFilter)
             }

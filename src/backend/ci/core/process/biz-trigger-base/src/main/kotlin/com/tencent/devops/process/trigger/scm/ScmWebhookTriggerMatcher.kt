@@ -71,7 +71,8 @@ class ScmWebhookTriggerMatcher @Autowired constructor(
         repository: Repository,
         webhook: Webhook,
         variables: Map<String, String>,
-        element: WebHookTriggerElement
+        element: WebHookTriggerElement,
+        eventId: Long? = null
     ): WebhookAtomResponse {
         // 获取流水线webhook触发配置参数
         val webHookParams = WebhookElementParamsRegistrar.getService(element).getWebhookElementParams(
@@ -105,7 +106,8 @@ class ScmWebhookTriggerMatcher @Autowired constructor(
                 projectId = projectId,
                 pipelineId = pipelineId,
                 webHookParams = webHookParams,
-                webhook = webhook
+                webhook = webhook,
+                eventId = eventId
             )
         }
         return if (matchResult.isMatch) {

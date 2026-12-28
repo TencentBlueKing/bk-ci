@@ -137,8 +137,9 @@
     "targets": {
       "public:master": {
         "inputs": [
-          "{workspaceRoot}/locale/stream/*.json",
-          "{projectRoot}"
+          "default",
+          "^default",
+          "{workspaceRoot}/locale/stream/*.json"
         ],
         "outputs": [
           "{workspaceRoot}/frontend/stream"

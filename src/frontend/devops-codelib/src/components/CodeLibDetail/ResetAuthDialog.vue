@@ -351,6 +351,7 @@
                 isShow: false,
                 isSaveLoading: false,
                 isLoadingTickets: false,
+                isSyncingForm: false,
                 newRepoInfo: {},
                 cacheRepoInfo: {},
                 rules: {
@@ -430,33 +431,28 @@
         watch: {
             isShow (val) {
                 if (val) {
-                    if (!this.isOAUTH) this.getTickets()
+                    this.syncFormFromRepo()
+                    this.$nextTick(() => {
+                        if (!this.isOAUTH) this.getTickets()
+                    })
                 }
             },
-            repoInfo: {
+            'repoInfo.repoHashId': {
                 handler (val) {
-                    this.newRepoInfo = {
-                        ...this.newRepoInfo,
-                        ...val
-                    }
-                    this.cacheRepoInfo = cloneDeep(this.newRepoInfo)
+                    if (!val) return
+                    this.syncFormFromRepo()
                 },
-                deep: true,
                 immediate: true
             },
-            curRepo: {
-                handler (val) {
-                    this.newRepoInfo = {
-                        ...this.newRepoInfo,
-                        ...val
-                    }
-                    this.cacheRepoInfo = cloneDeep(this.newRepoInfo)
-                },
-                deep: true,
-                immediate: true
+            'curRepo.repositoryHashId' (val, oldVal) {
+                // 换仓时若弹窗开着则关闭，避免沿用上一仓表单误操作
+                if (this.isShow && val && oldVal && val !== oldVal) {
+                    this.isShow = false
+                }
             },
             'newRepoInfo.authType': {
                 handler (val) {
+                    if (this.isSyncingForm) return
                     if (val === this.cacheRepoInfo.authType) {
                         this.newRepoInfo.url = this.cacheRepoInfo.url
                         this.newRepoInfo.credentialId = this.cacheRepoInfo.credentialId
@@ -523,6 +519,8 @@
 
             'newRepoInfo.credentialType': {
                 handler (val, oldVal) {
+                    // 全量同步表单时不处理，避免清空 credentialId 导致无法回显
+                    if (this.isSyncingForm) return
                     const authType = this.providerConfig.credentialTypeList?.find(i => i.credentialType === val)?.authType
                     if (authType) {
                         this.newRepoInfo.authType = authType
@@ -590,6 +588,15 @@
                 'refreshGithubOauth',
                 'refreshScmOauth'
             ]),
+            syncFormFromRepo () {
+                if (!this.repoInfo || !Object.keys(this.repoInfo).length) return
+                this.isSyncingForm = true
+                this.newRepoInfo = cloneDeep(this.repoInfo)
+                this.cacheRepoInfo = cloneDeep(this.newRepoInfo)
+                this.$nextTick(() => {
+                    this.isSyncingForm = false
+                })
+            },
             openValidate () {
                 const { scmType, id, page, limit, searchName } = this.$route.query
                 const { projectId } = this.$route.params
@@ -651,12 +658,17 @@
 
             async getTickets () {
                 const { projectId, credentialTypes } = this
+                // 拉取前先记下 credentialId：tickets 全局复用，options 短暂不匹配时 bk-select 会清空 v-model
+                const credentialId = this.newRepoInfo.credentialId
                 this.isLoadingTickets = true
                 await this.requestTickets({
                     projectId,
                     credentialTypes: this.isScmConfig ? this.newRepoInfo.credentialType : credentialTypes
                 })
                 this.isLoadingTickets = false
+                if (credentialId) {
+                    this.newRepoInfo.credentialId = credentialId
+                }
             },
 
             goToEditCre (index) {
@@ -715,10 +727,7 @@
             },
             handleClose (val) {
                 if (!val) {
-                    this.newRepoInfo = {
-                        ...this.newRepoInfo,
-                        ...this.cacheRepoInfo
-                    }
+                    this.syncFormFromRepo()
                 }
             },
             getTicketEditUrl (projectId, credentialId) {

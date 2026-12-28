@@ -33,6 +33,7 @@ import com.tencent.devops.artifactory.pojo.CreateFileTaskReq
 import com.tencent.devops.artifactory.pojo.FileTaskInfo
 import com.tencent.devops.artifactory.service.ArchiveFileService
 import com.tencent.devops.artifactory.service.FileTaskService
+import com.tencent.devops.common.api.util.FileUtil
 import com.tencent.devops.common.api.util.UUIDUtil
 import com.tencent.devops.common.event.util.IPUtils
 import org.jooq.DSLContext
@@ -116,7 +117,7 @@ class FileTaskServiceImpl : FileTaskService {
         if (!tmpDir.exists()) {
             tmpDir.mkdirs()
         }
-        val tmpFile = Paths.get(getFileBasePath(), taskId, fileName).toFile()
+        val tmpFile = FileUtil.resolveSafeDecodedChildFile(tmpDir, fileName)
         val localPath = tmpFile.absolutePath
         logger.info("localPath=$localPath")
         // 2.关联入库

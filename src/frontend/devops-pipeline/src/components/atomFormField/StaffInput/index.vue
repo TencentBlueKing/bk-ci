@@ -4,7 +4,12 @@
             v-if="prependText"
             class="group-text prepend-box"
         >
-            {{ prependText }}
+            <span
+                v-if="hasDesc"
+                class="has-desc"
+                v-bk-tooltips="{ content: desc, allowHTML: false }"
+            >{{ prependText }}</span>
+            <span v-else>{{ prependText }}</span>
         </div>
         <bk-tag-input
             v-model="tagValue"
@@ -49,6 +54,10 @@
             prependText: {
                 type: String,
                 default: ''
+            },
+            desc: {
+                type: String,
+                default: ''
             }
         },
         data () {
@@ -57,6 +66,9 @@
             }
         },
         computed: {
+            hasDesc () {
+                return !!(this.desc && this.desc.trim())
+            },
             tagValue: {
                 get () {
                     return this.value
@@ -99,6 +111,12 @@
             border: 1px solid #c4c6cc;
             border-right: none;
             padding: 0 15px;
+            .has-desc {
+                display: inline-block;
+                border-bottom: 1px dashed #979BA5;
+                cursor: pointer;
+                line-height: 20px;
+            }
         }
         .bk-tag-selector {
             flex: 1;

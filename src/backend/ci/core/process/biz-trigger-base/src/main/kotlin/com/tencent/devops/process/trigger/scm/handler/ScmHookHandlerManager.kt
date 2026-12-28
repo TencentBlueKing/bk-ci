@@ -28,6 +28,7 @@
 package com.tencent.devops.process.trigger.scm.handler
 
 import com.tencent.devops.common.api.pojo.I18Variable
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_SOURCE_WEBHOOK
 import com.tencent.devops.common.webhook.pojo.code.WebHookParams
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
@@ -54,18 +55,25 @@ class ScmHookHandlerManager @Autowired constructor(
         projectId: String,
         pipelineId: String,
         webHookParams: WebHookParams,
-        webhook: Webhook
+        webhook: Webhook,
+        eventId: Long? = null
     ): WebhookMatchResult {
         return getHandler(webhook).evaluate(
             projectId = projectId,
             pipelineId = pipelineId,
             webHookParams = webHookParams,
-            webhook = webhook
+            webhook = webhook,
+            eventId = eventId
         )
     }
 
+    /**
+     * 先输出事件通用变量, 再用提供者扩展的变量覆盖
+     */
     fun outputs(webhook: Webhook): Map<String, Any> {
-        return getHandler(webhook).outputs(webhook)
+        val outputs = getHandler(webhook).outputs(webhook).toMutableMap()
+        outputs.putAll(webhook.extras)
+        return outputs.filterKeys { it != BK_REPO_SOURCE_WEBHOOK }
     }
 
     private fun getHandler(webhook: Webhook): ScmHookHandler {

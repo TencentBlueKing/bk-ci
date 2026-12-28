@@ -29,6 +29,7 @@ package com.tencent.devops.process.trigger.pac.resource
 
 import com.tencent.devops.common.api.exception.RemoteServiceException
 import com.tencent.devops.common.api.util.JsonUtil
+import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.pipeline.enums.BranchVersionAction
 import com.tencent.devops.common.pipeline.pojo.element.atom.PipelineCheckFailedErrors
 import com.tencent.devops.process.api.service.ServicePipelineYamlVersionResource
@@ -38,7 +39,6 @@ import com.tencent.devops.process.pojo.pipeline.DeployPipelineResult
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlBranchActionReq
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlDeployReq
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlPullRequestReq
-import com.tencent.devops.process.trigger.TriggerProcessClient
 import com.tencent.devops.process.trigger.event.PipelineYamlFileEvent
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
@@ -48,7 +48,7 @@ import org.springframework.stereotype.Service
  */
 @Service
 class PipelineYamlResourceManager @Autowired constructor(
-    private val triggerProcessClient: TriggerProcessClient
+    private val client: Client
 ) {
     fun createYamlPipeline(
         userId: String,
@@ -56,14 +56,12 @@ class PipelineYamlResourceManager @Autowired constructor(
         yaml: String,
         event: PipelineYamlFileEvent
     ): DeployPipelineResult {
-        return triggerProcessClient.call(projectId, ServicePipelineYamlVersionResource::class) {
-            it.createYamlPipeline(
-                userId = userId,
-                projectId = projectId,
-                isTemplate = event.isTemplate,
-                request = event.toDeployReq(yaml)
-            ).data
-        } ?: throw IllegalStateException("create yaml pipeline failed|$projectId|${event.filePath}")
+        return client.get(ServicePipelineYamlVersionResource::class).createYamlPipeline(
+            userId = userId,
+            projectId = projectId,
+            isTemplate = event.isTemplate,
+            request = event.toDeployReq(yaml)
+        ).data ?: throw IllegalStateException("create yaml pipeline failed|$projectId|${event.filePath}")
     }
 
     fun updateYamlPipeline(
@@ -73,15 +71,13 @@ class PipelineYamlResourceManager @Autowired constructor(
         yaml: String,
         event: PipelineYamlFileEvent
     ): DeployPipelineResult {
-        return triggerProcessClient.call(projectId, ServicePipelineYamlVersionResource::class) {
-            it.updateYamlPipeline(
-                userId = userId,
-                projectId = projectId,
-                pipelineId = pipelineId,
-                isTemplate = event.isTemplate,
-                request = event.toDeployReq(yaml)
-            ).data
-        } ?: throw IllegalStateException("update yaml pipeline failed|$projectId|$pipelineId")
+        return client.get(ServicePipelineYamlVersionResource::class).updateYamlPipeline(
+            userId = userId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            isTemplate = event.isTemplate,
+            request = event.toDeployReq(yaml)
+        ).data ?: throw IllegalStateException("update yaml pipeline failed|$projectId|$pipelineId")
     }
 
     fun updateBranchAction(
@@ -92,18 +88,16 @@ class PipelineYamlResourceManager @Autowired constructor(
         branchVersionAction: BranchVersionAction,
         isTemplate: Boolean
     ) {
-        triggerProcessClient.call(projectId, ServicePipelineYamlVersionResource::class) {
-            it.updateBranchAction(
-                userId = userId,
-                projectId = projectId,
-                pipelineId = pipelineId,
-                isTemplate = isTemplate,
-                request = PipelineYamlBranchActionReq(
-                    branchName = branchName,
-                    branchVersionAction = branchVersionAction
-                )
+        client.get(ServicePipelineYamlVersionResource::class).updateBranchAction(
+            userId = userId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            isTemplate = isTemplate,
+            request = PipelineYamlBranchActionReq(
+                branchName = branchName,
+                branchVersionAction = branchVersionAction
             )
-        }
+        )
     }
 
     fun deletePipeline(
@@ -112,14 +106,12 @@ class PipelineYamlResourceManager @Autowired constructor(
         pipelineId: String,
         isTemplate: Boolean
     ) {
-        triggerProcessClient.call(projectId, ServicePipelineYamlVersionResource::class) {
-            it.deletePipeline(
-                userId = userId,
-                projectId = projectId,
-                pipelineId = pipelineId,
-                isTemplate = isTemplate
-            )
-        }
+        client.get(ServicePipelineYamlVersionResource::class).deletePipeline(
+            userId = userId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            isTemplate = isTemplate
+        )
     }
 
     fun getPipelineName(
@@ -127,13 +119,11 @@ class PipelineYamlResourceManager @Autowired constructor(
         pipelineId: String,
         isTemplate: Boolean
     ): String? {
-        return triggerProcessClient.call(projectId, ServicePipelineYamlVersionResource::class) {
-            it.getPipelineName(
-                projectId = projectId,
-                pipelineId = pipelineId,
-                isTemplate = isTemplate
-            ).data
-        }
+        return client.get(ServicePipelineYamlVersionResource::class).getPipelineName(
+            projectId = projectId,
+            pipelineId = pipelineId,
+            isTemplate = isTemplate
+        ).data
     }
 
     fun existsReleaseVersion(
@@ -141,13 +131,11 @@ class PipelineYamlResourceManager @Autowired constructor(
         pipelineId: String,
         isTemplate: Boolean
     ): Boolean {
-        return triggerProcessClient.call(projectId, ServicePipelineYamlVersionResource::class) {
-            it.existsReleaseVersion(
-                projectId = projectId,
-                pipelineId = pipelineId,
-                isTemplate = isTemplate
-            ).data
-        } ?: false
+        return client.get(ServicePipelineYamlVersionResource::class).existsReleaseVersion(
+            projectId = projectId,
+            pipelineId = pipelineId,
+            isTemplate = isTemplate
+        ).data ?: false
     }
 
     /**
@@ -167,21 +155,19 @@ class PipelineYamlResourceManager @Autowired constructor(
         val instanceErrorInfo = exception?.let {
             translateException(userId = userId, projectId = projectId, pipelineId = pipelineId, exception = it)
         }
-        triggerProcessClient.call(projectId, ServicePipelineYamlVersionResource::class) {
-            it.completePullRequest(
-                userId = userId,
-                projectId = projectId,
-                pipelineId = pipelineId,
-                isTemplate = isTemplate,
-                request = PipelineYamlPullRequestReq(
-                    pullRequestId = pullRequestId,
-                    pullRequestUrl = pullRequestUrl,
-                    pullRequestNumber = pullRequestNumber,
-                    merged = merged,
-                    instanceErrorInfo = instanceErrorInfo
-                )
+        client.get(ServicePipelineYamlVersionResource::class).completePullRequest(
+            userId = userId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            isTemplate = isTemplate,
+            request = PipelineYamlPullRequestReq(
+                pullRequestId = pullRequestId,
+                pullRequestUrl = pullRequestUrl,
+                pullRequestNumber = pullRequestNumber,
+                merged = merged,
+                instanceErrorInfo = instanceErrorInfo
             )
-        }
+        )
     }
 
     private fun PipelineYamlFileEvent.toDeployReq(yaml: String) = PipelineYamlDeployReq(

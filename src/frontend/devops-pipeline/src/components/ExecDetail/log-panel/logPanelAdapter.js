@@ -62,14 +62,6 @@ export function shouldApplyLogSearchScroll ({ generation, currentGeneration, sea
     return matchIds.some(lineNo => String(lineNo) === String(target))
 }
 
-export function shouldContinueSearchBackfill ({ searching = false, stopped = false, hasBefore = false, succeeded = false, addedCount = 0, previousCursor, nextCursor } = {}) {
-    if (!searching || stopped || !hasBefore || !succeeded) return false
-    if (Number(addedCount) > 0) return true
-    const previous = Number(previousCursor)
-    const next = Number(nextCursor)
-    return Number.isSafeInteger(previous) && Number.isSafeInteger(next) && next < previous
-}
-
 export function serializeLogLevels (levels = []) {
     const normalized = normalizeLogLevels(levels)
     return normalized.length === LOG_LEVEL_ORDER.length ? LOG_LEVEL_ORDER.join(',') : normalized.join(',')
@@ -190,19 +182,8 @@ export function latestDisplayBase (matchedTotal, pageLength) {
         : 1
 }
 
-export function shouldBackfillSmallLog (session = {}) {
-    if (!session.finished || session.hasAfter || !session.hasBefore) return false
-    const { matchedTotal, loadedCount } = session
-    if (!isSafeNonNegativeInteger(matchedTotal) || !isSafeNonNegativeInteger(loadedCount)) return false
-    return loadedCount < matchedTotal
-}
-
 export function shouldReloadOnLevelsChange ({ suppressLevelsReload = false } = {}) {
     return !suppressLevelsReload
-}
-
-export function shouldContinueAutoBackfillAfterBefore ({ succeeded = false, addedCount = 0 } = {}) {
-    return succeeded && addedCount > 0
 }
 
 export function resolveCleanResponseMessage (resultMessage) {
@@ -728,9 +709,11 @@ function createMinimapMapping ({ logs, heightIndex, trackHeight, lineOrigin, scr
         const sourceHeight = heightIndex.heights[index] || heightIndex.defaultHeight
         if (sourceTop + sourceHeight > sourceWindowTop && sourceTop < sourceWindowEnd) {
             const visualMetrics = resolveLogMinimapVisualMetrics(scale, sourceHeight)
+            const issueLevel = getLogIssueLevel(logs[index])
             const row = {
                 line: logs[index],
                 index,
+                issueLevel,
                 sourceTop,
                 sourceHeight,
                 firstVisualHeight: visualMetrics.firstVisualHeight,
@@ -740,7 +723,7 @@ function createMinimapMapping ({ logs, heightIndex, trackHeight, lineOrigin, scr
             rows.push(row)
             const groupCounts = row.line?._logGroup?.issueCounts || {}
             const issueLevels = new Set([
-                getLogIssueLevel(row.line),
+                issueLevel,
                 Number(groupCounts.error) > 0 ? 'error' : '',
                 Number(groupCounts.warn) > 0 ? 'warn' : ''
             ].filter(Boolean))

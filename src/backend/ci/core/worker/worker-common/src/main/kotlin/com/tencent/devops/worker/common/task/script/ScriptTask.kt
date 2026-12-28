@@ -33,12 +33,15 @@ import com.tencent.devops.common.api.pojo.ErrorCode
 import com.tencent.devops.common.api.pojo.ErrorCode.USER_SCRIPT_TASK_FAIL
 import com.tencent.devops.common.api.pojo.ErrorType
 import com.tencent.devops.common.api.util.MessageUtil
+import com.tencent.devops.common.pipeline.dialect.PipelineDialectUtil
 import com.tencent.devops.common.pipeline.pojo.element.agent.LinuxScriptElement
 import com.tencent.devops.common.pipeline.pojo.element.agent.WindowsScriptElement
 import com.tencent.devops.process.pojo.BuildTask
 import com.tencent.devops.process.pojo.BuildVariables
 import com.tencent.devops.process.utils.BuildVarOverflowUtils
+import com.tencent.devops.process.utils.PIPELINE_DIALECT
 import com.tencent.devops.process.utils.PIPELINE_START_USER_ID
+import com.tencent.devops.process.utils.PIPELINE_TASK_MESSAGE_STRING_LENGTH_MAX
 import com.tencent.devops.store.pojo.app.BuildEnv
 import com.tencent.devops.worker.common.api.ApiFactory
 import com.tencent.devops.worker.common.api.archive.ArchiveSDKApi
@@ -56,9 +59,10 @@ import com.tencent.devops.worker.common.task.ITask
 import com.tencent.devops.worker.common.task.TaskDaemon.Companion.PARAM_MAX_LENGTH
 import com.tencent.devops.worker.common.task.script.bat.WindowsScriptTask
 import com.tencent.devops.worker.common.utils.ArchiveUtils
-import com.tencent.devops.worker.common.utils.CredentialUtils.parseCredentialValue
+import com.tencent.devops.worker.common.utils.CredentialUtils
 import com.tencent.devops.worker.common.utils.LargeVariableStore
 import com.tencent.devops.worker.common.utils.TaskUtil
+import com.tencent.devops.worker.common.utils.TemplateAcrossInfoUtil
 import java.io.File
 import java.net.URLDecoder
 import org.slf4j.LoggerFactory
@@ -99,13 +103,15 @@ open class ScriptTask : ITask() {
         logger.info("Start to execute the script task($scriptType) ($script)")
         val command = CommandFactory.create(scriptType)
         val buildId = buildVariables.buildId
-        val runtimeVariables = buildVariables.variables.plus(buildTask.buildVariable ?: emptyMap()).let { vars ->
-            if (buildVariables.pipelineAsCodeSettings?.enable == true) {
-                vars.map {
-                    it.key to it.value.parseCredentialValue(buildTask.buildVariable)
-                }.toMap()
-            } else vars
-        }
+        val acrossInfo by lazy { TemplateAcrossInfoUtil.getAcrossInfo(buildVariables.variables, buildTask.taskId) }
+        val mergedVariables = buildVariables.variables.plus(buildTask.buildVariable ?: emptyMap())
+        val dialect = PipelineDialectUtil.getPipelineDialect(mergedVariables[PIPELINE_DIALECT])
+        val runtimeVariables = CredentialUtils.parseCredentialVariables(
+            variables = mergedVariables,
+            context = if (buildVariables.pipelineAsCodeSettings?.enable == true) buildTask.buildVariable else null,
+            acrossProjectId = acrossInfo?.targetProjectId,
+            dialect = dialect
+        )
         val failIfVariableInvalid = runtimeVariables["BK_CI_FAIL_IF_VARIABLE_INVALID_FLAG"]
             ?.toBooleanStrictOrNull() == true
         var failIfVariableInvalidCheckFlag = true
@@ -162,15 +168,13 @@ open class ScriptTask : ITask() {
                     )
                 }
             }
-            val errorMsg = (
-                if (ignore is TaskExecuteException) {
-                    ignore.errorMsg
-                } else ""
-                ) + MessageUtil.getMessageByLocale(
+            val causeErrorMsg = if (ignore is TaskExecuteException) ignore.errorMsg else ""
+            val failTip = MessageUtil.getMessageByLocale(
                 messageCode = "$USER_SCRIPT_TASK_FAIL",
                 language = AgentEnv.getLocaleLanguage(),
                 checkUrlDecoder = true
             )
+            val errorMsg = buildScriptFailErrorMsg(causeErrorMsg, failTip)
 
             val userSetError = ScriptEnvUtils.getSetError(buildId, workspace)
             checkUserSetError(userSetError)
@@ -401,6 +405,53 @@ open class ScriptTask : ITask() {
                 result["jobs.$jobId.steps.$stepId.outputs.$key"] = outputValue
             }
             return result
+        }
+
+        private const val ERROR_TRACKING_HEADER = "Error message tracking:\n"
+        private const val TRUNCATE_ELLIPSIS = "...\n"
+
+        /**
+         * 拼接脚本失败原因与固定提示（含 FAQ 链接），总长度控制在 [maxLength] 内，
+         * 避免上报阶段被硬截断把尾部 HTML 链接标签腰斩。
+         */
+        internal fun buildScriptFailErrorMsg(
+            causeErrorMsg: String,
+            failTip: String,
+            maxLength: Int = PIPELINE_TASK_MESSAGE_STRING_LENGTH_MAX
+        ): String {
+            if (causeErrorMsg.isEmpty() || causeErrorMsg.length + failTip.length <= maxLength) {
+                return causeErrorMsg + failTip
+            }
+            val headBudget = maxLength - failTip.length
+            if (headBudget <= 0) {
+                return failTip
+            }
+            val trackingIdx = causeErrorMsg.indexOf(ERROR_TRACKING_HEADER)
+            if (trackingIdx >= 0) {
+                val headerEnd = trackingIdx + ERROR_TRACKING_HEADER.length
+                val header = causeErrorMsg.substring(0, headerEnd)
+                val tailBudget = headBudget - header.length - TRUNCATE_ELLIPSIS.length
+                if (tailBudget > 0) {
+                    val tail = causeErrorMsg.substring(headerEnd)
+                    val rawSlice = if (tail.length > tailBudget) {
+                        tail.substring(tail.length - tailBudget)
+                    } else {
+                        tail
+                    }
+                    val aligned = alignToNextLine(rawSlice)
+                    return header + TRUNCATE_ELLIPSIS + aligned + failTip
+                }
+            }
+            return causeErrorMsg.take(headBudget) + failTip
+        }
+
+        private fun alignToNextLine(slice: String): String {
+            val newlineIdx = slice.indexOf('\n')
+            return if (newlineIdx in 0 until slice.length - 1) {
+                slice.substring(newlineIdx + 1)
+            } else {
+                slice
+            }
         }
     }
 }

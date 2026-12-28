@@ -215,7 +215,7 @@
     sender: "DevOps"
     bodyFormat: 1
     emailType: 1
-    weworkTemplate:
+  weworkTemplate:
     id: "930450b9edfe479e8c7504623261584d"
     sender: "DevOps"
     title: "${content}"

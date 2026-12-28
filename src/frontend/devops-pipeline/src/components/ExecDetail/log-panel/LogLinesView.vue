@@ -37,6 +37,7 @@
                 :id="'real-log-' + row.line.lineNo"
                 :key="row.key"
                 class="lp-line"
+                :style="row.gapHeight ? { marginTop: row.gapHeight + 'px' } : null"
                 :class="[
                     logLineClass(row.line),
                     {
@@ -112,9 +113,12 @@
             :viewport="viewport"
             :height-index="heightIndex"
             :index-version="indexVersion"
+            :pagination-version="paginationVersion"
             :line-origin="minimapLineOrigin"
             :content-height="contentHeight"
             :scroll-metrics="minimapScrollMetrics"
+            :text-columns="minimapTextColumns"
+            :wrap="wrap"
             @locate="$emit('locate', $event)"
             @locate-target="scrollToSourceTarget"
             @pan="onPan"
@@ -124,8 +128,9 @@
 
 <script>
     import { markRaw, shallowRef } from 'vue'
-    import { getLogIssueLevel, getLogText, renderLogHtml, resolveLogLineNumberColumnWidth, shouldShowLogMinimap, withDisplayLineNumbers } from './logPanelAdapter'
+    import { BEFORE_SCROLL_THRESHOLD, getLogIssueLevel, getLogText, renderLogHtml, resolveLogLineNumberColumnWidth, shouldShowLogMinimap, withDisplayLineNumbers } from './logPanelAdapter'
     import { parseLargeVariableLogLine } from './logLargeVariable'
+    import { resolveLogMinimapTextColumns } from './logMinimapPreview'
 
     function escapeText (value) {
         return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]))
@@ -171,6 +176,7 @@
             wrap: { type: Boolean, default: true },
             highlightedLineNo: { type: [Number, String], default: '' },
             loadingBefore: { type: Boolean, default: false },
+            paginationVersion: { type: Number, default: 0 },
             followBottom: { type: Boolean, default: true }
         },
         data () {
@@ -195,6 +201,7 @@
                 activeLocate: null,
                 pendingLocateScrollTop: null,
                 sourceLocateLineNo: '',
+                selectionKeys: null,
                 renderLines: shallowRef([])
             }
         },
@@ -207,6 +214,9 @@
             },
             lineNumberColumnWidth () {
                 return resolveLogLineNumberColumnWidth(this.renderLines)
+            },
+            minimapTextColumns () {
+                return resolveLogMinimapTextColumns(this.containerWidth, this.lineNumberColumnWidth, this.showTime)
             },
             showMinimap () {
                 return shouldShowLogMinimap({
@@ -221,15 +231,34 @@
                 if (!this.useVirtual) {
                     return { start: 0, end: this.renderLines.length, padTop: 0, padBottom: 0, total: 0, version }
                 }
-                return {
-                    version,
-                    ...resolveVirtualWindowFromIndex(this.heightIndex, {
-                        scrollTop: this.scrollTop,
-                        clientHeight: this.clientHeight || 400,
-                        scrollDelta: this.scrollDelta,
-                        dynamicOverscan: true
-                    })
+                const range = resolveVirtualWindowFromIndex(this.heightIndex, {
+                    scrollTop: this.scrollTop,
+                    clientHeight: this.clientHeight || 400,
+                    scrollDelta: this.scrollDelta,
+                    dynamicOverscan: true
+                })
+                range.version = version
+                if (!this.selectionKeys) return range
+                const [anchor, focus] = this.selectionKeys.map(key => this.heightIndex.indexOfKey(key))
+                const start = Math.min(anchor, focus)
+                const end = Math.max(anchor, focus) + 1
+                if (start < 0 || (start >= range.start && end <= range.end)) return range
+
+                // Keep the native selection in the DOM, but not the gap to a distant viewport.
+                const gapStart = Math.min(range.end, end)
+                const gapEnd = Math.max(range.start, start)
+                if (gapStart < gapEnd) {
+                    range.gap = {
+                        start: gapStart,
+                        end: gapEnd,
+                        height: this.heightIndex.prefix(gapEnd) - this.heightIndex.prefix(gapStart)
+                    }
                 }
+                range.start = Math.min(range.start, start)
+                range.end = Math.max(range.end, end)
+                range.padTop = this.heightIndex.prefix(range.start)
+                range.padBottom = range.total - this.heightIndex.prefix(range.end)
+                return range
             },
             minimapScrollMetrics () {
                 return {
@@ -252,15 +281,19 @@
             },
             visibleLines () {
                 if (!this.useVirtual) return this.renderLines
+                const { gap } = this.virtualWindow
+                if (gap) return this.renderLines.slice(this.windowStart, gap.start).concat(this.renderLines.slice(gap.end, this.windowEnd))
                 return this.renderLines.slice(this.windowStart, this.windowEnd)
             },
             visibleRows () {
                 const base = Number(this.displayBase)
                 const displayBase = Number.isFinite(base) ? base : 1
                 const start = this.useVirtual ? this.windowStart : 0
+                const gap = this.virtualWindow.gap
                 return this.visibleLines.map((line, offset) => {
                     const index = Number(line.displayLineNo) - displayBase
-                    return { line, key: resolveLineKey(line, Number.isFinite(index) ? index : start + offset) }
+                    const gapHeight = gap && start + offset === gap.start ? gap.height : 0
+                    return { line, key: resolveLineKey(line, Number.isFinite(index) ? index : start + offset), gapHeight }
                 })
             },
             padTop () {
@@ -310,8 +343,12 @@
                             if (layout.restore) layout.restore.anchor = this.pendingAnchor
                         }
                     }
+                    const scrollAnchor = this.userScrollPending && !wheel ? layout.anchor : null
+                    const previousIndex = scrollAnchor ? this.heightIndex.indexOfKey(scrollAnchor.lineKey) : -1
                     this.heightMap = preserveHeightMapForLogs(this.heightMap, this.displayLines)
                     this.rebuildHeightIndex()
+                    // Between wheel events the DOM has already scrolled, but layout restoration waits for idle.
+                    const prepended = previousIndex >= 0 && this.heightIndex.indexOfKey(scrollAnchor.lineKey) > previousIndex
                     if (wheel) {
                         // Pending wheel coordinates belong to the old index; prepend shifts surviving rows.
                         wheel.anchor = wheelAnchor && this.heightIndex.indexOfKey(wheelAnchor.lineKey) >= 0 ? wheelAnchor : null
@@ -319,8 +356,14 @@
                             wheel.top = scrollTopForAnchor(this.heightIndex, wheel.anchor, { paddingTop: lineOrigin })
                             this.scrollTop = wheel.top
                         }
+                    } else if (prepended) {
+                        this.scrollTop = scrollTopForAnchor(this.heightIndex, scrollAnchor, { paddingTop: this.lineOrigin() })
                     }
                     this.$nextTick(() => {
+                        if (prepended && this.isCurrentLayout(layout)) {
+                            // The inserted height is not wheel movement and must not expand the render buffer.
+                            this.applyAnchor(scrollAnchor, { preserveScrollDelta: true })
+                        }
                         this.finishLayoutUpdate(layout, () => this.$emit('locate-ready'))
                     })
                 }
@@ -350,7 +393,15 @@
                 })
             },
             loadingBefore () {
+                const el = this.userScrollPending && !this._pendingWheel ? this.$refs.box : null
+                const top = el?.scrollTop
+                const origin = top > 0 ? this.lineOrigin() : null
+                const interactionToken = this.layoutInteractionToken
                 this.$nextTick(() => {
+                    // The in-flow loading indicator can disappear one render after the page was prepended.
+                    if (origin !== null && interactionToken === this.layoutInteractionToken && el === this.$refs.box && el.scrollTop === top) {
+                        el.scrollTop = top + this.lineOrigin() - origin
+                    }
                     this.indexVersion += 1
                     this.updateViewport()
                 })
@@ -362,6 +413,7 @@
             }, { immediate: true })
         },
         mounted () {
+            this.$refs.box?.ownerDocument?.addEventListener('selectionchange', this.onSelectionChange)
             const layout = this.followIntent ? this.beginLayoutUpdate() : null
             this.$nextTick(() => {
                 const el = this.$refs.box
@@ -382,7 +434,26 @@
                 this.$emit('locate-ready')
             })
         },
+        beforeUpdate () {
+            // Vue 2 may move even retained keyed rows, which resets the browser's live Range.
+            if (!this.selectionKeys || !this.useVirtual) return
+            const selection = this.getLogSelection()
+            if (!selection) return
+            const { anchorNode, anchorOffset, focusNode, focusOffset } = selection
+            this._selectionBeforePatch = { anchorNode, anchorOffset, focusNode, focusOffset }
+        },
         updated () {
+            if (this._selectionBeforePatch) {
+                const { anchorNode, anchorOffset, focusNode, focusOffset } = this._selectionBeforePatch
+                this._selectionBeforePatch = null
+                const box = this.$refs.box
+                const selection = box.ownerDocument.getSelection()
+                if (selection && box.contains(anchorNode) && box.contains(focusNode)
+                    && (selection.anchorNode !== anchorNode || selection.anchorOffset !== anchorOffset
+                        || selection.focusNode !== focusNode || selection.focusOffset !== focusOffset)) {
+                    selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset)
+                }
+            }
             if (!this.measurePending) {
                 this.measurePending = true
                 this.$nextTick(() => {
@@ -392,6 +463,7 @@
             }
         },
         beforeDestroy () {
+            this.$refs.box?.ownerDocument?.removeEventListener('selectionchange', this.onSelectionChange)
             this.layoutToken += 1
             this.layoutDestroyed = true
             this.cancelLocateCalibration()
@@ -403,6 +475,21 @@
             this._resizeFrame = null
         },
         methods: {
+            getLogSelection () {
+                const box = this.$refs.box
+                const selection = box?.ownerDocument?.getSelection()
+                return selection && !selection.isCollapsed && selection.anchorNode !== box && selection.focusNode !== box
+                    && box.contains(selection.anchorNode) && box.contains(selection.focusNode)
+                    ? selection : null
+            },
+            onSelectionChange () {
+                const selection = this.getLogSelection()
+                const lineKey = node => (node.closest ? node : node.parentElement)?.closest('.lp-line')?.dataset.lineKey
+                const anchor = selection && lineKey(selection.anchorNode)
+                const focus = selection && lineKey(selection.focusNode)
+                if (!anchor || !focus) this.selectionKeys = null
+                else if (anchor !== this.selectionKeys?.[0] || focus !== this.selectionKeys?.[1]) this.selectionKeys = [anchor, focus]
+            },
             groupIssueCount (line, level) {
                 const count = line?._logGroup?.issueCounts?.[level]
                 return Number.isFinite(Number(count)) ? Number(count) : 0
@@ -473,7 +560,8 @@
                 const interactionToken = this.layoutInteractionToken || 0
                 const previousRestore = this._layoutRestore
                 const canInheritRestore = previousRestore && previousRestore.interactionToken === interactionToken
-                const anchor = anchorOverride || (this.activeLocate || this._pendingPanGeneration || (this.followIntent && !this.userScrollPending)
+                const follow = this.followIntent && !this.selectionKeys
+                const anchor = anchorOverride || (this.activeLocate || this._pendingPanGeneration || (follow && !this.userScrollPending)
                     ? null
                     : canInheritRestore
                         ? previousRestore.anchor
@@ -494,7 +582,7 @@
                     this._layoutRestore = null
                 }
                 this.pendingAnchor = anchor
-                return { token, interactionToken, follow: this.followIntent, anchor, restore }
+                return { token, interactionToken, follow, anchor, restore }
             },
             isCurrentLayout (layout) {
                 return isCurrentLayoutUpdate({
@@ -778,7 +866,6 @@
                 if (this._pendingWheel) {
                     this.clientHeight = el.clientHeight
                     this.updateViewport()
-                    if (this._pendingWheel.top < 40) this.$emit('reach-top')
                     if (this.userScrollPending) {
                         this.updateFollowIntentFromScroll()
                         this.scheduleUserScrollEnd()
@@ -793,8 +880,9 @@
                 this.scrollDelta = el.scrollTop - this.scrollTop
                 this.scrollTop = el.scrollTop
                 this.clientHeight = el.clientHeight
-                if (el.scrollTop < 40) this.$emit('reach-top')
                 if (this.userScrollPending) {
+                    // Wheel and minimap commits handle their own top edge; ignore scroll echoes and layout corrections.
+                    if (this.scrollDelta < 0 && this.scrollTop < BEFORE_SCROLL_THRESHOLD) this.$emit('reach-top')
                     this.updateFollowIntentFromScroll()
                     this.scheduleUserScrollEnd()
                 }
@@ -817,6 +905,12 @@
                 this.cancelPendingPan()
                 const el = this.$refs.box
                 if (!el) return
+                const verticalWheel = !event.shiftKey && Math.abs(event.deltaX || 0) <= Math.abs(event.deltaY)
+                if (verticalWheel && !event.ctrlKey && !event.metaKey && event.deltaY < 0 && !this._pendingWheel && el.scrollTop === 0) {
+                    // A wheel tick at the old top must not cancel the prepend anchor before its DOM commit.
+                    if (!this.loadingBefore && this.scrollTop === 0) this.$emit('reach-top')
+                    return
+                }
                 const accepted = shouldInterceptLogWheel({
                     virtualized: this.useVirtual,
                     cancelable: event.cancelable,
@@ -827,7 +921,7 @@
                     deltaY: event.deltaY
                 })
                 if (!accepted) {
-                    if (!event.shiftKey && event.deltaY && Math.abs(event.deltaX) <= Math.abs(event.deltaY)) this.onUserScrollInput('wheel', event)
+                    if (verticalWheel && event.deltaY) this.onUserScrollInput('wheel', event)
                     this.cancelPendingWheel()
                     return
                 }
@@ -874,6 +968,7 @@
                             this._pendingWheel = null
                             return
                         }
+                        const previousTop = box.scrollTop
                         box.scrollTop = transaction.anchor
                             ? scrollTopForAnchor(this.heightIndex, transaction.anchor, { paddingTop: this.lineOrigin() })
                             : transaction.top
@@ -883,7 +978,7 @@
                         this.scrollDelta = 0
                         this.clientHeight = box.clientHeight
                         this.updateViewport()
-                        if (box.scrollTop < 40) this.$emit('reach-top')
+                        if (this.scrollTop < previousTop && this.scrollTop < BEFORE_SCROLL_THRESHOLD) this.$emit('reach-top')
                         this.updateFollowIntentFromScroll()
                         this.scheduleUserScrollEnd()
                     })
@@ -937,21 +1032,16 @@
                 const el = this.$refs.box
                 if (!el) return
                 const totalHeight = el.scrollHeight
+                const clientHeight = el.clientHeight
                 this.contentHeight = totalHeight
                 this.scrollTop = this._pendingWheel ? this._pendingWheel.top : el.scrollTop
-                this.clientHeight = el.clientHeight
-                if (!this.displayLines.length || totalHeight <= el.clientHeight + 1) {
-                    this.viewport = { top: 0, height: 100 }
-                    return
-                }
-                const height = Math.min(100, (el.clientHeight / totalHeight) * 100)
-                const maxTop = Math.max(100 - height, 0)
-                this.viewport = {
-                    top: Math.max(0, Math.min(maxTop, (this.scrollTop / totalHeight) * 100)),
-                    height
-                }
+                this.clientHeight = clientHeight
+                const canScroll = this.displayLines.length && totalHeight > clientHeight + 1
+                const height = canScroll ? (clientHeight / totalHeight) * 100 : 100
+                const top = canScroll ? Math.max(0, Math.min(100 - height, (this.scrollTop / totalHeight) * 100)) : 0
+                if (this.viewport?.top !== top || this.viewport?.height !== height) this.viewport = { top, height }
             },
-            onPan (ratio) {
+            onPan (ratio, fromPointer = false) {
                 this.beginUserInteraction()
                 this.cancelPendingWheel()
                 this.cancelLocateCalibration()
@@ -962,16 +1052,19 @@
                 const follow = atBottom && !this.keyword
                 this.followIntent = follow
                 this.$emit('stick-bottom-change', follow)
-                const max = Math.max(el.scrollHeight - el.clientHeight, 0)
-                const nextScrollTop = follow ? max : normalizedRatio * max
-                this.scrollDelta = nextScrollTop - this.scrollTop
+                const clientHeight = el.clientHeight
+                const max = Math.max(el.scrollHeight - clientHeight, 0)
+                const nextScrollTop = normalizedRatio * max
+                // The minimap jumps to a window already rendered before commit; it does not need a velocity buffer.
+                this.scrollDelta = fromPointer ? 0 : nextScrollTop - this.scrollTop
                 this.scrollTop = nextScrollTop
-                this.clientHeight = el.clientHeight
+                this.clientHeight = clientHeight
                 const generation = this._panGeneration = (this._panGeneration || 0) + 1
                 this._pendingPanGeneration = generation
                 this.$nextTick(() => {
                     if (generation !== this._panGeneration || this.$refs.box !== el) return
                     this._pendingPanGeneration = 0
+                    const previousTop = el.scrollTop
                     el.scrollTop = atBottom
                         ? Math.max(0, el.scrollHeight - el.clientHeight)
                         : nextScrollTop
@@ -985,6 +1078,7 @@
                     } else {
                         this._stableAnchor = this.captureAnchor()
                     }
+                    if (normalizedRatio === 0 || (this.scrollTop < previousTop && this.scrollTop < BEFORE_SCROLL_THRESHOLD)) this.$emit('reach-top')
                 })
             },
             lineOrigin () {
@@ -1233,14 +1327,14 @@
                     lineIndex
                 })
             },
-            applyAnchor (anchor) {
+            applyAnchor (anchor, { preserveScrollDelta = false } = {}) {
                 const el = this.$refs.box
                 if (!el || !anchor) return
                 const scrollTop = scrollTopForAnchor(this.heightIndex, anchor, {
                     paddingTop: this.lineOrigin(),
                     logs: this.displayLines
                 })
-                this.scrollDelta = scrollTop - el.scrollTop
+                if (!preserveScrollDelta) this.scrollDelta = scrollTop - el.scrollTop
                 el.scrollTop = scrollTop
                 this.scrollTop = scrollTop
                 this.updateViewport()
@@ -1309,7 +1403,7 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    background: #2c2d34;
+    background: var(--lp-content-bg, #2c2d34);
 }
 .lp-lines {
     box-sizing: border-box;

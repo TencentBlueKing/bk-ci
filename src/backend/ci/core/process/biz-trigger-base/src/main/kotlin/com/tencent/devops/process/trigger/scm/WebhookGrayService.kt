@@ -29,10 +29,7 @@ package com.tencent.devops.process.trigger.scm
 
 import com.github.benmanes.caffeine.cache.Caffeine
 import com.tencent.devops.common.api.enums.ScmType
-import com.tencent.devops.common.client.Client
 import com.tencent.devops.common.redis.RedisOperation
-import com.tencent.devops.repository.api.ServiceRepositoryPacResource
-import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import java.util.concurrent.TimeUnit
@@ -43,7 +40,7 @@ import java.util.concurrent.TimeUnit
 @Service
 class WebhookGrayService @Autowired constructor(
     private val redisOperation: RedisOperation,
-    private val client: Client
+    private val scmRepositoryQueryService: ScmRepositoryQueryService
 ) {
 
     private val grayRepoCache = Caffeine.newBuilder()
@@ -95,14 +92,7 @@ class WebhookGrayService @Autowired constructor(
     fun isPacGrayRepo(scmTye: ScmType, externalId: String): Boolean {
         val cacheKey = "$scmTye:$externalId"
         return pacGrayRepoCache.getIfPresent(cacheKey) ?: run {
-            val result = try {
-                client.get(ServiceRepositoryPacResource::class).getPacRepository(
-                    externalId = externalId, scmType = scmTye
-                ).data != null
-            } catch (ignored: Exception) {
-                logger.error("Failed to get pac repository|$scmTye|$externalId", ignored)
-                false
-            }
+            val result = scmRepositoryQueryService.getPacRepository(externalId = externalId, scmType = scmTye) != null
             pacGrayRepoCache.put(cacheKey, result)
             result
         }
@@ -187,7 +177,5 @@ class WebhookGrayService @Autowired constructor(
         private const val SCM_GRAY_WEIGHT_PREFIX = "process:scm:gray:weight:"
 
         private const val MAX_SIZE = 5000L
-
-        private val logger = LoggerFactory.getLogger(WebhookGrayService::class.java)
     }
 }

@@ -1,5 +1,6 @@
 package com.tencent.devops.repository.service
 
+import com.tencent.devops.common.api.constant.HttpStatus
 import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.api.exception.ParamBlankException
 import com.tencent.devops.common.api.exception.RemoteServiceException
@@ -12,11 +13,15 @@ import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.repository.pojo.RepositoryWebhookRequest
 import com.tencent.devops.repository.pojo.credential.AuthRepository
 import com.tencent.devops.repository.pojo.webhook.WebhookData
+import com.tencent.devops.repository.pojo.webhook.WebhookDeltaResult
+import com.tencent.devops.repository.pojo.webhook.WebhookDeltaStatus
 import com.tencent.devops.repository.pojo.webhook.WebhookParseRequest
 import com.tencent.devops.repository.service.code.CodeRepositoryManager
 import com.tencent.devops.repository.service.hub.ScmWebhookApiService
+import com.tencent.devops.scm.api.exception.ScmApiException
 import com.tencent.devops.scm.api.pojo.HookRequest
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
+import com.tencent.devops.scm.api.pojo.webhook.WebhookDeltaRequest
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
@@ -125,6 +130,62 @@ class RepositoryWebhookService @Autowired constructor(
             repoHashId = repoHashId,
             webhook = webhook
         )
+    }
+
+    fun webhookDelta(
+        projectId: String,
+        repoHashId: String,
+        request: WebhookDeltaRequest
+    ): WebhookDeltaResult {
+        return try {
+            val delta = webhookApiService.webhookDelta(
+                projectId = projectId,
+                repoHashId = repoHashId,
+                request = request
+            )
+            WebhookDeltaResult(status = WebhookDeltaStatus.OK, delta = delta)
+        } catch (ignored: UnsupportedOperationException) {
+            WebhookDeltaResult(status = WebhookDeltaStatus.OK)
+        } catch (ignored: Exception) {
+            val status = convertDeltaStatus(ignored)
+            logger.warn("fail to fetch webhook delta|$projectId|$repoHashId|$status", ignored)
+            WebhookDeltaResult(status = status, message = ignored.message)
+        }
+    }
+
+    fun webhookVerify(
+        projectId: String,
+        repoHashId: String,
+        request: WebhookDeltaRequest
+    ): WebhookDeltaResult {
+        return try {
+            webhookApiService.webhookVerify(
+                projectId = projectId,
+                repoHashId = repoHashId,
+                request = request
+            )
+            WebhookDeltaResult(status = WebhookDeltaStatus.OK)
+        } catch (ignored: UnsupportedOperationException) {
+            WebhookDeltaResult(status = WebhookDeltaStatus.OK)
+        } catch (ignored: Exception) {
+            val status = convertDeltaStatus(ignored)
+            logger.warn("fail to verify webhook access|$projectId|$repoHashId|$status", ignored)
+            WebhookDeltaResult(status = status, message = ignored.message)
+        }
+    }
+
+    private fun convertDeltaStatus(exception: Exception): WebhookDeltaStatus {
+        val httpStatus = when (exception) {
+            is ErrorCodeException -> exception.statusCode
+            is ScmApiException -> exception.statusCode
+            is RemoteServiceException -> exception.httpStatus
+            else -> null
+        }
+        return when (httpStatus) {
+            HttpStatus.UNAUTHORIZED.value -> WebhookDeltaStatus.AUTH_EXPIRED
+            HttpStatus.FORBIDDEN.value, HttpStatus.NOT_FOUND.value -> WebhookDeltaStatus.NO_PERMISSION
+            else -> WebhookDeltaStatus.FETCH_FAILED
+        }
     }
 
     /**

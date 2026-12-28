@@ -45,6 +45,7 @@ import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.ws.rs.Consumes
+import jakarta.ws.rs.DefaultValue
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.Path
@@ -119,6 +120,13 @@ interface ApigwStoreComponentResourceV4 {
         @QueryParam("updateFlag")
         @BkField(patternStyle = BkStyleEnum.BOOLEAN_STYLE, required = false)
         updateFlag: Boolean?,
+        @Parameter(
+            description = "是否只查询项目下组件。true：返回该项目已安装组件和公共组件；false：按可见范围返回可安装组件，包含未安装组件。默认true",
+            required = true
+        )
+        @DefaultValue("true")
+        @QueryParam("queryProjectComponentFlag")
+        queryProjectComponentFlag: Boolean = true,
         @Parameter(description = "排序", required = false)
         @QueryParam("sortType")
         sortType: StoreSortTypeEnum? = StoreSortTypeEnum.CREATE_TIME,

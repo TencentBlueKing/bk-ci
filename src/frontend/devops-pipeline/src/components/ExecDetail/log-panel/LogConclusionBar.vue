@@ -9,7 +9,7 @@
                 <strong class="lp-status-label">{{ conclusion.label }}</strong>
                 <span
                     v-if="conclusion.elapsed"
-                    class="lp-meta"
+                    class="lp-meta lp-elapsed"
                 >{{ $t('duration') }} {{ displayElapsed }}</span>
                 <template v-if="conclusion.node">
                     <span class="lp-vdiv"></span>
@@ -297,9 +297,9 @@
 </script>
 
 <style lang="scss" scoped>
-    .lp-status { box-sizing: border-box; height: 37px; flex-shrink: 0; background: #242a36; border-top: 1px solid #151c28; color: #83828c; font: 12px/20px "Microsoft YaHei", sans-serif; }
+    .lp-status { box-sizing: border-box; height: 37px; flex-shrink: 0; background: var(--lp-structure-bg, #242a36); border-top: 1px solid #151c28; color: #83828c; font: 12px/20px "Microsoft YaHei", sans-serif; }
     .lp-status.is-expanded { height: auto; }
-    .lp-status.is-queue-detail { background: #242a36; color: #83828c; }
+    .lp-status.is-queue-detail { background: var(--lp-structure-bg, #242a36); color: #83828c; }
     .lp-status.is-queue-detail .lp-status-label { color: #83828c; }
     .lp-status.is-success { background: #2b3329; color: #83828c; }
     .lp-status.is-failed, .lp-status.is-danger { background: #3d2929; }
@@ -318,6 +318,7 @@
     .is-canceled .lp-status-label, .is-canceled .lp-msg, .is-queue .lp-status-label, .is-pause .lp-status-label, .is-pause .lp-msg, .is-waiting .lp-status-label, .is-waiting .lp-msg { color: #f0aa50; }
     .is-canceled .lp-canceller { color: #f0aa50; }
     .lp-meta { color: #83828c; display: inline-block; min-width: 0; max-width: 26%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .lp-elapsed { flex-shrink: 0; max-width: none; }
     .lp-queue-meta { display: inline-flex; align-items: center; gap: 8px; color: #83828c; white-space: nowrap; }
     .lp-queue-position { display: inline-flex; align-items: center; gap: 4px; }
     .lp-queue-position-label { color: #83828c; }
@@ -345,7 +346,7 @@
     .lp-ops ::v-deep button.lp-ops-btn.is-outline { height: 24px; min-height: 24px; min-width: 48px; padding: 0 12px; font-size: 12px; line-height: 22px; box-sizing: border-box; background: rgba(107, 71, 71, 0.4); border: 1px solid #979ba5; box-shadow: none; color: #c4c6cc; }
     .lp-handle { margin-left: 4px; }
     .is-pause .lp-handle, .is-waiting .lp-handle { height: 24px; min-width: 0; padding: 0 12px; border-radius: 4px; border-color: #e18732; background: #e18732; color: #fff; font-size: 12px; line-height: 22px; }
-    .lp-subtasks { background: #242a36; display: flex; flex-direction: column; padding: 12px 64px; }
+    .lp-subtasks { background: var(--lp-structure-bg, #242a36); display: flex; flex-direction: column; padding: 12px 64px; }
     .lp-subtasks > * + * { margin-top: 8px; }
     .lp-subtask { display: flex; align-items: center; justify-content: space-between; height: 20px; }
     .lp-subtask-main { display: inline-flex; flex: 1; align-items: center; min-width: 0; color: #f0f1f5; }

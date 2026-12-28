@@ -282,6 +282,24 @@ BEGIN
             ADD COLUMN `PUBLISH_SUBSCRIPTION` text COMMENT '发布新版本订阅设置';
     END IF;
 
+    IF NOT EXISTS(SELECT 1
+                  FROM information_schema.COLUMNS
+                  WHERE TABLE_SCHEMA = db
+                    AND TABLE_NAME = 'T_PIPELINE_TRIGGER_EVENT'
+                    AND COLUMN_NAME = 'REQUEST_BODY') THEN
+        ALTER TABLE `T_PIPELINE_TRIGGER_EVENT`
+            ADD COLUMN `REQUEST_BODY` longtext NULL COMMENT '原始请求体';
+    END IF;
+
+    IF NOT EXISTS(SELECT 1
+                  FROM information_schema.COLUMNS
+                  WHERE TABLE_SCHEMA = db
+                    AND TABLE_NAME = 'T_PIPELINE_TRIGGER_EVENT'
+                    AND COLUMN_NAME = 'EVENT_DELTA') THEN
+        ALTER TABLE `T_PIPELINE_TRIGGER_EVENT`
+            ADD COLUMN `EVENT_DELTA` longtext NULL COMMENT '事件增量数据';
+    END IF;
+
     COMMIT;
 END <CI_UBF>
 DELIMITER ;

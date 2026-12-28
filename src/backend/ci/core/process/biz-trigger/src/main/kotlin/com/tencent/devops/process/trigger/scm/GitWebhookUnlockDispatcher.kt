@@ -28,8 +28,14 @@
 package com.tencent.devops.process.trigger.scm
 
 import com.tencent.devops.common.webhook.service.code.matcher.ScmWebhookMatcher
+import com.tencent.devops.scm.api.pojo.webhook.Webhook
 
 interface GitWebhookUnlockDispatcher {
 
     fun dispatchUnlockHookLockEvent(matcher: ScmWebhookMatcher)
+
+    /**
+     * 本地解析的webhook事件处理完成后解锁
+     */
+    fun dispatchUnlockHookLockEvent(scmCode: String, webhook: Webhook) = Unit
 }

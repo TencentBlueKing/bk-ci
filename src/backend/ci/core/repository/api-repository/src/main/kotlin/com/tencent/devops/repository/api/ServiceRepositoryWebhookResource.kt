@@ -30,8 +30,10 @@ package com.tencent.devops.repository.api
 import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.repository.pojo.RepositoryWebhookRequest
 import com.tencent.devops.repository.pojo.webhook.WebhookData
+import com.tencent.devops.repository.pojo.webhook.WebhookDeltaResult
 import com.tencent.devops.repository.pojo.webhook.WebhookParseRequest
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
+import com.tencent.devops.scm.api.pojo.webhook.WebhookDeltaRequest
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.tags.Tag
@@ -93,4 +95,32 @@ interface ServiceRepositoryWebhookResource {
         @PathParam("requestId")
         requestId: String
     ): Result<RepositoryWebhookRequest?>
+
+    @Operation(summary = "获取代码库webhook增量数据")
+    @POST
+    @Path("/{projectId}/{repoHashId}/delta")
+    fun webhookDelta(
+        @PathParam("projectId")
+        @Parameter(description = "项目ID", required = true)
+        projectId: String,
+        @PathParam("repoHashId")
+        @Parameter(description = "代码库HashId", required = true)
+        repoHashId: String,
+        @Parameter(description = "增量数据请求", required = true)
+        request: WebhookDeltaRequest
+    ): Result<WebhookDeltaResult>
+
+    @Operation(summary = "校验代码库授权是否能获取webhook增量数据")
+    @POST
+    @Path("/{projectId}/{repoHashId}/verify")
+    fun webhookVerify(
+        @PathParam("projectId")
+        @Parameter(description = "项目ID", required = true)
+        projectId: String,
+        @PathParam("repoHashId")
+        @Parameter(description = "代码库HashId", required = true)
+        repoHashId: String,
+        @Parameter(description = "增量数据请求", required = true)
+        request: WebhookDeltaRequest
+    ): Result<WebhookDeltaResult>
 }

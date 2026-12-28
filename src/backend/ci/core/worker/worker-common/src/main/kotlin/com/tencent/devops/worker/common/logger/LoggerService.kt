@@ -33,6 +33,7 @@ import com.tencent.devops.common.log.pojo.TaskBuildLogProperty
 import com.tencent.devops.common.log.pojo.enums.LogStorageMode
 import com.tencent.devops.common.log.pojo.enums.LogType
 import com.tencent.devops.common.log.pojo.message.LogMessage
+import com.tencent.devops.common.log.utils.BuildLogPrinter
 import com.tencent.devops.common.service.utils.ZipUtil
 import com.tencent.devops.common.util.HttpRetryUtils
 import com.tencent.devops.process.pojo.BuildVariables
@@ -437,21 +438,25 @@ object LoggerService {
     }
 
     fun addWarnLine(message: String) {
-        // 修复换行后无法通过前缀渲染颜色的问题
-        val msg = "$LOG_WARN_FLAG$message"
-        addNormalLine(msg.replace("\n", "\n$LOG_WARN_FLAG"))
+        addPrefixedLines(LOG_WARN_FLAG, message)
     }
 
     fun addErrorLine(message: String) {
-        // 修复换行后无法通过前缀渲染颜色的问题
-        val msg = "$LOG_ERROR_FLAG$message"
-        addNormalLine(msg.replace("\n", "\n$LOG_ERROR_FLAG"))
+        addPrefixedLines(LOG_ERROR_FLAG, message)
     }
 
     fun addDebugLine(message: String) {
-        // 修复换行后无法通过前缀渲染颜色的问题
-        val msg = "$LOG_DEBUG_FLAG$message"
-        addNormalLine(msg.replace("\n", "\n$LOG_DEBUG_FLAG"))
+        addPrefixedLines(LOG_DEBUG_FLAG, message)
+    }
+
+    private fun addPrefixedLines(prefix: String, message: String) {
+        if (message.indexOf('\n') < 0 && message.indexOf('\r') < 0) {
+            addNormalLine("$prefix$message")
+            return
+        }
+        BuildLogPrinter.splitLines(message).forEach { line ->
+            addNormalLine("$prefix$line")
+        }
     }
 
     fun addFoldStartLine(foldName: String) {

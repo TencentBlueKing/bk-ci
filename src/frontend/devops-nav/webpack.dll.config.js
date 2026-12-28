@@ -42,7 +42,11 @@ module.exports = (env, argv) => {
                 {
                     test: /\.js$/,
                     include: path.resolve('src'),
-                    loader: 'babel-loader'
+                    loader: 'babel-loader',
+                    options: {
+                        configFile: path.resolve(__dirname, '../.babelrc'),
+                        babelrc: false
+                    }
                 },
                 {
                     test: /\.(png|jpg|gif)$/,

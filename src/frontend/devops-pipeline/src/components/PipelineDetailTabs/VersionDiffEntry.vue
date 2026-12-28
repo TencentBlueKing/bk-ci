@@ -60,7 +60,7 @@
                         {{ instanceName || '--' }}
                         <span class="from-template-version-span">
                             ｜
-                            {{ $t('template.fromTemplateVersion', [templateVersionName || '--']) }}
+                            {{ $t('template.fromTemplateVersion', [fromTemplateVersionName || '--']) }}
                         </span>
                         <bk-tag
                             theme="info"
@@ -195,6 +195,11 @@
                 type: Boolean,
                 default: false
             },
+            // 实例当前引用的模板版本名称，与列表「引用的模版版本」保持一致
+            fromTemplateVersionName: {
+                type: String,
+                default: ''
+            },
             // 当前正在编辑的数据（用于对比）
             currentEditingData: {
                 type: Object,
@@ -217,7 +222,6 @@
                 currentYaml: '',
                 pipelineVersionList: [],
                 useTemplateSettings: false,
-                templateVersionName: '',
                 instanceName: ''
             }
         },
@@ -341,7 +345,7 @@
 
                 if (this.instanceCompareWithTemplate) {
                     try {
-                        const { templateVersionName, instanceName, baseVersionYaml, comparedVersionYaml } = await this.compareYamlWithTemplate({
+                        const { instanceName, baseVersionYaml, comparedVersionYaml } = await this.compareYamlWithTemplate({
                             projectId: this.$route.params.projectId,
                             templateId: this.$route.params.templateId,
                             pipelineId: this.pipelineId,
@@ -352,7 +356,6 @@
                         this.activeYaml = baseVersionYaml
                         this.currentYaml = comparedVersionYaml
                         this.instanceName = instanceName
-                        this.templateVersionName = templateVersionName
                     } catch (error) {
                         this.$bkMessage({
                             theme: 'error',

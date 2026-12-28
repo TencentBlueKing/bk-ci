@@ -20,8 +20,8 @@ interface ServiceRepositoryConfigResource {
     @Operation(summary = "获取代码库配置简要信息")
     @POST
     @Path("/{scmCode}/summary")
-    fun getSummary(
-        @Parameter(description = "项目ID", required = true)
+    fun getScmConfigSummary(
+        @Parameter(description = "代码源标识", required = true)
         @PathParam("scmCode")
         scmCode: String
     ): Result<RepositoryScmConfigSummary>

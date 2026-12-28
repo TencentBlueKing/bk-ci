@@ -14,5 +14,7 @@ data class PipelineYamlPacEnableReq(
     @get:Schema(title = "默认分支", required = true)
     val defaultBranch: String,
     @get:Schema(title = "提交信息", required = true)
-    val commit: Commit
+    val commit: Commit,
+    @get:Schema(title = "代码库主页地址", required = false)
+    val webUrl: String? = null
 )

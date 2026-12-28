@@ -27,10 +27,28 @@
 
 package com.tencent.devops.common.webhook.service.code.filter
 
+import com.tencent.devops.common.api.pojo.I18Variable
 import com.tencent.devops.common.pipeline.pojo.element.trigger.enums.PathFilterType
 import com.tencent.devops.common.webhook.pojo.code.PathFilterConfig
+import com.tencent.devops.common.webhook.pojo.code.WebHookParams
+import com.tencent.devops.common.webhook.util.WebhookUtils.convert
+import com.tencent.devops.process.constant.TriggerMessageCode
 
 object PathFilterFactory {
+
+    fun newPathFilter(pipelineId: String, params: WebHookParams, paths: Set<String>): WebhookFilter {
+        return newPathFilter(
+            config = PathFilterConfig(
+                pathFilterType = params.pathFilterType,
+                pipelineId = pipelineId,
+                triggerOnPath = paths.toList(),
+                includedPaths = convert(params.includePaths),
+                excludedPaths = convert(params.excludePaths),
+                includedFailedReason = I18Variable(TriggerMessageCode.BK_REPO_TRIGGER_PATH_NOT_MATCH_V2).toJsonStr(),
+                excludedFailedReason = I18Variable(TriggerMessageCode.BK_REPO_TRIGGER_PATH_IGNORED_V2).toJsonStr()
+            )
+        )
+    }
 
     fun newPathFilter(config: PathFilterConfig): WebhookFilter {
         with(config) {

@@ -40,6 +40,7 @@ import com.tencent.devops.common.pipeline.enums.BuildStatus
 import com.tencent.devops.common.pipeline.pojo.time.BuildRecordTimeCost
 import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.process.engine.common.VMUtils
+import com.tencent.devops.process.engine.control.CancelTaskSignalService
 import com.tencent.devops.process.engine.control.DispatchQueueControl
 import com.tencent.devops.process.engine.control.MutexControl
 import com.tencent.devops.process.engine.control.command.CmdFlowState
@@ -64,7 +65,8 @@ class UpdateStateContainerCmdFinally(
     private val pipelineEventDispatcher: PipelineEventDispatcher,
     private val buildLogPrinter: BuildLogPrinter,
     private val dispatchQueueControl: DispatchQueueControl,
-    private val redisOperation: RedisOperation
+    private val redisOperation: RedisOperation,
+    private val cancelTaskSignalService: CancelTaskSignalService
 ) : ContainerCmd {
     override fun canExecute(commandContext: ContainerContext): Boolean {
         return commandContext.cmdFlowState == CmdFlowState.FINALLY && !commandContext.container.status.isFinish()
@@ -191,6 +193,8 @@ class UpdateStateContainerCmdFinally(
         redisOperation.delete(BuildUtils.getCancelActionBuildKey(buildId))
         // 取消集合、杀进程队列和取消信号索引一起清掉，避免索引残留让心跳持续空查队列
         TaskUtils.clearJobCancelFlag(redisOperation, buildId, containerId)
+        // 本机本地集合删除；其它 pod 靠对账发现索引已无该成员
+        cancelTaskSignalService.clearCancelSignal(buildId = buildId, containerId = containerId)
     }
 
     /**

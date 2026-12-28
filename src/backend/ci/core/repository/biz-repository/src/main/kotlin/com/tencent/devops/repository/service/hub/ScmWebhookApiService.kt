@@ -34,6 +34,8 @@ import com.tencent.devops.repository.service.RepositoryService
 import com.tencent.devops.repository.service.ScmApiManager
 import com.tencent.devops.scm.api.pojo.HookRequest
 import com.tencent.devops.scm.api.pojo.webhook.Webhook
+import com.tencent.devops.scm.api.pojo.webhook.WebhookDelta
+import com.tencent.devops.scm.api.pojo.webhook.WebhookDeltaRequest
 import com.tencent.devops.scm.spring.manager.ScmProviderManager
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
@@ -80,6 +82,34 @@ class ScmWebhookApiService @Autowired constructor(
                 providerProperties = properties,
                 providerRepository = providerRepository,
                 webhook = webhook
+            )
+        }
+    }
+
+    fun webhookDelta(projectId: String, repoHashId: String, request: WebhookDeltaRequest): WebhookDelta {
+        return invokeApi(
+            projectId = projectId,
+            repositoryType = RepositoryType.ID,
+            repoHashIdOrName = repoHashId
+        ) { properties, providerRepository ->
+            scmApiManager.webhookDelta(
+                providerProperties = properties,
+                providerRepository = providerRepository,
+                request = request
+            )
+        }
+    }
+
+    fun webhookVerify(projectId: String, repoHashId: String, request: WebhookDeltaRequest) {
+        invokeApi(
+            projectId = projectId,
+            repositoryType = RepositoryType.ID,
+            repoHashIdOrName = repoHashId
+        ) { properties, providerRepository ->
+            scmApiManager.webhookVerify(
+                providerProperties = properties,
+                providerRepository = providerRepository,
+                request = request
             )
         }
     }

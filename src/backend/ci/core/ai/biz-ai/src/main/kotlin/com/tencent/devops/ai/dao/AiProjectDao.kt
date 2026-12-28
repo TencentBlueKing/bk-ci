@@ -119,4 +119,48 @@ class AiProjectDao {
                 .execute()
         }
     }
+
+    fun isEnabled(dslContext: DSLContext, projectId: String): Boolean {
+        with(TAiProject.T_AI_PROJECT) {
+            return dslContext.fetchExists(
+                dslContext.selectOne()
+                    .from(this)
+                    .where(PROJECT_ID.eq(projectId))
+                    .and(ENABLED.eq(true))
+            )
+        }
+    }
+
+    fun getLastActiveTime(dslContext: DSLContext, projectId: String): LocalDateTime? {
+        with(TAiProject.T_AI_PROJECT) {
+            return dslContext.select(LAST_ACTIVE_TIME)
+                .from(this)
+                .where(PROJECT_ID.eq(projectId))
+                .fetchOne(LAST_ACTIVE_TIME)
+        }
+    }
+
+    fun mapLastActiveTime(
+        dslContext: DSLContext,
+        projectIds: Collection<String>
+    ): Map<String, LocalDateTime?> {
+        if (projectIds.isEmpty()) {
+            return emptyMap()
+        }
+        with(TAiProject.T_AI_PROJECT) {
+            return dslContext.select(PROJECT_ID, LAST_ACTIVE_TIME)
+                .from(this)
+                .where(PROJECT_ID.`in`(projectIds))
+                .fetch()
+                .associate { record -> record[PROJECT_ID] to record[LAST_ACTIVE_TIME] }
+        }
+    }
+
+    fun deleteByProjectId(dslContext: DSLContext, projectId: String): Int {
+        with(TAiProject.T_AI_PROJECT) {
+            return dslContext.deleteFrom(this)
+                .where(PROJECT_ID.eq(projectId))
+                .execute()
+        }
+    }
 }

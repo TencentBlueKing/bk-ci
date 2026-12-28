@@ -52,6 +52,7 @@ import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_SECRET
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_SOURCE_ID
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_STATUS_MAPPING_FAILED
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_STORY_ID
+import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_WORKITEM_TYPE_ID
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_WORKSPACE_ID
 import com.tencent.devops.process.constant.TapdWebhookConstant.TAPD_KEY_WORKSPACE_NAME
 import com.tencent.devops.process.pojo.trigger.GenericWebhookEventBody
@@ -62,7 +63,7 @@ import com.tencent.devops.process.trigger.PipelineTriggerEventService
 import com.tencent.devops.process.trigger.dao.PipelineEventSubscriptionDao
 import com.tencent.devops.process.trigger.event.TapdWebhookRequestEvent
 import com.tencent.devops.process.trigger.event.TapdWebhookTriggerEvent
-import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.getCurrentStatus
+import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.getCurrentStatusId
 import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.getHookField
 import com.tencent.devops.process.trigger.tapd.TapdWebhookUtils.getPayloadField
 import org.jooq.DSLContext
@@ -221,29 +222,29 @@ class TapdWebhookRequestService(
             workspaceId = workspaceId,
             objectId = objectId
         ).orEmpty()
-        val currentStatusKey = body.getCurrentStatus()
+        val currentStatusId = body.getCurrentStatusId()
         return buildMap<String, Any?> {
             putAll(body)
             putAll(objectBaseInfo)
             put(TAPD_KEY_WORKSPACE_NAME, workspaceName)
             put(TAPD_KEY_OBJECT_URL, objectUrl)
             put(TAPD_KEY_OBJECT_ID, objectId)
-            put(TAPD_KEY_CURRENT_STATUS, currentStatusKey)
-            if (currentStatusKey.isNotBlank()) {
+            put(TAPD_KEY_CURRENT_STATUS, currentStatusId)
+            if (currentStatusId.isNotBlank()) {
                 val statusMap = tapdSupportService.getStatusMap(workspaceId, eventType.name)
-                var currentStatusName = statusMap?.get(currentStatusKey)
+                var currentStatusName = statusMap?.get(currentStatusId)
                 if (currentStatusName.isNullOrBlank() && !statusMap.isNullOrEmpty()) {
                     // 缓存中缺少该状态 key，可能是 TAPD 工作流新增了状态：绕过两级缓存重新拉取一次
                     currentStatusName = tapdSupportService.getStatusMap(
                         workspaceId = workspaceId,
                         eventType = eventType.name,
                         refresh = true
-                    )?.get(currentStatusKey)
+                    )?.get(currentStatusId)
                 }
                 if (currentStatusName.isNullOrBlank()) {
                     logger.error(
                         "tapd status mapping failed|workspaceId=$workspaceId|eventType=${eventType.name}|" +
-                            "statusKey=$currentStatusKey"
+                            "statusKey=$currentStatusId"
                     )
                     put(TAPD_KEY_STATUS_MAPPING_FAILED, true)
                 } else {
@@ -290,13 +291,14 @@ class TapdWebhookRequestService(
 
     private fun buildStoryBaseInfo(workspaceId: String, objectId: String): Map<String, String>? {
         val storyInfo = getStoryInfo(workspaceId, objectId) ?: return null
-        return mapOf(
-            TAPD_KEY_LABEL to (storyInfo.label ?: ""),
-            TAPD_KEY_PRIORITY_LABEL to (storyInfo.priorityLabel ?: ""),
-            TAPD_KEY_OWNER to (storyInfo.owner?.removeSuffix(";") ?: ""),
-            TAPD_KEY_NAME to (storyInfo.name ?: ""),
-            TAPD_KEY_PARENT_ID to (storyInfo.parentId ?: "")
-        )
+        return buildMap {
+            put(TAPD_KEY_LABEL, storyInfo.label.orEmpty())
+            put(TAPD_KEY_PRIORITY_LABEL, storyInfo.priorityLabel.orEmpty())
+            put(TAPD_KEY_OWNER, storyInfo.owner?.removeSuffix(";").orEmpty())
+            storyInfo.workitemTypeId?.takeIf { it.isNotBlank() }?.let { put(TAPD_KEY_WORKITEM_TYPE_ID, it) }
+            put(TAPD_KEY_NAME, storyInfo.name.orEmpty())
+            put(TAPD_KEY_PARENT_ID, storyInfo.parentId.orEmpty())
+        }
     }
 
     private fun needGetInfo(eventAction: TapdEventAction) = listOf(

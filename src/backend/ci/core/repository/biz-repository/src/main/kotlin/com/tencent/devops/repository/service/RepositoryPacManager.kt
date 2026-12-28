@@ -149,7 +149,8 @@ class RepositoryPacManager @Autowired constructor(
                     repository = repository,
                     fileTrees = fileTrees,
                     defaultBranch = defaultBranch,
-                    commit = commit
+                    commit = commit,
+                    webUrl = serverRepository.webUrl
                 )
             )
         }

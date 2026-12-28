@@ -1,7 +1,6 @@
 package com.tencent.devops.process.trigger.scm
 
 import com.tencent.devops.common.api.constant.HTTP_403
-import com.tencent.devops.common.api.enums.RepositoryType
 import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.api.exception.PermissionForbiddenException
 import com.tencent.devops.common.api.exception.RemoteServiceException
@@ -19,11 +18,9 @@ import com.tencent.devops.process.trigger.dao.PipelineTriggerEventDao
 import com.tencent.devops.process.trigger.event.ReplayWebhookEvent
 import com.tencent.devops.process.trigger.pojo.WebhookTriggerResult
 import com.tencent.devops.repository.api.ServiceRepositoryPermissionResource
-import com.tencent.devops.repository.api.ServiceRepositoryResource
 import com.tencent.devops.repository.api.ServiceRepositoryWebhookResource
 import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.repository.pojo.RepositoryWebhookRequest
-import com.tencent.devops.repository.pojo.webhook.WebhookParseRequest
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
 import org.springframework.cloud.stream.function.StreamBridge
@@ -44,7 +41,9 @@ class ScmTriggerReplayHandler(
     private val streamBridge: StreamBridge,
     private val pipelineTriggerEventDao: PipelineTriggerEventDao,
     private val grayService: WebhookGrayService,
+    private val scmRepositoryQueryService: ScmRepositoryQueryService,
     private val scmWebhookEventFactory: ScmWebhookEventFactory,
+    private val scmWebhookEventService: ScmWebhookEventService,
     private val scmWebhookTriggerBuildService: ScmWebhookTriggerBuildService,
     private val pipelineBuildWebhookTriggerService: PipelineBuildWebhookTriggerService
 ) : TriggerReplayHandler {
@@ -53,7 +52,9 @@ class ScmTriggerReplayHandler(
 
     override fun validate(userId: String, projectId: String, sourceTriggerEvent: PipelineTriggerEvent) {
         validateRepoPermission(userId = userId, projectId = projectId, repoHashId = sourceTriggerEvent.eventSource!!)
-        getSourceWebhookRequest(sourceTriggerEvent.replayRequestId ?: sourceTriggerEvent.requestId)
+        if (!hasRequestBody(projectId = projectId, eventId = sourceTriggerEvent.eventId!!)) {
+            getSourceWebhookRequest(sourceTriggerEvent.replayRequestId ?: sourceTriggerEvent.requestId)
+        }
     }
 
     /**
@@ -76,7 +77,10 @@ class ScmTriggerReplayHandler(
     }
 
     private fun repoNoPermissionException(userId: String, projectId: String, repoHashId: String): ErrorCodeException {
-        val repoName = getRepository(projectId = projectId, repoHashId = repoHashId)?.aliasName ?: repoHashId
+        val repoName = scmRepositoryQueryService.getRepository(
+            projectId = projectId,
+            repoHashId = repoHashId
+        )?.aliasName ?: repoHashId
         return ErrorCodeException(
             errorCode = ProcessMessageCode.ERROR_TRIGGER_REPLAY_REPO_NO_PERMISSION,
             params = arrayOf(userId, repoName)
@@ -84,7 +88,15 @@ class ScmTriggerReplayHandler(
     }
 
     override fun replay(replayEvent: ReplayWebhookEvent, replayTriggerEvent: PipelineTriggerEvent) {
-        prepareWebhookRequest(replayEvent = replayEvent, replayTriggerEvent = replayTriggerEvent)
+        val repository = replayTriggerEvent.eventSource?.let {
+            scmRepositoryQueryService.getRepository(projectId = replayEvent.projectId, repoHashId = it)
+        }
+        val eventBody = replayTriggerEvent.eventBody as? ScmWebhookEventBody
+        if (repository != null && eventBody != null && isGrayRepo(repository)) {
+            prepareRequestBody(replayEvent = replayEvent, eventBody = eventBody)
+        } else {
+            prepareWebhookRequest(replayEvent = replayEvent, replayTriggerEvent = replayTriggerEvent)
+        }
         CodeWebhookEventDispatcher.dispatchReplayEvent(streamBridge = streamBridge, event = replayEvent)
     }
 
@@ -93,30 +105,74 @@ class ScmTriggerReplayHandler(
         replayTriggerEvent: PipelineTriggerEvent
     ): WebhookTriggerResult {
         val pipelineId = replayEvent.pipelineId ?: return WebhookTriggerResult()
-        val webhookRequest = prepareWebhookRequest(replayEvent = replayEvent, replayTriggerEvent = replayTriggerEvent)
         val repository = replayTriggerEvent.eventSource?.let {
-            getRepository(projectId = replayEvent.projectId, repoHashId = it)
+            scmRepositoryQueryService.getRepository(projectId = replayEvent.projectId, repoHashId = it)
         } ?: return WebhookTriggerResult()
-        return if (grayService.isGrayRepo(repository.scmCode, repository.projectName)) {
-            replayBuildGrayRepo(
+        if (!isGrayRepo(repository)) {
+            return replayBuildOldRepo(
                 replayEvent = replayEvent,
                 pipelineId = pipelineId,
-                repository = repository,
-                webhookRequest = webhookRequest,
-                replayTriggerEvent = replayTriggerEvent
-            )
-        } else {
-            replayBuildOldRepo(
-                replayEvent = replayEvent,
-                pipelineId = pipelineId,
-                webhookRequest = webhookRequest,
+                webhookRequest = prepareWebhookRequest(
+                    replayEvent = replayEvent,
+                    replayTriggerEvent = replayTriggerEvent
+                ),
                 replayTriggerEvent = replayTriggerEvent
             )
         }
+        val eventBody = replayTriggerEvent.eventBody as? ScmWebhookEventBody ?: run {
+            logger.info("replay webhook event body is empty|${replayEvent.eventId}")
+            return WebhookTriggerResult()
+        }
+        if (eventBody.webhook.skipCi()) {
+            logger.info("skip this webhook request|scmCode:${repository.scmCode}")
+            return WebhookTriggerResult()
+        }
+        prepareRequestBody(replayEvent = replayEvent, eventBody = eventBody)
+        scmWebhookEventService.updateEventDelta(
+            triggerEvent = replayTriggerEvent,
+            repository = repository,
+            eventBody = eventBody
+        )
+        return scmWebhookTriggerBuildService.triggerByEvent(
+            projectId = replayEvent.projectId,
+            pipelineId = pipelineId,
+            version = null,
+            eventId = replayEvent.eventId,
+            repository = repository,
+            eventTime = LocalDateTime.now()
+        )
+    }
+
+    private fun isGrayRepo(repository: Repository) =
+        grayService.isGrayRepo(repository.scmCode, repository.projectName)
+
+    /**
+     * 历史事件没有保存原始请求体, 从源 webhook 请求补充到重放事件
+     */
+    private fun prepareRequestBody(replayEvent: ReplayWebhookEvent, eventBody: ScmWebhookEventBody) {
+        if (hasRequestBody(projectId = replayEvent.projectId, eventId = replayEvent.eventId)) {
+            return
+        }
+        val webhookRequest = getSourceWebhookRequest(replayEvent.replayRequestId)
+        pipelineTriggerEventDao.updateEventBody(
+            dslContext = dslContext,
+            projectId = replayEvent.projectId,
+            eventId = replayEvent.eventId,
+            eventBody = eventBody,
+            requestBody = webhookRequest.requestBody
+        )
+    }
+
+    private fun hasRequestBody(projectId: String, eventId: Long): Boolean {
+        return pipelineTriggerEventDao.getRequestBody(
+            dslContext = dslContext,
+            projectId = projectId,
+            eventId = eventId
+        ) != null
     }
 
     /**
-     * 以重放事件的 requestId 复制一份源 webhook 请求，后续解析都基于这份请求
+     * 以重放事件的 requestId 复制一份源 webhook 请求，非灰度仓库的老逻辑基于这份请求
      */
     private fun prepareWebhookRequest(
         replayEvent: ReplayWebhookEvent,
@@ -139,53 +195,6 @@ class ScmTriggerReplayHandler(
         ).data ?: throw ErrorCodeException(
             errorCode = ProcessMessageCode.ERROR_WEBHOOK_REQUEST_NOT_FOUND,
             params = arrayOf(requestId)
-        )
-    }
-
-    private fun replayBuildGrayRepo(
-        replayEvent: ReplayWebhookEvent,
-        pipelineId: String,
-        repository: Repository,
-        webhookRequest: RepositoryWebhookRequest,
-        replayTriggerEvent: PipelineTriggerEvent
-    ): WebhookTriggerResult {
-        val projectId = replayEvent.projectId
-        val webhook = client.get(ServiceRepositoryWebhookResource::class).webhookParseByRepo(
-            scmCode = repository.scmCode,
-            projectId = projectId,
-            repoHashId = repository.repoHashId!!,
-            request = WebhookParseRequest(
-                requestId = replayTriggerEvent.requestId,
-                headers = webhookRequest.requestHeader,
-                queryParams = webhookRequest.requestParam,
-                body = webhookRequest.requestBody
-            )
-        ).data ?: run {
-            logger.info("replay webhook request body is null|${replayEvent.replayRequestId}")
-            return WebhookTriggerResult()
-        }
-        pipelineTriggerEventDao.updateEventBody(
-            dslContext = dslContext,
-            projectId = projectId,
-            eventId = replayEvent.eventId,
-            eventBody = ScmWebhookEventBody(
-                headers = webhookRequest.requestHeader,
-                queryParams = webhookRequest.requestParam,
-                webhook = webhook
-            )
-        )
-        if (webhook.skipCi()) {
-            logger.info("skip this webhook request|scmCode:${repository.scmCode}")
-            return WebhookTriggerResult()
-        }
-        return scmWebhookTriggerBuildService.trigger(
-            projectId = projectId,
-            pipelineId = pipelineId,
-            version = null,
-            eventId = replayEvent.eventId,
-            repository = repository,
-            webhook = webhook,
-            eventTime = LocalDateTime.now()
         )
     }
 
@@ -223,19 +232,6 @@ class ScmTriggerReplayHandler(
             )
         } finally {
             EventCacheUtil.remove()
-        }
-    }
-
-    private fun getRepository(projectId: String, repoHashId: String): Repository? {
-        return try {
-            client.get(ServiceRepositoryResource::class).get(
-                projectId = projectId,
-                repositoryId = repoHashId,
-                repositoryType = RepositoryType.ID
-            ).data
-        } catch (ignored: Exception) {
-            logger.warn("fail to get repository|projectId=$projectId|repoHashId=$repoHashId", ignored)
-            null
         }
     }
 

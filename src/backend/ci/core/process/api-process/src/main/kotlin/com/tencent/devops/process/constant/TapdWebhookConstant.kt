@@ -55,6 +55,8 @@ object TapdWebhookConstant {
 
     const val TAPD_KEY_PARENT_ID = "parent_id"
 
+    const val TAPD_KEY_WORKITEM_TYPE_ID = "workitem_type_id"
+
     const val TAPD_KEY_EVENT_FROM = "event_from"
 
     const val TAPD_KEY_EVENT_ID = "event_id"

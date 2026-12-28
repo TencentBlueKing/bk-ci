@@ -155,7 +155,7 @@
     display: flex;
     align-items: center;
     padding: 6px 16px;
-    background: #242a36;
+    background: var(--lp-structure-bg, #242a36);
     border-bottom: 1px solid #4d4f56;
     flex-shrink: 0;
 }

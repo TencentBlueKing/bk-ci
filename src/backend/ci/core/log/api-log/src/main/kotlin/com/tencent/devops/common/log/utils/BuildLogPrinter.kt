@@ -58,29 +58,20 @@ class BuildLogPrinter(
         projectId: String? = null,
         pipelineId: String? = null
     ) {
-        try {
-            doWithCircuitBreaker(buildId = buildId) {
-                genLogPrintPrintResource().addLogLine(
-                    buildId = buildId,
-                    logMessage = genLogMessage(
-                        message = message,
-                        tag = tag,
-                        subTag = subTag,
-                        containerHashId = containerHashId,
-                        logType = LogType.LOG,
-                        executeCount = executeCount,
-                        jobId = jobId,
-                        stepId = stepId
-                    ),
-                    projectId = projectId,
-                    pipelineId = pipelineId
-                )
-            }
-        } catch (e: CallNotPermittedException) {
-            logger.warn("[LOG]|LOG_SERVER_ERROR|causingCircuitBreakerName=${e.causingCircuitBreakerName}|$buildId|")
-        } catch (ignore: Exception) {
-            logger.error("[$buildId]|addLine error|message=$message", ignore)
-        }
+        addStyledLines(
+            buildId = buildId,
+            message = message,
+            tag = tag,
+            subTag = subTag,
+            containerHashId = containerHashId,
+            logType = LogType.LOG,
+            executeCount = executeCount,
+            jobId = jobId,
+            stepId = stepId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            methodName = "addLine"
+        ) { _, line -> line }
     }
 
     fun addLines(
@@ -165,17 +156,20 @@ class BuildLogPrinter(
         projectId: String? = null,
         pipelineId: String? = null
     ) {
-        addErrorLine(
+        addStyledLines(
             buildId = buildId,
-            message = "$LOG_AI_FLAG$message",
+            message = message,
             tag = tag,
-            containerHashId = containerHashId,
-            executeCount = executeCount,
             subTag = subTag,
+            containerHashId = containerHashId,
+            logType = LogType.ERROR,
+            executeCount = executeCount,
             jobId = jobId,
             stepId = stepId,
             projectId = projectId,
-            pipelineId = pipelineId
+            pipelineId = pipelineId,
+            methodName = "addAIErrorLine",
+            lineFormatter = ::formatAIErrorLine
         )
     }
 
@@ -191,29 +185,20 @@ class BuildLogPrinter(
         projectId: String? = null,
         pipelineId: String? = null
     ) {
-        try {
-            doWithCircuitBreaker(buildId = buildId) {
-                genLogPrintPrintResource().addLogLine(
-                    buildId = buildId,
-                    logMessage = genLogMessage(
-                        message = "$LOG_ERROR_FLAG${message.replace("\n", "\n$LOG_ERROR_FLAG")}",
-                        tag = tag,
-                        subTag = subTag,
-                        containerHashId = containerHashId,
-                        logType = LogType.ERROR,
-                        executeCount = executeCount,
-                        jobId = jobId,
-                        stepId = stepId
-                    ),
-                    projectId = projectId,
-                    pipelineId = pipelineId
-                )
-            }
-        } catch (e: CallNotPermittedException) {
-            logger.warn("[LOG]|LOG_SERVER_ERROR|causingCircuitBreakerName=${e.causingCircuitBreakerName}|$buildId|")
-        } catch (ignore: Exception) {
-            logger.error("[$buildId]|addErrorLine error|message=$message", ignore)
-        }
+        addStyledLines(
+            buildId = buildId,
+            message = message,
+            tag = tag,
+            subTag = subTag,
+            containerHashId = containerHashId,
+            logType = LogType.ERROR,
+            executeCount = executeCount,
+            jobId = jobId,
+            stepId = stepId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            methodName = "addErrorLine"
+        ) { _, line -> "$LOG_ERROR_FLAG$line" }
     }
 
     fun addDebugLine(
@@ -228,29 +213,20 @@ class BuildLogPrinter(
         projectId: String? = null,
         pipelineId: String? = null
     ) {
-        try {
-            doWithCircuitBreaker(buildId = buildId) {
-                genLogPrintPrintResource().addLogLine(
-                    buildId = buildId,
-                    logMessage = genLogMessage(
-                        message = "$LOG_DEBUG_FLAG${message.replace("\n", "\n$LOG_DEBUG_FLAG")}",
-                        tag = tag,
-                        subTag = subTag,
-                        containerHashId = containerHashId,
-                        logType = LogType.DEBUG,
-                        executeCount = executeCount,
-                        jobId = jobId,
-                        stepId = stepId
-                    ),
-                    projectId = projectId,
-                    pipelineId = pipelineId
-                )
-            }
-        } catch (e: CallNotPermittedException) {
-            logger.warn("[LOG]|LOG_SERVER_ERROR|causingCircuitBreakerName=${e.causingCircuitBreakerName}|$buildId|")
-        } catch (ignore: Exception) {
-            logger.error("[$buildId]|addDebugLine error|message=$message", ignore)
-        }
+        addStyledLines(
+            buildId = buildId,
+            message = message,
+            tag = tag,
+            subTag = subTag,
+            containerHashId = containerHashId,
+            logType = LogType.DEBUG,
+            executeCount = executeCount,
+            jobId = jobId,
+            stepId = stepId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            methodName = "addDebugLine"
+        ) { _, line -> "$LOG_DEBUG_FLAG$line" }
     }
 
     fun addWarnLine(
@@ -265,29 +241,20 @@ class BuildLogPrinter(
         projectId: String? = null,
         pipelineId: String? = null
     ) {
-        try {
-            doWithCircuitBreaker(buildId = buildId) {
-                genLogPrintPrintResource().addLogLine(
-                    buildId = buildId,
-                    logMessage = genLogMessage(
-                        message = "$LOG_WARN_FLAG${message.replace("\n", "\n$LOG_WARN_FLAG")}",
-                        tag = tag,
-                        subTag = subTag,
-                        containerHashId = containerHashId,
-                        logType = LogType.WARN,
-                        executeCount = executeCount,
-                        jobId = jobId,
-                        stepId = stepId
-                    ),
-                    projectId = projectId,
-                    pipelineId = pipelineId
-                )
-            }
-        } catch (e: CallNotPermittedException) {
-            logger.warn("[LOG]|LOG_SERVER_ERROR|causingCircuitBreakerName=${e.causingCircuitBreakerName}|$buildId|")
-        } catch (ignore: Exception) {
-            logger.error("[$buildId]|addWarnLine error|message=$message", ignore)
-        }
+        addStyledLines(
+            buildId = buildId,
+            message = message,
+            tag = tag,
+            subTag = subTag,
+            containerHashId = containerHashId,
+            logType = LogType.WARN,
+            executeCount = executeCount,
+            jobId = jobId,
+            stepId = stepId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            methodName = "addWarnLine"
+        ) { _, line -> "$LOG_WARN_FLAG$line" }
     }
 
     fun addYellowLine(
@@ -301,18 +268,22 @@ class BuildLogPrinter(
         stepId: String?,
         projectId: String? = null,
         pipelineId: String? = null
-    ) = addLine(
-        buildId = buildId,
-        message = Ansi().bold().fgYellow().a(message).reset().toString(),
-        tag = tag,
-        subTag = subTag,
-        containerHashId = containerHashId,
-        executeCount = executeCount,
-        jobId = jobId,
-        stepId = stepId,
-        projectId = projectId,
-        pipelineId = pipelineId
-    )
+    ) {
+        addStyledLines(
+            buildId = buildId,
+            message = message,
+            tag = tag,
+            subTag = subTag,
+            containerHashId = containerHashId,
+            logType = LogType.LOG,
+            executeCount = executeCount,
+            jobId = jobId,
+            stepId = stepId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            methodName = "addYellowLine"
+        ) { _, line -> Ansi().bold().fgYellow().a(line).reset().toString() }
+    }
 
     @Suppress("UNUSED")
     fun addGreenLine(
@@ -326,18 +297,22 @@ class BuildLogPrinter(
         stepId: String?,
         projectId: String? = null,
         pipelineId: String? = null
-    ) = addLine(
-        buildId = buildId,
-        message = Ansi().bold().fgGreen().a(message).reset().toString(),
-        tag = tag,
-        subTag = subTag,
-        containerHashId = containerHashId,
-        executeCount = executeCount,
-        jobId = jobId,
-        stepId = stepId,
-        projectId = projectId,
-        pipelineId = pipelineId
-    )
+    ) {
+        addStyledLines(
+            buildId = buildId,
+            message = message,
+            tag = tag,
+            subTag = subTag,
+            containerHashId = containerHashId,
+            logType = LogType.LOG,
+            executeCount = executeCount,
+            jobId = jobId,
+            stepId = stepId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            methodName = "addGreenLine"
+        ) { _, line -> Ansi().bold().fgGreen().a(line).reset().toString() }
+    }
 
     fun addRedLine(
         buildId: String,
@@ -350,18 +325,22 @@ class BuildLogPrinter(
         stepId: String?,
         projectId: String? = null,
         pipelineId: String? = null
-    ) = addLine(
-        buildId = buildId,
-        message = Ansi().bold().fgRed().a(message).reset().toString(),
-        tag = tag,
-        subTag = subTag,
-        containerHashId = containerHashId,
-        executeCount = executeCount,
-        jobId = jobId,
-        stepId = stepId,
-        projectId = projectId,
-        pipelineId = pipelineId
-    )
+    ) {
+        addStyledLines(
+            buildId = buildId,
+            message = message,
+            tag = tag,
+            subTag = subTag,
+            containerHashId = containerHashId,
+            logType = LogType.LOG,
+            executeCount = executeCount,
+            jobId = jobId,
+            stepId = stepId,
+            projectId = projectId,
+            pipelineId = pipelineId,
+            methodName = "addRedLine"
+        ) { _, line -> Ansi().bold().fgRed().a(line).reset().toString() }
+    }
 
     fun stopLog(
         buildId: String,
@@ -426,7 +405,8 @@ class BuildLogPrinter(
         }
     }
 
-    private fun genLogMessage(
+    private fun addStyledLines(
+        buildId: String,
         message: String,
         tag: String,
         subTag: String? = null,
@@ -434,18 +414,49 @@ class BuildLogPrinter(
         logType: LogType,
         executeCount: Int,
         jobId: String?,
-        stepId: String?
-    ) = LogMessage(
-        message = message,
-        timestamp = System.currentTimeMillis(),
-        tag = tag,
-        subTag = subTag,
-        containerHashId = containerHashId ?: "",
-        logType = logType,
-        executeCount = executeCount,
-        jobId = jobId ?: "",
-        stepId = stepId ?: ""
-    )
+        stepId: String?,
+        projectId: String? = null,
+        pipelineId: String? = null,
+        methodName: String,
+        lineFormatter: (index: Int, line: String) -> String
+    ) {
+        try {
+            val timestamp = System.currentTimeMillis()
+            val logMessages = buildStyledMessages(
+                message = message,
+                tag = tag,
+                subTag = subTag,
+                containerHashId = containerHashId,
+                logType = logType,
+                executeCount = executeCount,
+                jobId = jobId,
+                stepId = stepId,
+                timestamp = timestamp,
+                lineFormatter = lineFormatter
+            )
+            doWithCircuitBreaker(buildId = buildId) {
+                if (logMessages.size == 1) {
+                    genLogPrintPrintResource().addLogLine(
+                        buildId = buildId,
+                        logMessage = logMessages[0],
+                        projectId = projectId,
+                        pipelineId = pipelineId
+                    )
+                } else {
+                    genLogPrintPrintResource().addLogMultiLine(
+                        buildId = buildId,
+                        logMessages = logMessages,
+                        projectId = projectId,
+                        pipelineId = pipelineId
+                    )
+                }
+            }
+        } catch (e: CallNotPermittedException) {
+            logger.warn("[LOG]|LOG_SERVER_ERROR|causingCircuitBreakerName=${e.causingCircuitBreakerName}|$buildId|")
+        } catch (ignore: Exception) {
+            logger.error("[$buildId]|$methodName error|message=$message", ignore)
+        }
+    }
 
     private fun genLogPrintPrintResource(): ServiceLogPrintResource {
         return client.get(ServiceLogPrintResource::class)
@@ -558,5 +569,88 @@ class BuildLogPrinter(
         private const val LOG_WARN_FLAG = "##[warning]"
 
         private const val LOG_AI_FLAG = "##[ai]"
+
+        fun splitLines(message: String): List<String> {
+            if (message.indexOf('\n') < 0 && message.indexOf('\r') < 0) {
+                return listOf(message)
+            }
+            val lines = mutableListOf<String>()
+            var start = 0
+            var i = 0
+            while (i < message.length) {
+                val ch = message[i]
+                if (ch == '\r' || ch == '\n') {
+                    lines.add(message.substring(start, i))
+                    if (ch == '\r' && i + 1 < message.length && message[i + 1] == '\n') {
+                        i++
+                    }
+                    start = i + 1
+                }
+                i++
+            }
+            lines.add(message.substring(start))
+            return lines
+        }
+
+        internal fun buildStyledMessages(
+            message: String,
+            tag: String,
+            subTag: String? = null,
+            containerHashId: String? = null,
+            logType: LogType,
+            executeCount: Int,
+            jobId: String?,
+            stepId: String?,
+            timestamp: Long = System.currentTimeMillis(),
+            lineFormatter: (index: Int, line: String) -> String
+        ): List<LogMessage> = splitLines(message).mapIndexed { index, line ->
+            LogMessage(
+                message = lineFormatter(index, line),
+                timestamp = timestamp,
+                tag = tag,
+                subTag = subTag,
+                containerHashId = containerHashId ?: "",
+                logType = logType,
+                executeCount = executeCount,
+                jobId = jobId ?: "",
+                stepId = stepId ?: ""
+            )
+        }
+
+        private val MULTILINE_MARKER_REGEX = Regex(
+            "(?:\\r\\n|\\r|\\n)##\\[(?:error|warning|warn|debug|info|command)\\]",
+            RegexOption.IGNORE_CASE
+        )
+
+        /**
+         * 兜底展开历史/旧版 Worker 或微服务写入的单条多行带续行 marker 的日志（如 `\n##[error]`），
+         * 按逻辑行拆成多条独立 LogMessage 分别分配行号，避免续行 marker 残留。
+         */
+        fun expandMultilineMarkerMessages(logMessages: List<LogMessage>): List<LogMessage> {
+            if (logMessages.none { hasMultilineMarker(it.message) }) {
+                return logMessages
+            }
+            val expanded = ArrayList<LogMessage>(logMessages.size)
+            for (msg in logMessages) {
+                if (!hasMultilineMarker(msg.message)) {
+                    expanded.add(msg)
+                    continue
+                }
+                splitLines(msg.message).forEach { line ->
+                    expanded.add(msg.copy(message = line))
+                }
+            }
+            return expanded
+        }
+
+        private fun hasMultilineMarker(message: String): Boolean {
+            if (message.indexOf('\n') < 0 && message.indexOf('\r') < 0) {
+                return false
+            }
+            return MULTILINE_MARKER_REGEX.containsMatchIn(message)
+        }
+
+        internal fun formatAIErrorLine(index: Int, line: String): String =
+            if (index == 0) "$LOG_ERROR_FLAG$LOG_AI_FLAG$line" else "$LOG_ERROR_FLAG$line"
     }
 }

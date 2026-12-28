@@ -1,5 +1,6 @@
 package com.tencent.devops.process.trigger.api.external
 
+import com.tencent.devops.common.api.enums.ScmType
 import com.tencent.devops.common.api.exception.InvalidParamException
 import com.tencent.devops.common.api.exception.ParamBlankException
 import com.tencent.devops.common.api.pojo.Result
@@ -108,7 +109,17 @@ class ExternalTriggerScmResourceImpl @Autowired constructor(
     }
 
     override fun webHookScmCommit(scmCode: String, request: HttpServletRequest, body: String): Result<Boolean> {
-        logger.info("scm webhook|$body")
+        return receiveScmWebhook(scmCode, null, null, request, body)
+    }
+
+    override fun receiveScmWebhook(
+        scmCode: String,
+        scmType: ScmType?,
+        providerCode: String?,
+        request: HttpServletRequest,
+        body: String
+    ): Result<Boolean> {
+        logger.info("receive scm webhook|$scmType|$providerCode|$scmCode|$body")
         simpleDispatcher.dispatch(
             ScmWebhookRequestEvent(
                 scmCode = scmCode,
@@ -116,7 +127,9 @@ class ExternalTriggerScmResourceImpl @Autowired constructor(
                     headers = scmWebhookHeader(request),
                     queryParams = parseQueryString(request.queryString ?: ""),
                     body = body
-                )
+                ),
+                providerCode = providerCode,
+                scmType = scmType
             )
         )
         return Result(true)

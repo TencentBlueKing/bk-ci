@@ -16,7 +16,11 @@
         <section
             v-bk-clickoutside="closeLog"
             ref="logMain"
-            :class="[currentTab && currentTab !== 'log' ? 'white-theme' : 'black-theme over-hidden', 'log-main', { 'allow-tool-overflow': allowToolOverflow }]"
+            :class="[
+                currentTab && currentTab !== 'log' ? 'white-theme' : 'black-theme over-hidden',
+                'log-main',
+                { 'allow-tool-overflow': allowToolOverflow, 'log-tab': currentTab === 'log' }
+            ]"
         >
             <header class="log-head">
                 <span class="log-title"><status-icon
@@ -200,6 +204,13 @@
             border-radius: 0 4px 4px 4px;
             transition-property: transform, opacity;
             transition: transform 200ms cubic-bezier(.165,.84,.44,1), opacity 100ms cubic-bezier(.215,.61,.355,1);
+            &.log-tab {
+                --lp-structure-bg: #212631;
+                --lp-content-bg: #20222C;
+                ::v-deep .bk-log.multiple-log {
+                    background: var(--lp-content-bg);
+                }
+            }
             &.over-hidden {
                 overflow: hidden;
             }
@@ -216,7 +227,7 @@
                 align-items: center;
                 justify-content: center;
                 transform: none;
-                background: #2c2d34;
+                background: var(--lp-content-bg, #2c2d34);
             }
             ::v-deep .bk-log .scroll-home > .log-loading .lds-ring {
                 position: static;
@@ -241,7 +252,7 @@
             .log-head {
                 height: 60px;
                 box-sizing: border-box;
-                background-color: #242a36;
+                background-color: var(--lp-structure-bg, #242a36);
                 font: 12px/20px "Microsoft YaHei", sans-serif;
                 padding: 0 16px;
                 border-bottom: 1px solid;
@@ -332,7 +343,7 @@
                 }
             }
             &.black-theme {
-                background: #2c2d34;
+                background: var(--lp-content-bg, #2c2d34);
                 box-shadow: 0 0 10px 0 rgba(0, 0, 0, .15);
                 .log-content {
                     display: flex;

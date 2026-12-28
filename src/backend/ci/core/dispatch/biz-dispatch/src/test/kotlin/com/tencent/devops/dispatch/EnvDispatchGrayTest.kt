@@ -311,7 +311,7 @@ class EnvDispatchGrayTest {
         }
         assertEquals(1, batches.size)
         val messages = batches.single()
-        assertEquals(listOf("first", "##[debug]a\n##[debug]b"), messages.map { it.message })
+        assertEquals(listOf("first", "##[debug]a", "##[debug]b"), messages.map { it.message })
         assertTrue(messages.all { it.timestamp >= before && it.timestamp <= System.currentTimeMillis() })
         assertEquals(LogType.DEBUG, messages.last().logType)
         assertEquals(2, messages.last().executeCount)

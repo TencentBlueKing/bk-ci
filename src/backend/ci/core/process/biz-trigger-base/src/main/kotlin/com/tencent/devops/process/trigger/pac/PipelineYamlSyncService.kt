@@ -39,6 +39,7 @@ import com.tencent.devops.process.pojo.trigger.PipelineTriggerReasonDetail
 import com.tencent.devops.repository.api.ServiceRepositoryPacResource
 import com.tencent.devops.repository.pojo.enums.RepoYamlSyncStatusEnum
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 
@@ -49,6 +50,48 @@ class PipelineYamlSyncService @Autowired constructor(
     private val pipelineYamlSyncDao: PipelineYamlSyncDao,
     private val redisOperation: RedisOperation
 ) {
+
+    /**
+     * 开启PAC时初始化待同步文件,文件同步结果依赖这些记录汇总代码库整体同步状态
+     */
+    fun initPacSyncDetail(
+        projectId: String,
+        repoHashId: String,
+        syncFileInfoList: List<PipelineYamlSyncInfo>
+    ) {
+        // 没有记录时不执行delete,避免空删除产生间隙锁,并发开启PAC时与插入死锁
+        val exists = pipelineYamlSyncDao.countYamlSync(
+            dslContext = dslContext,
+            projectId = projectId,
+            repoHashId = repoHashId
+        ) > 0
+        dslContext.transaction { configuration ->
+            val transactionContext = DSL.using(configuration)
+            if (exists) {
+                pipelineYamlSyncDao.delete(
+                    dslContext = transactionContext,
+                    projectId = projectId,
+                    repoHashId = repoHashId
+                )
+            }
+            pipelineYamlSyncDao.batchAdd(
+                dslContext = transactionContext,
+                projectId = projectId,
+                repoHashId = repoHashId,
+                syncFileInfoList = syncFileInfoList
+            )
+        }
+        val syncStatus = if (syncFileInfoList.isEmpty()) {
+            RepoYamlSyncStatusEnum.SUCCEED.name
+        } else {
+            RepoYamlSyncStatusEnum.SYNC.name
+        }
+        client.get(ServiceRepositoryPacResource::class).updateYamlSyncStatus(
+            projectId = projectId,
+            repoHashId = repoHashId,
+            syncStatus = syncStatus
+        )
+    }
 
     fun enablePacFailed(
         projectId: String,

@@ -29,6 +29,12 @@ package com.tencent.devops.process.trigger.scm.handler
 
 import com.tencent.devops.common.api.pojo.I18Variable
 import com.tencent.devops.common.webhook.enums.WebhookI18nConstants.SVN_COMMIT_EVENT_DESC
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_SVN_WEBHOOK_COMMIT_TIME
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_SVN_WEBHOOK_REVERSION
+import com.tencent.devops.common.webhook.pojo.code.BK_REPO_SVN_WEBHOOK_USERNAME
+import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_COMMIT_MESSAGE
+import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_EVENT_TYPE
+import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_REVISION
 import com.tencent.devops.common.webhook.pojo.code.WebHookParams
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilterResponse
 import com.tencent.devops.common.webhook.service.code.pojo.WebhookMatchResult
@@ -64,11 +70,25 @@ class SvnPostCommitHookHandler : ScmHookHandler {
         return (webhook as PostCommitHook).revision.toString()
     }
 
+    override fun outputs(webhook: Webhook): Map<String, Any> {
+        val outputs = mutableMapOf<String, Any>()
+        with(webhook as PostCommitHook) {
+            outputs[BK_REPO_SVN_WEBHOOK_REVERSION] = revision
+            outputs[BK_REPO_SVN_WEBHOOK_USERNAME] = sender.name
+            outputs[BK_REPO_SVN_WEBHOOK_COMMIT_TIME] = commitTime
+            outputs[PIPELINE_WEBHOOK_COMMIT_MESSAGE] = message
+            outputs[PIPELINE_WEBHOOK_REVISION] = revision
+            outputs[PIPELINE_WEBHOOK_EVENT_TYPE] = eventType
+        }
+        return outputs
+    }
+
     override fun evaluate(
         projectId: String,
         pipelineId: String,
         webHookParams: WebHookParams,
-        webhook: Webhook
+        webhook: Webhook,
+        eventId: Long?
     ): WebhookMatchResult {
         val factParam = with(webhook as PostCommitHook) {
             WebhookFactParam(

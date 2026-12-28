@@ -86,8 +86,8 @@ class CodeGithubRepositoryService @Autowired constructor(
                 dslContext = transactionContext,
                 repositoryId = repositoryId,
                 projectName = repository.projectName,
-                userName = userId,
-                gitProjectId = getProjectId(repository, userId)
+                userName = repository.userName,
+                gitProjectId = getProjectId(repository, repository.userName)
             )
         }
         return repositoryId
@@ -122,7 +122,7 @@ class CodeGithubRepositoryService @Autowired constructor(
                     "targetUrl=[${repository.url}]"
             )
             // Git项目ID
-            gitProjectId = getProjectId(repository, userId)
+            gitProjectId = getProjectId(repository, repository.userName)
         }
         dslContext.transaction { configuration ->
             val transactionContext = DSL.using(configuration)
@@ -224,7 +224,7 @@ class CodeGithubRepositoryService @Autowired constructor(
                         resourceType = AuthResourceType.CODE_REPERTORY.value,
                         resourceName = repository.aliasName,
                         resourceCode = HashUtil.encodeOtherLongId(repositoryId),
-                        handoverFrom = userId,
+                        handoverFrom = userName,
                         handoverTime = LocalDateTime.now().timestampmilli()
                     )
                 )

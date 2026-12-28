@@ -40,6 +40,7 @@ import com.tencent.devops.common.log.pojo.enums.LogStatus
 import com.tencent.devops.common.log.pojo.enums.LogType
 import com.tencent.devops.common.log.pojo.message.LogMessage
 import com.tencent.devops.common.log.pojo.message.LogMessageWithLineNo
+import com.tencent.devops.common.log.utils.BuildLogPrinter
 import com.tencent.devops.common.redis.RedisLock
 import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.common.web.utils.I18nUtil
@@ -1352,7 +1353,8 @@ class LogServiceESImpl(
     }
 
     private fun addLineNo(buildId: String, logMessages: List<LogMessage>): List<LogMessageWithLineNo> {
-        val lineNum = indexService.getAndAddLineNum(buildId, logMessages.size)
+        val normalizedMessages = BuildLogPrinter.expandMultilineMarkerMessages(logMessages)
+        val lineNum = indexService.getAndAddLineNum(buildId, normalizedMessages.size)
         if (lineNum == null) {
             logger.error("Got null logIndex from indexService, buildId: $buildId")
             return emptyList()
@@ -1362,7 +1364,7 @@ class LogServiceESImpl(
         val tagSubTagsMap = mutableMapOf<String, MutableSet<String>>()
 
         var startLineNum: Long = lineNum
-        val result = logMessages.map {
+        val result = normalizedMessages.map {
             // 收集非空的subTag
             if (!it.subTag.isNullOrBlank()) {
                 tagSubTagsMap.getOrPut(it.tag) { mutableSetOf() }.add(it.subTag!!)

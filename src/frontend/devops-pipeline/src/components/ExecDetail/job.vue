@@ -145,7 +145,7 @@
     import ContainerContent from '@/components/ContainerPropertyPanel/ContainerContent'
     import { convertMStoString } from '@/utils/util'
     import LogConclusionBar from './log-panel/LogConclusionBar'
-    import { buildConclusion, countConditionSkippedSteps, isJobConditionSkipped, resolveCancelConclusion, resolveCancelDisplay, resolveConclusionElapsed, resolveElapsedTimestamp, resolveJobQueueDetail, resolveNodeLogError, resolveJobFailureStep, isJobExecTimeoutCancel, isJobSystemAgentTermination, resolveJobExecTimeoutCode, resolveFallbackCancelLabelKey, resolveCancelUserId, isTaskElapsedStatus, isConcurrencyQueueCandidate, isVisibleConcurrencyQueueResponse, canShowJobConclusion, shouldClearQueueAfterError, buildHistoricalRecordRequest, validateHistoricalLogRecord, resolveHistoricalJobSnapshot, shouldMountLogPanel, shouldShowStandaloneExecuteCount, resolveJobDirectoryItems, encodeDownloadFileName } from './log-panel/logPanelAdapter'
+    import { buildConclusion, isJobConditionSkipped, resolveCancelConclusion, resolveCancelDisplay, resolveConclusionElapsed, resolveElapsedTimestamp, resolveJobQueueDetail, resolveNodeLogError, resolveJobFailureStep, isJobExecTimeoutCancel, isJobSystemAgentTermination, resolveJobExecTimeoutCode, resolveFallbackCancelLabelKey, resolveCancelUserId, isTaskElapsedStatus, isConcurrencyQueueCandidate, isVisibleConcurrencyQueueResponse, canShowJobConclusion, shouldClearQueueAfterError, buildHistoricalRecordRequest, validateHistoricalLogRecord, resolveHistoricalJobSnapshot, shouldMountLogPanel, shouldShowStandaloneExecuteCount, resolveJobDirectoryItems, encodeDownloadFileName } from './log-panel/logPanelAdapter'
     import JobLogPanel from './log-panel/JobLogPanel'
     import LogPanelToolbar from './log-panel/LogPanelToolbar'
     import LogExecuteCountSelect from './log-panel/LogExecuteCountSelect'
@@ -389,7 +389,6 @@
                     : null
                 const effectiveStatus = jobTimeoutEvidence ? 'EXEC_TIMEOUT' : job.status
                 const conditionSkipped = isJobConditionSkipped(job)
-                const conditionSkipCount = countConditionSkippedSteps(job.elements)
                 const model = buildConclusion({ ...element, status: effectiveStatus }, job, {
                     projectId: this.$route.params.projectId,
                     now: this.elapsedNow,
@@ -432,7 +431,7 @@
                                         ? (queueDetail.running.length ? this.$t('logPanel.queue.waitingReason') : '')
                                         : this.jobFailureStep ? this.$t('logPanel.status.failedByStep', [this.jobFailureStep.name || this.jobFailureStep.taskName || ''])
                                             : model.message,
-                    statusMessageKey: queueDetail || conditionSkipped || conditionSkipCount ? '' : model.statusMessageKey,
+                    statusMessageKey: queueDetail || conditionSkipped ? '' : model.statusMessageKey,
                     cancelUserId: cancelDisplay?.cancelUserId || resolveCancelUserId(cancelConclusion, model.cancelUserId),
                     parentBuildLabel: cancelConclusion?.type === 'parent' ? 'logPanel.status.parentBuild' : '',
                     parentBuildUrl: cancelDisplay?.parentBuildUrl || cancelConclusion?.parentBuildUrl || '',
@@ -440,7 +439,7 @@
                     queueExpanded: false,
                     conditionSkipSummary: conditionSkipped
                         ? this.conditionSkipReason || this.$t('logPanel.status.conditionSkipped')
-                        : conditionSkipCount ? this.$t('logPanel.status.conditionSkipSummary', [conditionSkipCount]) : '',
+                        : '',
                     showNodeMessageDivider: Boolean(model.node && this.jobFailureStep && (this.jobFailureStep.name || this.jobFailureStep.taskName))
                 }
             },

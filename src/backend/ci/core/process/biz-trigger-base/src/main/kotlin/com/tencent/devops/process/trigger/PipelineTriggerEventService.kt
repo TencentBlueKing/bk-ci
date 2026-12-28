@@ -61,6 +61,7 @@ import com.tencent.devops.process.pojo.trigger.PipelineTriggerReasonStatistics
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerStatus
 import com.tencent.devops.process.pojo.trigger.RepoTriggerEventVo
 import com.tencent.devops.process.pojo.trigger.TriggerEventBody
+import com.tencent.devops.process.pojo.trigger.TriggerEventDelta
 import com.tencent.devops.process.service.BuildVariableService
 import com.tencent.devops.process.trigger.dao.PipelineTriggerEventDao
 import com.tencent.devops.process.utils.PIPELINE_TRIGGER_DETAIL_ID
@@ -113,21 +114,21 @@ class PipelineTriggerEventService @Autowired constructor(
     }
 
     fun getEventId(projectId: String, requestId: String, eventSource: String): Long {
-        return pipelineTriggerEventDao.getEventByRequestId(
+        return pipelineTriggerEventDao.getEventIdByRequestId(
             dslContext = dslContext,
             projectId = projectId,
             requestId = requestId,
             eventSource = eventSource
-        )?.eventId ?: getEventId()
+        ) ?: getEventId()
     }
 
     fun getEventIdOrNull(projectId: String, requestId: String, eventSource: String): Long? {
-        return pipelineTriggerEventDao.getEventByRequestId(
+        return pipelineTriggerEventDao.getEventIdByRequestId(
             dslContext = dslContext,
             projectId = projectId,
             requestId = requestId,
             eventSource = eventSource
-        )?.eventId
+        )
     }
 
     fun saveEvent(
@@ -161,13 +162,37 @@ class PipelineTriggerEventService @Autowired constructor(
     fun updateEventBody(
         projectId: String,
         eventId: Long,
-        eventBody: TriggerEventBody
+        eventBody: TriggerEventBody,
+        requestBody: String? = null,
+        eventDelta: TriggerEventDelta? = null
     ) {
         pipelineTriggerEventDao.updateEventBody(
             dslContext = dslContext,
             projectId = projectId,
             eventId = eventId,
-            eventBody = eventBody
+            eventBody = eventBody,
+            requestBody = requestBody,
+            eventDelta = eventDelta
+        )
+    }
+
+    fun updateEventDelta(projectId: String, eventId: Long, eventDelta: TriggerEventDelta) {
+        pipelineTriggerEventDao.updateEventDelta(
+            dslContext = dslContext,
+            projectId = projectId,
+            eventId = eventId,
+            eventDelta = eventDelta
+        )
+    }
+
+    /**
+     * webhook原始请求体, 第三方过滤器使用
+     */
+    fun getRequestBody(projectId: String, eventId: Long): String? {
+        return pipelineTriggerEventDao.getRequestBody(
+            dslContext = dslContext,
+            projectId = projectId,
+            eventId = eventId
         )
     }
 
@@ -233,6 +258,14 @@ class PipelineTriggerEventService @Autowired constructor(
 
     fun getTriggerEvent(projectId: String, eventId: Long): PipelineTriggerEvent? {
         return pipelineTriggerEventDao.getTriggerEvent(
+            dslContext = dslContext,
+            projectId = projectId,
+            eventId = eventId
+        )
+    }
+
+    fun getTriggerEventWithoutRequestBody(projectId: String, eventId: Long): PipelineTriggerEvent? {
+        return pipelineTriggerEventDao.getTriggerEventWithoutRequestBody(
             dslContext = dslContext,
             projectId = projectId,
             eventId = eventId

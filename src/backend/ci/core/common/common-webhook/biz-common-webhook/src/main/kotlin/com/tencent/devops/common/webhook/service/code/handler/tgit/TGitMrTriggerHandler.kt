@@ -78,22 +78,20 @@ import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_TARGET_BRANC
 import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_TARGET_PROJECT_ID
 import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_TARGET_REPO_NAME
 import com.tencent.devops.common.webhook.pojo.code.PIPELINE_WEBHOOK_TARGET_URL
-import com.tencent.devops.common.webhook.pojo.code.PathFilterConfig
 import com.tencent.devops.common.webhook.pojo.code.WebHookParams
 import com.tencent.devops.common.webhook.pojo.code.git.GitMergeRequestEvent
 import com.tencent.devops.common.webhook.service.code.EventCacheService
 import com.tencent.devops.common.webhook.service.code.GitScmService
 import com.tencent.devops.common.webhook.service.code.filter.BranchFilter
 import com.tencent.devops.common.webhook.service.code.filter.ContainsFilter
-import com.tencent.devops.common.webhook.service.code.filter.PathFilterFactory
 import com.tencent.devops.common.webhook.service.code.filter.KeywordSkipFilter
 import com.tencent.devops.common.webhook.service.code.filter.KeywordSkipFilter.Companion.KEYWORD_SKIP_CI
 import com.tencent.devops.common.webhook.service.code.filter.KeywordSkipFilter.Companion.KEYWORD_SKIP_WIP
 import com.tencent.devops.common.webhook.service.code.filter.ListContainsFilter
+import com.tencent.devops.common.webhook.service.code.filter.PathFilterFactory.newPathFilter
 import com.tencent.devops.common.webhook.service.code.filter.ThirdFilter
 import com.tencent.devops.common.webhook.service.code.filter.UserFilter
 import com.tencent.devops.common.webhook.service.code.filter.WebhookFilter
-import com.tencent.devops.common.webhook.service.code.filter.WebhookFilterResponse
 import com.tencent.devops.common.webhook.service.code.handler.GitHookTriggerHandler
 import com.tencent.devops.common.webhook.util.WebhookUtils
 import com.tencent.devops.common.webhook.util.WebhookUtils.convert
@@ -123,6 +121,7 @@ class TGitMrTriggerHandler(
 
     companion object {
         private val logger = LoggerFactory.getLogger(TGitMrTriggerHandler::class.java)
+        private const val CHANGE_FILE_LIMIT = 1000
     }
 
     override fun eventClass(): Class<GitMergeRequestEvent> {
@@ -305,7 +304,6 @@ class TGitMrTriggerHandler(
                 },
                 includeItemKey = MATCH_LABEL
             )
-            // 只有开启路径匹配时才查询mr change file list
             val changeFiles = if (tryGetChangeFilePath(this)) {
                 val mrId = if (repository is CodeGitlabRepository) {
                     event.object_attributes.iid
@@ -314,29 +312,13 @@ class TGitMrTriggerHandler(
                 }
                 eventCacheService.getMergeRequestChangeInfo(projectId, mrId, repository)
             } else {
+                emptySet()
+            }
+            val skipPathFilter = skipPathsOnLimit && changeFiles.size >= CHANGE_FILE_LIMIT
+            val pathFilter = if (skipPathFilter) {
                 null
-            }?.toList() ?: emptyList()
-            // 懒加载请求修改的路径,只有前面所有匹配通过,再去查询
-            val pathFilter = object : WebhookFilter {
-                override fun doFilter(response: WebhookFilterResponse): Boolean {
-                    return PathFilterFactory.newPathFilter(
-                        PathFilterConfig(
-                            pathFilterType = pathFilterType,
-                            pipelineId = pipelineId,
-                            triggerOnPath = changeFiles,
-                            includedPaths = convert(includePaths),
-                            excludedPaths = convert(excludePaths),
-                            includedFailedReason = I18Variable(
-                                code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_NOT_MATCH_V2,
-                                params = listOf()
-                            ).toJsonStr(),
-                            excludedFailedReason = I18Variable(
-                                code = TriggerMessageCode.BK_REPO_TRIGGER_PATH_IGNORED_V2,
-                                params = listOf()
-                            ).toJsonStr()
-                        )
-                    ).doFilter(response)
-                }
+            } else {
+                newPathFilter(pipelineId = pipelineId, params = webHookParams, paths = changeFiles)
             }
             val commitMessageFilter = CommitMessageFilter(
                 includeCommitMsg,
@@ -348,7 +330,7 @@ class TGitMrTriggerHandler(
                 projectId = projectId,
                 pipelineId = pipelineId,
                 event = event,
-                changeFiles = changeFiles.toSet(),
+                changeFiles = changeFiles,
                 enableThirdFilter = enableThirdFilter,
                 thirdUrl = thirdUrl,
                 secretToken = lazy { gitScmService.getCredential(projectId, thirdSecretToken) }.value,
@@ -357,7 +339,7 @@ class TGitMrTriggerHandler(
                 eventType = getEventType().name
             )
             // 不需要请求外部接口的filter放在优先处理
-            return listOf(
+            return listOfNotNull(
                 wipFilter, userFilter, targetBranchFilter,
                 sourceBranchFilter, skipCiFilter, commitMessageFilter,
                 actionFilter, labelFilter, pathFilter, thirdFilter

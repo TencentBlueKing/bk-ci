@@ -2027,14 +2027,14 @@ class PipelineRepositoryService constructor(
                             channelCode = record.channel
                         )
                     )
+                    // 引用清理复用 transactionContext，与流水线删除同事务，避免孤儿引用（B-2）；归档库无该主库表，归档场景跳过。
+                    publicVarGroupReferManageService.deletePublicVerGroupRefByReferId(
+                        transactionContext = transactionContext,
+                        referId = pipelineId,
+                        projectId = projectId,
+                        referType = PublicVarGroupReferenceTypeEnum.PIPELINE
+                    )
                 }
-                // 引用清理复用 transactionContext，与流水线删除同事务，避免孤儿引用（B-2）。
-                publicVarGroupReferManageService.deletePublicVerGroupRefByReferId(
-                    transactionContext = transactionContext,
-                    referId = pipelineId,
-                    projectId = projectId,
-                    referType = PublicVarGroupReferenceTypeEnum.PIPELINE
-                )
             }
 
             templatePipelineDao.get(

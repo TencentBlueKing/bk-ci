@@ -107,6 +107,21 @@ class ServiceRepositoryResourceImpl @Autowired constructor(
         )
     }
 
+    @BkTimed(extraTags = ["operate", "getByType"])
+    override fun getByType(
+        projectId: String,
+        repositoryId: String,
+        repositoryType: RepositoryType?
+    ): Result<Repository> {
+        if (projectId.isBlank()) {
+            throw ParamBlankException("Invalid projectId")
+        }
+        if (repositoryId.isBlank()) {
+            throw ParamBlankException("Invalid repositoryId")
+        }
+        return Result(repositoryService.serviceGet(projectId, buildConfig(repositoryId, repositoryType)))
+    }
+
     override fun count(
         projectId: Set<String>,
         repositoryHashId: String?,

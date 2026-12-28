@@ -39,8 +39,8 @@ import com.tencent.devops.process.api.service.ServiceBuildResource
 import com.tencent.devops.process.engine.dao.PipelineInfoDao
 import com.tencent.devops.process.trigger.event.ScmWebhookRequestEvent
 import com.tencent.devops.repository.api.ServiceRepositoryWebhookResource
-import com.tencent.devops.repository.pojo.Repository
 import com.tencent.devops.repository.pojo.RepositoryWebhookRequest
+import com.tencent.devops.scm.api.enums.ScmProviderCodes
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
 import org.slf4j.MDC
@@ -99,9 +99,9 @@ class ScmWebhookRequestService(
         // 如果pac开启灰度,也走新逻辑,会在新逻辑中判断旧的触发会不会运行
         val pacGrayRepo = grayService.isPacGrayRepo(scmType, matcher.getExternalId())
         try {
-            // 有一方为灰度, 则不保存request信息, 后续由灰度逻辑统一保存
+            // 整仓灰度的请求由新逻辑保存到触发事件的原始请求体, 只开启PAC灰度的仓库, 老逻辑的流水线仍需要这份请求
             // @see com.tencent.devops.process.trigger.scm.ScmWebhookEventDispatcher.handleRequestEvent
-            if (!(grayRepo || pacGrayRepo)) {
+            if (!grayRepo) {
                 client.get(ServiceRepositoryWebhookResource::class).saveWebhookRequest(
                     repositoryWebhookRequest = repositoryWebhookRequest
                 ).data!!
@@ -123,7 +123,7 @@ class ScmWebhookRequestService(
         }
         if (grayRepo) {
             handleGrayRequest(
-                scmCode = scmType.name,
+                scmType = scmType,
                 repoName = repoName,
                 request = request,
                 eventTime = eventTime
@@ -131,7 +131,7 @@ class ScmWebhookRequestService(
         } else {
             if (pacGrayRepo) {
                 handleGrayRequest(
-                    scmCode = scmType.name,
+                    scmType = scmType,
                     repoName = repoName,
                     request = request,
                     eventTime = eventTime
@@ -177,14 +177,15 @@ class ScmWebhookRequestService(
     }
 
     /**
-     * 处理灰度请求
+     * 处理灰度请求, 历史入口已有scmType, 按类型映射providerCode, 消费侧可跳过查scm配置
      */
     private fun handleGrayRequest(
-        scmCode: String,
+        scmType: ScmType,
         repoName: String,
         request: WebhookRequest,
         eventTime: LocalDateTime
     ) {
+        val scmCode = scmType.name
         logger.info("The scm hook is gray, repoName: $repoName, scmType: $scmCode")
         val headers = request.headers
         val queryParams = mutableMapOf<String, String>()
@@ -199,18 +200,23 @@ class ScmWebhookRequestService(
                     queryParams = queryParams,
                     body = request.body
                 ),
+                providerCode = getProviderCode(scmType),
+                scmType = scmType,
                 eventTime = eventTime
             )
         )
     }
 
     /**
-     * 新接入的代码源直接走新的触发逻辑
+     * 历史代码源类型与providerCode的固定映射, 解析器按ScmProviderCodes.name匹配
      */
-    fun supportScmWebhook(repository: Repository): Boolean {
-        val supportRepo = listOf(ScmType.SCM_GIT, ScmType.SCM_SVN)
-            .contains(repository.getScmType())
-        val grayRepo = grayService.isGrayRepo(repository.scmCode, repository.projectName)
-        return supportRepo || grayRepo
+    private fun getProviderCode(scmType: ScmType): String? {
+        return when (scmType) {
+            ScmType.CODE_GIT, ScmType.CODE_TGIT -> ScmProviderCodes.TGIT.name
+            ScmType.CODE_SVN -> ScmProviderCodes.TSVN.name
+            ScmType.GITHUB -> ScmProviderCodes.GITHUB.name
+            ScmType.CODE_GITLAB -> ScmProviderCodes.GITLAB.name
+            else -> null
+        }
     }
 }

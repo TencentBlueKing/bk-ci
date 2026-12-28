@@ -27,6 +27,7 @@
 
 package com.tencent.devops.process.api.external
 
+import com.tencent.devops.common.api.enums.ScmType
 import com.tencent.devops.common.api.pojo.Result
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
@@ -38,6 +39,7 @@ import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
+import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.Context
 import jakarta.ws.rs.core.MediaType
 
@@ -86,6 +88,9 @@ interface ExternalScmResource {
         @Parameter(description = "X-Token")
         @HeaderParam("X-Token")
         secret: String? = null,
+        @Parameter(description = "来源类型,是否是测试请求")
+        @HeaderParam("X-Source-Type")
+        sourceType: String? = null,
         @Parameter(description = "X-TRACE-ID")
         @HeaderParam("X-TRACE-ID")
         traceId: String,
@@ -97,7 +102,24 @@ interface ExternalScmResource {
     @Path("/p4/commit")
     fun webHookCodeP4Commit(body: String): Result<Boolean>
 
-    @Operation(summary = "通用仓库提交")
+    @Operation(summary = "接收通用代码库 Webhook")
+    @POST
+    @Path("/{scmCode}/webhook")
+    fun receiveScmWebhook(
+        @PathParam("scmCode")
+        @Parameter(description = "代码源标识", required = true)
+        scmCode: String,
+        @QueryParam("scmType")
+        @Parameter(description = "代码库类型，如 SCM_GIT")
+        scmType: ScmType?,
+        @QueryParam("providerCode")
+        @Parameter(description = "代码源提供者，如 GITLAB")
+        providerCode: String?,
+        @Context request: HttpServletRequest,
+        body: String
+    ): Result<Boolean>
+
+    @Operation(summary = "兼容仅包含 scmCode 的旧回调", deprecated = true)
     @POST
     @Path("/{scmCode}/commit")
     fun webHookScmCommit(
