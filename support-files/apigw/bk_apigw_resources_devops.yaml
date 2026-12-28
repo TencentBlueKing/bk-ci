@@ -1498,7 +1498,7 @@ paths:
   /v4/apigw-app/environment/projects/{projectId}/enable_env_node:
     put:
       operationId: "v4_app_enable_env_node"
-      description: "环境中启用/停用节点"
+      description: "环境中启用/停用节点，请求体带 nodeHashIds/nodeNames 时为批量模式（仅构建环境）"
       tags:
       - "V4应用态"
       x-bk-apigateway-resource:
@@ -2315,7 +2315,7 @@ paths:
   /v4/apigw-app/projects/{projectId}/artifactories/file_info:
     get:
       operationId: "v4_app_artifactory_list"
-      description: "根据元数据获取文件(注意: 如果需要构建产物的下载url，请单独调用下载接口，如 v4_app_artifactory_userDownloadUrl)"
+      description: "根据元数据获取文件(注意: 如果需要构建产物的下载url，请单独调用下载接口，如 v4_app_artifactory_userDownloadUrl / ai_user_artifactory_userDownloadUrl)"
       tags:
       - "V4应用态"
       x-bk-apigateway-resource:
@@ -2434,6 +2434,27 @@ paths:
           method: "get"
           name: "backend-1"
           path: "/openapi/api/apigw-app/v4/projects/{projectId}/build_detail"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/projects/{projectId}/build_detail_short_url:
+    post:
+      operationId: "v4_app_build_detail_short_url"
+      description: "生成流水线构建详情短链接"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/projects/{projectId}/build_detail_short_url"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -2564,6 +2585,27 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
+  /v4/apigw-app/projects/{projectId}/build_replay:
+    post:
+      operationId: "v4_app_build_replay"
+      description: "重放事件-按原触发方式和启动参数重新触发"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/projects/{projectId}/build_replay"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
   /v4/apigw-app/projects/{projectId}/build_restart:
     post:
       operationId: "v4_app_build_restart"
@@ -2581,27 +2623,6 @@ paths:
           method: "post"
           name: "backend-1"
           path: "/openapi/api/apigw-app/v4/projects/{projectId}/build_restart"
-          timeout: 30
-        enableWebsocket: false
-        isPublic: true
-        matchSubpath: false
-  /v4/apigw-app/projects/{projectId}/build_replay:
-    post:
-      operationId: "v4_app_build_replay"
-      description: "重新构建-按原触发方式和启动参数重新触发"
-      tags:
-      - "V4应用态"
-      x-bk-apigateway-resource:
-        allowApplyPermission: true
-        authConfig:
-          appVerifiedRequired: true
-          resourcePermissionRequired: true
-          userVerifiedRequired: false
-        backend:
-          matchSubpath: false
-          method: "post"
-          name: "backend-1"
-          path: "/openapi/api/apigw-app/v4/projects/{projectId}/build_replay"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -2644,27 +2665,6 @@ paths:
           method: "post"
           name: "backend-1"
           path: "/openapi/api/apigw-app/v4/projects/{projectId}/build_start"
-          timeout: 30
-        enableWebsocket: false
-        isPublic: true
-        matchSubpath: false
-  /v4/apigw-app/projects/{projectId}/build_detail_short_url:
-    post:
-      operationId: "v4_app_build_detail_short_url"
-      description: "生成流水线构建详情短链接"
-      tags:
-      - "V4应用态"
-      x-bk-apigateway-resource:
-        allowApplyPermission: true
-        authConfig:
-          appVerifiedRequired: true
-          resourcePermissionRequired: true
-          userVerifiedRequired: false
-        backend:
-          matchSubpath: false
-          method: "post"
-          name: "backend-1"
-          path: "/openapi/api/apigw-app/v4/projects/{projectId}/build_detail_short_url"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -4265,27 +4265,6 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
-  /v4/apigw-app/projects/{projectId}/{repoHashId}/repository_trigger_events:
-    get:
-      operationId: "v4_app_repository_trigger_event_list"
-      description: "获取代码库触发事件列表"
-      tags:
-      - "V4应用态"
-      x-bk-apigateway-resource:
-        allowApplyPermission: true
-        authConfig:
-          appVerifiedRequired: true
-          resourcePermissionRequired: true
-          userVerifiedRequired: false
-        backend:
-          matchSubpath: false
-          method: "get"
-          name: "backend-1"
-          path: "/openapi/api/apigw-app/v4/projects/{projectId}/{repoHashId}/repository_trigger_events"
-          timeout: 30
-        enableWebsocket: false
-        isPublic: true
-        matchSubpath: false
   /v4/apigw-app/projects/{projectId}/templates:
     get:
       operationId: "v4_app_template_list"
@@ -4384,6 +4363,27 @@ paths:
           method: "get"
           name: "backend-1"
           path: "/openapi/api/apigw-app/v4/projects/{projectId}/templates/all_templates"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/projects/{projectId}/templates/setting:
+    put:
+      operationId: "v4_app_template_setting_update"
+      description: "更新流水线模板设置"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/projects/{projectId}/templates/setting"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -4512,10 +4512,10 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
-  /v4/apigw-app/projects/{projectId}/{pipelineId}/pipeline_trigger_events:
-    get:
-      operationId: "v4_app_pipeline_trigger_event_list"
-      description: "获取流水线触发事件列表"
+  /v4/apigw-app/projects/{projectId}/templates/with_setting:
+    put:
+      operationId: "v4_app_template_update_with_setting"
+      description: "更新流水线模板编排和设置"
       tags:
       - "V4应用态"
       x-bk-apigateway-resource:
@@ -4526,9 +4526,9 @@ paths:
           userVerifiedRequired: false
         backend:
           matchSubpath: false
-          method: "get"
+          method: "put"
           name: "backend-1"
-          path: "/openapi/api/apigw-app/v4/projects/{projectId}/{pipelineId}/pipeline_trigger_events"
+          path: "/openapi/api/apigw-app/v4/projects/{projectId}/templates/with_setting"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -4911,6 +4911,48 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
+  /v4/apigw-app/projects/{projectId}/{pipelineId}/pipeline_trigger_events:
+    get:
+      operationId: "v4_app_pipeline_trigger_event_list"
+      description: "获取流水线触发事件列表"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/projects/{projectId}/{pipelineId}/pipeline_trigger_events"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/projects/{projectId}/{repoHashId}/repository_trigger_events:
+    get:
+      operationId: "v4_app_repository_trigger_event_list"
+      description: "获取代码库触发事件列表"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/projects/{projectId}/{repoHashId}/repository_trigger_events"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
   /v4/apigw-app/repositories/oauth/isOauth:
     get:
       operationId: "v4_app_oauth_isOauth"
@@ -5219,6 +5261,1448 @@ paths:
           method: "get"
           name: "backend-1"
           path: "/openapi/api/apigw-app/v4/store/components/types/{storeType}/ids/{storeId}/component/detail"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/atoms/ids/{atomId}:
+    get:
+      operationId: "v4_app_store_desk_atom_get"
+      description: "工作台-根据版本ID查插件详情"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/atoms/ids/{atomId}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/atoms/ids/{atomId}/cancel:
+    put:
+      operationId: "v4_app_store_desk_atom_cancel"
+      description: "工作台-取消插件发布"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/atoms/ids/{atomId}/cancel"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/atoms/ids/{atomId}/process:
+    get:
+      operationId: "v4_app_store_desk_atom_process"
+      description: "工作台-插件发布进度"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/atoms/ids/{atomId}/process"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/atoms/ids/{atomId}/test/end:
+    put:
+      operationId: "v4_app_store_desk_atom_end_test"
+      description: "工作台-结束插件分支版本测试"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/atoms/ids/{atomId}/test/end"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/atoms/ids/{atomId}/test/pass:
+    put:
+      operationId: "v4_app_store_desk_atom_pass_test"
+      description: "工作台-插件测试通过"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/atoms/ids/{atomId}/test/pass"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/atoms/release:
+    put:
+      operationId: "v4_app_store_desk_atom_release"
+      description: "工作台-正式发布/升级插件"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/atoms/release"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/atoms/{atomCode}:
+    delete:
+      operationId: "v4_app_store_desk_atom_delete"
+      description: "工作台-删除插件"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "delete"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/atoms/{atomCode}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/atoms/{atomCode}/base/info:
+    put:
+      operationId: "v4_app_store_desk_atom_base_info"
+      description: "工作台-修改插件基本信息"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/atoms/{atomCode}/base/info"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/atoms/{atomCode}/main/version/check:
+    get:
+      operationId: "v4_app_store_desk_atom_check_main_version"
+      description: "工作台-检查插件能否新增大版本"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/atoms/{atomCode}/main/version/check"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/atoms/{atomCode}/offline:
+    put:
+      operationId: "v4_app_store_desk_atom_offline"
+      description: "工作台-下架插件"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/atoms/{atomCode}/offline"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/atoms/{atomCode}/version/suggest:
+    get:
+      operationId: "v4_app_store_desk_atom_version_suggest"
+      description: "工作台-插件新版本号建议"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/atoms/{atomCode}/version/suggest"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/atoms/{atomCode}/versions:
+    get:
+      operationId: "v4_app_store_desk_atom_versions"
+      description: "工作台-插件版本列表"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/atoms/{atomCode}/versions"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/components:
+    put:
+      operationId: "v4_app_store_desk_component_update"
+      description: "工作台-发布/升级组件（通用发布流程）"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/components"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+    post:
+      operationId: "v4_app_store_desk_component_create"
+      description: "工作台-新增组件（通用发布流程）"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/components"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/components/install:
+    post:
+      operationId: "v4_app_store_desk_component_install"
+      description: "安装组件到项目（通用，任意类型）"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/components/install"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/components/offline:
+    put:
+      operationId: "v4_app_store_desk_component_offline"
+      description: "工作台-下架组件"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/components/offline"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/components/projects/{projectCode}/types/{storeType}/codes/{storeCode}/uninstall:
+    put:
+      operationId: "v4_app_store_desk_component_uninstall"
+      description: "从项目卸载组件（通用，任意类型）"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/components/projects/{projectCode}/types/{storeType}/codes/{storeCode}/uninstall"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/components/types/{storeType}:
+    get:
+      operationId: "v4_app_store_desk_component_list"
+      description: "工作台-我的组件列表"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/components/types/{storeType}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/components/types/{storeType}/codes/{storeCode}:
+    delete:
+      operationId: "v4_app_store_desk_component_delete"
+      description: "工作台-删除组件"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "delete"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/components/types/{storeType}/codes/{storeCode}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/components/types/{storeType}/codes/{storeCode}/base/info:
+    put:
+      operationId: "v4_app_store_desk_component_base_info"
+      description: "工作台-修改组件基本信息"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/components/types/{storeType}/codes/{storeCode}/base/info"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/components/types/{storeType}/codes/{storeCode}/test/info:
+    get:
+      operationId: "v4_app_store_desk_component_test_info_get"
+      description: "工作台-查看组件测试信息"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/components/types/{storeType}/codes/{storeCode}/test/info"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+    put:
+      operationId: "v4_app_store_desk_component_test_info_save"
+      description: "工作台-保存组件测试信息"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/components/types/{storeType}/codes/{storeCode}/test/info"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/components/types/{storeType}/codes/{storeCode}/version/suggest:
+    get:
+      operationId: "v4_app_store_desk_component_version_suggest"
+      description: "工作台-组件新版本号建议"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/components/types/{storeType}/codes/{storeCode}/version/suggest"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/components/types/{storeType}/codes/{storeCode}/versions:
+    get:
+      operationId: "v4_app_store_desk_component_versions"
+      description: "工作台-组件版本列表"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/components/types/{storeType}/codes/{storeCode}/versions"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/components/{storeId}/back:
+    put:
+      operationId: "v4_app_store_desk_component_back"
+      description: "工作台-组件发布流程回退到上一步"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/components/{storeId}/back"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/components/{storeId}/cancel:
+    put:
+      operationId: "v4_app_store_desk_component_cancel"
+      description: "工作台-取消组件发布"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/components/{storeId}/cancel"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/components/{storeId}/process:
+    get:
+      operationId: "v4_app_store_desk_component_process"
+      description: "工作台-组件发布进度"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/components/{storeId}/process"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/components/{storeId}/rebuild:
+    put:
+      operationId: "v4_app_store_desk_component_rebuild"
+      description: "工作台-组件重新构建"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/components/{storeId}/rebuild"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/components/{storeId}/release/info:
+    put:
+      operationId: "v4_app_store_desk_component_release_info"
+      description: "工作台-填写组件发布信息"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/components/{storeId}/release/info"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/components/{storeId}/test/pass:
+    put:
+      operationId: "v4_app_store_desk_component_pass_test"
+      description: "工作台-组件测试通过"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/components/{storeId}/test/pass"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/images:
+    get:
+      operationId: "v4_app_store_desk_image_list"
+      description: "工作台-我的镜像列表"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/images"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/images/ids/{imageId}/cancel:
+    put:
+      operationId: "v4_app_store_desk_image_cancel"
+      description: "工作台-取消镜像发布"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/images/ids/{imageId}/cancel"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/images/ids/{imageId}/process:
+    get:
+      operationId: "v4_app_store_desk_image_process"
+      description: "工作台-镜像发布进度"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/images/ids/{imageId}/process"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/images/ids/{imageId}/recheck:
+    put:
+      operationId: "v4_app_store_desk_image_recheck"
+      description: "工作台-镜像重新验证"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/images/ids/{imageId}/recheck"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/images/ids/{imageId}/test/pass:
+    put:
+      operationId: "v4_app_store_desk_image_pass_test"
+      description: "工作台-镜像测试通过"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/images/ids/{imageId}/test/pass"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/images/release:
+    put:
+      operationId: "v4_app_store_desk_image_release"
+      description: "工作台-上架/升级镜像"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/images/release"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/images/{imageCode}:
+    get:
+      operationId: "v4_app_store_desk_image_get"
+      description: "工作台-镜像详情"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/images/{imageCode}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+    delete:
+      operationId: "v4_app_store_desk_image_delete"
+      description: "工作台-删除镜像"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "delete"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/images/{imageCode}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/images/{imageCode}/base/info:
+    put:
+      operationId: "v4_app_store_desk_image_base_info"
+      description: "工作台-修改镜像基本信息"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/images/{imageCode}/base/info"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/images/{imageCode}/offline:
+    put:
+      operationId: "v4_app_store_desk_image_offline"
+      description: "工作台-下架镜像"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/images/{imageCode}/offline"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/images/{imageCode}/relate:
+    post:
+      operationId: "v4_app_store_desk_image_relate"
+      description: "工作台-关联镜像到研发商店"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/images/{imageCode}/relate"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/images/{imageCode}/version/suggest:
+    get:
+      operationId: "v4_app_store_desk_image_version_suggest"
+      description: "工作台-镜像新版本号建议"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/images/{imageCode}/version/suggest"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/images/{imageCode}/versions:
+    get:
+      operationId: "v4_app_store_desk_image_versions"
+      description: "工作台-镜像版本列表"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/images/{imageCode}/versions"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/settings/members:
+    post:
+      operationId: "v4_app_store_desk_member_add"
+      description: "工作台-添加成员"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/settings/members"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/settings/types/{storeType}/codes/{storeCode}/approvals:
+    get:
+      operationId: "v4_app_store_desk_approval_list"
+      description: "工作台-协作申请等审批列表"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/approvals"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/settings/types/{storeType}/codes/{storeCode}/approvals/{approveId}:
+    put:
+      operationId: "v4_app_store_desk_approval_approve"
+      description: "工作台-审批协作申请"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/approvals/{approveId}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/settings/types/{storeType}/codes/{storeCode}/members:
+    get:
+      operationId: "v4_app_store_desk_member_list"
+      description: "工作台-成员列表"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/members"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/settings/types/{storeType}/codes/{storeCode}/members/test/project:
+    put:
+      operationId: "v4_app_store_desk_member_test_project"
+      description: "工作台-修改成员的调试项目"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/members/test/project"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/settings/types/{storeType}/codes/{storeCode}/members/{memberId}:
+    delete:
+      operationId: "v4_app_store_desk_member_delete"
+      description: "工作台-删除成员"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "delete"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/members/{memberId}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/settings/types/{storeType}/codes/{storeCode}/repository/authorizer:
+    put:
+      operationId: "v4_app_store_desk_repository_authorizer"
+      description: "工作台-将代码库授权人改为当前用户"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/repository/authorizer"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/settings/types/{storeType}/codes/{storeCode}/sensitive/confs:
+    get:
+      operationId: "v4_app_store_desk_sensitive_list"
+      description: "工作台-私有配置列表（值已脱敏）"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/sensitive/confs"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+    post:
+      operationId: "v4_app_store_desk_sensitive_add"
+      description: "工作台-新增私有配置"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/sensitive/confs"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+    delete:
+      operationId: "v4_app_store_desk_sensitive_delete"
+      description: "工作台-删除私有配置"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "delete"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/sensitive/confs"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/settings/types/{storeType}/codes/{storeCode}/sensitive/confs/{fieldId}:
+    put:
+      operationId: "v4_app_store_desk_sensitive_edit"
+      description: "工作台-修改私有配置"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/sensitive/confs/{fieldId}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/settings/types/{storeType}/codes/{storeCode}/visibilities:
+    get:
+      operationId: "v4_app_store_desk_visible_get"
+      description: "工作台-查看组件可见范围"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/visibilities"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+    delete:
+      operationId: "v4_app_store_desk_visible_delete"
+      description: "工作台-删除组件可见范围"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "delete"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/visibilities"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/settings/types/{storeType}/projects/{projectCode}/pipelines/{pipelineId}/builds/{buildId}/logs:
+    get:
+      operationId: "v4_app_store_desk_build_logs"
+      description: "工作台-组件发布构建日志"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/settings/types/{storeType}/projects/{projectCode}/pipelines/{pipelineId}/builds/{buildId}/logs"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/settings/visibilities:
+    post:
+      operationId: "v4_app_store_desk_visible_add"
+      description: "工作台-添加组件可见范围"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/settings/visibilities"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/templates:
+    get:
+      operationId: "v4_app_store_desk_template_list"
+      description: "工作台-我的模板列表"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/templates"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/templates/release:
+    put:
+      operationId: "v4_app_store_desk_template_release"
+      description: "工作台-上架/升级模板"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/templates/release"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/templates/release/versions:
+    put:
+      operationId: "v4_app_store_desk_template_release_versions"
+      description: "工作台-发布模板版本"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/templates/release/versions"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/templates/{templateCode}:
+    get:
+      operationId: "v4_app_store_desk_template_get"
+      description: "工作台-模板详情"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/templates/{templateCode}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+    delete:
+      operationId: "v4_app_store_desk_template_delete"
+      description: "工作台-删除模板"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "delete"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/templates/{templateCode}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/templates/{templateCode}/cancel:
+    put:
+      operationId: "v4_app_store_desk_template_cancel"
+      description: "工作台-取消模板发布"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/templates/{templateCode}/cancel"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/templates/{templateCode}/offline:
+    put:
+      operationId: "v4_app_store_desk_template_offline"
+      description: "工作台-下架模板"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/templates/{templateCode}/offline"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/templates/{templateCode}/process:
+    get:
+      operationId: "v4_app_store_desk_template_process"
+      description: "工作台-模板发布进度"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/templates/{templateCode}/process"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/templates/{templateCode}/publish/strategy:
+    put:
+      operationId: "v4_app_store_desk_template_publish_strategy"
+      description: "工作台-修改模板发布策略"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/templates/{templateCode}/publish/strategy"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/templates/{templateCode}/published/history:
+    get:
+      operationId: "v4_app_store_desk_template_history"
+      description: "工作台-模板上架历史"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/templates/{templateCode}/published/history"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-app/store/desk/templates/{templateCode}/relate:
+    post:
+      operationId: "v4_app_store_desk_template_relate"
+      description: "工作台-关联模板到研发商店"
+      tags:
+      - "V4应用态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-app/v4/store/desk/templates/{templateCode}/relate"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -6589,7 +8073,7 @@ paths:
   /v4/apigw-user/environment/projects/{projectId}/enable_env_node:
     put:
       operationId: "v4_user_enable_env_node"
-      description: "环境中启用/停用节点"
+      description: "环境中启用/停用节点，请求体带 nodeHashIds/nodeNames 时为批量模式（仅构建环境）"
       tags:
       - "V4用户态"
       x-bk-apigateway-resource:
@@ -7343,7 +8827,7 @@ paths:
   /v4/apigw-user/projects/{projectId}/artifactories/file_info:
     get:
       operationId: "v4_user_artifactory_list"
-      description: "根据元数据获取文件(注意: 如果需要构建产物的下载url，请单独调用下载接口，如 v4_app_artifactory_userDownloadUrl)"
+      description: "根据元数据获取文件(注意: 如果需要构建产物的下载url，请单独调用下载接口，如 v4_app_artifactory_userDownloadUrl / ai_user_artifactory_userDownloadUrl)"
       tags:
       - "V4用户态"
       x-bk-apigateway-resource:
@@ -7462,6 +8946,27 @@ paths:
           method: "get"
           name: "backend-1"
           path: "/openapi/api/apigw-user/v4/projects/{projectId}/build_detail"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/projects/{projectId}/build_detail_short_url:
+    post:
+      operationId: "v4_user_build_detail_short_url"
+      description: "生成流水线构建详情短链接"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/projects/{projectId}/build_detail_short_url"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -7592,6 +9097,27 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
+  /v4/apigw-user/projects/{projectId}/build_replay:
+    post:
+      operationId: "v4_user_build_replay"
+      description: "重放事件-按原触发方式和启动参数重新触发"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/projects/{projectId}/build_replay"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
   /v4/apigw-user/projects/{projectId}/build_restart:
     post:
       operationId: "v4_user_build_restart"
@@ -7609,27 +9135,6 @@ paths:
           method: "post"
           name: "backend-1"
           path: "/openapi/api/apigw-user/v4/projects/{projectId}/build_restart"
-          timeout: 30
-        enableWebsocket: false
-        isPublic: true
-        matchSubpath: false
-  /v4/apigw-user/projects/{projectId}/build_replay:
-    post:
-      operationId: "v4_user_build_replay"
-      description: "重新构建-按原触发方式和启动参数重新触发"
-      tags:
-      - "V4用户态"
-      x-bk-apigateway-resource:
-        allowApplyPermission: true
-        authConfig:
-          appVerifiedRequired: false
-          resourcePermissionRequired: false
-          userVerifiedRequired: true
-        backend:
-          matchSubpath: false
-          method: "post"
-          name: "backend-1"
-          path: "/openapi/api/apigw-user/v4/projects/{projectId}/build_replay"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -7672,27 +9177,6 @@ paths:
           method: "post"
           name: "backend-1"
           path: "/openapi/api/apigw-user/v4/projects/{projectId}/build_start"
-          timeout: 30
-        enableWebsocket: false
-        isPublic: true
-        matchSubpath: false
-  /v4/apigw-user/projects/{projectId}/build_detail_short_url:
-    post:
-      operationId: "v4_user_build_detail_short_url"
-      description: "生成流水线构建详情短链接"
-      tags:
-      - "V4用户态"
-      x-bk-apigateway-resource:
-        allowApplyPermission: true
-        authConfig:
-          appVerifiedRequired: false
-          resourcePermissionRequired: false
-          userVerifiedRequired: true
-        backend:
-          matchSubpath: false
-          method: "post"
-          name: "backend-1"
-          path: "/openapi/api/apigw-user/v4/projects/{projectId}/build_detail_short_url"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -9314,27 +10798,6 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
-  /v4/apigw-user/projects/{projectId}/{repoHashId}/repository_trigger_events:
-    get:
-      operationId: "v4_user_repository_trigger_event_list"
-      description: "获取代码库触发事件列表"
-      tags:
-      - "V4用户态"
-      x-bk-apigateway-resource:
-        allowApplyPermission: true
-        authConfig:
-          appVerifiedRequired: false
-          resourcePermissionRequired: false
-          userVerifiedRequired: true
-        backend:
-          matchSubpath: false
-          method: "get"
-          name: "backend-1"
-          path: "/openapi/api/apigw-user/v4/projects/{projectId}/{repoHashId}/repository_trigger_events"
-          timeout: 30
-        enableWebsocket: false
-        isPublic: true
-        matchSubpath: false
   /v4/apigw-user/projects/{projectId}/templates:
     get:
       operationId: "v4_user_template_list"
@@ -9433,6 +10896,27 @@ paths:
           method: "get"
           name: "backend-1"
           path: "/openapi/api/apigw-user/v4/projects/{projectId}/templates/all_templates"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/projects/{projectId}/templates/setting:
+    put:
+      operationId: "v4_user_template_setting_update"
+      description: "更新流水线模板设置"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/projects/{projectId}/templates/setting"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -9561,10 +11045,10 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
-  /v4/apigw-user/projects/{projectId}/{pipelineId}/pipeline_trigger_events:
-    get:
-      operationId: "v4_user_pipeline_trigger_event_list"
-      description: "获取流水线触发事件列表"
+  /v4/apigw-user/projects/{projectId}/templates/with_setting:
+    put:
+      operationId: "v4_user_template_update_with_setting"
+      description: "更新流水线模板编排和设置"
       tags:
       - "V4用户态"
       x-bk-apigateway-resource:
@@ -9575,9 +11059,9 @@ paths:
           userVerifiedRequired: true
         backend:
           matchSubpath: false
-          method: "get"
+          method: "put"
           name: "backend-1"
-          path: "/openapi/api/apigw-user/v4/projects/{projectId}/{pipelineId}/pipeline_trigger_events"
+          path: "/openapi/api/apigw-user/v4/projects/{projectId}/templates/with_setting"
           timeout: 30
         enableWebsocket: false
         isPublic: true
@@ -9960,6 +11444,48 @@ paths:
         enableWebsocket: false
         isPublic: true
         matchSubpath: false
+  /v4/apigw-user/projects/{projectId}/{pipelineId}/pipeline_trigger_events:
+    get:
+      operationId: "v4_user_pipeline_trigger_event_list"
+      description: "获取流水线触发事件列表"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/projects/{projectId}/{pipelineId}/pipeline_trigger_events"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/projects/{projectId}/{repoHashId}/repository_trigger_events:
+    get:
+      operationId: "v4_user_repository_trigger_event_list"
+      description: "获取代码库触发事件列表"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/projects/{projectId}/{repoHashId}/repository_trigger_events"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
   /v4/apigw-user/repositories/oauth/isOauth:
     get:
       operationId: "v4_user_oauth_isOauth"
@@ -10268,6 +11794,1448 @@ paths:
           method: "get"
           name: "backend-1"
           path: "/openapi/api/apigw-user/v4/store/components/types/{storeType}/ids/{storeId}/component/detail"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/atoms/ids/{atomId}:
+    get:
+      operationId: "v4_user_store_desk_atom_get"
+      description: "工作台-根据版本ID查插件详情"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/atoms/ids/{atomId}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/atoms/ids/{atomId}/cancel:
+    put:
+      operationId: "v4_user_store_desk_atom_cancel"
+      description: "工作台-取消插件发布"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/atoms/ids/{atomId}/cancel"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/atoms/ids/{atomId}/process:
+    get:
+      operationId: "v4_user_store_desk_atom_process"
+      description: "工作台-插件发布进度"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/atoms/ids/{atomId}/process"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/atoms/ids/{atomId}/test/end:
+    put:
+      operationId: "v4_user_store_desk_atom_end_test"
+      description: "工作台-结束插件分支版本测试"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/atoms/ids/{atomId}/test/end"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/atoms/ids/{atomId}/test/pass:
+    put:
+      operationId: "v4_user_store_desk_atom_pass_test"
+      description: "工作台-插件测试通过"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/atoms/ids/{atomId}/test/pass"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/atoms/release:
+    put:
+      operationId: "v4_user_store_desk_atom_release"
+      description: "工作台-正式发布/升级插件"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/atoms/release"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/atoms/{atomCode}:
+    delete:
+      operationId: "v4_user_store_desk_atom_delete"
+      description: "工作台-删除插件"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "delete"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/atoms/{atomCode}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/atoms/{atomCode}/base/info:
+    put:
+      operationId: "v4_user_store_desk_atom_base_info"
+      description: "工作台-修改插件基本信息"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/atoms/{atomCode}/base/info"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/atoms/{atomCode}/main/version/check:
+    get:
+      operationId: "v4_user_store_desk_atom_check_main_version"
+      description: "工作台-检查插件能否新增大版本"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/atoms/{atomCode}/main/version/check"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/atoms/{atomCode}/offline:
+    put:
+      operationId: "v4_user_store_desk_atom_offline"
+      description: "工作台-下架插件"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/atoms/{atomCode}/offline"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/atoms/{atomCode}/version/suggest:
+    get:
+      operationId: "v4_user_store_desk_atom_version_suggest"
+      description: "工作台-插件新版本号建议"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/atoms/{atomCode}/version/suggest"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/atoms/{atomCode}/versions:
+    get:
+      operationId: "v4_user_store_desk_atom_versions"
+      description: "工作台-插件版本列表"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/atoms/{atomCode}/versions"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/components:
+    put:
+      operationId: "v4_user_store_desk_component_update"
+      description: "工作台-发布/升级组件（通用发布流程）"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/components"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+    post:
+      operationId: "v4_user_store_desk_component_create"
+      description: "工作台-新增组件（通用发布流程）"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/components"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/components/install:
+    post:
+      operationId: "v4_user_store_desk_component_install"
+      description: "安装组件到项目（通用，任意类型）"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/components/install"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/components/offline:
+    put:
+      operationId: "v4_user_store_desk_component_offline"
+      description: "工作台-下架组件"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/components/offline"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/components/projects/{projectCode}/types/{storeType}/codes/{storeCode}/uninstall:
+    put:
+      operationId: "v4_user_store_desk_component_uninstall"
+      description: "从项目卸载组件（通用，任意类型）"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/components/projects/{projectCode}/types/{storeType}/codes/{storeCode}/uninstall"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/components/types/{storeType}:
+    get:
+      operationId: "v4_user_store_desk_component_list"
+      description: "工作台-我的组件列表"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/components/types/{storeType}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/components/types/{storeType}/codes/{storeCode}:
+    delete:
+      operationId: "v4_user_store_desk_component_delete"
+      description: "工作台-删除组件"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "delete"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/components/types/{storeType}/codes/{storeCode}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/components/types/{storeType}/codes/{storeCode}/base/info:
+    put:
+      operationId: "v4_user_store_desk_component_base_info"
+      description: "工作台-修改组件基本信息"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/components/types/{storeType}/codes/{storeCode}/base/info"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/components/types/{storeType}/codes/{storeCode}/test/info:
+    get:
+      operationId: "v4_user_store_desk_component_test_info_get"
+      description: "工作台-查看组件测试信息"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/components/types/{storeType}/codes/{storeCode}/test/info"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+    put:
+      operationId: "v4_user_store_desk_component_test_info_save"
+      description: "工作台-保存组件测试信息"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/components/types/{storeType}/codes/{storeCode}/test/info"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/components/types/{storeType}/codes/{storeCode}/version/suggest:
+    get:
+      operationId: "v4_user_store_desk_component_version_suggest"
+      description: "工作台-组件新版本号建议"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/components/types/{storeType}/codes/{storeCode}/version/suggest"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/components/types/{storeType}/codes/{storeCode}/versions:
+    get:
+      operationId: "v4_user_store_desk_component_versions"
+      description: "工作台-组件版本列表"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/components/types/{storeType}/codes/{storeCode}/versions"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/components/{storeId}/back:
+    put:
+      operationId: "v4_user_store_desk_component_back"
+      description: "工作台-组件发布流程回退到上一步"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/components/{storeId}/back"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/components/{storeId}/cancel:
+    put:
+      operationId: "v4_user_store_desk_component_cancel"
+      description: "工作台-取消组件发布"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/components/{storeId}/cancel"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/components/{storeId}/process:
+    get:
+      operationId: "v4_user_store_desk_component_process"
+      description: "工作台-组件发布进度"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/components/{storeId}/process"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/components/{storeId}/rebuild:
+    put:
+      operationId: "v4_user_store_desk_component_rebuild"
+      description: "工作台-组件重新构建"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/components/{storeId}/rebuild"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/components/{storeId}/release/info:
+    put:
+      operationId: "v4_user_store_desk_component_release_info"
+      description: "工作台-填写组件发布信息"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/components/{storeId}/release/info"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/components/{storeId}/test/pass:
+    put:
+      operationId: "v4_user_store_desk_component_pass_test"
+      description: "工作台-组件测试通过"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/components/{storeId}/test/pass"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/images:
+    get:
+      operationId: "v4_user_store_desk_image_list"
+      description: "工作台-我的镜像列表"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/images"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/images/ids/{imageId}/cancel:
+    put:
+      operationId: "v4_user_store_desk_image_cancel"
+      description: "工作台-取消镜像发布"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/images/ids/{imageId}/cancel"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/images/ids/{imageId}/process:
+    get:
+      operationId: "v4_user_store_desk_image_process"
+      description: "工作台-镜像发布进度"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/images/ids/{imageId}/process"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/images/ids/{imageId}/recheck:
+    put:
+      operationId: "v4_user_store_desk_image_recheck"
+      description: "工作台-镜像重新验证"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/images/ids/{imageId}/recheck"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/images/ids/{imageId}/test/pass:
+    put:
+      operationId: "v4_user_store_desk_image_pass_test"
+      description: "工作台-镜像测试通过"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/images/ids/{imageId}/test/pass"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/images/release:
+    put:
+      operationId: "v4_user_store_desk_image_release"
+      description: "工作台-上架/升级镜像"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/images/release"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/images/{imageCode}:
+    get:
+      operationId: "v4_user_store_desk_image_get"
+      description: "工作台-镜像详情"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/images/{imageCode}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+    delete:
+      operationId: "v4_user_store_desk_image_delete"
+      description: "工作台-删除镜像"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "delete"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/images/{imageCode}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/images/{imageCode}/base/info:
+    put:
+      operationId: "v4_user_store_desk_image_base_info"
+      description: "工作台-修改镜像基本信息"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/images/{imageCode}/base/info"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/images/{imageCode}/offline:
+    put:
+      operationId: "v4_user_store_desk_image_offline"
+      description: "工作台-下架镜像"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/images/{imageCode}/offline"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/images/{imageCode}/relate:
+    post:
+      operationId: "v4_user_store_desk_image_relate"
+      description: "工作台-关联镜像到研发商店"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/images/{imageCode}/relate"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/images/{imageCode}/version/suggest:
+    get:
+      operationId: "v4_user_store_desk_image_version_suggest"
+      description: "工作台-镜像新版本号建议"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/images/{imageCode}/version/suggest"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/images/{imageCode}/versions:
+    get:
+      operationId: "v4_user_store_desk_image_versions"
+      description: "工作台-镜像版本列表"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/images/{imageCode}/versions"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/settings/members:
+    post:
+      operationId: "v4_user_store_desk_member_add"
+      description: "工作台-添加成员"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/settings/members"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/settings/types/{storeType}/codes/{storeCode}/approvals:
+    get:
+      operationId: "v4_user_store_desk_approval_list"
+      description: "工作台-协作申请等审批列表"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/approvals"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/settings/types/{storeType}/codes/{storeCode}/approvals/{approveId}:
+    put:
+      operationId: "v4_user_store_desk_approval_approve"
+      description: "工作台-审批协作申请"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/approvals/{approveId}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/settings/types/{storeType}/codes/{storeCode}/members:
+    get:
+      operationId: "v4_user_store_desk_member_list"
+      description: "工作台-成员列表"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/members"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/settings/types/{storeType}/codes/{storeCode}/members/test/project:
+    put:
+      operationId: "v4_user_store_desk_member_test_project"
+      description: "工作台-修改成员的调试项目"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/members/test/project"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/settings/types/{storeType}/codes/{storeCode}/members/{memberId}:
+    delete:
+      operationId: "v4_user_store_desk_member_delete"
+      description: "工作台-删除成员"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "delete"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/members/{memberId}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/settings/types/{storeType}/codes/{storeCode}/repository/authorizer:
+    put:
+      operationId: "v4_user_store_desk_repository_authorizer"
+      description: "工作台-将代码库授权人改为当前用户"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/repository/authorizer"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/settings/types/{storeType}/codes/{storeCode}/sensitive/confs:
+    get:
+      operationId: "v4_user_store_desk_sensitive_list"
+      description: "工作台-私有配置列表（值已脱敏）"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/sensitive/confs"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+    post:
+      operationId: "v4_user_store_desk_sensitive_add"
+      description: "工作台-新增私有配置"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/sensitive/confs"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+    delete:
+      operationId: "v4_user_store_desk_sensitive_delete"
+      description: "工作台-删除私有配置"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "delete"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/sensitive/confs"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/settings/types/{storeType}/codes/{storeCode}/sensitive/confs/{fieldId}:
+    put:
+      operationId: "v4_user_store_desk_sensitive_edit"
+      description: "工作台-修改私有配置"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/sensitive/confs/{fieldId}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/settings/types/{storeType}/codes/{storeCode}/visibilities:
+    get:
+      operationId: "v4_user_store_desk_visible_get"
+      description: "工作台-查看组件可见范围"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/visibilities"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+    delete:
+      operationId: "v4_user_store_desk_visible_delete"
+      description: "工作台-删除组件可见范围"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "delete"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/settings/types/{storeType}/codes/{storeCode}/visibilities"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/settings/types/{storeType}/projects/{projectCode}/pipelines/{pipelineId}/builds/{buildId}/logs:
+    get:
+      operationId: "v4_user_store_desk_build_logs"
+      description: "工作台-组件发布构建日志"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/settings/types/{storeType}/projects/{projectCode}/pipelines/{pipelineId}/builds/{buildId}/logs"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/settings/visibilities:
+    post:
+      operationId: "v4_user_store_desk_visible_add"
+      description: "工作台-添加组件可见范围"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/settings/visibilities"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/templates:
+    get:
+      operationId: "v4_user_store_desk_template_list"
+      description: "工作台-我的模板列表"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/templates"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/templates/release:
+    put:
+      operationId: "v4_user_store_desk_template_release"
+      description: "工作台-上架/升级模板"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/templates/release"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/templates/release/versions:
+    put:
+      operationId: "v4_user_store_desk_template_release_versions"
+      description: "工作台-发布模板版本"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/templates/release/versions"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/templates/{templateCode}:
+    get:
+      operationId: "v4_user_store_desk_template_get"
+      description: "工作台-模板详情"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/templates/{templateCode}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+    delete:
+      operationId: "v4_user_store_desk_template_delete"
+      description: "工作台-删除模板"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "delete"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/templates/{templateCode}"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/templates/{templateCode}/cancel:
+    put:
+      operationId: "v4_user_store_desk_template_cancel"
+      description: "工作台-取消模板发布"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/templates/{templateCode}/cancel"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/templates/{templateCode}/offline:
+    put:
+      operationId: "v4_user_store_desk_template_offline"
+      description: "工作台-下架模板"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/templates/{templateCode}/offline"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/templates/{templateCode}/process:
+    get:
+      operationId: "v4_user_store_desk_template_process"
+      description: "工作台-模板发布进度"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/templates/{templateCode}/process"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/templates/{templateCode}/publish/strategy:
+    put:
+      operationId: "v4_user_store_desk_template_publish_strategy"
+      description: "工作台-修改模板发布策略"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "put"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/templates/{templateCode}/publish/strategy"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/templates/{templateCode}/published/history:
+    get:
+      operationId: "v4_user_store_desk_template_history"
+      description: "工作台-模板上架历史"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "get"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/templates/{templateCode}/published/history"
+          timeout: 30
+        enableWebsocket: false
+        isPublic: true
+        matchSubpath: false
+  /v4/apigw-user/store/desk/templates/{templateCode}/relate:
+    post:
+      operationId: "v4_user_store_desk_template_relate"
+      description: "工作台-关联模板到研发商店"
+      tags:
+      - "V4用户态"
+      x-bk-apigateway-resource:
+        allowApplyPermission: true
+        authConfig:
+          appVerifiedRequired: false
+          resourcePermissionRequired: false
+          userVerifiedRequired: true
+        backend:
+          matchSubpath: false
+          method: "post"
+          name: "backend-1"
+          path: "/openapi/api/apigw-user/v4/store/desk/templates/{templateCode}/relate"
           timeout: 30
         enableWebsocket: false
         isPublic: true
