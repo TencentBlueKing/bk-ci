@@ -76,6 +76,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.thread
 import kotlin.concurrent.withLock
 import org.slf4j.LoggerFactory
 
@@ -83,7 +84,7 @@ import org.slf4j.LoggerFactory
 object LoggerService {
 
     private const val BATCH_RECOVER_COOLDOWN_MS = 30_000L
-    private const val BACKPRESSURE_WARN_INTERVAL_MS = 5_000L
+    private const val UPLOAD_STALL_MS = 1_000L
     private const val MIN_IDLE_WAIT_MS = 50L
 
     private val logResourceApi = ApiFactory.create(LogSDKApi::class)
@@ -605,8 +606,8 @@ object LoggerService {
     }
 
     /**
-     * 未熔断时采用背压等待，绝不因短暂突发丢弃日志或过早切换 LOCAL；
-     * 一旦触发熔断、服务拒绝（503/509）或停止信号，100ms 内快速退出避免卡住构建进程。
+     * 短暂突发仍等待队列腾出空间。持续阻塞时先切当前任务到本地归档，让采集线程继续
+     * 解析脚本指令、脱敏和落盘，不能一直等远端上传，导致进程输出管道写满。
      */
     private fun enqueueLog(message: LogMessage) {
         var waitedMs = 0L
@@ -624,13 +625,32 @@ object LoggerService {
                 return
             }
             waitedMs += LoggerUploadBatch.QUEUE_OFFER_TIMEOUT_MS
-            if (waitedMs % BACKPRESSURE_WARN_INTERVAL_MS == 0L) {
-                logger.warn(
-                    "Log upload queue is full (size=${uploadQueue.size()}, " +
-                        "bytes=${uploadQueue.pendingBytes()}), waiting for consumer " +
-                        "(waited=${waitedMs}ms, tag=${message.tag})"
-                )
+            if (waitedMs >= UPLOAD_STALL_MS) {
+                onUploadStalled(message)
+                return
             }
+        }
+    }
+
+    private fun onUploadStalled(message: LogMessage) {
+        val property = elementId2LogProperty[message.tag] ?: run {
+            logger.error("Log upload stalled without local archive for task {}", message.tag)
+            return
+        }
+        synchronized(property) {
+            if (property.logStorageMode != LogStorageMode.UPLOAD) return
+            property.logStorageMode = LogStorageMode.LOCAL
+        }
+        val notice = message.copy(
+            message = "${LOG_ERROR_FLAG}日志上报阻塞，已切换到本地归档。请联系平台开发者并查看构建机本地原始日志。",
+            timestamp = System.currentTimeMillis(),
+            logType = LogType.ERROR
+        )
+        logger.warn("Log upload stalled for task {}, switch to local archive", message.tag)
+        saveLocalLog(message.tag, message.executeCount ?: effectiveContext().executeCount, notice)
+        // 不递归调用 addErrorLine；满队列恢复后尽力补发一次提示，上传不可用时仍有本地记录。
+        thread(name = "worker-upload-notice", isDaemon = true) {
+            runCatching { uploadQueue.offer(notice, LoggerUploadBatch.RETRY_BACKOFF_MAX_MS) }
         }
     }
 
