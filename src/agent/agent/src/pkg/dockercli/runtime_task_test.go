@@ -1,9 +1,10 @@
 package dockercli
 
 import (
-	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/constant"
 	"os"
 	"testing"
+
+	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/constant"
 )
 
 func TestTaskRuntimeOverridesLegacySwitchWithoutMutatingOtherTasks(t *testing.T) {
