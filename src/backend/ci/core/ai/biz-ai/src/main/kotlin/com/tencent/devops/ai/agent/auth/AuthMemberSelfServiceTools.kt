@@ -54,7 +54,7 @@ class AuthMemberSelfServiceTools(
     override val logger: Logger = LoggerFactory.getLogger(AuthMemberSelfServiceTools::class.java)
 
     @Tool(
-        name = "申请续期权限",
+        name = "apply_renewal",
         description = "普通用户申请续期权限（提交审批流程）。\n" +
                 "支持两种模式：\n" +
                 "1. 直接模式：提供 groupIds，申请续期指定用户组\n" +
@@ -194,7 +194,7 @@ class AuthMemberSelfServiceTools(
     }
 
     @Tool(
-        name = "申请权限",
+        name = "apply_permissions",
         description = "普通用户申请权限（提交审批流程）。支持两种模式：\n" +
                 "1. 直接模式：提供 groupIds，申请加入指定用户组\n" +
                 "2. 智能模式：提供 resourceType + resourceCode + action，系统推荐最佳用户组\n" +
@@ -520,11 +520,11 @@ class AuthMemberSelfServiceTools(
     }
 
     @Tool(
-        name = "退出/交接用户组",
+        name = "exit_groups",
         description = "当前用户退出指定用户组（自助操作，非管理员场景）。内置检查、推荐交接人、执行退出/交接。\n" +
                 "默认 dryRun=true 仅检查是否可退出并推荐交接人，设为 false 执行实际操作。\n" +
                 "提供 handoverTo 时发起交接申请（需审批），不提供时直接退出。\n" +
-                "如需退出整个项目，请使用「退出项目」工具。"
+                "如需退出整个项目，请使用 `exit_project` 工具。"
     )
     fun exitGroups(
         @ToolParam(name = "projectId", description = "项目ID")
@@ -679,7 +679,7 @@ class AuthMemberSelfServiceTools(
     }
 
     @Tool(
-        name = "退出项目",
+        name = "exit_project",
         description = "当前用户退出整个项目。内置检查逻辑和交接人推荐。\n" +
                 "默认 dryRun=true 仅检查是否可退出并推荐交接人，设为 false 执行退出。\n" +
                 "如需退出特定用户组而非整个项目，请使用「退出用户组」工具。"
@@ -812,7 +812,7 @@ class AuthMemberSelfServiceTools(
     }
 
     @Tool(
-        name = "检查退出/交接",
+        name = "check_member_exit_with_recommendation",
         description = "检查用户退出项目或交接权限的可行性，并推荐合适的交接人。\n" +
                 "支持检查退出整个项目或仅退出特定用户组。\n" +
                 "管理员可检查任意成员，普通用户只能检查自己。"

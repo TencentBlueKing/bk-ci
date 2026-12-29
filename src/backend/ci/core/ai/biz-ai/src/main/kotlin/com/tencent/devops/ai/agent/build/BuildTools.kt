@@ -73,7 +73,7 @@ class BuildTools(
     // ── 流水线查询 ──
 
     @Tool(
-        name = "搜索流水线",
+        name = "search_pipelines",
         description = "按名称搜索流水线，返回匹配的流水线列表（ID、名称、最新构建状态等）。" +
                 "keyword 为空时返回项目下所有流水线（分页）。支持分页查询。"
     )
@@ -113,7 +113,7 @@ class BuildTools(
     }
 
     @Tool(
-        name = "获取流水线信息",
+        name = "get_pipeline_info",
         description = "获取流水线的基本信息，包括名称、创建者、最新版本等。"
     )
     fun getPipelineInfo(
@@ -134,7 +134,7 @@ class BuildTools(
     }
 
     @Tool(
-        name = "获取流水线状态",
+        name = "get_pipeline_status",
         description = "获取流水线当前状态信息，包括最近一次构建状态、构建号和阶段状态等。"
     )
     fun getPipelineStatus(
@@ -156,7 +156,7 @@ class BuildTools(
     }
 
     @Tool(
-        name = "获取流水线编排",
+        name = "get_pipeline_model",
         description = "获取流水线的编排 Model，包括阶段、任务、参数等。" +
                 "支持按指定版本号查询；version 不传时默认返回最新正式版本。" +
                 "若完整编排过大，会自动退化为去除 setting 的结果或轻量摘要，避免返回半截 JSON。"
@@ -182,7 +182,7 @@ class BuildTools(
     }
 
     @Tool(
-        name = "获取流水线编排摘要",
+        name = "get_pipeline_model_summary",
         description = "返回 AI 友好的轻量编排摘要，仅保留 stage/job/step 的定位信息与基础元数据。" +
                 "默认包含插件列表，但不会返回完整 setting 或完整插件对象。" +
                 "适合作为查看流水线编排的默认首选工具。"
@@ -212,7 +212,7 @@ class BuildTools(
     }
 
     @Tool(
-        name = "获取流水线编排节点详情",
+        name = "get_pipeline_node_detail",
         description = "按 stageId/containerHashId/containerId/jobId/elementId/stepId 精准定位编排中的单个节点，" +
                 "返回节点父链路径与轻量详情。定位优先级：elementId > stepId > containerHashId > containerId > jobId > stageId。"
     )
@@ -296,7 +296,7 @@ class BuildTools(
     // ── 构建操作 ──
 
     @Tool(
-        name = "获取手动启动参数",
+        name = "get_manual_startup_params",
         description = "获取流水线的手动启动参数列表，包括参数名、类型、默认值、可选值等。" +
                 "触发构建前建议先调用此工具了解可配置的参数。"
     )
@@ -319,7 +319,7 @@ class BuildTools(
     }
 
     @Tool(
-        name = "触发构建",
+        name = "trigger_build",
         description = "手动触发流水线构建。这是写操作，执行前必须向用户确认。" +
                 "params 为启动参数的 JSON 字符串，格式如 {\"key1\":\"value1\",\"key2\":\"value2\"}，" +
                 "可传空字符串或不传使用默认值。"
@@ -368,7 +368,7 @@ class BuildTools(
     }
 
     @Tool(
-        name = "重试构建",
+        name = "retry_build",
         description = "重试失败的构建，默认仅重试失败的 Job。这是写操作，执行前必须向用户确认。"
     )
     fun retryBuild(
@@ -402,7 +402,7 @@ class BuildTools(
     }
 
     @Tool(
-        name = "停止构建",
+        name = "stop_build",
         description = "手动停止正在运行的构建。这是写操作，执行前必须向用户确认。"
     )
     fun stopBuild(
@@ -438,7 +438,7 @@ class BuildTools(
     }
 
     @Tool(
-        name = "模拟长耗时测试",
+        name = "simulate_long_running",
         description = "仅用于超时/取消链路测试。工具会主动等待后返回，默认等待 125 秒，" +
                 "稳定超过 2 分钟且低于默认 5 分钟工具超时。waitSeconds 小于 121 按 121 处理，" +
                 "大于 240 按 240 处理。"
@@ -490,7 +490,7 @@ class BuildTools(
     // ── 构建查询 ──
 
     @Tool(
-        name = "获取构建历史",
+        name = "get_build_history",
         description = "获取流水线的构建历史列表。支持按状态、执行人筛选。"
     )
     fun getBuildHistory(
@@ -536,7 +536,7 @@ class BuildTools(
     }
 
     @Tool(
-        name = "定位子流水线构建",
+        name = "locate_sub_pipeline_build",
         description = "当父构建因「子流水线运行失败」报错时，精确定位本次父构建触发的子流水线构建实例。" +
                 "从父构建插件在 T_PIPELINE_BUILD_RECORD_TASK 的 TASK_VAR.subPipelineBuildInfo 中读取子构建信息。" +
                 "禁止使用子流水线最新构建代替。返回 matchType：RECORD_TASK（精确）或 NONE（未找到）。"
@@ -575,7 +575,7 @@ class BuildTools(
     }
 
     @Tool(
-        name = "获取构建详情",
+        name = "get_build_detail",
         description = "获取构建的 AI 简化详情。返回顶层摘要信息，以及 failedElements 列表。" +
                 "failedElements 的每一项都包含 stageId、stageName、containerId、containerName、containerHashId、jobId，" +
                 "以及完整的 element 对象。" +
@@ -603,7 +603,7 @@ class BuildTools(
     }
 
     @Tool(
-        name = "获取构建状态",
+        name = "get_build_status",
         description = "获取构建的当前状态信息，包含状态、启动时间、结束时间、触发人等。"
     )
     fun getBuildStatus(
@@ -628,7 +628,7 @@ class BuildTools(
     }
 
     @Tool(
-        name = "获取构建变量",
+        name = "get_build_vars",
         description = "获取构建的全部变量值，包括流水线变量和构建产生的变量。"
     )
     fun getBuildVars(
@@ -655,12 +655,12 @@ class BuildTools(
     // ── 日志分析 ──
 
     @Tool(
-        name = "获取构建日志",
+        name = "get_build_logs",
         description = "获取构建最新日志窗口，专用于 AI 构建报错分析。" +
                 "内部调用日志服务 latest 接口，只返回当前查询条件下行号最大的 N 条日志。" +
                 "强烈建议传入 tag 参数（即 elementId，格式 e-xxxxxxxx）定位到具体插件，避免查询全量日志。" +
                 "排查报错时可传 logType=ERROR 获取错误日志，同时也应获取 logType 为空的普通日志作为上下文。" +
-                "如果最新窗口不足以判断根因，请根据返回的 lineRange 调用「获取指定行号范围构建日志」继续向前滚动。"
+                "如果最新窗口不足以判断根因，请根据返回的 lineRange 调用 `get_build_logs_by_line_range` 继续向前滚动。"
     )
     fun getBuildLogs(
         @ToolParam(name = "projectId", description = "项目ID")
@@ -735,10 +735,10 @@ class BuildTools(
     }
 
     @Tool(
-        name = "获取指定行号范围构建日志",
+        name = "get_build_logs_by_line_range",
         description = "按行号范围获取构建日志，专用于 AI 在 latest 最新窗口不足时继续滚动拉取上下文。" +
                 "内部调用日志服务 middle 接口，start/end 区间最多 10000 行。" +
-                "应根据「获取构建日志」返回的 lineRange 或可疑行号继续向前/向后取窗口。"
+                "应根据 `get_build_logs` 返回的 lineRange 或可疑行号继续向前/向后取窗口。"
     )
     fun getMiddleBuildLogs(
         @ToolParam(name = "projectId", description = "项目ID")
@@ -811,7 +811,7 @@ class BuildTools(
     }
 
     @Tool(
-        name = "分析构建失败",
+        name = "analyze_build_failure",
         description = "一键排查构建失败原因：自动定位失败插件，并抓取 latest 错误日志和 latest 普通日志。" +
                 "buildId 不传时默认分析该流水线最新一次构建。" +
                 "这是分析流水线报错的默认首选工具；若日志不足以判断根因，再调用 middle 范围日志工具继续滚动。"
@@ -1003,8 +1003,8 @@ class BuildTools(
                     "编排体积过大，已退化为最小元信息，避免返回半截 JSON。"
                 ),
                 "nextActions" to listOf(
-                    "请先调用「获取流水线编排摘要」查看 stage/job 结构。",
-                    "再结合 containerHashId、jobId、elementId 调用「获取流水线编排节点详情」精准下钻。"
+                    "请先调用 `get_pipeline_model_summary` 查看 stage/job 结构。",
+                    "再结合 containerHashId、jobId、elementId 调用 `get_pipeline_node_detail` 精准下钻。"
                 )
             )
         )
@@ -1047,8 +1047,8 @@ class BuildTools(
             "includeElements" to includeElements,
             "notices" to notices,
             "nextActions" to listOf(
-                "如需查看具体节点，请优先使用「获取流水线编排节点详情」按 stageId/jobId/elementId 下钻。",
-                "若只想看整体结构，优先使用「获取流水线编排摘要」。"
+                "如需查看具体节点，请优先使用 `get_pipeline_node_detail` 按 stageId/jobId/elementId 下钻。",
+                "若只想看整体结构，优先使用 `get_pipeline_model_summary`。"
             ),
             "modelSummary" to data.toPipelineModelSummary(includeElements = includeElements)
         )
@@ -1120,7 +1120,7 @@ class BuildTools(
             add("未指定 tag，返回的可能是较大范围日志。建议先用构建详情定位失败插件的 elementId 后重试。")
         }
         if (logsText.hasMore == true || logsText.startLineNo > 1L) {
-            add("如果最新窗口不足以判断根因，请调用「获取指定行号范围构建日志」按 lineRange 继续向前滚动。")
+            add("如果最新窗口不足以判断根因，请调用 `get_build_logs_by_line_range` 按 lineRange 继续向前滚动。")
         }
         if (containsDownloadHint(content, logsText.message)) {
             add("日志已触发熔断，请到蓝盾页面下载完整日志查看。")
@@ -1158,7 +1158,7 @@ class BuildTools(
         val beforeStart = startLine?.minus(MIDDLE_LOG_SCROLL_SIZE)?.coerceAtLeast(1L)
         return if (startLine != null && beforeStart != null && beforeStart < startLine) {
             listOf(
-                "如果 latest 日志不足以判断根因，请调用「获取指定行号范围构建日志」继续向前滚动。",
+                "如果 latest 日志不足以判断根因，请调用 `get_build_logs_by_line_range` 继续向前滚动。",
                 "建议窗口：start=$beforeStart, end=${startLine - 1}，并保持相同 tag/jobId/logType 条件。"
             )
         } else {

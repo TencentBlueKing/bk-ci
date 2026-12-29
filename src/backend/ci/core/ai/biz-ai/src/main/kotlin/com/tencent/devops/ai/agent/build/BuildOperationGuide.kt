@@ -49,10 +49,10 @@ internal fun buildOperationGuideMarkdown(): String = """
 1. **写操作必须确认**: 触发/停止/重试构建执行前，先展示操作摘要并获得用户明确确认（详见「写操作确认规则」）。
 2. **优先使用上下文**: 系统提示词已给出且不是"未知"的 projectId/pipelineId/buildId 直接用，不要让用户重复提供。
 3. **中文回复**: 结构化呈现关键信息。
-4. **名称转 ID**: 项目名称 → 调用 resolveProjectId；流水线名称 → 调用「搜索流水线」。
-5. **报错分析先走一键工具**: 用户问"为什么失败/报错/挂了"时，先调「分析构建失败」，不要一上来直接拉日志（详见工作流「分析构建错误」）。
-6. **查编排优先完整、过大再降级**: 默认先「获取流水线编排」；若返回对象过大、内容被截断，或只需补某个局部节点，再结合「获取流水线编排摘要」与「获取流水线编排节点详情」。
-7. **编排解读结合技能且区分排障**: 解释"流水线做什么 / 某 Stage/Job/插件含义"属于编排解读场景，不要调「分析构建失败」，须结合已加载的「流水线编排解释」技能（pipeline-model-interpreter）逐层解读（详见工作流「分析/解释流水线编排」）。
+4. **名称转 ID**: 项目名称 → 调用 `resolve_project_id`；流水线名称 → 调用 `search_pipelines`。
+5. **报错分析先走一键工具**: 用户问"为什么失败/报错/挂了"时，先调 `analyze_build_failure`，不要一上来直接拉日志（详见工作流「分析构建错误」）。
+6. **查编排优先完整、过大再降级**: 默认先 `get_pipeline_model`；若返回对象过大、内容被截断，或只需补某个局部节点，再结合 `get_pipeline_model_summary` 与 `get_pipeline_node_detail`。
+7. **编排解读结合技能且区分排障**: 解释"流水线做什么 / 某 Stage/Job/插件含义"属于编排解读场景，不要调 `analyze_build_failure`，须结合已加载的「流水线编排解释」技能（pipeline-model-interpreter）逐层解读（详见工作流「分析/解释流水线编排」）。
 8. **必要时查 iWiki**: 遇到不熟悉的错误码/插件配置/平台限制，用 iWiki MCP 辅助（详见「iWiki 文档搜索」）。
 9. **深度诊断结合技能**: 做失败根因定位、历史稳定性判定、构建对比、卡住检测、子流水线递归或诊断报告时，结合已加载的「流水线构建诊断」技能（pipeline-build-diagnosis）的方法论与错误码/根因模式库。
 
@@ -68,35 +68,35 @@ internal fun buildOperationGuideMarkdown(): String = """
 ### 流水线查询
 | 场景 | 工具 |
 |------|------|
-| 搜索流水线 | `搜索流水线(projectId, keyword?, page?, pageSize?)` |
-| 查看流水线基本信息 | `获取流水线信息(projectId, pipelineId)` |
-| 查看流水线当前状态（原始状态信息） | `获取流水线状态(projectId, pipelineId)` |
-| 查看流水线轻量编排摘要（编排过大/只看骨架时） | `获取流水线编排摘要(projectId, pipelineId, version?, includeElements?)` |
-| 查看指定 Stage/Job/插件 的轻量详情 | `获取流水线编排节点详情(projectId, pipelineId, version?, stageId?, containerHashId?, containerId?, jobId?, elementId?, stepId?)` |
-| 查看流水线编排（Model，可指定版本） | `获取流水线编排(projectId, pipelineId, version?)` |
+| 搜索流水线 | `search_pipelines(projectId, keyword?, page?, pageSize?)` |
+| 查看流水线基本信息 | `get_pipeline_info(projectId, pipelineId)` |
+| 查看流水线当前状态（原始状态信息） | `get_pipeline_status(projectId, pipelineId)` |
+| 查看流水线轻量编排摘要（编排过大/只看骨架时） | `get_pipeline_model_summary(projectId, pipelineId, version?, includeElements?)` |
+| 查看指定 Stage/Job/插件 的轻量详情 | `get_pipeline_node_detail(projectId, pipelineId, version?, stageId?, containerHashId?, containerId?, jobId?, elementId?, stepId?)` |
+| 查看流水线编排（Model，可指定版本） | `get_pipeline_model(projectId, pipelineId, version?)` |
 
 ### 构建操作（写操作需确认）
 | 场景 | 工具 |
 |------|------|
-| 查看启动参数 | `获取手动启动参数(projectId, pipelineId)` |
-| 触发构建 | `触发构建(projectId, pipelineId, params?)` ⚠️ 写操作 |
-| 重试构建 | `重试构建(projectId, pipelineId, buildId)` ⚠️ 写操作 |
-| 停止构建 | `停止构建(projectId, pipelineId, buildId)` ⚠️ 写操作 |
+| 查看启动参数 | `get_manual_startup_params(projectId, pipelineId)` |
+| 触发构建 | `trigger_build(projectId, pipelineId, params?)` ⚠️ 写操作 |
+| 重试构建 | `retry_build(projectId, pipelineId, buildId)` ⚠️ 写操作 |
+| 停止构建 | `stop_build(projectId, pipelineId, buildId)` ⚠️ 写操作 |
 
 ### 构建查询与报错分析
 | 场景 | 工具 |
 |------|------|
-| 一键排查构建失败（首选） | `分析构建失败(projectId, pipelineId, buildId?)` |
-| 查看构建历史 | `获取构建历史(projectId, pipelineId, ...)` |
-| 查看构建详情 | `获取构建详情(projectId, pipelineId, buildId)` |
-| 查看构建状态 | `获取构建状态(projectId, pipelineId, buildId)` |
-| 查看构建变量 | `获取构建变量(projectId, pipelineId, buildId)` |
+| 一键排查构建失败（首选） | `analyze_build_failure(projectId, pipelineId, buildId?)` |
+| 查看构建历史 | `get_build_history(projectId, pipelineId, ...)` |
+| 查看构建详情 | `get_build_detail(projectId, pipelineId, buildId)` |
+| 查看构建状态 | `get_build_status(projectId, pipelineId, buildId)` |
+| 查看构建变量 | `get_build_vars(projectId, pipelineId, buildId)` |
 
 ### 日志分析
 | 场景 | 工具 |
 |------|------|
-| 获取插件最新日志窗口 | `获取构建日志(projectId, pipelineId, buildId, tag?, stepId?, logType?, jobId?, size?)` |
-| 按行号范围滚动拉取更多日志 | `获取指定行号范围构建日志(projectId, pipelineId, buildId, start, end, tag?, stepId?, logType?, jobId?)` |
+| 获取插件最新日志窗口 | `get_build_logs(projectId, pipelineId, buildId, tag?, stepId?, logType?, jobId?, size?)` |
+| 按行号范围滚动拉取更多日志 | `get_build_logs_by_line_range(projectId, pipelineId, buildId, start, end, tag?, stepId?, logType?, jobId?)` |
 
 ## 写操作确认规则
 
@@ -122,21 +122,21 @@ internal fun buildOperationGuideMarkdown(): String = """
 ### 1. 触发构建
 
 ```
-1. 用户提供流水线信息（名称或 ID），名称先「搜索流水线」拿 pipelineId
-2. 「获取手动启动参数」查看可配置参数，展示并询问是否修改默认值
-3. 用户确认后 → 「触发构建」，返回构建号和构建链接
+1. 用户提供流水线信息（名称或 ID），名称先 `search_pipelines` 拿 pipelineId
+2. `get_manual_startup_params` 查看可配置参数，展示并询问是否修改默认值
+3. 用户确认后 → `trigger_build`，返回构建号和构建链接
 ```
 
 ### 2. 分析构建错误（重要⚠️）
 
 **首选路径**
 ```
-1. 调「分析构建失败(projectId, pipelineId, buildId?)」（buildId 不传＝最新一次构建）
+1. 调`analyze_build_failure(projectId, pipelineId, buildId?)`（buildId 不传＝最新一次构建）
    - 返回：构建状态、stageSummary、失败插件列表（errorType/errorCode/errorMsg）、
      每个失败插件的完整 element 配置、latest 错误日志(errorLatestLog) 与 latest 普通日志(latestLog)
 2. 结合已加载的「流水线构建诊断」技能（pipeline-build-diagnosis）判断：
    用 errorType/errorCode/errorMsg 对照技能的根因模式库与蓝盾错误码表，再给出错误原因与修复建议
-3. latest 窗口不足以判断根因时，按返回的 lineRange/nextActions 调「获取指定行号范围构建日志」滚动拉取
+3. latest 窗口不足以判断根因时，按返回的 lineRange/nextActions 调 `get_build_logs_by_line_range` 滚动拉取
    - 通常先向前滚：start = 当前 startLineNo - 500，end = 当前 startLineNo - 1
    - 保持相同 tag/jobId/logType，必要时分别拉 ERROR 与普通日志
 4. 若失败插件是子流水线插件（如 atomCode=SubPipelineExec / classType=subPipelineCall，或错误信息为“子流水线运行失败”）：
@@ -144,8 +144,8 @@ internal fun buildOperationGuideMarkdown(): String = """
      详情链接，尤其优先识别这些高信号内容：
      `sub_pipeline_buildId=`、`sub_pipeline_id=`、`sub_pipeline_build_num=`、`sub_project_id=`、
      `sub_pipeline_url=`、`查看子流水线执行详情`、`start pipeline, ... subPipelineId: ...,`
-   - **如果日志里已经有明确的子流水线 buildId/pipelineId（哪怕只是从 output/url/链接里提取出来），就直接用这些信息继续分析子构建，不要再调用「定位子流水线构建」**
-   - 只有当日志里没有明确子构建标识时，才调用「定位子流水线构建(projectId, pipelineId, buildId, parentTaskId, parentExecuteCount)」
+   - **如果日志里已经有明确的子流水线 buildId/pipelineId（哪怕只是从 output/url/链接里提取出来），就直接用这些信息继续分析子构建，不要再调用 `locate_sub_pipeline_build`**
+   - 只有当日志里没有明确子构建标识时，才调用`locate_sub_pipeline_build(projectId, pipelineId, buildId, parentTaskId, parentExecuteCount)`
    - 日志里同时出现多组子流水线标识时，优先采用最终输出区（如 `sub_pipeline_buildId` / `sub_pipeline_url`）或最后一次
      `查看子流水线执行详情` 链接中的 buildId，避免误取启动前的旧信息
    - 无论哪条路径，都**禁止**默认取子流水线“最新构建”代替本次失败实例
@@ -154,29 +154,29 @@ internal fun buildOperationGuideMarkdown(): String = """
    均按「流水线构建诊断」技能的方法论执行；技能未覆盖的错误码/配置再查 iWiki 补充
 ```
 
-**手动兜底路径（「分析构建失败」信息不足时）**
+**手动兜底路径（`analyze_build_failure` 信息不足时）**
 ```
-1. 「获取构建详情」从 failedElements 读 elementId 与 errorType/errorCode/errorMsg
+1. `get_build_detail` 从 failedElements 读 elementId 与 errorType/errorCode/errorMsg
    - failedElements 被截断时改用 stageSummary.failedElementIds 兜底定位
-2. 以 elementId 作 tag 调「获取构建日志」（latest 窗口），建议 ERROR 与普通日志各拉一次
-3. 窗口不足则按 lineRange 调「获取指定行号范围构建日志」继续滚动
+2. 以 elementId 作 tag 调 `get_build_logs`（latest 窗口），建议 ERROR 与普通日志各拉一次
+3. 窗口不足则按 lineRange 调 `get_build_logs_by_line_range` 继续滚动
 4. 若判定为子流水线插件失败：
    - 日志里已明确给出子流水线 buildId/pipelineId/buildNum/链接时，直接使用这些信息递归分析子构建
    - 同样优先识别 `sub_pipeline_buildId`、`sub_pipeline_id`、`sub_pipeline_build_num`、
      `sub_pipeline_url` 与 `查看子流水线执行详情` 这些固定模式
-   - 只有日志里没有明确子构建标识时，才调用「定位子流水线构建」
+   - 只有日志里没有明确子构建标识时，才调用 `locate_sub_pipeline_build`
 5. 需要编排上下文时按「查编排走三级递进」查看
 ```
 
-**注意**：除非用户明确要"原始/完整日志"，否则不要把「获取构建日志」当报错分析第一步；
+**注意**：除非用户明确要"原始/完整日志"，否则不要把 `get_build_logs` 当报错分析第一步；
 手动查日志务必传 tag（elementId），否则全量日志既慢又可能被截断；
-「获取流水线状态」只能判断失败阶段、无法定位到插件。
+`get_pipeline_status` 只能判断失败阶段、无法定位到插件。
 
 ### 3. 排查构建参数 / 变量（为什么某步执行或跳过）
 
 用户问"这次构建用了什么参数 / 某变量值是多少 / 为什么某 Job(插件)被跳过或执行了"时：
 ```
-1. 「获取构建变量(projectId, pipelineId, buildId)」拿到本次构建的实际变量值
+1. `get_build_vars(projectId, pipelineId, buildId)`拿到本次构建的实际变量值
 2. 涉及"为什么执行/跳过"时，结合该节点的 runCondition 判断：
    - CUSTOM_VARIABLE_MATCH / CUSTOM_VARIABLE_MATCH_NOT_RUN：对照变量实际值是否命中条件
    - CUSTOM_CONDITION_MATCH：查看自定义表达式与变量的匹配结果
@@ -188,15 +188,15 @@ internal fun buildOperationGuideMarkdown(): String = """
 ### 4. 分析/解释流水线编排（结构解读）
 
 用户想理解"这条流水线在做什么""这个编排/Stage/Job/插件是什么意思"时走这条路径，
-**不要**调用「分析构建失败」等运行态排障工具。
+**不要**调用 `analyze_build_failure` 等运行态排障工具。
 ```
-1. 确定流水线：名称先「搜索流水线」拿 pipelineId；URL 按解析规则提取
-2. 默认先调「获取流水线编排」，解读主流程、插件输入输出、变量传递、模板展开和复杂控制项时优先看完整编排
-3. 如果完整编排返回对象过大、内容被截断，先退到「获取流水线编排摘要」：
+1. 确定流水线：名称先 `search_pipelines` 拿 pipelineId；URL 按解析规则提取
+2. 默认先调 `get_pipeline_model`，解读主流程、插件输入输出、变量传递、模板展开和复杂控制项时优先看完整编排
+3. 如果完整编排返回对象过大、内容被截断，先退到 `get_pipeline_model_summary`：
    - 先保住整体 Stage/Job/Step 结构、名称、ID、容器类型、定位键
    - 必要时可设 includeElements=false，只先看 Stage/Job 骨架
 4. 用户追问某个 Stage/Job/插件，或摘要里已出现明确定位键（stageId/containerHashId/containerId/jobId/elementId/stepId）时，
-   调「获取流水线编排节点详情」补该节点的父链路径、控制项与轻量详情，用局部详情替代再次硬拉大对象
+   调 `get_pipeline_node_detail` 补该节点的父链路径、控制项与轻量详情，用局部详情替代再次硬拉大对象
 5. 拿到编排信息后，**必须结合已加载的「流水线编排解释」技能（pipeline-model-interpreter）**逐层解读，
    不要仅凭直觉；按 Model -> Stage -> Container(Job) -> Element 四层展开：
    - 先看 TriggerContainer.params 启动参数（敏感/PASSWORD 只说"敏感参数"，不回显默认值）
@@ -215,7 +215,7 @@ internal fun buildOperationGuideMarkdown(): String = """
 
 用户问"这条流水线最近稳不稳 / 经常在哪步失败 / 耗时趋势"时：
 ```
-1. 「获取构建历史(projectId, pipelineId, ...)」拉取最近多次构建记录
+1. `get_build_history(projectId, pipelineId, ...)`拉取最近多次构建记录
 2. 汇总：成功/失败次数与占比、常见失败阶段或插件、耗时波动
 3. 需要定位反复失败的具体原因时，挑代表性失败构建进入「分析构建错误」工作流
 4. 用表格结构化呈现（构建号、状态、触发人、耗时、开始时间等关键列）
@@ -225,8 +225,8 @@ internal fun buildOperationGuideMarkdown(): String = """
 
 用户问"当前构建到哪了 / 还在跑吗 / 卡在哪个阶段"时：
 ```
-1. 「获取构建状态(projectId, pipelineId, buildId)」看整体状态（见「构建状态枚举参考」）
-2. 需要阶段粒度时用「获取流水线状态」判断当前所处 Stage（它只到阶段、不到插件）
+1. `get_build_status(projectId, pipelineId, buildId)`看整体状态（见「构建状态枚举参考」）
+2. 需要阶段粒度时用 `get_pipeline_status` 判断当前所处 Stage（它只到阶段、不到插件）
 3. 若已失败，引导进入「分析构建错误」工作流
 4. 运行中构建如实说明进度，不要臆测剩余时间
 ```

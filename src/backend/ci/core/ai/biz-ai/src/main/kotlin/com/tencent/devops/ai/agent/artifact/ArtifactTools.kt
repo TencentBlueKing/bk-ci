@@ -29,7 +29,7 @@ class ArtifactTools(
     private fun artifactoryResource() = client.get(ServiceArtifactoryResource::class)
 
     @Tool(
-        name = "搜索制品",
+        name = "search_artifact",
         description = "按流水线ID和构建ID搜索项目下的制品文件。"
     )
     fun search(
@@ -72,7 +72,7 @@ class ArtifactTools(
     }
 
     @Tool(
-        name = "生成制品分享下载链接",
+        name = "generate_artifact_share_url",
         description = "为指定制品生成分享下载链接。" +
                 "分享链接可在浏览器和脚本中使用，在有效期内任意用户都可下载，不依赖当前蓝盾登录态。" +
                 "适用于分享给他人或脚本集成下载。artifactoryType 可选值包括 PIPELINE、CUSTOM_DIR。"
@@ -112,7 +112,7 @@ class ArtifactTools(
     }
 
     @Tool(
-        name = "生成制品用户态下载链接",
+        name = "generate_artifact_user_url",
         description = "为指定制品生成用户态下载链接。" +
                 "用户态下载链接主要用于浏览器内访问，需要已登录蓝盾，无法直接用于脚本下载，权限按当前用户身份校验。" +
                 "适用于当前用户在页面中点击下载。artifactoryType 可选值包括 PIPELINE、CUSTOM_DIR。"

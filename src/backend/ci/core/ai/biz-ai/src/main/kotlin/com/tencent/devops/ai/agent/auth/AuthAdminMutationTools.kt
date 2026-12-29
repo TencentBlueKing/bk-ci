@@ -54,7 +54,7 @@ class AuthAdminMutationTools(
     override val logger: Logger = LoggerFactory.getLogger(AuthAdminMutationTools::class.java)
 
     @Tool(
-        name = "授予权限",
+        name = "grant_permissions",
         description = "为用户授予权限（管理员操作）。支持两种模式：\n" +
                 "1. 直接模式：提供 groupId，直接将用户添加到指定用户组\n" +
                 "2. 智能模式：提供 resourceType + resourceCode + action，系统自动推荐最合适的用户组\n" +
@@ -199,7 +199,7 @@ class AuthAdminMutationTools(
     }
 
     @Tool(
-        name = "续期成员权限",
+        name = "renew_permissions",
         description = "仅管理员可使用，续期用户在用户组中的权限有效期。\n" +
                 "默认 dryRun=true 仅预览续期信息，设为 false 执行实际续期。" +
                 "仅管理员均可使用"
@@ -260,7 +260,7 @@ class AuthAdminMutationTools(
     }
 
     @Tool(
-        name = "撤销/移除成员权限",
+        name = "revoke_permissions",
         description = "移除用户的权限或将权限交接给他人。内置预检查和影响分析。\n" +
                 "提供 handoverTo 时执行交接，不提供时直接移除。\n" +
                 "默认 dryRun=true 仅预检查影响，设为 false 执行实际操作。" +
@@ -387,7 +387,7 @@ class AuthAdminMutationTools(
     }
 
     @Tool(
-        name = "移出项目成员",
+        name = "remove_member_from_project",
         description = "管理员将用户从项目中移出（支持批量）。内置检查和交接人推荐。\n" +
                 "默认 dryRun=true 仅检查是否可移出并推荐交接人，设为 false 执行移出。" +
                 "仅管理员可使用"
@@ -563,7 +563,7 @@ class AuthAdminMutationTools(
     }
 
     @Tool(
-        name = "权限克隆",
+        name = "clone_permissions",
         description = "将一个用户的权限复制给另一个用户（管理员操作）。\n" +
                 "默认 dryRun=true 仅预览要复制的权限，设为 false 执行克隆。"
     )
