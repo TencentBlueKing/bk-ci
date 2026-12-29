@@ -146,8 +146,21 @@ x##servicePassword##
         if ($LASTEXITCODE -ne 0) { throw "Service account installation failed (exit $LASTEXITCODE)" }
     }
 } elseif ($install_type -eq "TASK") {
-    & $agent_exe install task
-    if ($LASTEXITCODE -ne 0) { throw "Task registration failed (exit $LASTEXITCODE)" }
+    & {
+        # Windows PowerShell 5.1 treats redirected native stderr as error records.
+        # Keep the CLI diagnostics and check the native exit code explicitly.
+        $ErrorActionPreference = 'Continue'
+        & $agent_exe install task 2>&1 | ForEach-Object {
+            if ($_ -is [System.Management.Automation.ErrorRecord] -and
+                $_.FullyQualifiedErrorId -notlike 'NativeCommandError*') {
+                throw $_
+            }
+            $_.ToString()
+        }
+        if ($LASTEXITCODE -ne 0) {
+            throw "Task registration failed (exit $LASTEXITCODE)"
+        }
+    }
     Write-Host "Agent task registered" -ForegroundColor Green
     return
 } else {
