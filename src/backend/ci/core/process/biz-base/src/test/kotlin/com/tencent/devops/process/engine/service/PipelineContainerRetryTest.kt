@@ -89,14 +89,18 @@ class PipelineContainerRetryTest {
         assertEquals(2, parent.executeCount)
     }
 
-    private fun matrix(ctx: StartBuildContext, children: List<PipelineBuildContainer>, history: List<PipelineBuildTask>) {
+    private fun matrix(
+        ctx: StartBuildContext,
+        children: List<PipelineBuildContainer>,
+        history: List<PipelineBuildTask>
+    ) {
         every { dsl.transaction(any<TransactionalRunnable>()) } answers {
             firstArg<TransactionalRunnable>().run(DefaultConfiguration())
         }
         every { dao.listByMatrixGroupId(dsl, "p", "build", "2") } returns children
         children.forEach { child ->
             every { tasks.listContainerBuildTasks("p", "build", child.containerId) } returns
-                history.filter { it.containerId == child.containerId }
+                    history.filter { it.containerId == child.containerId }
         }
         val parent = job("2", children.first().status)
         val model = NormalContainer(id = "2", containerId = "2", matrixGroupFlag = true, status = parent.status.name)
