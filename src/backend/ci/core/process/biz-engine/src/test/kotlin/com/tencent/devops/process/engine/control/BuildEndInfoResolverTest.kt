@@ -373,6 +373,7 @@ class BuildEndInfoResolverTest {
         Assertions.assertEquals(true, position.matrixFlag)
         Assertions.assertEquals("c-1002", position.containerHashId)
         Assertions.assertEquals("1-1002-1", position.position)
+        Assertions.assertEquals("stage-1/矩阵Job(fail)/Bash", position.componentPath)
     }
 
     @Test

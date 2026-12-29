@@ -443,6 +443,8 @@ class BuildEndPositionCollectorTest {
         Assertions.assertEquals("1002", positions.single().containerId)
         Assertions.assertEquals(true, positions.single().matrixFlag)
         Assertions.assertEquals("1-1002-1", positions.single().position)
+        // 与详情页画布一致：矩阵Job(fail)，不是 matrixJob(matrix.case=fail)
+        Assertions.assertEquals("stage-1/matrix-job(fail)/Bash", positions.single().componentPath)
     }
 
     @Test

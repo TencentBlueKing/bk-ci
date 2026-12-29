@@ -70,8 +70,10 @@ data class ContainerLocation(
         get() {
             val base = "${stagePosition.stageName}/${container.name}"
             if (!matrixFlag) return base
-            val ctx = container.fetchMatrixContext()?.entries
-                ?.joinToString(",") { "${it.key}=${it.value}" }
+            // 与详情页画布一致：只用 matrixContext 的值，如 矩阵Job(a)，不用 key=value
+            val ctx = container.fetchMatrixContext()?.values
+                ?.filter { it.isNotBlank() }
+                ?.joinToString(", ")
                 ?.takeIf { it.isNotBlank() }
                 ?: return base
             return "$base($ctx)"
@@ -209,8 +211,10 @@ object EndPositionUtils {
     private fun jobComponentPath(stageName: String, container: Container, matrixFlag: Boolean): String {
         val base = "$stageName/${container.name}"
         if (!matrixFlag) return base
-        val ctx = container.fetchMatrixContext()?.entries
-            ?.joinToString(",") { "${it.key}=${it.value}" }
+        // 与详情页画布一致：只用 matrixContext 的值，如 矩阵Job(a)，不用 key=value
+        val ctx = container.fetchMatrixContext()?.values
+            ?.filter { it.isNotBlank() }
+            ?.joinToString(", ")
             ?.takeIf { it.isNotBlank() }
             ?: return base
         return "$base($ctx)"

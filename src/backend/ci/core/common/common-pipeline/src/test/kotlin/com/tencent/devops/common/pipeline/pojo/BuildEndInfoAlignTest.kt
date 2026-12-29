@@ -598,7 +598,7 @@ class BuildEndInfoAlignTest {
                 listOf(
                     EndPosition(
                         position = "1-1.1-1",
-                        componentPath = "矩阵失败Stage/矩阵Job(matrix.case=fail)/矩阵脚本",
+                        componentPath = "矩阵失败Stage/矩阵Job(fail)/矩阵脚本",
                         statusAtEnd = BuildStatus.FAILED.name,
                         endType = BuildEndType.FAIL_EXEC,
                         stageId = "stage-2",
