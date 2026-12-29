@@ -102,17 +102,12 @@ class ProjectOrgPatrolRegistryDao {
     }
 
     /**
-     * 查询尚未投放首次提醒、且登记时间不早于 [createdAfter] 的登记记录。
-     *
-     * 时间下界用于收敛待提醒队列：长期查不到有效管理员的登记不再每轮重查。
-     *
-     * @param createdAfter 登记时间下界，毫秒时间戳
+     * 查询尚未投放首次提醒的登记记录。
      */
-    fun listPendingNotify(dslContext: DSLContext, createdAfter: Long): List<ProjectOrgPatrolRegistry> {
+    fun listPendingNotify(dslContext: DSLContext): List<ProjectOrgPatrolRegistry> {
         with(TProjectOrgPatrolRegistry.T_PROJECT_ORG_PATROL_REGISTRY) {
             return dslContext.selectFrom(this)
                 .where(FIRST_NOTIFIED_AT.isNull)
-                .and(CREATE_TIME.greaterOrEqual(createdAfter.toLocalDateTimeOrDefault()))
                 .orderBy(PROJECT_ID.asc())
                 .fetch()
                 .map { it.toRegistry() }

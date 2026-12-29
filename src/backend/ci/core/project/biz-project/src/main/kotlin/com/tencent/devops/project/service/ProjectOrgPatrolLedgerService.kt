@@ -44,11 +44,9 @@ interface ProjectOrgPatrolLedgerService {
     fun listDue(deadline: Long): List<ProjectOrgPatrolRegistry>
 
     /**
-     * 查询尚未投放首次提醒、且登记时间不早于 [createdAfter] 的登记记录。
-     *
-     * @param createdAfter 登记时间下界，毫秒时间戳
+     * 查询尚未投放首次提醒的登记记录。
      */
-    fun listPendingNotify(createdAfter: Long): List<ProjectOrgPatrolRegistry>
+    fun listPendingNotify(): List<ProjectOrgPatrolRegistry>
 
     /**
      * @return true 表示本次新建成功；false 表示项目已有登记

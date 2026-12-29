@@ -1254,15 +1254,15 @@
   source: 0
   emailTemplate:
     id: "b43312abf5424b8986cbcc7bd155c944"
-    title: "智研项目归属组织失效请尽快修改"
-    body: "<div style=\"font-size:14px;line-height:1.7;color:#707070;\"><p style=\"margin:0;\">系统检测到您管理的项目所属组织已失效，将在1周后自动调整为项目【admin】角色中个人成员归属最多的组织。</p><p style=\"margin:8px 0 0;\">如果不需要自动调整，请点击自行修改。</p>${items}</div>"
+    title: "蓝盾项目归属组织失效请尽快修改"
+    body: "<div style=\"font-size:14px;line-height:1.7;color:#707070;\"><p style=\"margin:0;\">系统检测到您管理的项目所属组织已失效，将在1周后自动调整为项目【管理员】角色中个人成员归属最多的组织。</p><p style=\"margin:8px 0 0;\">如果不需要自动调整，请点击自行修改。</p>${items}</div>"
     sender: "DevOps"
     bodyFormat: 1
     emailType: 1
   weworkTemplate:
     id: "0dc25a74b6d54299b068bed496083f26"
     sender: "DevOps"
-    title: "智研项目归属组织失效请尽快修改"
-    body: "系统检测到您管理的项目所属组织已失效，将在1周后自动调整为项目【admin】角色中个人成员归属最多的组织。\n如果不需要自动调整，请点击自行修改。\n\n${items}"
+    title: "蓝盾项目归属组织失效请尽快修改"
+    body: "系统检测到您管理的项目所属组织已失效，将在1周后自动调整为项目【管理员】角色中个人成员归属最多的组织。\n如果不需要自动调整，请点击自行修改。\n\n${items}"
   creator: "system"
   modifior: "system"

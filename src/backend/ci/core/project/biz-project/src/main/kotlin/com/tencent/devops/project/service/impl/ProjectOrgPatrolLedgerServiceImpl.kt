@@ -48,8 +48,8 @@ class ProjectOrgPatrolLedgerServiceImpl @Autowired constructor(
         return projectOrgPatrolRegistryDao.listDue(dslContext, deadline)
     }
 
-    override fun listPendingNotify(createdAfter: Long): List<ProjectOrgPatrolRegistry> {
-        return projectOrgPatrolRegistryDao.listPendingNotify(dslContext, createdAfter)
+    override fun listPendingNotify(): List<ProjectOrgPatrolRegistry> {
+        return projectOrgPatrolRegistryDao.listPendingNotify(dslContext)
     }
 
     override fun createIfAbsent(registry: ProjectOrgPatrolRegistry): Boolean {
