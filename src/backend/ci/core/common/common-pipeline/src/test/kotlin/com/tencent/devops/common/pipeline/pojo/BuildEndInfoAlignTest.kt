@@ -796,6 +796,98 @@ class BuildEndInfoAlignTest {
     }
 
     @Test
+    fun `preserve system cause merges pause positions from cancel snapshot`() {
+        val existing = BuildEndInfo.ofCancelSystem(
+            reasonCode = "bkBuildCancelSystemJobExecTimeout",
+            reasonParams = listOf("30")
+        ).withPositions(
+            listOf(
+                EndPosition(
+                    position = "1-1-1",
+                    componentPath = "stage-1/job-A/pause",
+                    statusAtEnd = BuildStatus.CANCELED.name,
+                    reasonCode = BuildEndPositionCollector.REASON_PAUSE_TERMINATED,
+                    stageId = "stage-2",
+                    containerId = "1",
+                    taskId = "e-pause"
+                ),
+                EndPosition(
+                    position = "1-2",
+                    componentPath = "stage-1/job-B",
+                    statusAtEnd = BuildStatus.CANCELED.name,
+                    stageId = "stage-2",
+                    containerId = "2"
+                )
+            )
+        )
+        val incoming = BuildEndInfo.of(endType = BuildEndType.FAIL_EXEC).withPositions(
+            listOf(
+                EndPosition(
+                    position = "1-3-1",
+                    componentPath = "stage-1/job-C/Bash",
+                    statusAtEnd = BuildStatus.FAILED.name,
+                    endType = BuildEndType.FAIL_EXEC,
+                    stageId = "stage-2",
+                    containerId = "3",
+                    taskId = "e-bash"
+                )
+            )
+        )
+
+        val merged = incoming.preserveSystemCause(existing)
+
+        Assertions.assertEquals("bkBuildCancelSystemJobExecTimeout", merged.reasonCode)
+        Assertions.assertEquals(listOf("30"), merged.reasonParams)
+        val positions = merged.positions!!
+        Assertions.assertEquals(2, positions.size)
+        Assertions.assertTrue(positions.any { it.taskId == "e-bash" })
+        val pause = positions.single { it.taskId == "e-pause" }
+        Assertions.assertEquals(BuildEndType.FAIL_EXEC, pause.endType)
+        Assertions.assertEquals(BuildEndPositionCollector.REASON_PAUSE_TERMINATED, pause.reasonCode)
+        // 普通取消 Job 行不并进失败卡片
+        Assertions.assertTrue(positions.none { it.containerId == "2" })
+    }
+
+    @Test
+    fun `preserve system cause merges pause positions even when fail reason exists`() {
+        val existing = BuildEndInfo.ofCancelSystem(reasonCode = "bkBuildCancelSystemHeartbeat")
+            .withPositions(
+                listOf(
+                    EndPosition(
+                        position = "1-1-1",
+                        componentPath = "stage-1/job-A/pause",
+                        statusAtEnd = BuildStatus.CANCELED.name,
+                        reasonCode = BuildEndPositionCollector.REASON_PAUSE_TERMINATED,
+                        stageId = "stage-2",
+                        containerId = "1",
+                        taskId = "e-pause"
+                    )
+                )
+            )
+        val incoming = BuildEndInfo.of(endType = BuildEndType.FAIL_QUALITY, reason = "指标超标")
+            .withPositions(
+                listOf(
+                    EndPosition(
+                        position = "1",
+                        componentPath = "stage-1",
+                        statusAtEnd = BuildStatus.QUALITY_CHECK_FAIL.name,
+                        endType = BuildEndType.FAIL_QUALITY,
+                        stageId = "stage-2",
+                        containerId = ""
+                    )
+                )
+            )
+
+        val merged = incoming.preserveSystemCause(existing)
+
+        Assertions.assertEquals("指标超标", merged.reason)
+        Assertions.assertNull(merged.reasonCode)
+        Assertions.assertEquals(BuildEndType.FAIL_MULTIPLE, merged.endType)
+        Assertions.assertEquals(2, merged.positionCount)
+        Assertions.assertTrue(merged.positions!!.any { it.taskId == "e-pause" })
+    }
+
+    @Test
     fun `inherited operator follows the user through any parent depth`() {
         val root = BuildEndInfo.ofCancelUser(
             operator = "xxx",

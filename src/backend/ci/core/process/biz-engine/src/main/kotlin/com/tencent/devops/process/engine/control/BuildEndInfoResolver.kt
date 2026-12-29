@@ -471,15 +471,31 @@ class BuildEndInfoResolver @Autowired constructor(
         }
         // 暂停插件被取消后常被置为 FAILED 且不写 errorType，按模型终态补齐，避免只留下取消时的 PAUSE。
         // FastKill 阶段仍走后面的 Job 级补齐，避免把连带终止的插件误标成独立执行失败。
+        // 复用已建索引遍历容器，避免 collectFailPositions 再整棵扫一遍 Model。
         val fastKillStageIds = context.buildStages
             .filter { it.controlOption?.fastKill == true && it.status.isFailure() }
             .mapTo(mutableSetOf()) { it.stageId }
-        BuildEndPositionCollector.collectFailPositions(context.model).forEach { position ->
-            val taskId = position.taskId
-            if (taskId.isNullOrBlank() || taskId in coveredTaskIds) return@forEach
-            if (position.stageId in fastKillStageIds) return@forEach
-            positions.add(position)
-            coveredTaskIds.add(taskId)
+        index.containers().forEach { location ->
+            if (location.stagePosition.stageId in fastKillStageIds) return@forEach
+            val container = location.container
+            // 与 collectFailPositions 一致：已分裂的矩阵父壳不采插件行
+            if (container.matrixGroupFlag == true && !container.fetchGroupContainers().isNullOrEmpty()) {
+                return@forEach
+            }
+            BuildEndPositionCollector.collectFailPluginPositions(
+                stageIndex = location.stagePosition.stageIndex,
+                stageName = location.stagePosition.stageName,
+                stageId = location.stagePosition.stageId,
+                container = container,
+                containerSeq = location.containerSeq,
+                matrixFlag = location.matrixFlag,
+                matrixOrdinal = location.matrixOrdinal
+            ).forEach { position ->
+                val taskId = position.taskId
+                if (taskId.isNullOrBlank() || taskId in coveredTaskIds) return@forEach
+                positions.add(position)
+                coveredTaskIds.add(taskId)
+            }
         }
         // 再补齐整个 Job 都没有任务错误信息的位置
         val coveredContainerIds = positions.filter { it.containerId.isNotBlank() }.mapTo(mutableSetOf()) {
@@ -488,9 +504,36 @@ class BuildEndInfoResolver @Autowired constructor(
         val stagesWithCause = positions
             .filter { it.endType != BuildEndType.FAIL_FAST_KILL && it.stageId.isNotBlank() }
             .mapTo(mutableSetOf()) { it.stageId }
-        positions.addAll(collectJobLevelPositions(context, index, coveredContainerIds, stagesWithCause))
+        val jobLevel = collectJobLevelPositions(context, index, coveredContainerIds, stagesWithCause)
+        // 插件错误很多时不能把互斥组 / FastKill / Job 超时行截掉，否则页面缺最关键的 Job 级归因
+        return mergePositionsWithCap(positions, jobLevel)
+    }
 
-        return positions.take(POSITION_MAX_SIZE)
+    /**
+     * 合并插件级与 Job 级位置并截断到 [POSITION_MAX_SIZE]。
+     * 优先为互斥组、FastKill、Job 超时等仅存在于 Job 级补齐的行留坑，再填充插件错误行。
+     */
+    private fun mergePositionsWithCap(
+        primary: List<EndPosition>,
+        jobLevel: List<EndPosition>
+    ): List<EndPosition> {
+        if (jobLevel.isEmpty()) return primary.take(POSITION_MAX_SIZE)
+        if (primary.size + jobLevel.size <= POSITION_MAX_SIZE) return primary + jobLevel
+
+        val priorityJob = jobLevel.filter { it.isPriorityJobLevel() }
+        val roomForPrimary = (POSITION_MAX_SIZE - priorityJob.size).coerceAtLeast(0)
+        val keptPrimary = primary.take(roomForPrimary)
+        val keptPriority = priorityJob.take(POSITION_MAX_SIZE - keptPrimary.size)
+        val roomForRest = POSITION_MAX_SIZE - keptPrimary.size - keptPriority.size
+        val restJob = jobLevel.filterNot { it.isPriorityJobLevel() }.take(roomForRest.coerceAtLeast(0))
+        return keptPrimary + keptPriority + restJob
+    }
+
+    private fun EndPosition.isPriorityJobLevel(): Boolean {
+        if (!taskId.isNullOrBlank()) return false
+        return endType == BuildEndType.FAIL_FAST_KILL ||
+            endType == BuildEndType.TIMEOUT_JOB ||
+            !reasonCode.isNullOrBlank()
     }
 
     /**

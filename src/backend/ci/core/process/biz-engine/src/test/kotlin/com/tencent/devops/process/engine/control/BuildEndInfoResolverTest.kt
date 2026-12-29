@@ -378,8 +378,10 @@ class BuildEndInfoResolverTest {
 
     @Test
     fun `given blank containerId quality error then stage position is kept`() {
+        // Stage 准出红线失败时 Job 通常已成功；若 Job 也是 FAILED，还会多出 Job 级 FAIL_EXEC，
+        // 本用例只验证 blank containerId 仍能落到 Stage 位置且不被误丢弃。
         val context = genContext(
-            model = genModel(genContainer(containerId = "1", name = "job-A", status = BuildStatus.FAILED)),
+            model = genModel(genContainer(containerId = "1", name = "job-A", status = BuildStatus.SUCCEED)),
             buildStatus = BuildStatus.FAILED,
             errorInfoList = listOf(
                 ErrorInfo(
@@ -400,6 +402,37 @@ class BuildEndInfoResolverTest {
         Assertions.assertEquals("", position.containerId)
         Assertions.assertEquals(STAGE_ID, position.componentPath)
         Assertions.assertEquals(BuildEndType.FAIL_QUALITY, position.endType)
+    }
+
+    @Test
+    fun `given many plugin errors then mutex job level position is still kept`() {
+        val pluginContainers = (1..50).map { id ->
+            genContainer(
+                containerId = "$id",
+                name = "job-$id",
+                status = BuildStatus.FAILED,
+                elements = listOf(genScriptElement(taskId = "e-$id", status = BuildStatus.FAILED))
+            )
+        }
+        val mutexContainer = genContainer(
+            containerId = "51",
+            name = "job-mutex",
+            status = BuildStatus.FAILED,
+            mutexGroup = MutexGroup(enable = true, mutexGroupName = "lock-cap", queueEnable = false)
+        )
+        val context = genContext(
+            model = genModel(*(pluginContainers + mutexContainer).toTypedArray()),
+            buildStatus = BuildStatus.FAILED,
+            errorInfoList = (1..50).map { id -> genErrorInfo(containerId = "$id", taskId = "e-$id") }
+        )
+
+        val positions = resolver.resolve(context)!!.positions!!
+
+        Assertions.assertEquals(50, positions.size)
+        val mutex = positions.single { it.containerId == "51" }
+        Assertions.assertEquals(BuildEndType.FAIL_EXEC, mutex.endType)
+        Assertions.assertEquals(ProcessMessageCode.BK_BUILD_END_FAIL_MUTEX_QUEUE_DISABLED, mutex.reasonCode)
+        Assertions.assertEquals(listOf("lock-cap"), mutex.reasonParams)
     }
 
     private fun genContext(

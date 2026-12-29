@@ -97,6 +97,54 @@ object BuildEndPositionCollector {
     }
 
     /**
+     * 从单个容器采集失败/超时类**插件级**位置（不含 Job 级兜底）。
+     * 供写路径在已有 Model 位置索引时复用，避免再整棵遍历一遍编排。
+     *
+     * 矩阵父壳若已分裂，调用方应跳过本容器；本方法不感知兄弟子 Job。
+     */
+    fun collectFailPluginPositions(
+        stageIndex: Int,
+        stageName: String,
+        stageId: String,
+        container: Container,
+        containerSeq: Int,
+        matrixFlag: Boolean = false,
+        matrixOrdinal: Int? = null
+    ): List<EndPosition> {
+        val positions = mutableListOf<EndPosition>()
+        val walk = ContainerWalk(
+            positions = positions,
+            stageIndex = stageIndex,
+            stageName = stageName,
+            stageId = stageId,
+            container = container,
+            containerSeq = containerSeq,
+            matrixFlag = matrixFlag,
+            matrixOrdinal = matrixOrdinal
+        )
+        val containerId = walk.containerId() ?: return emptyList()
+        val jobPath = walk.jobPath()
+        container.elements.forEachIndexed { elementIndex, element ->
+            if (isControlElement(element)) return@forEachIndexed
+            val classified = classifyFailPlugin(element, container) ?: return@forEachIndexed
+            positions.add(
+                pluginPosition(
+                    walk = walk,
+                    containerId = containerId,
+                    jobPath = jobPath,
+                    element = element,
+                    elementIndex = elementIndex,
+                    endType = classified.endType,
+                    reason = classified.reason,
+                    reasonCode = classified.reasonCode,
+                    reasonParams = classified.reasonParams
+                )
+            )
+        }
+        return positions
+    }
+
+    /**
      * 取消类位置：已被取消/终止/仍停在暂停的用户插件，以及没有可见插件时的 Job 级取消。
      * 未执行（UNEXEC）的后续步骤不进入卡片，避免把整条流水线都列进去。
      *

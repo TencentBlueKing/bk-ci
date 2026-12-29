@@ -120,21 +120,68 @@ data class BuildEndInfo(
     }
 
     /**
-     * 构建结束用失败卡片覆盖时，保留心跳/Job 超时等系统取消已经写好的成因。
-     * 不改 endType，避免失败构建再被做成取消卡片。
+     * 构建结束用失败卡片覆盖时，保留心跳/Job 超时等系统取消已经写好的成因与关键位置。
+     * 不改构建级 endType 的失败大类，避免失败构建再被做成取消卡片。
+     *
+     * Job 超时中途会先落 CANCEL_SYSTEM，并把多容器上仍停在暂停的插件并进 positions；
+     * 最终若收成 FAILED，解析器只扫终态 Model，可能漏掉这些中途快照。这里按 identity 并入
+     * 暂停终止 / 审核驳回位置，与读侧 enrichMatched 的补齐口径一致。
      */
     fun preserveSystemCause(existing: BuildEndInfo?): BuildEndInfo {
         if (existing == null) return this
         val keepCause = existing.endType == BuildEndType.CANCEL_SYSTEM ||
             existing.endType == BuildEndType.CANCEL_PARENT_PIPELINE
         if (!keepCause) return this
-        if (!reasonCode.isNullOrBlank() || !reason.isNullOrBlank()) return this
-        return copy(
-            reason = existing.reason,
-            reasonCode = existing.reasonCode,
-            reasonParams = existing.reasonParams,
+
+        val keepReason = reasonCode.isNullOrBlank() && reason.isNullOrBlank()
+        val withCause = copy(
+            reason = if (keepReason) existing.reason else reason,
+            reasonCode = if (keepReason) existing.reasonCode else reasonCode,
+            reasonParams = if (keepReason) existing.reasonParams else reasonParams,
             parentPipelineInfo = parentPipelineInfo ?: existing.parentPipelineInfo
         )
+        return withCause.mergePositionsFromSystemCancel(existing)
+    }
+
+    /**
+     * 把系统取消快照里解析器可能漏掉的暂停终止 / 审核驳回位置并进失败卡片。
+     * 取消类普通插件位置不并入，避免失败卡片混入用户取消行。
+     */
+    private fun mergePositionsFromSystemCancel(existing: BuildEndInfo): BuildEndInfo {
+        val incoming = positions.orEmpty()
+        val prior = existing.positions.orEmpty()
+        if (prior.isEmpty()) return this
+
+        val existingIds = incoming.mapNotNull { it.identity() }.toSet()
+        val extras = prior.mapNotNull { stored ->
+            val id = stored.identity() ?: return@mapNotNull null
+            if (id in existingIds) return@mapNotNull null
+            if (!stored.shouldPreserveFromSystemCancel()) return@mapNotNull null
+            // 取消快照里暂停行 endType 常为空，失败卡片按执行失败 + 暂停终止原因展示
+            if (stored.endType == null &&
+                stored.reasonCode == BuildEndPositionCollector.REASON_PAUSE_TERMINATED
+            ) {
+                stored.copy(endType = BuildEndType.FAIL_EXEC)
+            } else {
+                stored
+            }
+        }
+        if (extras.isEmpty()) return this
+
+        val merged = (incoming + extras)
+            .dropJobWhenTaskPresent()
+            .take(BuildEndPositionCollector.POSITION_MAX_SIZE)
+        val nextType = if (endType.category != BuildEndCategory.FAIL) {
+            endType
+        } else {
+            BuildEndPositionCollector.aggregateFailEndType(merged)
+        }
+        return copy(endType = nextType).withPositions(merged)
+    }
+
+    private fun EndPosition.shouldPreserveFromSystemCancel(): Boolean {
+        return endType == BuildEndType.FAIL_REVIEW ||
+            reasonCode == BuildEndPositionCollector.REASON_PAUSE_TERMINATED
     }
 
     /**
