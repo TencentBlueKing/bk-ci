@@ -21,7 +21,7 @@
 | Kubernetes Pod | ✓ | — | — |
 | Root 用户 | ✓ (systemd) | ✓ (daemon 模式, /Library/LaunchDaemons) | ✓ (管理员) |
 | 非 Root 用户 | ✓ (direct/user) | ✓ (login) | ✓ |
-| 有桌面环境 | ✓ | ✓ | ✓ (Session 模式) |
+| 有桌面环境 | ✓ | ✓ | ✓ (Task 或 Session 模式) |
 | 无桌面 (headless) | ✓ | ✓ (background) | ✓ (service 模式) |
 
 ## 支持的 CPU 架构

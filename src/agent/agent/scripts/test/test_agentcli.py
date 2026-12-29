@@ -22,7 +22,7 @@
 # 前置条件:
 #   - Python 3.6+
 #   - 在已安装的 agent 目录下运行（含 devopsAgent、devopsDaemon、.agent.properties）
-#   - Windows 需管理员权限；Linux SERVICE 模式需 root + systemd
+#   - Windows 服务模式需管理员权限；Linux SERVICE 模式需 root + systemd
 #
 # 零外部依赖，仅使用 Python 标准库。
 # =============================================================================
@@ -627,7 +627,7 @@ class WindowsVerifier(PlatformVerifier):
             pass
 
     def can_run_mode(self, mode):
-        if not self._is_admin():
+        if mode != "task" and not self._is_admin():
             return False, "\u9700\u8981\u7ba1\u7406\u5458\u6743\u9650\u8fd0\u884c"
         return True, None
 
@@ -651,7 +651,7 @@ class WindowsVerifier(PlatformVerifier):
             if self._task_exists(svc_name):
                 log_info(f"\u8ba1\u5212\u4efb\u52a1\u5df2\u6ce8\u518c: {svc_name}")
             else:
-                log_info("\u63d0\u793a: \u8ba1\u5212\u4efb\u52a1\u672a\u627e\u5230\uff08task \u6a21\u5f0f\u5df2\u5e9f\u5f03\uff09")
+                raise AssertionError(f"计划任务未注册: {svc_name}")
 
     def verify_start(self, mode, svc_name):
         # Windows 服务启动由 SCM 管理，等待由 runner 的 wait_for_pid_alive 处理

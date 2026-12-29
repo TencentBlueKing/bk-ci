@@ -33,7 +33,7 @@ import (
 	"strings"
 
 	"github.com/capnspacehook/taskmaster"
-	"golang.org/x/sys/windows/svc/mgr"
+	"golang.org/x/sys/windows"
 
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/common/logs"
 )
@@ -49,22 +49,27 @@ const (
 	ManualStart StartType = "MANUAL"
 )
 
-// FindService 查找windows服务
+// FindService 仅查询注册状态。指定服务账号运行的升级器通常没有管理 SCM 的权限。
 func FindService(name string) bool {
-	m, err := mgr.Connect()
+	ptr, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return false
+	}
+	scm, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
 		logs.WithError(err).Error("connect manager failed")
 		return false
 	}
-	defer m.Disconnect()
+	defer windows.CloseServiceHandle(scm)
 
-	service, err := m.OpenService(name)
+	service, err := windows.OpenService(scm, ptr, windows.SERVICE_QUERY_STATUS)
 	if err != nil {
-		logs.WithError(err).Error("open manager failed")
+		if err != windows.ERROR_SERVICE_DOES_NOT_EXIST {
+			logs.WithError(err).Warnf("query service %s failed", name)
+		}
 		return false
 	}
-	defer service.Close()
-
+	windows.CloseServiceHandle(service)
 	return true
 }
 

@@ -53,6 +53,8 @@ func enableSession(workDir, user, password string, autoLogon bool) error {
 		}
 	}
 
+	// 手动切换到 SESSION 时，先校验账号，再清理原来的安装及进程。
+	cleanupBeforeInstallWin(workDir)
 	prepareWorkDir(workDir)
 
 	serviceName, err := getServiceName(workDir)
@@ -60,7 +62,7 @@ func enableSession(workDir, user, password string, autoLogon bool) error {
 		return err
 	}
 
-	cleanupLegacySchtasks(serviceName)
+	removeScheduledTask(workDir, serviceName)
 	if serviceExists(serviceName) {
 		stopService(serviceName)
 		deleteService(serviceName)
