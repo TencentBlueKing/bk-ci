@@ -91,7 +91,6 @@ import com.tencent.devops.store.pojo.common.ATOM_POST_CONDITION
 import com.tencent.devops.store.pojo.common.ATOM_POST_ENTRY_PARAM
 import com.tencent.devops.store.pojo.common.ATOM_POST_FLAG
 import com.tencent.devops.store.pojo.common.ATOM_POST_NORMAL_PROJECT_FLAG_KEY_PREFIX
-import com.tencent.devops.store.pojo.common.ATOM_POST_VERSION_TEST_FLAG_KEY_PREFIX
 import com.tencent.devops.store.pojo.common.IS_EXPANDED
 import com.tencent.devops.store.pojo.common.KEY_ATOM_CODE
 import com.tencent.devops.store.pojo.common.KEY_CONFIG
@@ -870,9 +869,9 @@ class MarketAtomCommonServiceImpl : MarketAtomCommonService {
         )
         if (releaseFlag) {
             // 更新插件当前大版本内是否有测试版本标识
-            redisOperation.hset(
-                key = "$ATOM_POST_VERSION_TEST_FLAG_KEY_PREFIX:$atomCode",
-                hashKey = VersionUtils.convertLatestVersion(version),
+            storeRunInfoCacheManager.setAtomVersionTestFlag(
+                atomCode = atomCode,
+                latestVersion = VersionUtils.convertLatestVersion(version),
                 values = "false"
             )
         }
@@ -890,10 +889,8 @@ class MarketAtomCommonServiceImpl : MarketAtomCommonService {
         val atomRecord = atomDao.getPipelineAtom(dslContext, atomId) ?: return
         val atomCode = atomRecord.atomCode
         val version = atomRecord.version
-        val atomRunInfoKey = StoreUtils.getStoreRunInfoKey(StoreTypeEnum.ATOM.name, atomCode)
-        val atomRunInfoJson = redisOperation.hget(atomRunInfoKey, version)
-        if (!atomRunInfoJson.isNullOrEmpty()) {
-            val atomRunInfo = JsonUtil.to(atomRunInfoJson, AtomRunInfo::class.java)
+        val atomRunInfo = storeRunInfoCacheManager.getAtomRunInfo(atomCode, version)
+        if (atomRunInfo != null) {
             val effectiveProps = props ?: atomRecord.props
             val updatedAtomRunInfo = atomRunInfo.copy(
                 atomName = atomName ?: atomRecord.name,

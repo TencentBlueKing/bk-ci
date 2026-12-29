@@ -1103,7 +1103,8 @@ abstract class MarketAtomServiceImpl @Autowired constructor() : MarketAtomServic
             PublicComponentCacheManager.invalidateCache(StoreTypeEnum.ATOM.name)
             // 清空插件post信息缓存
             redisOperation.delete("$ATOM_POST_NORMAL_PROJECT_FLAG_KEY_PREFIX:$atomCode")
-            redisOperation.delete(StoreUtils.getStoreRunInfoKey(typeName, atomCode))
+            // 同步清理 Redis + 本地两级运行时缓存
+            storeRunInfoCacheManager.deleteAtomRunInfoCache(listOf(atomCode))
         }
 
         // 插件参数定义被删除，失效参数联动配置缓存。
@@ -1212,12 +1213,8 @@ abstract class MarketAtomServiceImpl @Autowired constructor() : MarketAtomServic
         atomVersion: String,
         updater: (AtomRunInfo) -> Unit
     ) {
-        val atomRunInfoKey = StoreUtils.getStoreRunInfoKey(StoreTypeEnum.ATOM.name, atomCode)
-        val atomRunInfoJson = redisOperation.hget(atomRunInfoKey, atomVersion)
-        if (!atomRunInfoJson.isNullOrEmpty()) {
-            val atomRunInfo = JsonUtil.to(atomRunInfoJson, AtomRunInfo::class.java)
-            updater(atomRunInfo)
-            storeRunInfoCacheManager.setAtomRunInfo(atomCode, atomVersion, JsonUtil.toJson(atomRunInfo))
-        }
+        val atomRunInfo = storeRunInfoCacheManager.getAtomRunInfo(atomCode, atomVersion) ?: return
+        updater(atomRunInfo)
+        storeRunInfoCacheManager.setAtomRunInfo(atomCode, atomVersion, JsonUtil.toJson(atomRunInfo))
     }
 }

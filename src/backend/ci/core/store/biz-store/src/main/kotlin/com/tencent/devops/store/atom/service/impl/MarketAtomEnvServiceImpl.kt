@@ -64,7 +64,6 @@ import com.tencent.devops.store.pojo.common.ATOM_POST_CONDITION
 import com.tencent.devops.store.pojo.common.ATOM_POST_ENTRY_PARAM
 import com.tencent.devops.store.pojo.common.ATOM_POST_FLAG
 import com.tencent.devops.store.pojo.common.ATOM_POST_NORMAL_PROJECT_FLAG_KEY_PREFIX
-import com.tencent.devops.store.pojo.common.ATOM_POST_VERSION_TEST_FLAG_KEY_PREFIX
 import com.tencent.devops.store.pojo.common.enums.ServiceScopeEnum
 import com.tencent.devops.store.pojo.common.enums.StoreTypeEnum
 import com.tencent.devops.store.pojo.common.version.StoreVersion
@@ -158,56 +157,73 @@ class MarketAtomEnvServiceImpl @Autowired constructor(
             projectCode = projectCode,
             storeType = StoreTypeEnum.ATOM,
             storeCodeList = atomCodeList
-        )?.map { it.value1() }
+        )?.map { it.value1() }?.toSet()
         val atomRunInfoMap = mutableMapOf<String, AtomRunInfo>()
+        // 非调试路径：先批量走本地/Redis 两级缓存，未命中再回源 DB，降低 Redis RTT 与 CPU
+        val cacheQueryVersions = mutableListOf<StoreVersion>()
+
         atomVersions.forEach { atomVersion ->
             val atomCode = atomVersion.storeCode
             val atomName = atomVersion.storeName
             val version = atomVersion.version
-            // 获取当前大版本内是否有测试中的版本
-            val atomVersionTestFlag = redisOperation.hget(
-                key = "$ATOM_POST_VERSION_TEST_FLAG_KEY_PREFIX:$atomCode",
-                hashKey = VersionUtils.convertLatestVersion(version)
-            )
+            // 仅调试项目才需要读「大版本是否有测试中版本」标识；普通项目可跳过该 Redis 访问
             val testAtomFlag = testAtomCodes?.contains(atomCode) == true
-            val testFlag = testAtomFlag && (atomVersionTestFlag == null || atomVersionTestFlag.toBoolean())
+            val testFlag = if (testAtomFlag) {
+                val atomVersionTestFlag = storeRunInfoCacheManager.getAtomVersionTestFlag(
+                    atomCode = atomCode,
+                    latestVersion = VersionUtils.convertLatestVersion(version)
+                )
+                atomVersionTestFlag == null || atomVersionTestFlag.toBoolean()
+            } else {
+                false
+            }
             logger.info("batchGetAtomRunInfos atomCode:$atomCode,version:$version,testFlag:$testFlag")
             // 如果当前的项目属于插件的调试项目且插件当前大版本有测试中的版本则实时去db查
-            val atomRunInfoName = "$atomCode:$version"
             if (testFlag) {
-                atomRunInfoMap[atomRunInfoName] = queryAtomRunInfoFromDb(
+                atomRunInfoMap["$atomCode:$version"] = queryAtomRunInfoFromDb(
                     projectCode = projectCode,
                     atomCode = atomCode,
                     atomName = atomName,
                     version = version,
-                    testFlag = testFlag,
+                    testFlag = true,
                     historyBuildQueryFlag = historyBuildQueryFlag
                 )
             } else {
-                // 去缓存中获取插件运行时信息，命中且非旧结构时直接复用，否则回退 DB（并在 DB 查询中刷新缓存）
-                val atomRunInfoKey = StoreUtils.getStoreRunInfoKey(StoreTypeEnum.ATOM.name, atomCode)
-                val cachedAtomRunInfo = redisOperation.hget(atomRunInfoKey, version)
-                    ?.takeIf { it.isNotEmpty() }
-                    ?.let { JsonUtil.to(it, AtomRunInfo::class.java) }
-                    ?.takeUnless { legacy ->
-                        isLegacyAtomRunInfoCache(legacy).also { isLegacy ->
-                            if (isLegacy) {
-                                logger.info(
-                                    "atomRunInfo cache is legacy(missing jobType/jobTypeMap/serviceScope/osMap), " +
-                                            "fallback to db: atomCode=$atomCode, version=$version"
-                                )
-                            }
+                cacheQueryVersions.add(atomVersion)
+            }
+        }
+
+        if (cacheQueryVersions.isEmpty()) {
+            return atomRunInfoMap
+        }
+
+        val cachedAtomRunInfos = storeRunInfoCacheManager.batchGetAtomRunInfos(
+            cacheQueryVersions.map { it.storeCode to it.version }
+        )
+        cacheQueryVersions.forEach { atomVersion ->
+            val atomCode = atomVersion.storeCode
+            val atomName = atomVersion.storeName
+            val version = atomVersion.version
+            val atomRunInfoName = "$atomCode:$version"
+            val cachedAtomRunInfo = cachedAtomRunInfos[atomRunInfoName]
+                ?.takeUnless { legacy ->
+                    isLegacyAtomRunInfoCache(legacy).also { isLegacy ->
+                        if (isLegacy) {
+                            logger.info(
+                                "atomRunInfo cache is legacy(missing jobType/jobTypeMap/serviceScope/osMap), " +
+                                    "fallback to db: atomCode=$atomCode, version=$version"
+                            )
                         }
                     }
-                atomRunInfoMap[atomRunInfoName] = cachedAtomRunInfo ?: queryAtomRunInfoFromDb(
-                    projectCode = projectCode,
-                    atomCode = atomCode,
-                    atomName = atomName,
-                    version = version,
-                    testFlag = testFlag,
-                    historyBuildQueryFlag = historyBuildQueryFlag
-                )
-            }
+                }
+            atomRunInfoMap[atomRunInfoName] = cachedAtomRunInfo ?: queryAtomRunInfoFromDb(
+                projectCode = projectCode,
+                atomCode = atomCode,
+                atomName = atomName,
+                version = version,
+                testFlag = false,
+                historyBuildQueryFlag = historyBuildQueryFlag
+            )
         }
         return atomRunInfoMap
     }

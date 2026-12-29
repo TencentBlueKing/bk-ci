@@ -95,6 +95,7 @@ import com.tencent.devops.store.common.service.StoreI18nMessageService
 import com.tencent.devops.store.common.service.StoreNotifyService
 import com.tencent.devops.store.common.service.StoreWebsocketService
 import com.tencent.devops.store.common.utils.AtomPropsCacheManager
+import com.tencent.devops.store.common.utils.StoreRunInfoCacheManager
 import com.tencent.devops.store.common.utils.StoreUtils
 import com.tencent.devops.store.constant.StoreMessageCode
 import com.tencent.devops.store.constant.StoreMessageCode.GET_INFO_NO_PERMISSION
@@ -117,7 +118,6 @@ import com.tencent.devops.store.pojo.atom.MarketAtomUpdateRequest
 import com.tencent.devops.store.pojo.atom.UpdateAtomInfo
 import com.tencent.devops.store.pojo.atom.UpdateAtomPackageInfo
 import com.tencent.devops.store.pojo.atom.enums.AtomStatusEnum
-import com.tencent.devops.store.pojo.common.ATOM_POST_VERSION_TEST_FLAG_KEY_PREFIX
 import com.tencent.devops.store.pojo.common.ATOM_UPLOAD_ID_KEY_PREFIX
 import com.tencent.devops.store.pojo.common.BK_STORE_ATOM_AUDIT_NOTIFY
 import com.tencent.devops.store.pojo.common.ERROR_JSON_NAME
@@ -203,6 +203,8 @@ abstract class AtomReleaseServiceImpl @Autowired constructor() : AtomReleaseServ
     lateinit var storeI18nMessageService: StoreI18nMessageService
     @Autowired
     lateinit var redisOperation: RedisOperation
+    @Autowired
+    lateinit var storeRunInfoCacheManager: StoreRunInfoCacheManager
     @Autowired
     lateinit var client: Client
     @Autowired
@@ -1127,9 +1129,9 @@ abstract class AtomReleaseServiceImpl @Autowired constructor() : AtomReleaseServ
         val status = AtomStatusEnum.GROUNDING_SUSPENSION.status.toByte()
         if (!doCancelReleaseLocked(userId, atomId, atomCode, status)) return Result(true)
         // 更新插件当前大版本内是否有测试版本标识
-        redisOperation.hset(
-            key = "$ATOM_POST_VERSION_TEST_FLAG_KEY_PREFIX:$atomCode",
-            hashKey = VersionUtils.convertLatestVersion(record.version),
+        storeRunInfoCacheManager.setAtomVersionTestFlag(
+            atomCode = atomCode,
+            latestVersion = VersionUtils.convertLatestVersion(record.version),
             values = "false"
         )
         doCancelReleaseBus(userId, atomId)
@@ -1464,7 +1466,7 @@ abstract class AtomReleaseServiceImpl @Autowired constructor() : AtomReleaseServ
                 latestFlag = false
             )
         )
-        redisOperation.delete(StoreUtils.getStoreRunInfoKey(StoreTypeEnum.ATOM.name, atomCode))
+        storeRunInfoCacheManager.deleteAtomRunInfoCache(listOf(atomCode))
         // 获取插件已发布版本数量
         val releaseCount = marketAtomDao.countReleaseAtomByCode(context, atomCode)
         val tmpAtomId = if (releaseCount > 0) {
@@ -1715,9 +1717,9 @@ abstract class AtomReleaseServiceImpl @Autowired constructor() : AtomReleaseServ
             }
             if (!prepared.updateRequest.branchTestFlag && prepared.atomStatus == AtomStatusEnum.TESTING) {
                 // 插件大版本内有测试版本则写入缓存
-                redisOperation.hset(
-                    key = "$ATOM_POST_VERSION_TEST_FLAG_KEY_PREFIX:$atomCode",
-                    hashKey = VersionUtils.convertLatestVersion(version),
+                storeRunInfoCacheManager.setAtomVersionTestFlag(
+                    atomCode = atomCode,
+                    latestVersion = VersionUtils.convertLatestVersion(version),
                     values = "true"
                 )
             }

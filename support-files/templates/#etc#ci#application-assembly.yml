@@ -364,6 +364,16 @@ store:
     runInfo:
       # 插件运行时信息 Redis 缓存过期时间（秒），默认 5 分钟
       cacheExpireSeconds: 300
+      # 本地缓存总开关，紧急时可设为 false 降级为仅 Redis
+      localCacheEnabled: true
+      # 本地 Caffeine 缓存过期时间（秒），短于 Redis TTL，保证多实例最终一致
+      localCacheExpireSeconds: 60
+      # 本地运行时信息缓存最大条目数（atomCode:version）
+      localCacheMaxSize: 10000
+      # 大版本测试标识本地缓存过期时间（秒）
+      versionTestFlagLocalCacheExpireSeconds: 30
+      # 大版本测试标识本地缓存最大条目数
+      versionTestFlagLocalCacheMaxSize: 5000
 
 logo:
   allowUploadLogoTypes: jpg,png,svg

@@ -37,9 +37,9 @@ import com.tencent.devops.store.atom.dao.MarketAtomDao
 import com.tencent.devops.store.atom.service.AtomReleaseService
 import com.tencent.devops.store.atom.service.MarketAtomService
 import com.tencent.devops.store.common.service.AbstractStoreHandleBuildResultService
+import com.tencent.devops.store.common.utils.StoreRunInfoCacheManager
 import com.tencent.devops.store.utils.VersionUtils
 import com.tencent.devops.store.pojo.atom.enums.AtomStatusEnum
-import com.tencent.devops.store.pojo.common.ATOM_POST_VERSION_TEST_FLAG_KEY_PREFIX
 import com.tencent.devops.store.pojo.common.STORE_LATEST_TEST_FLAG_KEY_PREFIX
 import com.tencent.devops.store.pojo.common.publication.StoreBuildResultRequest
 import org.jooq.DSLContext
@@ -54,7 +54,8 @@ class AtomHandleBuildResultServiceImpl @Autowired constructor(
     private val redisOperation: RedisOperation,
     private val marketAtomDao: MarketAtomDao,
     private val marketAtomService: MarketAtomService,
-    private val atomReleaseService: AtomReleaseService
+    private val atomReleaseService: AtomReleaseService,
+    private val storeRunInfoCacheManager: StoreRunInfoCacheManager
 ) : AbstractStoreHandleBuildResultService() {
 
     private val logger = LoggerFactory.getLogger(AtomHandleBuildResultServiceImpl::class.java)
@@ -110,9 +111,9 @@ class AtomHandleBuildResultServiceImpl @Autowired constructor(
             // 分支测试版本不参与大版本测试标记缓存
             if (atomRecord.branchTestFlag != true) {
                 // 插件大版本内有测试版本则写入缓存
-                redisOperation.hset(
-                    key = "$ATOM_POST_VERSION_TEST_FLAG_KEY_PREFIX:$atomCode",
-                    hashKey = VersionUtils.convertLatestVersion(version),
+                storeRunInfoCacheManager.setAtomVersionTestFlag(
+                    atomCode = atomCode,
+                    latestVersion = VersionUtils.convertLatestVersion(version),
                     values = "true"
                 )
             }
