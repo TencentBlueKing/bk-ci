@@ -46,6 +46,7 @@ import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.common.es.ESClient
 import com.tencent.devops.log.configuration.LogBulkProperties
+import com.tencent.devops.log.configuration.LogESOptimizationProperties
 import com.tencent.devops.log.event.LogOriginEvent
 import com.tencent.devops.log.event.LogStatusEvent
 import com.tencent.devops.log.event.LogStorageEvent
@@ -86,7 +87,6 @@ import org.elasticsearch.client.indices.CreateIndexRequest
 import org.elasticsearch.client.indices.GetIndexRequest
 import org.elasticsearch.core.TimeValue
 import org.elasticsearch.index.query.BoolQueryBuilder
-import org.elasticsearch.index.query.Operator
 import org.elasticsearch.index.query.QueryBuilders
 import org.elasticsearch.search.SearchHits
 import org.elasticsearch.search.builder.SearchSourceBuilder
@@ -114,7 +114,8 @@ class LogServiceESImpl(
     private val buildLogPrintService: BuildLogPrintService,
     private val logBulkAggregator: LogBulkAggregator,
     private val logStorageDegradeSwitcher: LogStorageDegradeSwitcher,
-    private val logBulkProperties: LogBulkProperties
+    private val logBulkProperties: LogBulkProperties,
+    private val logESOptimizationProperties: LogESOptimizationProperties = LogESOptimizationProperties()
 ) : LogService {
 
     companion object {
@@ -138,6 +139,30 @@ class LogServiceESImpl(
      */
     private fun routingPreference(buildId: String): String =
         if (buildId.startsWith("_")) "b_$buildId" else buildId
+
+    private fun newSearchRequest(
+        index: String,
+        buildId: String,
+        clusterName: String?
+    ): SearchRequest {
+        val request = SearchRequest(index).preference(routingPreference(buildId))
+        if (logESOptimizationProperties.shouldUseRouting(clusterName, index)) {
+            request.routing(buildId)
+        }
+        return request
+    }
+
+    private fun newCountRequest(
+        index: String,
+        buildId: String,
+        clusterName: String?
+    ): CountRequest {
+        val request = CountRequest(index).preference(routingPreference(buildId))
+        if (logESOptimizationProperties.shouldUseRouting(clusterName, index)) {
+            request.routing(buildId)
+        }
+        return request
+    }
 
     /**
      * 统一日志排序：先按 timestamp，再按 lineNo。
@@ -278,7 +303,8 @@ class LogServiceESImpl(
                 buildId = buildId,
                 logMessage = logMessage,
                 index = index,
-                deterministicId = deterministicId
+                deterministicId = deterministicId,
+                clusterName = client.clusterName
             )
             if (indexRequest != null) {
                 requests.add(indexRequest)
@@ -380,11 +406,11 @@ class LogServiceESImpl(
                 executeCount = executeCount,
                 jobId = jobId,
                 stepId = stepId
-            ).must(QueryBuilders.rangeQuery("lineNo").gte(start).lte(end))
+            ).filter(QueryBuilders.rangeQuery("lineNo").gte(start).lte(end))
 
             val sortOrder = if (fromStart) SortOrder.ASC else SortOrder.DESC
-            val searchRequest = SearchRequest(index)
-                .preference(routingPreference(buildId))
+            val client = logClient.hashClient(buildId)
+            val searchRequest = newSearchRequest(index, buildId, client.clusterName)
                 .source(
                     applyDefaultSort(
                         SearchSourceBuilder()
@@ -400,7 +426,7 @@ class LogServiceESImpl(
                         sortOrder
                     )
                 )
-            queryLogs.logs = searchByClient(buildId, searchRequest)
+            queryLogs.logs = searchByClient(client, searchRequest)
             if (!fromStart) {
                 queryLogs.logs.reverse()
             }
@@ -505,8 +531,7 @@ class LogServiceESImpl(
         )
 
         val scrollClient = logClient.hashClient(buildId)
-        val searchRequest = SearchRequest(index)
-            .preference(routingPreference(buildId))
+        val searchRequest = newSearchRequest(index, buildId, scrollClient.clusterName)
             .source(
                 applyDefaultSort(
                     SearchSourceBuilder()
@@ -751,7 +776,7 @@ class LogServiceESImpl(
         if (page != -1 && pageSize != -1) {
             val endLineNo = pageSize * page
             val beginLineNo = endLineNo - pageSize + 1
-            boolQuery.must(QueryBuilders.rangeQuery("lineNo").gte(beginLineNo).lte(endLineNo))
+            boolQuery.filter(QueryBuilders.rangeQuery("lineNo").gte(beginLineNo).lte(endLineNo))
         }
 
         val query = getQuery(
@@ -764,11 +789,10 @@ class LogServiceESImpl(
             executeCount = executeCount,
             jobId = jobId,
             stepId = stepId
-        ).must(boolQuery)
+        ).filter(boolQuery)
 
         val scrollClient = logClient.hashClient(buildId)
-        val searchRequest = SearchRequest(index)
-            .preference(routingPreference(buildId))
+        val searchRequest = newSearchRequest(index, buildId, scrollClient.clusterName)
             .source(
                 applyDefaultSort(
                     SearchSourceBuilder()
@@ -842,8 +866,8 @@ class LogServiceESImpl(
             )
             // 直接 DESC 取最后 size 条，避免老逻辑"先 count 算 start 再 ASC 搜"的两步操作，
             // 也规避了原本 scroll() 参数其实没用到、仅设置了 scroll TTL 的死代码
-            val searchRequest = SearchRequest(index)
-                .preference(routingPreference(buildId))
+            val client = logClient.hashClient(buildId)
+            val searchRequest = newSearchRequest(index, buildId, client.clusterName)
                 .source(
                     applyDefaultSort(
                         SearchSourceBuilder()
@@ -857,9 +881,9 @@ class LogServiceESImpl(
                     )
                 )
             val response = try {
-                logClient.hashClient(buildId).restClient.search(searchRequest, RequestOptions.DEFAULT)
+                client.restClient.search(searchRequest, RequestOptions.DEFAULT)
             } catch (ignore: IOException) {
-                logClient.hashClient(buildId).restClient.search(searchRequest, genLargeSearchOptions())
+                client.restClient.search(searchRequest, genLargeSearchOptions())
             }
             val logs = parseResponse(response.hits)
             logs.reverse()
@@ -919,8 +943,8 @@ class LogServiceESImpl(
 
             // trackTotalHits 让本次 search 同时返回精确的命中总数，省掉额外的 count 请求，
             // 也保证 hasMore 的判断和 logs 来自同一时刻、同一副本，结果完全一致。
-            val searchRequest = SearchRequest(index)
-                .preference(routingPreference(buildId))
+            val client = logClient.hashClient(buildId)
+            val searchRequest = newSearchRequest(index, buildId, client.clusterName)
                 .source(
                     applyDefaultSort(
                         SearchSourceBuilder()
@@ -934,9 +958,9 @@ class LogServiceESImpl(
                     )
                 )
             val response = try {
-                logClient.hashClient(buildId).restClient.search(searchRequest, RequestOptions.DEFAULT)
+                client.restClient.search(searchRequest, RequestOptions.DEFAULT)
             } catch (ignore: IOException) {
-                logClient.hashClient(buildId).restClient.search(searchRequest, genLargeSearchOptions())
+                client.restClient.search(searchRequest, genLargeSearchOptions())
             }
             queryLogs.logs = parseResponse(response.hits)
             val totalHits = response.hits.totalHits?.value ?: queryLogs.logs.size.toLong()
@@ -986,7 +1010,7 @@ class LogServiceESImpl(
                 executeCount = executeCount,
                 jobId = jobId,
                 stepId = stepId
-            ).must(QueryBuilders.rangeQuery("lineNo").gte(start))
+            ).filter(QueryBuilders.rangeQuery("lineNo").gte(start))
 
             logger.info(
                 "[$index|$buildId|$tag|$subTag|$containerHashId|$executeCount] " +
@@ -997,8 +1021,8 @@ class LogServiceESImpl(
             // 不需要服务端维持 scroll 上下文；改为单次 search + trackTotalHits，
             // 避免 scroll 跨请求时副本切换 / 排序键并列 / scroll context 过期 / 失败被吞
             // 等一系列导致"条数持续变化"的问题。
-            val searchRequest = SearchRequest(index)
-                .preference(routingPreference(buildId))
+            val client = logClient.hashClient(buildId)
+            val searchRequest = newSearchRequest(index, buildId, client.clusterName)
                 .source(
                     applyDefaultSort(
                         SearchSourceBuilder()
@@ -1011,7 +1035,6 @@ class LogServiceESImpl(
                     )
                 )
 
-            val client = logClient.hashClient(buildId)
             val searchResponse = try {
                 client.restClient.search(searchRequest, RequestOptions.DEFAULT)
             } catch (ignore: IOException) {
@@ -1070,7 +1093,7 @@ class LogServiceESImpl(
                 executeCount = executeCount,
                 jobId = jobId,
                 stepId = stepId
-            ).must(QueryBuilders.rangeQuery("lineNo").lte(end))
+            ).filter(QueryBuilders.rangeQuery("lineNo").lte(end))
             logger.info(
                 "[$index|$buildId|$tag|$subTag|$containerHashId|$executeCount] " +
                         "doQueryLogsBeforeLine get the query builder: $boolQueryBuilder"
@@ -1078,8 +1101,8 @@ class LogServiceESImpl(
 
             // 直接 DESC 排序拉最后 size 条，避免"先 count 再算 start 再 ASC search"两步操作，
             // 也避免重复文档导致旧逻辑里的 start 计算误差。
-            val searchRequest = SearchRequest(index)
-                .preference(routingPreference(buildId))
+            val client = logClient.hashClient(buildId)
+            val searchRequest = newSearchRequest(index, buildId, client.clusterName)
                 .source(
                     applyDefaultSort(
                         SearchSourceBuilder()
@@ -1094,9 +1117,9 @@ class LogServiceESImpl(
                 )
 
             val response = try {
-                logClient.hashClient(buildId).restClient.search(searchRequest, RequestOptions.DEFAULT)
+                client.restClient.search(searchRequest, RequestOptions.DEFAULT)
             } catch (ignore: IOException) {
-                logClient.hashClient(buildId).restClient.search(searchRequest, genLargeSearchOptions())
+                client.restClient.search(searchRequest, genLargeSearchOptions())
             }
             val logs = parseResponse(response.hits)
             // DESC 拉取后翻转回 ASC，返回给前端的语义保持不变
@@ -1116,11 +1139,11 @@ class LogServiceESImpl(
         return queryLogs
     }
 
-    private fun searchByClient(buildId: String, searchRequest: SearchRequest): MutableList<LogLine> {
+    private fun searchByClient(client: ESClient, searchRequest: SearchRequest): MutableList<LogLine> {
         val searchResponse = try {
-            logClient.hashClient(buildId).restClient.search(searchRequest, RequestOptions.DEFAULT)
+            client.restClient.search(searchRequest, RequestOptions.DEFAULT)
         } catch (ignore: IOException) {
-            logClient.hashClient(buildId).restClient.search(searchRequest, genLargeSearchOptions())
+            client.restClient.search(searchRequest, genLargeSearchOptions())
         }
         return parseResponse(searchResponse.hits)
     }
@@ -1213,10 +1236,11 @@ class LogServiceESImpl(
             jobId = jobId,
             stepId = stepId
         )
-        if (start != null) query.must(QueryBuilders.rangeQuery("lineNo").gte(start))
-        if (end != null) query.must(QueryBuilders.rangeQuery("lineNo").lte(end))
-        val countRequest = CountRequest(index).query(query).preference(routingPreference(buildId))
-        val countResponse = logClient.hashClient(buildId).restClient.count(countRequest, RequestOptions.DEFAULT)
+        if (start != null) query.filter(QueryBuilders.rangeQuery("lineNo").gte(start))
+        if (end != null) query.filter(QueryBuilders.rangeQuery("lineNo").lte(end))
+        val client = logClient.hashClient(buildId)
+        val countRequest = newCountRequest(index, buildId, client.clusterName).query(query)
+        val countResponse = client.restClient.count(countRequest, RequestOptions.DEFAULT)
         return countResponse.count
     }
 
@@ -1274,7 +1298,8 @@ class LogServiceESImpl(
                 buildId = buildId,
                 logMessage = logMessage,
                 index = index,
-                deterministicId = deterministicId
+                deterministicId = deterministicId,
+                clusterName = bulkClient.clusterName
             )
             if (indexRequest != null) {
                 bulkRequest.add(indexRequest)
@@ -1329,7 +1354,8 @@ class LogServiceESImpl(
         buildId: String,
         logMessage: LogMessageWithLineNo,
         index: String,
-        deterministicId: Boolean = true
+        deterministicId: Boolean = true,
+        clusterName: String? = null
     ): IndexRequest? {
         val builder = ESIndexUtils.getDocumentObject(buildId, logMessage)
         return try {
@@ -1338,6 +1364,9 @@ class LogServiceESImpl(
             val request = IndexRequest(index)
             if (deterministicId) {
                 request.id(buildDocId(buildId, logMessage.executeCount, logMessage.lineNo))
+            }
+            if (logESOptimizationProperties.shouldUseRouting(clusterName, index)) {
+                request.routing(buildId)
             }
             request.source(builder)
         } catch (e: IOException) {
@@ -1452,14 +1481,23 @@ class LogServiceESImpl(
                         " replicas[${createClient.replicas}] shardsPerNode[${createClient.shardsPerNode}]"
             )
             val request = CreateIndexRequest(index)
-                .settings(
+            if (!logESOptimizationProperties.useTemplateSettings) {
+                request.settings(
                     ESIndexUtils.getIndexSettings(
                         shards = createClient.shards,
                         replicas = createClient.replicas,
-                        shardsPerNode = createClient.shardsPerNode
+                        shardsPerNode = createClient.shardsPerNode,
+                        refreshInterval = logESOptimizationProperties.resolveRefreshInterval(),
+                        queriesCacheEnabled = logESOptimizationProperties.queriesCacheEnabled,
+                        codec = logESOptimizationProperties.resolveIndexCodec(createClient.clusterName)
                     )
                 )
-                .mapping(ESIndexUtils.getTypeMappings())
+            }
+            request.mapping(
+                ESIndexUtils.getTypeMappings(
+                    disableKeywordDocValues = logESOptimizationProperties.disableKeywordDocValues
+                )
+            )
             request.setTimeout(TimeValue.timeValueSeconds(SEARCH_TIMEOUT_SECONDS))
             val response = createClient.restClient.indices()
                 .create(request, RequestOptions.DEFAULT)
@@ -1493,28 +1531,28 @@ class LogServiceESImpl(
     ): BoolQueryBuilder {
         val query = QueryBuilders.boolQuery()
         if (!tag.isNullOrBlank()) {
-            query.must(QueryBuilders.matchQuery("tag", tag).operator(Operator.AND))
+            query.filter(QueryBuilders.termQuery("tag", tag))
         }
         if (!subTag.isNullOrBlank()) {
-            query.must(QueryBuilders.matchQuery("subTag", subTag).operator(Operator.AND))
+            query.filter(QueryBuilders.termQuery("subTag", subTag))
         }
         if (!containerHashId.isNullOrBlank()) {
-            query.must(QueryBuilders.matchQuery("containerHashId", containerHashId).operator(Operator.AND))
+            query.filter(QueryBuilders.termQuery("containerHashId", containerHashId))
         }
         if (!jobId.isNullOrBlank()) {
-            query.must(QueryBuilders.matchQuery("jobId", jobId).operator(Operator.AND))
+            query.filter(QueryBuilders.termQuery("jobId", jobId))
         }
         if (!stepId.isNullOrBlank()) {
-            query.must(QueryBuilders.matchQuery("stepId", stepId).operator(Operator.AND))
+            query.filter(QueryBuilders.termQuery("stepId", stepId))
         }
         if (logType != null) {
-            query.must(QueryBuilders.matchQuery("logType", logType.name).operator(Operator.AND))
+            query.filter(QueryBuilders.termQuery("logType", logType.name))
         }
         if (!debug) {
-            query.mustNot(QueryBuilders.matchQuery("logType", LogType.DEBUG.name).operator(Operator.AND))
+            query.mustNot(QueryBuilders.termQuery("logType", LogType.DEBUG.name))
         }
-        query.must(QueryBuilders.matchQuery("executeCount", executeCount ?: 1).operator(Operator.AND))
-            .must(QueryBuilders.matchQuery("buildId", buildId).operator(Operator.AND))
+        query.filter(QueryBuilders.termQuery("executeCount", executeCount ?: 1))
+            .filter(QueryBuilders.termQuery("buildId", buildId))
         return query
     }
 

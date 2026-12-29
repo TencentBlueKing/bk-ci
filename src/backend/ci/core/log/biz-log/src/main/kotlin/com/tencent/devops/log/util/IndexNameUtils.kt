@@ -42,6 +42,28 @@ object IndexNameUtils {
         return LOG_INDEX_PREFIX + formatter.format(LocalDateTime.now().plusDays(1))
     }
 
+    fun isValidDate(date: String?): Boolean {
+        if (date.isNullOrBlank()) return false
+        return DATE_REGEX.matches(date.trim())
+    }
+
+    /**
+     * 按日期开关判断目标索引是否应启用 routing = buildId。
+     * 仅当 [routingStartDate] 为合法 yyyy-MM-dd 且 [indexName] 为标准 log-yyyy-MM-dd，
+     * 并且索引日期 >= [routingStartDate] 时返回 true，确保历史索引与非标准索引保持原行为。
+     */
+    fun shouldUseRouting(indexName: String?, routingStartDate: String?): Boolean {
+        val start = routingStartDate?.trim()
+        val idx = indexName?.trim()
+        if (start.isNullOrBlank() || idx.isNullOrBlank()) return false
+        if (!DATE_REGEX.matches(start)) return false
+        if (!idx.startsWith(LOG_INDEX_PREFIX)) return false
+        val indexDate = idx.removePrefix(LOG_INDEX_PREFIX)
+        if (!DATE_REGEX.matches(indexDate)) return false
+        return indexDate >= start
+    }
+
     const val LOG_INDEX_PREFIX = "log-"
     private const val LOG_INDEX_DATE_FORMAT = "yyyy-MM-dd"
+    private val DATE_REGEX = Regex("^\\d{4}-\\d{2}-\\d{2}$")
 }

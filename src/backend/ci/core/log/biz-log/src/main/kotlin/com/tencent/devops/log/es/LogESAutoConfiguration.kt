@@ -32,6 +32,7 @@ import com.tencent.devops.common.es.ESProperties
 import com.tencent.devops.common.es.client.LogClient
 import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.log.configuration.LogBulkProperties
+import com.tencent.devops.log.configuration.LogESOptimizationProperties
 import com.tencent.devops.log.jmx.CreateIndexBean
 import com.tencent.devops.log.jmx.LogStorageBean
 import com.tencent.devops.log.service.BuildLogPrintService
@@ -71,7 +72,8 @@ class LogESAutoConfiguration {
         @Autowired buildLogPrintService: BuildLogPrintService,
         @Autowired logBulkAggregator: LogBulkAggregator,
         @Autowired logStorageDegradeSwitcher: LogStorageDegradeSwitcher,
-        @Autowired logBulkProperties: LogBulkProperties
+        @Autowired logBulkProperties: LogBulkProperties,
+        @Autowired logESOptimizationProperties: LogESOptimizationProperties
     ): LogService {
         return LogServiceESImpl(
             logClient = logESClient,
@@ -84,7 +86,8 @@ class LogESAutoConfiguration {
             redisOperation = redisOperation,
             logBulkAggregator = logBulkAggregator,
             logStorageDegradeSwitcher = logStorageDegradeSwitcher,
-            logBulkProperties = logBulkProperties
+            logBulkProperties = logBulkProperties,
+            logESOptimizationProperties = logESOptimizationProperties
         )
     }
 }

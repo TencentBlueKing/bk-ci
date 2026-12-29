@@ -4,6 +4,7 @@ import com.tencent.devops.common.log.pojo.enums.LogPanelLevel
 import com.tencent.devops.common.log.pojo.enums.LogType
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -111,5 +112,35 @@ class LogPanelQueryBuilderTest {
         assertEquals("i18n-cleaned", LogPanelQueryBuilder.cleanedMessage(2) { "i18n-cleaned" })
         assertEquals("i18n-cleaned", LogPanelQueryBuilder.cleanedMessage(3) { "i18n-cleaned" })
         assertEquals(null, LogPanelQueryBuilder.cleanedMessage(0) { "i18n-cleaned" })
+    }
+
+    @Test
+    fun middleWindowClampedWithinMaxPageSize() {
+        assertEquals(500 to 500, LogPanelQueryBuilder.normalizeMiddleWindow(null, null))
+        assertEquals(800 to 200, LogPanelQueryBuilder.normalizeMiddleWindow(800, 500))
+        assertEquals(1 to 0, LogPanelQueryBuilder.normalizeMiddleWindow(0, 0))
+    }
+
+    @Test
+    fun streamLineEscapesTabsAndNewlines() {
+        val formatted = LogPanelQueryBuilder.formatStreamLine(
+            line(42, 1700000000L, "err\tline1\nline2\\end")
+        )
+        assertEquals("42\t1700000000\tINFO\terr\\tline1\\nline2\\\\end\n", formatted)
+    }
+
+    @Test
+    fun lineMatcherSupportsPlainRegexAndLengthLimit() {
+        val plain = LogPanelQueryBuilder.buildLineMatcher("OutOfMemory", ignoreCase = true, regex = false)
+        assertTrue(plain("java.lang.outofmemoryerror"))
+        assertFalse(plain("all good"))
+
+        val regex = LogPanelQueryBuilder.buildLineMatcher("exit\\s+code\\s+[1-9]", ignoreCase = true, regex = true)
+        assertTrue(regex("Process finished with EXIT code 2"))
+        assertFalse(regex("Process finished with exit code 0"))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            LogPanelQueryBuilder.buildLineMatcher("a".repeat(200), ignoreCase = true, regex = false)
+        }
     }
 }

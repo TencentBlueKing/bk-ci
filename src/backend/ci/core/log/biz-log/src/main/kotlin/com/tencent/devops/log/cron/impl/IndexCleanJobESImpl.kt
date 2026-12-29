@@ -31,6 +31,7 @@ import com.tencent.devops.common.es.client.LogClient
 import com.tencent.devops.common.redis.RedisLock
 import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.common.service.utils.KubernetesUtils
+import com.tencent.devops.log.configuration.LogESOptimizationProperties
 import com.tencent.devops.log.configuration.StorageProperties
 import com.tencent.devops.log.cron.IndexCleanJob
 import com.tencent.devops.log.util.IndexNameUtils.LOG_INDEX_PREFIX
@@ -54,7 +55,8 @@ import org.springframework.stereotype.Component
 class IndexCleanJobESImpl @Autowired constructor(
     storageProperties: StorageProperties,
     private val client: LogClient,
-    private val redisOperation: RedisOperation
+    private val redisOperation: RedisOperation,
+    private val optimizationProperties: LogESOptimizationProperties = LogESOptimizationProperties()
 ) : IndexCleanJob {
 
     private var coldIndexInDay = storageProperties.coldInDay ?: Int.MAX_VALUE
@@ -114,10 +116,13 @@ class IndexCleanJobESImpl @Autowired constructor(
     }
 
     private fun makeColdESIndex(c: RestHighLevelClient, index: String) {
-        val request = UpdateSettingsRequest(index).settings(
-            Settings.builder()
-                .put(makeIndexColdKey, makeIndexColdValue)
-        )
+        val settings = Settings.builder()
+            .put(makeIndexColdKey, makeIndexColdValue)
+        val coldRefresh = optimizationProperties.resolveColdRefreshInterval()
+        if (!coldRefresh.isNullOrBlank()) {
+            settings.put("index.refresh_interval", coldRefresh)
+        }
+        val request = UpdateSettingsRequest(index).settings(settings)
         logger.info("[$index][$makeIndexColdKey][$makeIndexColdValue] Make cold request: $request")
         val resp = c.indices().putSettings(request, RequestOptions.DEFAULT)
         logger.info("Get the config es response - ${resp.isAcknowledged}")
