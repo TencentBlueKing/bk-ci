@@ -42,15 +42,6 @@ type lsaUnicodeString struct {
 	Buffer        *uint16
 }
 
-type lsaObjectAttributes struct {
-	Length                   uint32
-	RootDirectory            uintptr
-	ObjectName               uintptr
-	Attributes               uint32
-	SecurityDescriptor       uintptr
-	SecurityQualityOfService uintptr
-}
-
 func enableSession(workDir, user, password string, autoLogon bool) error {
 	printStep("============================================")
 	printStep(msg(" BK-CI Agent Session Mode Configuration", " BK-CI Agent 会话模式配置"))
@@ -198,19 +189,17 @@ func splitUserDomain(account string) (user, domain string) {
 // ── LSA Secret operations ────────────────────────────────────────────────
 
 func lsaOpenPolicy(access uint32) (uintptr, error) {
-	var attrs lsaObjectAttributes
-	attrs.Length = uint32(unsafe.Sizeof(attrs))
-	var systemName lsaUnicodeString
+	var attrs windows.OBJECT_ATTRIBUTES
 	var handle uintptr
 
-	ret, _, err := procLsaOpenPolicy.Call(
-		uintptr(unsafe.Pointer(&systemName)),
+	ret, _, _ := procLsaOpenPolicy.Call(
+		0, // local policy
 		uintptr(unsafe.Pointer(&attrs)),
 		uintptr(access),
 		uintptr(unsafe.Pointer(&handle)),
 	)
 	if ret != 0 {
-		return 0, cliErrorf("LsaOpenPolicy failed: NTSTATUS 0x%x: %v", "LsaOpenPolicy 失败: NTSTATUS 0x%x: %v", ret, err)
+		return 0, fmt.Errorf("LsaOpenPolicy: %w", windows.NTStatus(ret).Errno())
 	}
 	return handle, nil
 }

@@ -86,10 +86,6 @@ $agent_id = "##agentId##"
 Write-Host "agent_id=$agent_id"
 $service_name = "devops_agent_$agent_id"
 Write-Host "service_name=$service_name"
-$service_username = "##serviceUsername##"
-Write-Host "service_username=$service_username"
-$service_password = "##servicePassword##"
-Write-Host "service_password=$service_password"
 $install_type = "##installType##"
 Write-Host "install_type=$install_type"
 
@@ -129,11 +125,27 @@ New-Item -ItemType Directory -Force -Path "$work_dir\workspace" | Out-Null
 $agent_exe = "$work_dir\devopsAgent.exe"
 Write-Host "Installing agent service via CLI..."
 if ([string]::IsNullOrEmpty($install_type) -or $install_type -eq "SERVICE") {
-    if (![string]::IsNullOrEmpty($service_username) -and (![string]::IsNullOrEmpty($service_password))) {
-        Write-Host "both service_username and service_password are defined"
-        & $agent_exe install session --auto-logon $service_username $service_password
-    }else{
-        & $agent_exe install
+    # Limit credential variables to this scope, including when run via Invoke-Expression.
+    & {
+        $ErrorActionPreference = 'Stop'
+        $service_username = @'
+##serviceUsername##
+'@
+        $service_password = @'
+##servicePassword##
+'@
+        if ([string]::IsNullOrEmpty($service_username) -and [string]::IsNullOrEmpty($service_password)) {
+            & $agent_exe install
+            return
+        }
+        if ([string]::IsNullOrWhiteSpace($service_username) -or [string]::IsNullOrEmpty($service_password)) {
+            throw "Both the service account and password are required"
+        }
+        # Send only ASCII over native stdin, even under a profile that emits a BOM.
+        $OutputEncoding = [Text.Encoding]::ASCII
+        $credentials = ConvertTo-Json -Compress -InputObject @{ username = $service_username; password = $service_password }
+        [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($credentials)) | & $agent_exe install service-account
+        if ($LASTEXITCODE -ne 0) { throw "Service account installation failed (exit $LASTEXITCODE)" }
     }
 } elseif ($install_type -eq "TASK") {
     & $agent_exe install session

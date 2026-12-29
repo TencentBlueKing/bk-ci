@@ -14,7 +14,7 @@ Windows 支持三种安装模式：
 
 ### Service 模式（默认）
 
-Agent 以 Windows 服务方式运行，通过 `sc.exe` 注册：
+默认安装命令使用 LocalSystem 注册 Windows 服务。
 
 ```powershell
 .\devopsAgent.exe install
@@ -25,6 +25,15 @@ Agent 以 Windows 服务方式运行，通过 `sc.exe` 注册：
 - 开机自动启动（`start= auto`）
 - 运行在 Session 0，**无法访问桌面**
 - 使用 `sc.exe start/stop` 管理
+
+#### 指定服务登录账号
+
+选择 SERVICE 并填写账号和密码后，下载脚本会直接以指定账号注册、启动服务，并等待服务进入运行状态。只填一项会报错。安装类型仍为 `SERVICE`，无需用户登录桌面，也不会配置 Windows 自动登录。域账号使用延迟自动启动，降低开机时域控制器尚不可用的风险。
+
+- 用管理员身份执行安装。支持本机账号 `user`、`.\user` 和域账号 `DOMAIN\user`、`user@domain`。确保该账号能读取程序并写入安装目录、日志和工作区。
+- 安装器在缺少“作为服务登录”权限时尝试为该账号添加本机 `SeServiceLogonRight`。不会解除“拒绝作为服务登录”策略。域策略可能覆盖本机设置，请在管理该主机的策略中核对。该权限可由多个服务共享，卸载时不会撤销。
+- 下载脚本包含凭据，请妥善保管并在安装后清理。脚本通过标准输入向 Agent 传递凭据。`reinstall` 会复用本目录已有的指定账号服务。需要更新密码时，在 Windows 服务管理器的“登录”页更新并重启服务。
+- 启动失败时查看事件查看器中“Windows 日志 → 系统”的 Service Control Manager 事件。7041 优先检查登录权限和拒绝策略，7038 按具体错误检查账号密码、首次登录必须修改密码或域控制器可用性。若服务已运行但 Agent 离线，查看 `logs/devopsDaemon.log` 和 `logs/devopsAgent.log`。
 
 ### Session 模式
 

@@ -99,10 +99,19 @@ func handleInstall(workDir string, args []string) error {
 		args = args[1:]
 	}
 
-	cleanupBeforeInstallWin(workDir)
-
 	switch mode {
+	case "service-account":
+		if len(args) != 0 {
+			return cliErrorf("service-account reads credentials from stdin", "service-account 只从标准输入读取凭据")
+		}
+		return installServiceAccount(workDir, os.Stdin)
 	case modeServiceLower:
+		if strings.EqualFold(readInstallTypeFile(workDir), "SERVICE") {
+			if reused, err := reuseAccountService(workDir); reused || err != nil {
+				return err
+			}
+		}
+		cleanupBeforeInstallWin(workDir)
 		return installService(workDir)
 	case "session":
 		var user, pass string
@@ -120,8 +129,10 @@ func handleInstall(workDir string, args []string) error {
 			}
 			user, pass = remaining[0], remaining[1]
 		}
+		cleanupBeforeInstallWin(workDir)
 		return enableSession(workDir, user, pass, autoLogon)
 	case "task":
+		cleanupBeforeInstallWin(workDir)
 		printWarn(msg(
 			"[DEPRECATED] Task mode is deprecated. Consider using 'install session' for desktop access.",
 			"[已废弃] 计划任务模式已废弃, 建议使用 'install session' 获取桌面访问能力。"))
@@ -308,9 +319,10 @@ func handleUninstall(workDir string) error {
 		return err
 	}
 
-	printStep(msg("Removing session configuration ...", "移除会话配置 ..."))
-	removeSessionSecrets()
-	removeAutoLogon()
+	if readInstallMode(workDir) == "SESSION" {
+		removeSessionSecrets()
+		removeAutoLogon()
+	}
 	os.Remove(filepath.Join(workDir, ".install_type"))
 
 	if serviceExists(serviceName) {
