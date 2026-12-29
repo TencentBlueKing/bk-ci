@@ -16,6 +16,8 @@ import (
 func TestBuildDockerCreateArgs_DefaultNetworkAndEntrypoint(t *testing.T) {
 	logs.UNTestDebugInit()
 	envs.Init()
+	envs.GApiEnvVars.SetEnvs(map[string]string{"BK_CI_AGENT_IP": "192.0.2.1"})
+	t.Cleanup(envs.Init)
 	workDir := t.TempDir()
 	oldWd, _ := os.Getwd()
 	defer os.Chdir(oldWd)
@@ -32,6 +34,7 @@ func TestBuildDockerCreateArgs_DefaultNetworkAndEntrypoint(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(workDir, config.DockerInitFile), []byte("x"), 0644)
 
 	buildInfo := &api.ThirdPartyBuildInfo{
+		AgentIp:    "10.0.0.8",
 		BuildId:    "b1",
 		VmSeqId:    "vm1",
 		PipelineId: "ppl1",
@@ -47,6 +50,9 @@ func TestBuildDockerCreateArgs_DefaultNetworkAndEntrypoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := strings.Join(args, " ")
+	if strings.Count(joined, "BK_CI_AGENT_IP=") != 1 {
+		t.Fatal("expected one Agent IP, overriding the configured value")
+	}
 	for _, mustContain := range []string{
 		"--name c1",
 		"--network bridge",
@@ -56,6 +62,7 @@ func TestBuildDockerCreateArgs_DefaultNetworkAndEntrypoint(t *testing.T) {
 		"devops_agent_id=a1",
 		"devops_agent_secret_key=s1",
 		"agent_build_env=DOCKER",
+		"-e BK_CI_AGENT_IP=10.0.0.8",
 	} {
 		if !strings.Contains(joined, mustContain) {
 			t.Fatalf("expected args to contain %q, got: %s", mustContain, joined)

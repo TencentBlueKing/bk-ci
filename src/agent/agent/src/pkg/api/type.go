@@ -38,6 +38,7 @@ type ThirdPartyAgentStartInfo struct {
 }
 
 type ThirdPartyBuildInfo struct {
+	AgentIp         string                     `json:"-"` // 本次接单请求上报的宿主机 IP
 	ProjectId       string                     `json:"projectId"`
 	BuildId         string                     `json:"buildId"`
 	VmSeqId         string                     `json:"vmSeqId"`

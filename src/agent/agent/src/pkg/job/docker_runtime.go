@@ -80,6 +80,7 @@ func buildDockerCreateArgs(containerName, image string, buildInfo *api.ThirdPart
 	if v, ok := envs.FetchEnv(constant.DevopsAgentDockerRunArgs); ok {
 		args = append(args, job_docker.ParseExtraDockerArgs(v)...)
 	}
+	args = append(args, "-e", agentIPEnv+"="+buildInfo.AgentIp)
 	args = append(args, mountArgs...)
 	args = append(args, "--entrypoint", "/bin/sh", image, "-c", entryPointCmd)
 	return args, nil
@@ -138,6 +139,9 @@ func parseContainerEnv(dockerBuildInfo *api.ThirdPartyDockerBuildInfo) []string 
 	if envvars.GApiEnvVars != nil {
 		userEnvs := envvars.GApiEnvVars.GetAll()
 		for k, v := range userEnvs {
+			if k == agentIPEnv {
+				continue
+			}
 			vars = append(vars, fmt.Sprintf("%s=%s", k, v))
 		}
 	}
