@@ -57,6 +57,7 @@ import com.tencent.devops.dispatch.constants.THIRD_PARTY_AGENT_DOCKER_NO_MOUNT_W
 import com.tencent.devops.dispatch.dao.ThirdPartyAgentBuildDao
 import com.tencent.devops.dispatch.exception.DispatchRetryMQException
 import com.tencent.devops.dispatch.exception.ErrorCodeEnum
+import com.tencent.devops.dispatch.pojo.DockerWorkerRequest
 import com.tencent.devops.dispatch.pojo.ThirdPartyAgentDispatchData
 import com.tencent.devops.dispatch.pojo.enums.PipelineTaskStatus
 import com.tencent.devops.dispatch.pojo.thirdpartyagent.AgentBuildInfo
@@ -106,7 +107,8 @@ class ThirdPartyAgentService @Autowired constructor(
     private val thirdPartyAgentDockerService: ThirdPartyAgentDockerService,
     private val tokenService: ClientTokenService,
     private val commonUtil: TPACommonUtil,
-    private val pipelineEventDispatcher: SampleEventDispatcher
+    private val pipelineEventDispatcher: SampleEventDispatcher,
+    private val dockerStartup: DockerStartupService
 ) {
     @Value("\${thirdagent.workerErrorTemplate:#{null}}")
     val workerErrorRtxTemplate: String? = null
@@ -119,40 +121,9 @@ class ThirdPartyAgentService @Autowired constructor(
     ) {
         with(dispatchData) {
             try {
-                thirdPartyAgentBuildDao.add(
-                    dslContext = dslContext,
-                    projectId = projectId,
-                    agentId = agent.agentId,
-                    pipelineId = pipelineId,
-                    buildId = buildId,
-                    vmSeqId = vmSeqId,
-                    thirdPartyAgentWorkspace = if (dispatchType.dockerInfo?.options?.mountWorkspace == false) {
-                        THIRD_PARTY_AGENT_DOCKER_NO_MOUNT_WORKSPACE
-                    } else {
-                        dispatchType.workspace ?: ""
-                    },
-                    pipelineName = pipelineName,
-                    buildNum = buildNo,
-                    taskName = taskName,
-                    agentIp = agent.ip,
-                    nodeId = HashUtil.decodeIdToLong(agent.nodeId ?: ""),
-                    dockerInfo = dispatchType.dockerInfo?.let {
-                        ThirdPartyAgentDockerInfoDispatch(
-                            agentId = id,
-                            secretKey = secretKey,
-                            info = it.copy(
-                                options = ThirdPartyAgentUtils.applyDockerConfig(agent.dockerConfig, it.options)
-                            )
-                        )
-                    },
-                    executeCount = executeCount,
-                    containerHashId = containerHashId,
-                    envId = envId,
-                    ignoreEnvAgentIds = ignoreEnvAgentIds,
-                    jobId = jobId,
-                    startUser = userId,
-                    stageId = stageId
-                )
+                dockerStartup.enqueue(dispatchData, agent.agentId, envId) { tx, prepared ->
+                    saveBuild(tx, agent, prepared, envId)
+                }
             } catch (e: DeadlockLoserDataAccessException) {
                 logger.warn("Fail to add the third party agent build of ($buildId|$vmSeqId|${agent.agentId}")
                 if (retryCount <= QUEUE_RETRY_COUNT) {
@@ -167,6 +138,48 @@ class ThirdPartyAgentService @Autowired constructor(
                 }
             }
         }
+    }
+
+    private fun saveBuild(
+        tx: DSLContext,
+        agent: ThirdPartyAgent,
+        data: ThirdPartyAgentDispatchData,
+        envId: Long?
+    ) = with(data) {
+        thirdPartyAgentBuildDao.add(
+            dslContext = tx,
+            projectId = projectId,
+            agentId = agent.agentId,
+            pipelineId = pipelineId,
+            buildId = buildId,
+            vmSeqId = vmSeqId,
+            thirdPartyAgentWorkspace = if (dispatchType.dockerInfo?.options?.mountWorkspace == false) {
+                THIRD_PARTY_AGENT_DOCKER_NO_MOUNT_WORKSPACE
+            } else {
+                dispatchType.workspace ?: ""
+            },
+            pipelineName = pipelineName,
+            buildNum = buildNo,
+            taskName = taskName,
+            agentIp = agent.ip,
+            nodeId = HashUtil.decodeIdToLong(agent.nodeId ?: ""),
+            dockerInfo = dispatchType.dockerInfo?.let {
+                ThirdPartyAgentDockerInfoDispatch(
+                    agentId = id,
+                    secretKey = secretKey,
+                    info = it.copy(
+                        options = ThirdPartyAgentUtils.applyDockerConfig(agent.dockerConfig, it.options)
+                    )
+                )
+            },
+            executeCount = executeCount,
+            containerHashId = containerHashId,
+            envId = envId,
+            ignoreEnvAgentIds = ignoreEnvAgentIds,
+            jobId = jobId,
+            startUser = userId,
+            stageId = stageId
+        )
     }
 
     fun getPreBuildAgentIds(projectId: String, pipelineId: String, vmSeqId: String, size: Int): List<String> {
@@ -599,7 +612,7 @@ class ThirdPartyAgentService @Autowired constructor(
         )
     }
 
-    private fun finishBuild(record: TDispatchThirdpartyAgentBuildRecord, success: Boolean, timeInterval: Long?) {
+    private fun clearAgentAuth(record: TDispatchThirdpartyAgentBuildRecord) {
         logger.info(
             "Finish the third party agent(${record.agentId}) build(${record.buildId}) " +
                     "of seq(${record.vmSeqId}) and status(${record.status})"
@@ -622,12 +635,23 @@ class ThirdPartyAgentService @Autowired constructor(
             buildId = record.buildId,
             vmSeqId = record.vmSeqId
         )
-        thirdPartyAgentBuildDao.updateStatus(
-            dslContext = dslContext,
-            id = record.id,
-            status = if (success) PipelineTaskStatus.DONE else PipelineTaskStatus.FAILURE,
-            timeInterval = timeInterval
-        )
+    }
+
+    private fun finishBuild(initial: TDispatchThirdpartyAgentBuildRecord, success: Boolean, timeInterval: Long?) {
+        val status = if (success) PipelineTaskStatus.DONE else PipelineTaskStatus.FAILURE
+        val current = if (initial.dockerInfo != null) dockerStartup.close(initial, status, timeInterval) else null
+        val record = if (current != null) {
+            try {
+                clearAgentAuth(current)
+            } catch (e: Exception) {
+                logger.warn("Failed to clear agent auth, build={} agent={}", current.buildId, current.agentId, e)
+            }
+            current
+        } else {
+            clearAgentAuth(initial)
+            thirdPartyAgentBuildDao.updateStatus(dslContext, initial.id, status, timeInterval)
+            initial
+        }
         with(record) {
             pipelineEventDispatcher.dispatch(
                 // 第三方构建机结束
@@ -678,10 +702,11 @@ class ThirdPartyAgentService @Autowired constructor(
             buildInfo.vmSeqId,
             executeCount = buildInfo.executeCount
         )
-        if (buildRecord != null && (
-                    buildRecord.status != PipelineTaskStatus.DONE.status &&
-                            buildRecord.status != PipelineTaskStatus.FAILURE.status
-                    )
+        if (!dockerStartup.acceptFinish(buildRecord, agentId, buildInfo)) return
+        // 受管 Docker 的回调已在校验派发的事务内写终态，不能在事务外再次按复用的 ID 更新。
+        val managed = buildInfo.dockerBuildInfo?.agentId?.startsWith(DockerWorkerRequest.PREFIX) == true
+        if (!managed && buildRecord != null && buildRecord.status != PipelineTaskStatus.DONE.status &&
+            buildRecord.status != PipelineTaskStatus.FAILURE.status
         ) {
             thirdPartyAgentBuildDao.updateStatus(
                 dslContext = dslContext,
@@ -697,6 +722,7 @@ class ThirdPartyAgentService @Autowired constructor(
 
         // #9910 环境构建时遇到启动错误时调度到一个新的Agent
         val ignoreAgentIds = if (buildRecord?.envId != null &&
+            !managed &&
             !buildInfo.success &&
             buildInfo.error != null &&
             buildInfo.error?.errorCode == 2128040

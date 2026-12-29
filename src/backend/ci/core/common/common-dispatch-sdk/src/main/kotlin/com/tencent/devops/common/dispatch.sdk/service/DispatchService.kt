@@ -400,7 +400,7 @@ class DispatchService constructor(
         val result = redisOperation.hget(secretInfoRedisKey(buildId), secretInfoRedisMapKey(vmSeqId, executeCount))
         if (result != null) {
             val secretInfo = JsonUtil.to(result, SecretInfo::class.java)
-            redisOperation.delete(redisKey(secretInfo.hashId, secretInfo.secretKey))
+            revokeBuildAuth(secretInfo.hashId, secretInfo.secretKey)
             logger.warn("$buildId|$vmSeqId finishBuild success.")
         } else {
             logger.warn("$buildId|$vmSeqId finishBuild failed, secretInfo is null.")
@@ -419,23 +419,20 @@ class DispatchService constructor(
         val secretKey = ApiUtil.randomSecretKey()
         val hashId = HashUtil.encodeLongId(System.currentTimeMillis())
         logger.info("[${event.buildId}|${event.vmSeqId}] Start to build the event with ($hashId|$secretKey)")
-        redisOperation.set(
-            key = redisKey(hashId, secretKey),
-            value = objectMapper.writeValueAsString(
-                RedisBuild(
-                    vmName = event.vmNames.ifBlank { "Dispatcher-sdk-${event.vmSeqId}" },
-                    projectId = event.projectId,
-                    pipelineId = event.pipelineId,
-                    buildId = event.buildId,
-                    vmSeqId = event.vmSeqId,
-                    channelCode = event.channelCode,
-                    // 待废弃属性
-                    zone = Zone.SHENZHEN,
-                    atoms = event.atoms,
-                    executeCount = event.executeCount ?: 1
-                )
-            ),
-            expiredInSecond = TimeUnit.DAYS.toSeconds(7)
+        registerBuildAuth(
+            hashId, secretKey,
+            RedisBuild(
+                vmName = event.vmNames.ifBlank { "Dispatcher-sdk-${event.vmSeqId}" },
+                projectId = event.projectId,
+                pipelineId = event.pipelineId,
+                buildId = event.buildId,
+                vmSeqId = event.vmSeqId,
+                channelCode = event.channelCode,
+                // 待废弃属性
+                zone = Zone.SHENZHEN,
+                atoms = event.atoms,
+                executeCount = event.executeCount ?: 1
+            )
         )
 
         // 一周过期时间
@@ -450,6 +447,18 @@ class DispatchService constructor(
             hashId = hashId,
             secretKey = secretKey
         )
+    }
+
+    fun registerBuildAuth(hashId: String, secretKey: String, build: RedisBuild) {
+        redisOperation.set(
+            key = redisKey(hashId, secretKey),
+            value = objectMapper.writeValueAsString(build),
+            expiredInSecond = TimeUnit.DAYS.toSeconds(7)
+        )
+    }
+
+    fun revokeBuildAuth(hashId: String, secretKey: String) {
+        redisOperation.delete(redisKey(hashId, secretKey))
     }
 
     fun redisKey(hashId: String, secretKey: String) =

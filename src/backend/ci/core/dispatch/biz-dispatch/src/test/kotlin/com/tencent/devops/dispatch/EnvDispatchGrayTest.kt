@@ -1,7 +1,14 @@
 package com.tencent.devops.dispatch
 
 import com.tencent.devops.common.api.enums.AgentStatus
+import com.tencent.devops.common.api.pojo.Result
+import com.tencent.devops.common.api.util.HashUtil
 import com.tencent.devops.common.client.Client
+import com.tencent.devops.common.dispatch.sdk.BuildFailureException
+import com.tencent.devops.common.pipeline.type.agent.AgentDispatchType
+import com.tencent.devops.dispatch.service.tpaqueue.TPAQueueService
+import com.tencent.devops.environment.api.thirdpartyagent.ServiceThirdPartyAgentResource
+import com.tencent.devops.environment.pojo.thirdpartyagent.EnvNodeAgent
 import com.tencent.devops.common.dispatch.sdk.pojo.DispatchMessage
 import com.tencent.devops.common.log.pojo.enums.LogType
 import com.tencent.devops.common.log.pojo.message.LogMessage
@@ -68,8 +75,10 @@ class EnvDispatchGrayTest {
     private val printer = mockk<BuildLogPrinter>(relaxed = true)
     private val agents = mockk<ThirdPartyAgentService>(relaxed = true)
     private val single = mockk<TPASingleQueueService>(relaxed = true)
+    private val client = mockk<Client>()
+    private val gray = mockk<TPAQueueService>()
     private val service = ThirdPartyDispatchService(
-        mockk(), redis, printer, mockk(relaxed = true), agents, mockk(), single
+        client, redis, printer, mockk(relaxed = true), agents, gray, single
     )
     private val agent = ThirdPartyAgent(
         agentId = "agent", projectId = "owner", nodeId = null, status = AgentStatus.IMPORT_OK,
@@ -123,6 +132,72 @@ class EnvDispatchGrayTest {
         } catch (e: InvocationTargetException) {
             throw e.targetException
         }
+    }
+
+    private fun reassignment(
+        available: List<ThirdPartyAgent>,
+        disabled: Set<String> = emptySet()
+    ): ThirdPartyAgentDispatchData {
+        val msg = message()
+        val id = HashUtil.encodeLongId(1L)
+        val type = (msg.event.dispatchType as ThirdPartyAgentEnvDispatchType).copy(
+            agentType = AgentDispatchType.ID, envName = id, dockerInfo = dockerJob().dispatchType.dockerInfo
+        )
+        val resource = mockk<ServiceThirdPartyAgentResource>()
+        every { client.get(ServiceThirdPartyAgentResource::class) } returns resource
+        every { resource.getAgentsByEnvId("consumer", "owner@" + id, "test") } returns
+            Result(available.map { EnvNodeAgent(it, it.agentId !in disabled, null) })
+        return ThirdPartyAgentDispatchData(msg, type).copy(
+            id = "bkci-tpa-old", secretKey = "", ignoreEnvAgentIds = setOf("old"), dockerStartupAllowed = true
+        )
+    }
+
+    @Test
+    fun reassignmentUsesDefaultSelectorEvenWhenInitialRoutingUsesGrayQueue() {
+        val data = reassignment(listOf(agent.copy(agentId = "old"), agent))
+        for (config in listOf(null, "pipeline")) {
+            every {
+                redis.hget(ThirdPartyDispatchService.DISPATCH_QUEUE_GRAY_PROJECT_PIPELINE, "consumer")
+            } returns config
+            service.reassign(data, 1)
+        }
+        verify(exactly = 2) {
+            single.tryAgentWithRule(match { it.id == data.id && it.ignoreEnvAgentIds == setOf("old") },
+                agent, 1L, any(), any(), any())
+        }
+        verify { gray wasNot io.mockk.Called }
+    }
+
+    @Test
+    fun noAlternativeFailsEvenIfOnlyNodeIsOffline() {
+        val data = reassignment(listOf(agent.copy(agentId = "old", status = AgentStatus.IMPORT_EXCEPTION)))
+        assertThrows(BuildFailureException::class.java) { service.reassign(data, 1) }
+        verify { gray wasNot io.mockk.Called }
+        verify(exactly = 0) { single.tryAgentWithRule(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun mismatchedAndDisabledAlternativesFailWithoutRetry() {
+        val data = reassignment(
+            listOf(agent.copy(agentId = "old"), agent.copy(os = "WINDOWS"), agent.copy(agentId = "disabled")),
+            disabled = setOf("disabled")
+        )
+        assertThrows(BuildFailureException::class.java) { service.reassign(data, 1) }
+        verify(exactly = 0) { single.tryAgentWithRule(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun temporarilyOfflineMatchingAlternativeCanRetry() {
+        val data = reassignment(listOf(agent.copy(agentId = "old"), agent.copy(status = AgentStatus.IMPORT_EXCEPTION)))
+        assertThrows(DispatchRetryMQException::class.java) { service.reassign(data, 1) }
+    }
+
+    @Test
+    fun anyOsCanUseAnEnabledAlternative() {
+        val other = agent.copy(os = "WINDOWS")
+        val data = reassignment(listOf(agent.copy(agentId = "old"), other)).copy(os = "ALL")
+        service.reassign(data, 1)
+        verify(exactly = 1) { single.tryAgentWithRule(any(), other, 1L, any(), any(), any()) }
     }
 
     @Test

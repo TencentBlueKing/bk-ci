@@ -15,6 +15,7 @@ import com.tencent.devops.common.web.utils.I18nUtil
 import com.tencent.devops.dispatch.dao.TPAQueueDao
 import com.tencent.devops.dispatch.dao.ThirdPartyAgentQueueSqlData
 import com.tencent.devops.dispatch.exception.DispatchRetryMQException
+import com.tencent.devops.dispatch.exception.StaleDockerAssignment
 import com.tencent.devops.dispatch.pojo.QueueDataContext
 import com.tencent.devops.dispatch.pojo.TPAQueueEvent
 import com.tencent.devops.dispatch.pojo.TPAQueueEventContext
@@ -221,6 +222,8 @@ class TPAQueueService @Autowired constructor(
             }
             tpaEnvQueueService.inEnvQueue(eventContext.context!!, dataContext)
             // 只有调度成功才能走到这一步，到这一步就删除，同时删除数据库
+            eventContext.setDelete(sqlData.recordId)
+        } catch (e: StaleDockerAssignment) {
             eventContext.setDelete(sqlData.recordId)
         } catch (e: Throwable) {
             queueEnd(eventContext, sqlData, e)

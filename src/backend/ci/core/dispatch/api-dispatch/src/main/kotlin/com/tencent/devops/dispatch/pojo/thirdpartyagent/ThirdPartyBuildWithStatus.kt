@@ -27,6 +27,7 @@
 
 package com.tencent.devops.dispatch.pojo.thirdpartyagent
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.tencent.devops.common.api.pojo.Error
 import io.swagger.v3.oas.annotations.media.Schema
 
@@ -49,5 +50,10 @@ data class ThirdPartyBuildWithStatus(
     @get:Schema(title = "错误信息")
     val error: Error?,
     @get:Schema(title = "流水线执行次数")
-    val executeCount: Int?
+    val executeCount: Int?,
+    val dockerBuildInfo: DockerWorkerIdentity? = null
 )
+
+// V1 already returns the nested Docker credential ID. Do not deserialize passwords or image credentials.
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class DockerWorkerIdentity(val agentId: String?)

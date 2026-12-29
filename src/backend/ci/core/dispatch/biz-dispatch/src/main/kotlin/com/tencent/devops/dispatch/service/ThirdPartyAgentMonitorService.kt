@@ -71,7 +71,8 @@ class ThirdPartyAgentMonitorService @Autowired constructor(
     private val commonConfig: CommonConfig,
     private val dslContext: DSLContext,
     private val buildLogPrinter: BuildLogPrinter,
-    private val thirdPartyAgentBuildDao: ThirdPartyAgentBuildDao
+    private val thirdPartyAgentBuildDao: ThirdPartyAgentBuildDao,
+    private val dockerStartup: DockerStartupService
 ) {
     fun monitorQueue(event: TPAMonitorEvent) {
         try {
@@ -97,13 +98,14 @@ class ThirdPartyAgentMonitorService @Autowired constructor(
             return false
         }
 
-        // #5806 已经不再排队，则退出监控
+        // 换机复用原领单记录，旧机器的监控消息到此结束。
+        if (event.agentId != null && event.agentId != record.agentId) return false
         if (PipelineTaskStatus.toStatus(record.status) != PipelineTaskStatus.QUEUE) {
             return false
         }
 
         // 如果是第一次取创建时间，如果是重试取更新时间，作为超时依据
-        val recordTime = if (record.executeCount == 1 || record.executeCount == null) {
+        val recordTime = if (!event.reassigned && (record.executeCount == 1 || record.executeCount == null)) {
             record.createdTime
         } else {
             record.updatedTime
@@ -113,9 +115,17 @@ class ThirdPartyAgentMonitorService @Autowired constructor(
             return false
         }
 
-        val agentDetail = client.get(ServiceThirdPartyAgentResource::class)
-            .getAgentDetail(userId = event.userId, projectId = event.projectId, agentHashId = record.agentId)
-            .data ?: return false
+        // 未领单时先处理超时，避免故障机器的详情请求阻塞换机。原有启动轮询可补偿监控消息丢失。
+        if (record.dockerInfo != null && checkClaimTimeout(record)) return false
+        val agentDetail = try {
+            client.get(ServiceThirdPartyAgentResource::class)
+                .getAgentDetail(userId = event.userId, projectId = event.projectId, agentHashId = record.agentId)
+                .data
+        } catch (e: Exception) {
+            if (event.agentId == null) throw e
+            logger.warn("Failed to load agent detail while awaiting claim, build={}", record.buildId, e)
+            null
+        } ?: return event.agentId != null && dockerStartup.isManaged(record)
 
         val tag = VMUtils.genStartVMTaskId(event.vmSeqId)
         val heartbeatInfo = agentDetail.heartbeatInfo
@@ -251,36 +261,44 @@ class ThirdPartyAgentMonitorService @Autowired constructor(
         tryRollBackQueue(event, record)
     }
 
+    private fun checkClaimTimeout(record: TDispatchThirdpartyAgentBuildRecord): Boolean {
+        val minutes = dockerStartup.timeoutMinutes(record)
+        return record.updatedTime.plusMinutes(minutes) <= LocalDateTime.now() && dockerStartup.timeout(record, minutes)
+    }
+
     /**
-     * 3分钟如果Agent端发起了构建任务领取后还没启动，尝试回退到队列让其以便能重新领取到。(docker 10min)
+     * 已领单后等待 Worker 启动的独立超时，普通构建 3 分钟，Docker 默认预留 10 分钟拉取镜像。
      * 用于解决Agent端几类极端问题场景：
      *  1、网络问题导致Agent侧领取中断，数据包丢失，没有收到领取任务，但任务已经被改成RUNNING，需要回退。
      *  2、Agent领取后未处理构建前，进程意外退出
-     * 未解决的场景：
-     *  本次不涉及构建机集群重新漂移指定其他构建机，需要重新设计。
+     * 参加自动换机的 Docker 任务由 Dispatch 独立处理，不再对原机重复放单。
      */
     fun tryRollBackQueue(event: AgentStartMonitor, record: TDispatchThirdpartyAgentBuildRecord) {
-        if (PipelineTaskStatus.toStatus(record.status) != PipelineTaskStatus.RUNNING) {
+        val status = PipelineTaskStatus.toStatus(record.status)
+        if (record.dockerInfo != null && status == PipelineTaskStatus.QUEUE) {
+            // 20 秒一次的排队监控丢失时，Process 现有轮询兜底。
+            checkClaimTimeout(record)
             return
         }
-
+        if (record.dockerInfo != null && status == PipelineTaskStatus.FAILURE) {
+            // 换机事务已提交但唤醒消息丢失时，靠下一轮监控补发，不再插入队列记录。
+            dockerStartup.timeout(record)
+            return
+        }
+        if (status != PipelineTaskStatus.RUNNING) return
         record.updatedTime?.let { self ->
-            val outTime = if (record.dockerInfo != null) {
-                System.currentTimeMillis() - self.timestampmilli() > TimeUnit.MINUTES.toMillis(DOCKER_ROLLBACK_MIN)
-            } else {
-                System.currentTimeMillis() - self.timestampmilli() > TimeUnit.MINUTES.toMillis(ROLLBACK_MIN)
-            }
-            // Agent发起领取超过x分钟没有启动，基本上存在问题需要重回队列以便被再次调度到
-            if (outTime) {
+            val minutes = if (record.dockerInfo != null) dockerStartup.timeoutMinutes(record) else ROLLBACK_MIN
+            if (System.currentTimeMillis() - self.timestampmilli() > TimeUnit.MINUTES.toMillis(minutes)) {
+                if (record.dockerInfo != null && dockerStartup.timeout(record, minutes)) return
                 thirdPartyAgentBuildDao.updateStatus(dslContext, record.id, PipelineTaskStatus.QUEUE, null)
                 val sb = StringBuilder()
                 sb.append(
                     I18nUtil.getCodeLanMessage(
                         messageCode = BK_TASK_FETCHING_TIMEOUT,
                         language = I18nUtil.getDefaultLocaleLanguage(),
-                        params = arrayOf("$ROLLBACK_MIN")
+                        params = arrayOf("$minutes")
                     )
-                ).append("(Over $ROLLBACK_MIN minutes, try roll back to queue.)")
+                ).append("(Over $minutes minutes, try roll back to queue.)")
                 log(event, sb, VMUtils.genStartVMTaskId(event.vmSeqId))
             }
         }
@@ -320,6 +338,5 @@ class ThirdPartyAgentMonitorService @Autowired constructor(
     companion object {
         private val logger = LoggerFactory.getLogger(ThirdPartyAgentMonitorService::class.java)
         private const val ROLLBACK_MIN = 3L // 3分钟如果构建任务领取后没启动，尝试回退状态
-        private const val DOCKER_ROLLBACK_MIN = 10L // 针对docker构建场景增加拉镜像可能需要的时间
     }
 }

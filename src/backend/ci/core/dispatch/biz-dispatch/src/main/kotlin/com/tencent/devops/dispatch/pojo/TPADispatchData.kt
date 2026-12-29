@@ -30,8 +30,12 @@ data class ThirdPartyAgentDispatchData(
     val allNodeConcurrency: Int?,
     val jobTimeoutMinutes: Int?,
     val stageId: String?,
-    val createMode: Boolean?
+    val createMode: Boolean?,
+    val vmName: String? = null,
+    val dockerStartupAllowed: Boolean = false
 ) {
+    fun isStartupReassignment() = id.startsWith(DockerWorkerRequest.PREFIX)
+
     fun isEnv() = dispatchType.isEnv()
     // 生成环境资源标识，需要添加共享项目信息
     fun genEnvWithProject(): String? {
@@ -96,7 +100,9 @@ data class ThirdPartyAgentDispatchData(
         allNodeConcurrency = dispatchMessage.event.allNodeConcurrency,
         jobTimeoutMinutes = dispatchMessage.event.jobTimeoutMinutes,
         stageId = dispatchMessage.event.stageId,
-        createMode = dispatchMessage.event.dispatchType is CreateAgentIdDispatchType
+        createMode = dispatchMessage.event.dispatchType is CreateAgentIdDispatchType,
+        vmName = dispatchMessage.event.vmNames.takeIf { dispatchMessage.event.dockerStartupAllowed },
+        dockerStartupAllowed = dispatchMessage.event.dockerStartupAllowed
     )
 
     constructor(
@@ -130,7 +136,9 @@ data class ThirdPartyAgentDispatchData(
         jobTimeoutMinutes = infoData.jobTimeoutMinutes,
         stageId = infoData.stageId,
         // 先这样，未来创作流如果做的多了，考虑直接使用创作流的type作为dispatchType，就可以直接判断了
-        createMode = null
+        createMode = null,
+        vmName = infoData.vmName,
+        dockerStartupAllowed = infoData.dockerStartupAllowed
     )
 
     fun genSqlJsonData(): ThirdPartyAgentDispatchDataSqlJson {
@@ -153,7 +161,9 @@ data class ThirdPartyAgentDispatchData(
             singleNodeConcurrency = this.singleNodeConcurrency,
             allNodeConcurrency = this.allNodeConcurrency,
             jobTimeoutMinutes = this.jobTimeoutMinutes,
-            stageId = this.stageId
+            stageId = this.stageId,
+            vmName = this.vmName,
+            dockerStartupAllowed = this.dockerStartupAllowed
         )
     }
 }
@@ -178,7 +188,9 @@ data class ThirdPartyAgentDispatchDataSqlJson(
     val singleNodeConcurrency: Int?,
     val allNodeConcurrency: Int?,
     val jobTimeoutMinutes: Int?,
-    val stageId: String?
+    val stageId: String?,
+    val vmName: String? = null,
+    val dockerStartupAllowed: Boolean = false
 )
 
 // 数据库使用的排队类型

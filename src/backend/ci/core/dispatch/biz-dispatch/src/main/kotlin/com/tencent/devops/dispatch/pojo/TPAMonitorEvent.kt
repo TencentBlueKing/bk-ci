@@ -17,7 +17,11 @@ data class TPAMonitorEvent(
     val vmSeqId: String,
     val containerHashId: String?,
     val executeCount: Int?,
-    val stepId: String?
+    val stepId: String?,
+    val agentId: String? = null,
+    // 仅携带已退役的派发标识。重选条件从 Dispatch 持久化记录读取。
+    val reassignAttemptId: String? = null,
+    val reassigned: Boolean = false
 ) : IEvent() {
     fun toLog() = "TPAMonitorEvent|$timeoutMin|$projectId|$pipelineId|$userId|$buildId|$vmSeqId|$executeCount"
 }

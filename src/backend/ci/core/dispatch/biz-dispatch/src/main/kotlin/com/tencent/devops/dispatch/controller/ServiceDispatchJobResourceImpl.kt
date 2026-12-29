@@ -27,7 +27,10 @@
 
 package com.tencent.devops.dispatch.controller
 
+import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.common.web.RestResource
+import com.tencent.devops.dispatch.pojo.DockerWorkerRequest
+import com.tencent.devops.dispatch.service.DockerStartupService
 import com.tencent.devops.dispatch.api.ServiceDispatchJobResource
 import com.tencent.devops.dispatch.pojo.AgentStartMonitor
 import com.tencent.devops.dispatch.service.ThirdPartyAgentMonitorService
@@ -35,8 +38,11 @@ import org.springframework.beans.factory.annotation.Autowired
 
 @RestResource
 class ServiceDispatchJobResourceImpl @Autowired constructor(
+    private val dockerStartupService: DockerStartupService,
     val thirdPartyAgentMonitorService: ThirdPartyAgentMonitorService
 ) : ServiceDispatchJobResource {
+    override fun confirmStartup(request: DockerWorkerRequest) = Result(dockerStartupService.confirm(request))
+
     override fun monitor(agentStartMonitor: AgentStartMonitor) {
         thirdPartyAgentMonitorService.tryRollBackQueueMonitor(agentStartMonitor)
     }
