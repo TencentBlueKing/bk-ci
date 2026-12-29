@@ -368,7 +368,14 @@
             logConclusionModel () {
                 const job = this.displayJob
                 const displayDetail = this.displayExecDetail
-                const cancelConclusion = resolveCancelConclusion(displayDetail.buildEndInfo, { containerId: job.containerId || job.id, status: job.status || '' })
+                const cancelConclusion = resolveCancelConclusion(displayDetail.buildEndInfo, {
+                    containerId: job.containerId || job.id,
+                    containerHashId: job.containerHashId,
+                    containerIds: Array.isArray(job.groupContainers)
+                        ? job.groupContainers.flatMap(item => [item?.containerId || item?.id, item?.containerHashId])
+                        : [],
+                    status: job.status || ''
+                })
                 const jobTimeoutCancel = isJobExecTimeoutCancel(displayDetail.buildEndInfo) && Boolean(cancelConclusion)
                 const jobTimeoutCode = jobTimeoutCancel ? '' : resolveJobExecTimeoutCode(job, displayDetail.errorInfoList)
                 const jobTimeoutEvidence = jobTimeoutCancel || Boolean(jobTimeoutCode)
@@ -383,10 +390,10 @@
                     timeCost: job.timeCost
                 }
                 const gated = this.actionsEnabled && !this.$route.query?.archiveFlag && this.conclusionVisible && !this.isHistoricalExecuteCount
-                const systemCanceledEvidence = !this.jobFailureStep && isJobSystemAgentTermination(job, displayDetail.errorInfoList)
                 const cancelDisplay = jobTimeoutEvidence ? null : cancelConclusion
                     ? resolveCancelDisplay(cancelConclusion, displayDetail.buildEndInfo, (key, values) => this.$t(key, values))
                     : null
+                const systemCanceledEvidence = !this.jobFailureStep && !cancelDisplay && isJobSystemAgentTermination(job, displayDetail.errorInfoList)
                 const effectiveStatus = jobTimeoutEvidence ? 'EXEC_TIMEOUT' : job.status
                 const conditionSkipped = isJobConditionSkipped(job)
                 const model = buildConclusion({ ...element, status: effectiveStatus }, job, {
@@ -470,6 +477,10 @@
                 return canShowJobConclusion(this.currentJob.status, this.queueDetailModel)
                     || Boolean(resolveCancelConclusion(this.execDetail.buildEndInfo, {
                         containerId: this.currentJob.containerId || this.currentJob.id,
+                        containerHashId: this.currentJob.containerHashId,
+                        containerIds: Array.isArray(this.currentJob.groupContainers)
+                            ? this.currentJob.groupContainers.flatMap(item => [item?.containerId || item?.id, item?.containerHashId])
+                            : [],
                         status: this.currentJob.status || ''
                     }))
             },

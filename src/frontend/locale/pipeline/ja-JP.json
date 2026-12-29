@@ -2968,6 +2968,7 @@
       "conditionSkipSummary": "実行条件を満たさないため、{0} 個のステップをスキップしました",
       "skippedInRound": "この実行ではスキップされました",
       "userCanceled": "ユーザーによりキャンセル",
+      "inFlightStopped": "実行中の{0}箇所はすべて停止しました",
       "systemCanceledFallback": "システムによりこのビルドはキャンセルされました",
       "notExecutedLabel": "未実行",
       "jobSelfTimeout": "このJobは実行時間制限 ({0}) を超過しました"
