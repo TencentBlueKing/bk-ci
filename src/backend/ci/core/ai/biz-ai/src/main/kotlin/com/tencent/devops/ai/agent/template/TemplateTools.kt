@@ -63,7 +63,7 @@ class TemplateTools(
 
     // ── 模板查询 ──
     @Tool(
-        name = "获取模板列表",
+        name = "list_templates",
         description = "获取项目下的模板管理列表，返回模板名称、ID、类型、版本、是否有待升级实例等。" +
             "支持分页查询。"
     )
@@ -93,7 +93,7 @@ class TemplateTools(
     }
 
     @Tool(
-        name = "获取模板详情",
+        name = "get_template_detail",
         description = "获取模板的详细信息，包括版本列表、参数列表（BuildFormProperty）、编排信息（Model）。" +
             "可指定版本号或版本名称查询特定版本，不传则返回最新版本。"
     )
@@ -121,7 +121,7 @@ class TemplateTools(
     }
 
     @Tool(
-        name = "获取所有可用模板",
+        name = "list_all_templates",
         description = "获取项目下所有可用模板列表，包括自定义模板和商店模板。" +
             "适用于创建流水线时选择模板的场景。"
     )
@@ -142,7 +142,7 @@ class TemplateTools(
     // ── 实例管理 ──
 
     @Tool(
-        name = "查看模板实例列表",
+        name = "list_template_instances",
         description = "查询模板关联的流水线实例列表，返回流水线名称、ID、版本、更新状态等。" +
             "支持分页和按名称搜索。"
     )
@@ -175,7 +175,7 @@ class TemplateTools(
     }
 
     @Tool(
-        name = "批量实例化模板",
+        name = "create_template_instances",
         description = "从模板批量创建流水线实例。这是写操作，执行前必须向用户确认。" +
             "instancesJson 为 JSON 数组字符串，每个元素包含 pipelineName（流水线名称，必填）、" +
             "buildNo（构建号，可选，传 null）、param（变量列表，可选，传 null 使用模板默认值）。" +
@@ -222,7 +222,7 @@ class TemplateTools(
     }
 
     @Tool(
-        name = "批量升级模板实例",
+        name = "update_template_instances",
         description = "将模板关联的流水线实例批量升级到指定版本。这是写操作，执行前必须向用户确认。" +
             "instancesJson 为 JSON 数组字符串，每个元素必须包含 pipelineId（流水线ID，必填）、" +
             "pipelineName（流水线名称，必填）、buildNo（可选）、param（可选）。" +
@@ -271,7 +271,7 @@ class TemplateTools(
     // ── 模板删除 ──
 
     @Tool(
-        name = "删除模板",
+        name = "delete_template",
         description = "删除整个模板。这是写操作，执行前必须向用户确认。" +
             "删除前建议先查看模板实例列表，确认没有关联的流水线实例。"
     )
@@ -299,7 +299,7 @@ class TemplateTools(
     }
 
     @Tool(
-        name = "删除模板版本",
+        name = "delete_template_version",
         description = "删除模板的指定版本。这是写操作，执行前必须向用户确认。" +
             "注意：如果该版本是模板的唯一版本，删除后模板将无可用版本。"
     )
@@ -333,7 +333,7 @@ class TemplateTools(
     // ── 模板创建与更新 ──
 
     @Tool(
-        name = "基于模板创建新模板",
+        name = "create_template_by_copy",
         description = "基于已有模板创建（复制）一个新模板。这是写操作，执行前必须向用户确认。" +
             "会获取源模板最新版本的编排(Model)，然后以此创建新模板。" +
             "新模板创建后是独立的，和源模板无关联。"
@@ -378,10 +378,10 @@ class TemplateTools(
     }
 
     @Tool(
-        name = "更新模板",
+        name = "update_template",
         description = "更新已有模板的编排内容，会创建一个新版本。这是写操作，执行前必须向用户确认。" +
             "modelJson 为模板编排的 JSON 字符串（Model 格式）。" +
-            "通常的做法是先通过「获取模板详情」拿到当前编排，修改后传入。"
+            "通常的做法是先通过 `get_template_detail` 拿到当前编排，修改后传入。"
     )
     fun updateTemplate(
         @ToolParam(name = "projectId", description = "项目ID")
@@ -420,7 +420,7 @@ class TemplateTools(
     // ── 从模板创建流水线 ──
 
     @Tool(
-        name = "从模板创建独立流水线",
+        name = "create_pipeline_from_template",
         description = "从指定模板创建一条独立流水线（非实例化，创建后与模板无关联）。" +
             "这是写操作，执行前必须向用户确认。"
     )
@@ -466,7 +466,7 @@ class TemplateTools(
     // ── 流水线查询（辅助工具） ──
 
     @Tool(
-        name = "获取流水线编排",
+        name = "get_pipeline_model_for_template",
         description = "获取指定流水线的完整编排信息（Model），包括阶段、任务、参数等。" +
             "可用于查看流水线的参数配置，在实例化模板时作为参考。" +
             "返回内容较大时会自动截断。"
@@ -490,7 +490,7 @@ class TemplateTools(
     }
 
     @Tool(
-        name = "获取流水线启动参数",
+        name = "get_pipeline_startup_params",
         description = "获取指定流水线的手动启动参数信息，包括参数名称、类型、默认值、" +
             "可选值列表等。适用于查看其他流水线的参数配置作为参考，" +
             "帮助用户决定模板实例化时如何填写参数。"

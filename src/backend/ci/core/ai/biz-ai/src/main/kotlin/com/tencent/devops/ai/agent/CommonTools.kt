@@ -51,7 +51,7 @@ class CommonTools(
     private fun authAiResource() = service(ServiceAuthAiResource::class)
 
     @Tool(
-        name = "获取当前时间",
+        name = "get_current_time",
         description = "获取服务端当前时间，返回 ISO 8601 格式字符串。" +
             "用于处理今天、现在、是否过期、续期到期时间等时间相关问题。"
     )
@@ -62,7 +62,7 @@ class CommonTools(
     }
 
     @Tool(
-        name = "查询项目信息",
+        name = "resolve_project_id",
         description = "根据项目名称或英文标识查询项目信息，返回项目的英文标识(projectId)和显示名称。" +
             "当用户提供的是项目显示名称而非英文标识时，必须先调用此工具获取 projectId，再执行后续操作。"
     )
@@ -100,11 +100,11 @@ class CommonTools(
     }
 
     @Tool(
-        name = "解析用户中文名",
+        name = "resolve_user_id_by_name",
         description = "根据用户中文显示名（如姓名）查询所有匹配的英文 userId。" +
                 "当用户提供「张三」等中文名而非英文账号时，应先调用本工具解析，再用于权限查询、交接人等后续操作。" +
             "数据来自平台同步的用户信息表，按姓名精确匹配；同一中文名可能对应多名用户，本工具会全部列出。" +
-                "若查无此人，请让用户提供英文 userId，或在有项目上下文时使用搜索用户工具。"
+                "若查无此人，请让用户提供英文 userId，或在有项目上下文时使用 `search_users` 工具。"
     )
     fun resolveUserIdByName(
         @ToolParam(name = "userName", description = "用户中文显示名（姓名等）")
@@ -134,10 +134,10 @@ class CommonTools(
     }
 
     @Tool(
-        name = "查询资源信息",
+        name = "resolve_resource",
         description = "根据资源名称或Code查询资源信息，返回资源的 Code、显示名称等。" +
             "适用于非项目类资源：pipeline、credential 等。" +
-            "projectId 必须提供（请先通过 resolveProjectId 获取）。" +
+            "projectId 必须提供（请先通过 `resolve_project_id` 获取）。" +
             "无论用户提供的是名称还是Code，都可以调用此工具查询确认。"
     )
     fun resolveResource(
@@ -164,7 +164,7 @@ class CommonTools(
     }
 
     @Tool(
-        name = "获取资源类型列表",
+        name = "list_resource_types",
         description = "获取所有资源类型列表（如流水线、代码库等）。用于了解系统支持哪些资源类型。"
     )
     fun listResourceTypes(): String {
@@ -176,7 +176,7 @@ class CommonTools(
     }
 
     @Tool(
-        name = "获取资源操作权限列表",
+        name = "list_resource_actions",
         description = "获取指定资源类型的操作权限列表。例如流水线有'查看'、'执行'、'编辑'等操作。"
     )
     fun listActions(
@@ -192,7 +192,7 @@ class CommonTools(
         }
     }
 
-    @Tool(name = "按名称查询资源", description = "根据资源名称查询资源信息。如根据流水线名称获取其Code和ID。")
+    @Tool(name = "get_resource_by_name", description = "根据资源名称查询资源信息。如根据流水线名称获取其Code和ID。")
     fun getResourceByName(
         @ToolParam(name = "projectId", description = "项目ID")
         projectId: String,
@@ -210,7 +210,7 @@ class CommonTools(
         }
     }
 
-    @Tool(name = "按Code查询资源", description = "根据资源Code查询资源信息。如根据流水线Code获取其名称和ID。")
+    @Tool(name = "get_resource_by_code", description = "根据资源Code查询资源信息。如根据流水线Code获取其名称和ID。")
     fun getResourceByCode(
         @ToolParam(name = "projectId", description = "项目ID")
         projectId: String,

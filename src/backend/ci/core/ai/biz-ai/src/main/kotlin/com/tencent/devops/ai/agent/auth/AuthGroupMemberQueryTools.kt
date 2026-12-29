@@ -47,7 +47,7 @@ class AuthGroupMemberQueryTools(
     override val logger: Logger = LoggerFactory.getLogger(AuthGroupMemberQueryTools::class.java)
 
     @Tool(
-        name = "检查用户角色",
+        name = "check_role",
         description = "检查用户在项目中的角色和成员身份。" +
                 "不传 memberId 时检查当前用户自己的角色（当系统提示词中用户角色为'待确定'时必须先调用此工具）；" +
                 "传 memberId 时检查指定用户的角色和成员身份。" +
@@ -94,7 +94,7 @@ class AuthGroupMemberQueryTools(
     }
 
     @Tool(
-        name = "查询用户组列表",
+        name = "list_groups",
         description = "查询项目下的用户组列表（分页返回，避免一次数据过大）。" +
                 "可根据资源类型、资源Code、组名过滤。" +
                 "relationId 即用户组的 IAM 关联ID，用于后续操作（如添加/移除成员）。" +
@@ -164,7 +164,7 @@ class AuthGroupMemberQueryTools(
     }
 
     @Tool(
-        name = "查询用户组权限详情",
+        name = "get_group_permission_detail",
         description = "查询用户组的权限详情，" +
                 "包括该组拥有哪些资源的哪些操作权限。" +
                 "普通成员/管理员均可使用"
@@ -188,7 +188,7 @@ class AuthGroupMemberQueryTools(
     }
 
     @Tool(
-        name = "查询用户组成员列表-",
+        name = "list_group_members",
         description = "查询用户组成员详情列表，支持丰富的筛选条件。" +
                 "返回成员详细信息（含过期时间、成员类型等）。" +
                 "可按资源类型/Code、用户组ID/类型、成员ID/类型、过期时间范围筛选。" +
@@ -274,7 +274,7 @@ class AuthGroupMemberQueryTools(
     }
 
     @Tool(
-        name = "获取项目成员列表",
+        name = "list_project_members",
         description = "获取项目全体成员列表。可按用户名搜索或按成员类型过滤。" +
                 "仅管理员可使用"
     )
@@ -322,7 +322,7 @@ class AuthGroupMemberQueryTools(
     }
 
     @Tool(
-        name = "获取成员用户组数量",
+        name = "get_member_group_count",
         description = "获取某个成员在项目中各资源类型下的用户组数量，用于了解成员权限分布概况。" +
                 "普通成员/管理员均可使用"
     )
@@ -345,7 +345,7 @@ class AuthGroupMemberQueryTools(
     }
 
     @Tool(
-        name = "查询成员所有用户组",
+        name = "get_all_member_groups",
         description = "管理员可以查询所有成员，普通成员仅可以查询自己的。" +
                 "一次性查询成员的用户组详情，支持多种过滤条件。" +
                 "比按资源类型逐个查询效率更高，推荐用于权限概览、过期权限查询等场景。"
@@ -463,7 +463,7 @@ class AuthGroupMemberQueryTools(
     }
 
     @Tool(
-        name = "搜索用户",
+        name = "search_users",
         description = "根据关键词搜索用户。可限定在项目成员中搜索。\n" +
                 "适用场景：确认用户是否存在、查找正确的用户ID。"
     )

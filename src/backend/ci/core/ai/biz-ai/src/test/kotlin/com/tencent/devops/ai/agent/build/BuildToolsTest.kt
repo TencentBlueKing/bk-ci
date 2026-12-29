@@ -201,7 +201,7 @@ class BuildToolsTest : BkCiAbstractTest() {
         assertTrue(json["finished"].asBoolean())
         assertEquals(1, json["fetchedPages"].asInt())
         assertEquals("101-120", json["lineRange"].asText())
-        assertTrue(json["nextActions"][0].asText().contains("获取指定行号范围构建日志"))
+        assertTrue(json["nextActions"][0].asText().contains("get_build_logs_by_line_range"))
     }
 
     @Test

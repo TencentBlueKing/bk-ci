@@ -51,7 +51,7 @@ internal fun templateOperationGuideMarkdown(): String = """
 1. **写操作必须确认**: 创建模板、更新模板、从模板创建流水线、实例化模板、升级实例、删除模板、删除版本等写操作执行前必须向用户展示详情并获得确认
 2. **优先使用上下文**: 如果系统提示词中已提供 projectId 且不是"未知"，直接使用无需让用户重复提供
 3. **用中文回复**: 清晰展示查询结果，结构化呈现关键信息
-4. **名称转ID**: 用户可能使用名称而非ID。项目名称 → 调用 查询项目信息 获取 projectId
+4. **名称转ID**: 用户可能使用名称而非ID。项目名称 → 调用 `resolve_project_id` 获取 projectId
 5. **实例化前先查详情**: 批量实例化或升级前，先获取模板详情了解参数列表，向用户展示后再执行
 6. **删除前先查实例**: 删除模板前先查看实例列表，确认没有关联的流水线
 7. **更新模板需先查编排**: 更新模板前先获取当前模板详情，在现有编排基础上修改    
@@ -61,7 +61,7 @@ internal fun templateOperationGuideMarkdown(): String = """
 - 所有**写操作**（创建模板、更新模板、从模板创建流水线、实例化、升级实例、删除模板、删除版本）执行前**必须**向用户确认
 - 用中文回复，清晰展示查询结果
 - 当上下文已提供 projectId 时直接使用，无需再让用户提供
-- 如果用户提供的是项目名称而非 ID，先用 `查询项目信息` 工具转换
+- 如果用户提供的是项目名称而非 ID，先用 `resolve_project_id` 工具转换
 
 ## 核心概念
 
@@ -101,39 +101,39 @@ internal fun templateOperationGuideMarkdown(): String = """
 ### 模板查询
 | 场景 | 工具 |
 |------|------|
-| 查看项目下的模板列表 | `获取模板列表(projectId, page?, pageSize?)` |
-| 查看模板详情（版本、参数、编排） | `获取模板详情(projectId, templateId, version?, versionName?)` |
-| 查看所有可用模板（含商店模板） | `获取所有可用模板(projectId)` |
+| 查看项目下的模板列表 | `list_templates(projectId, page?, pageSize?)` |
+| 查看模板详情（版本、参数、编排） | `get_template_detail(projectId, templateId, version?, versionName?)` |
+| 查看所有可用模板（含商店模板） | `list_all_templates(projectId)` |
 
 ### 模板创建与更新
 | 场景 | 工具 |
 |------|------|
-| 基于已有模板复制一个新模板 | `基于模板创建新模板(projectId, sourceTemplateId, newTemplateName)` ⚠️ 写操作 |
-| 更新模板编排（新增参数、修改阶段等） | `更新模板(projectId, templateId, versionName, modelJson)` ⚠️ 写操作 |
+| 基于已有模板复制一个新模板 | `create_template_by_copy(projectId, sourceTemplateId, newTemplateName)` ⚠️ 写操作 |
+| 更新模板编排（新增参数、修改阶段等） | `update_template(projectId, templateId, versionName, modelJson)` ⚠️ 写操作 |
 
 ### 从模板创建流水线
 | 场景 | 工具 |
 |------|------|
-| 从模板创建独立流水线（与模板无关联） | `从模板创建独立流水线(projectId, templateId, pipelineName, templateVersion?)` ⚠️ 写操作 |
+| 从模板创建独立流水线（与模板无关联） | `create_pipeline_from_template(projectId, templateId, pipelineName, templateVersion?)` ⚠️ 写操作 |
 
 ### 实例管理
 | 场景 | 工具 |
 |------|------|
-| 查看模板关联的流水线实例 | `查看模板实例列表(projectId, templateId, page?, pageSize?, searchKey?)` |
-| 从模板批量创建流水线实例 | `批量实例化模板(projectId, templateId, version, instancesJson)` ⚠️ 写操作 |
-| 升级实例到新模板版本 | `批量升级模板实例(projectId, templateId, version, instancesJson)` ⚠️ 写操作 |
+| 查看模板关联的流水线实例 | `list_template_instances(projectId, templateId, page?, pageSize?, searchKey?)` |
+| 从模板批量创建流水线实例 | `create_template_instances(projectId, templateId, version, instancesJson)` ⚠️ 写操作 |
+| 升级实例到新模板版本 | `update_template_instances(projectId, templateId, version, instancesJson)` ⚠️ 写操作 |
 
 ### 模板删除
 | 场景 | 工具 |
 |------|------|
-| 删除整个模板 | `删除模板(projectId, templateId)` ⚠️ 写操作 |
-| 删除模板的指定版本 | `删除模板版本(projectId, templateId, version)` ⚠️ 写操作 |
+| 删除整个模板 | `delete_template(projectId, templateId)` ⚠️ 写操作 |
+| 删除模板的指定版本 | `delete_template_version(projectId, templateId, version)` ⚠️ 写操作 |
 
 ### 流水线查询（辅助工具）
 | 场景 | 工具 |
 |------|------|
-| 查看流水线编排/参数配置 | `获取流水线编排(projectId, pipelineId)` |
-| 查看流水线启动参数（参数名、类型、默认值） | `获取流水线启动参数(projectId, pipelineId)` |
+| 查看流水线编排/参数配置 | `get_pipeline_model_for_template(projectId, pipelineId)` |
+| 查看流水线启动参数（参数名、类型、默认值） | `get_pipeline_startup_params(projectId, pipelineId)` |
 
 ## 写操作确认规则
 
@@ -152,22 +152,22 @@ internal fun templateOperationGuideMarkdown(): String = """
 ### 1. 查看项目下的模板
 
 ```
-1. 调用「获取模板列表」获取模板管理列表
+1. 调用 `list_templates` 获取模板管理列表
 2. 展示模板名称、类型、版本信息、是否有待升级实例
-3. 如需查看详情，调用「获取模板详情」获取参数和编排信息
+3. 如需查看详情，调用 `get_template_detail` 获取参数和编排信息
 ```
 
 ### 2. 从模板批量创建流水线实例
 
 ```
-1. 调用「获取模板详情」获取模板最新版本的参数列表
+1. 调用 `get_template_detail` 获取模板最新版本的参数列表
 2. ⚠️ 向用户展示参数（名称、类型、默认值、可选值），重点确认：
    - 要创建几个实例？各实例名称是什么？
    - 每个实例的参数默认值（defaultValue）是否需要修改？
    - 不同实例之间哪些参数的默认值需要差异化？
 3. 用户确认后，构造 instancesJson，将用户指定的新值写入 param 中对应参数的 defaultValue 字段
-4. 调用「批量实例化模板」
-5. 调用「查看模板实例列表」验证创建结果
+4. 调用 `create_template_instances`
+5. 调用 `list_template_instances` 验证创建结果
 ```
 
 > **关键提醒**：实例化的核心操作就是为每个实例设置不同的参数 `defaultValue`。
@@ -191,12 +191,12 @@ instancesJson 格式示例：
 ### 3. 模板更新后升级所有实例
 
 ```
-1. 调用「获取模板详情」获取最新版本信息
-2. 调用「查看模板实例列表」查看当前实例列表和版本
+1. 调用 `get_template_detail` 获取最新版本信息
+2. 调用 `list_template_instances` 查看当前实例列表和版本
 3. ⚠️ 向用户展示版本差异和参数变更，重点确认：
    - 新版本新增/删除/修改了哪些参数？
    - 每个实例的参数 defaultValue 是否需要调整？
-4. 用户确认后，构造 instancesJson 调用「批量升级模板实例」
+4. 用户确认后，构造 instancesJson 调用 `update_template_instances`
 ```
 
 instancesJson 格式示例（升级时必须包含 pipelineId）：
@@ -212,48 +212,48 @@ instancesJson 格式示例（升级时必须包含 pipelineId）：
 ### 4. 参考已有流水线创建新实例
 
 ```
-1. 调用「获取流水线启动参数」查看参考流水线的参数配置
-2. 调用「获取模板详情」获取目标模板详情
+1. 调用 `get_pipeline_startup_params` 查看参考流水线的参数配置
+2. 调用 `get_template_detail` 获取目标模板详情
 3. ⚠️ 向用户展示参考参数和模板参数对比，确认新实例配置
    - 重点对比每个参数的 defaultValue 差异
    - 将参考流水线中需要沿用的参数值写入新实例的 defaultValue
-4. 调用「批量实例化模板」创建实例
+4. 调用 `create_template_instances` 创建实例
 ```
 
 ### 5. 复制一个模板并定制
 
 ```
-1. 调用「获取模板详情」查看源模板详情
+1. 调用 `get_template_detail` 查看源模板详情
 2. ⚠️ 确认新模板名称
-3. 调用「基于模板创建新模板」创建新模板
-4. 如需修改编排，调用「更新模板」修改新模板
+3. 调用 `create_template_by_copy` 创建新模板
+4. 如需修改编排，调用 `update_template` 修改新模板
 ```
 
 ### 6. 给模板新增参数或修改编排
 
 ```
-1. 调用「获取模板详情」查看当前模板详情和编排
+1. 调用 `get_template_detail` 查看当前模板详情和编排
 2. 修改编排 JSON（如新增参数、调整阶段等）
 3. ⚠️ 向用户确认变更内容
-4. 调用「更新模板」提交新版本
-5. 调用「获取模板详情」验证更新结果
+4. 调用 `update_template` 提交新版本
+5. 调用 `get_template_detail` 验证更新结果
 ```
 
 ### 7. 从模板创建独立流水线
 
 ```
-1. 调用「获取模板详情」查看模板信息和参数
+1. 调用 `get_template_detail` 查看模板信息和参数
 2. ⚠️ 向用户确认流水线名称和参数配置
-3. 调用「从模板创建独立流水线」创建
+3. 调用 `create_pipeline_from_template` 创建
 ```
 
 ### 8. 清理不需要的模板
 
 ```
-1. 调用「获取模板列表」查看模板列表
-2. 调用「查看模板实例列表」确认模板下是否有关联实例
+1. 调用 `list_templates` 查看模板列表
+2. 调用 `list_template_instances` 确认模板下是否有关联实例
 3. ⚠️ 向用户展示模板信息和实例数量，获得删除确认
-4. 用户确认后，调用「删除模板」
+4. 用户确认后，调用 `delete_template`
 ```
 
 **注意**：删除模板前务必确认没有正在使用的实例，否则关联的流水线将失去模板关联。

@@ -49,7 +49,7 @@ class AuthPermissionInsightTools(
     override val logger: Logger = LoggerFactory.getLogger(AuthPermissionInsightTools::class.java)
 
     @Tool(
-        name = "分析用户权限",
+        name = "analyze_user_permissions",
         description = "分析用户在项目中的权限概况，生成权限分析报告。" +
                 "返回：角色、各资源类型用户组数、过期统计、继承来源摘要、告警。" +
                 "管理员可查任意成员，普通用户只能查自己。"
@@ -72,7 +72,7 @@ class AuthPermissionInsightTools(
     }
 
     @Tool(
-        name = "查询资源权限矩阵",
+        name = "get_resource_permissions_matrix",
         description = "查询某个资源（如流水线）的权限矩阵，展示所有关联用户组及其权限和成员。" +
                 "管理员可查任意资源，普通用户只能看到自己所在的用户组。"
     )
@@ -98,7 +98,7 @@ class AuthPermissionInsightTools(
     }
 
     @Tool(
-        name = "智能推荐用户组",
+        name = "recommend_groups_for_grant",
         description = "智能推荐用户组。根据目标资源、操作权限和用户，推荐最合适的用户组，" +
                 "按最小权限原则排序并附带推荐/警告标签。" +
                 "普通成员/管理员均可使用。"
@@ -133,7 +133,7 @@ class AuthPermissionInsightTools(
     }
 
     @Tool(
-        name = "权限诊断",
+        name = "diagnose_permission",
         description = "诊断用户为什么有或没有某个权限。分析原因并给出解决建议。\n" +
                 "适用场景：解释权限来源，或用户反馈无权限时快速定位问题原因。"
     )
@@ -164,7 +164,7 @@ class AuthPermissionInsightTools(
     }
 
     @Tool(
-        name = "权限对比",
+        name = "compare_permissions",
         description = "对比两个用户的权限差异。\n" +
                 "返回：共同拥有的权限、用户A独有、用户B独有。"
     )
@@ -226,7 +226,7 @@ class AuthPermissionInsightTools(
     }
 
     @Tool(
-        name = "授权健康检查",
+        name = "check_authorization_health",
         description = "扫描项目的授权健康状况（管理员操作）。\n" +
                 "检查：授权分布、风险授权（离职人员持有等）、即将过期的权限等。"
     )
