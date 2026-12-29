@@ -393,13 +393,114 @@ class BuildEndPositionCollectorTest {
         Assertions.assertEquals(1, positions.size)
         Assertions.assertEquals("1001", positions[0].containerId)
         Assertions.assertEquals("e-child", positions[0].taskId)
-        Assertions.assertEquals("1-1.1-1", positions[0].position)
+        Assertions.assertEquals("1-1001-1", positions[0].position)
         Assertions.assertEquals(true, positions[0].matrixFlag)
         Assertions.assertTrue(positions.none { it.containerId == "1" })
     }
 
     @Test
-    fun `matrix fail positions use unique ordinals for sibling children`() {
+    fun `matrix fail prefers child id when containerId still points to parent shell`() {
+        val child = NormalContainer(
+            id = "1002",
+            containerId = "1",
+            containerHashId = "c-1002",
+            name = "matrix-job",
+            status = BuildStatus.FAILED.name,
+            matrixContext = mapOf("matrix.case" to "fail"),
+            elements = listOf(
+                LinuxScriptElement(
+                    id = "e-child",
+                    name = "Bash",
+                    status = BuildStatus.FAILED.name,
+                    scriptType = BuildScriptType.SHELL,
+                    script = "exit 1",
+                    continueNoneZero = false
+                )
+            )
+        )
+        val parent = NormalContainer(
+            id = "1",
+            containerId = "1",
+            name = "matrix-job",
+            status = BuildStatus.FAILED.name,
+            matrixGroupFlag = true,
+            elements = emptyList(),
+            groupContainers = mutableListOf(
+                NormalContainer(
+                    id = "1001",
+                    containerId = "1",
+                    name = "matrix-job",
+                    status = BuildStatus.SUCCEED.name,
+                    elements = emptyList()
+                ),
+                child
+            )
+        )
+
+        val positions = BuildEndPositionCollector.collectFailPositions(stageModel(listOf(parent)))
+
+        Assertions.assertEquals(1, positions.size)
+        Assertions.assertEquals("1002", positions.single().containerId)
+        Assertions.assertEquals(true, positions.single().matrixFlag)
+        Assertions.assertEquals("1-1002-1", positions.single().position)
+    }
+
+    @Test
+    fun `heal matrix child containerId rewritten from parent shell by taskId`() {
+        val child = NormalContainer(
+            id = "1002",
+            containerId = "1002",
+            containerHashId = "c-1002",
+            name = "matrix-job",
+            status = BuildStatus.FAILED.name,
+            elements = listOf(
+                LinuxScriptElement(
+                    id = "e-child",
+                    name = "Bash",
+                    status = BuildStatus.FAILED.name,
+                    scriptType = BuildScriptType.SHELL,
+                    script = "exit 1",
+                    continueNoneZero = false
+                )
+            )
+        )
+        val model = stageModel(
+            listOf(
+                NormalContainer(
+                    id = "1",
+                    containerId = "1",
+                    name = "matrix-job",
+                    status = BuildStatus.FAILED.name,
+                    matrixGroupFlag = true,
+                    elements = emptyList(),
+                    groupContainers = mutableListOf(child)
+                )
+            )
+        )
+        val stored = listOf(
+            EndPosition(
+                position = "1-1.1-1",
+                componentPath = "stage-1/matrix-job/Bash",
+                statusAtEnd = BuildStatus.FAILED.name,
+                endType = BuildEndType.FAIL_EXEC,
+                stageId = "stage-1",
+                containerId = "1",
+                taskId = "e-child",
+                matrixFlag = true,
+                containerHashId = "c-1002"
+            )
+        )
+
+        val healed = BuildEndPositionCollector.sanitizeCardPositions(model, stored)
+
+        Assertions.assertEquals(1, healed.size)
+        Assertions.assertEquals("1002", healed.single().containerId)
+        Assertions.assertEquals(true, healed.single().matrixFlag)
+        Assertions.assertEquals("1-1002-1", healed.single().position)
+    }
+
+    @Test
+    fun `matrix fail positions use unique containerIds in position codes`() {
         fun failedChild(id: String, taskId: String) = NormalContainer(
             id = id,
             containerId = id,
@@ -433,8 +534,8 @@ class BuildEndPositionCollectorTest {
         val positions = BuildEndPositionCollector.collectFailPositions(stageModel(listOf(parent)))
 
         Assertions.assertEquals(3, positions.size)
-        // 父 Job 是 stage 内第 1 个容器 → 1-1.{ordinal}-1
-        Assertions.assertEquals(listOf("1-1.1-1", "1-1.2-1", "1-1.3-1"), positions.map { it.position })
+        // 矩阵中间段用真实 containerId：1-{childId}-1
+        Assertions.assertEquals(listOf("1-1001-1", "1-1002-1", "1-1003-1"), positions.map { it.position })
         Assertions.assertEquals(listOf("1001", "1002", "1003"), positions.map { it.containerId })
         Assertions.assertTrue(positions.all { it.matrixFlag == true })
     }
@@ -472,7 +573,7 @@ class BuildEndPositionCollectorTest {
         Assertions.assertEquals(1, positions.size)
         Assertions.assertEquals("1001", positions[0].containerId)
         Assertions.assertNull(positions[0].taskId)
-        Assertions.assertEquals("1-1.1", positions[0].position)
+        Assertions.assertEquals("1-1001", positions[0].position)
         Assertions.assertEquals(true, positions[0].matrixFlag)
         Assertions.assertEquals(BuildStatus.CANCELED.name, positions[0].statusAtEnd)
         Assertions.assertTrue(positions.none { it.containerId == "1" })

@@ -27,26 +27,24 @@
 package com.tencent.devops.common.pipeline.utils
 
 /**
- * 终态卡片位置编码。
+ * 终态卡片位置编码（展示用）。
  *
- * 普通 Job：`{stage}-{job}` / `{stage}-{job}-{task}`
- * 矩阵子 Job：在父 Job 序号后追加 `. {matrixOrdinal}`，避免同组子 Job 位置撞车。
+ * 普通 Job：`{stage}-{jobSeq}` / `{stage}-{jobSeq}-{task}`
+ * 矩阵子 Job：中间段用真实 containerId（如 2001），写成 `{stage}-{containerId}` /
+ * `{stage}-{containerId}-{task}`，与画布子 Job 一一对应，也避免同组子 Job 撞号。
  * 前端定位日志用 stageId/containerId/matrixFlag/taskId，不依赖本编码。
  */
 object EndPositionCodes {
 
-    fun job(stageIndex: Int, containerSeq: Int, matrixOrdinal: Int? = null): String {
-        return if (matrixOrdinal != null && matrixOrdinal > 0) {
-            "$stageIndex-$containerSeq.$matrixOrdinal"
-        } else {
-            "$stageIndex-$containerSeq"
-        }
+    fun job(stageIndex: Int, containerSeq: Int, matrixContainerId: String? = null): String {
+        val jobCode = matrixContainerId?.takeIf { it.isNotBlank() } ?: containerSeq.toString()
+        return "$stageIndex-$jobCode"
     }
 
     fun plugin(
         stageIndex: Int,
         containerSeq: Int,
         taskSeq: Int,
-        matrixOrdinal: Int? = null
-    ): String = "${job(stageIndex, containerSeq, matrixOrdinal)}-$taskSeq"
+        matrixContainerId: String? = null
+    ): String = "${job(stageIndex, containerSeq, matrixContainerId)}-$taskSeq"
 }

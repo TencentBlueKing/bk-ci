@@ -553,6 +553,73 @@ class BuildEndInfoAlignTest {
     }
 
     @Test
+    fun `aligned fail heals matrix child containerId written as parent shell`() {
+        val child = NormalContainer(
+            id = "1002",
+            containerId = "1002",
+            containerHashId = "c-1002",
+            name = "matrix-job",
+            status = BuildStatus.FAILED.name,
+            elements = listOf(
+                LinuxScriptElement(
+                    id = "e-child",
+                    name = "Bash",
+                    status = BuildStatus.FAILED.name,
+                    scriptType = BuildScriptType.SHELL,
+                    script = "exit 1",
+                    continueNoneZero = false
+                )
+            )
+        )
+        val model = Model(
+            name = "p",
+            desc = null,
+            stages = listOf(
+                Stage(containers = emptyList(), id = "stage-0", name = "trigger"),
+                Stage(
+                    id = "stage-2",
+                    name = "矩阵失败Stage",
+                    containers = listOf(
+                        NormalContainer(
+                            id = "1",
+                            containerId = "1",
+                            name = "矩阵Job",
+                            status = BuildStatus.FAILED.name,
+                            matrixGroupFlag = true,
+                            elements = emptyList(),
+                            groupContainers = mutableListOf(child)
+                        )
+                    )
+                )
+            )
+        )
+        val stored = BuildEndInfo.of(endType = BuildEndType.FAIL_EXEC)
+            .withPositions(
+                listOf(
+                    EndPosition(
+                        position = "1-1.1-1",
+                        componentPath = "矩阵失败Stage/矩阵Job(matrix.case=fail)/矩阵脚本",
+                        statusAtEnd = BuildStatus.FAILED.name,
+                        endType = BuildEndType.FAIL_EXEC,
+                        stageId = "stage-2",
+                        containerId = "1",
+                        taskId = "e-child",
+                        matrixFlag = true,
+                        containerHashId = "c-1002"
+                    )
+                )
+            )
+
+        val aligned = stored.alignedTo(status = BuildStatus.FAILED, model = model)
+
+        Assertions.assertEquals(1, aligned!!.positionCount)
+        Assertions.assertEquals("1002", aligned.positions!!.single().containerId)
+        Assertions.assertEquals("e-child", aligned.positions!!.single().taskId)
+        Assertions.assertEquals(true, aligned.positions!!.single().matrixFlag)
+        Assertions.assertEquals("1-1002-1", aligned.positions!!.single().position)
+    }
+
+    @Test
     fun `aligned fail heals stage fallback spam with matrix child from model`() {
         val child = NormalContainer(
             id = "1001",

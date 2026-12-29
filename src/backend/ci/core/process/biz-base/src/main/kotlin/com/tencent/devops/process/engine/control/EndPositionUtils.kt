@@ -55,16 +55,16 @@ data class ContainerLocation(
     val containerSeq: Int,
     val container: Container,
     val matrixFlag: Boolean,
-    /** 容器真实ID，与索引键一致：优先 containerId，兜底 id（兼容历史数据） */
+    /** 容器真实ID，与索引键一致：优先 id，兜底 containerId（兼容矩阵子 Job 残留父壳 containerId） */
     val containerId: String,
-    /** 矩阵子 Job 在组内的 1-based 序号；非矩阵为 null */
+    /** 矩阵子 Job 在组内的 1-based 序号；非矩阵为 null（位置编码已改用 containerId，仅保留遍历序） */
     val matrixOrdinal: Int? = null
 ) {
     val position: String
         get() = EndPositionCodes.job(
             stageIndex = stagePosition.stageIndex,
             containerSeq = containerSeq,
-            matrixOrdinal = matrixOrdinal
+            matrixContainerId = containerId.takeIf { matrixFlag }
         )
     val componentPath: String
         get() {
@@ -137,14 +137,17 @@ object EndPositionUtils {
         matrixOrdinal: Int? = null
     ): List<EndPosition> {
         val containerStatus = BuildStatus.parse(container.status)
-        val containerId = container.containerId ?: container.id ?: return emptyList()
+        // 优先 id：记录模型合并后 id 一定是本容器 seq；containerId 可能残留矩阵父壳值。
+        val containerId = container.id?.takeIf { it.isNotBlank() }
+            ?: container.containerId?.takeIf { it.isNotBlank() }
+            ?: return emptyList()
         val matrixValue = matrixFlag.takeIf { it }
-        val ordinal = matrixOrdinal?.takeIf { matrixFlag }
+        val matrixContainerId = containerId.takeIf { matrixFlag }
         val jobPath = jobComponentPath(stagePosition.stageName, container, matrixFlag)
         val jobPosition = EndPositionCodes.job(
             stageIndex = stagePosition.stageIndex,
             containerSeq = containerSeq,
-            matrixOrdinal = ordinal
+            matrixContainerId = matrixContainerId
         )
         val positions = mutableListOf<EndPosition>()
 
@@ -161,7 +164,7 @@ object EndPositionUtils {
                                 stageIndex = stagePosition.stageIndex,
                                 containerSeq = containerSeq,
                                 taskSeq = taskSeq,
-                                matrixOrdinal = ordinal
+                                matrixContainerId = matrixContainerId
                             ),
                             componentPath = "$jobPath/${element.name}",
                             statusAtEnd = elementStatus.name,
@@ -255,9 +258,11 @@ object EndPositionUtils {
         matrixFlag: Boolean,
         matrixOrdinal: Int? = null
     ) {
-        // 容器真实ID：优先 containerId，兜底 id（兼容历史数据）
-        val containerId = container.containerId?.takeIf { it.isNotBlank() }
-            ?: container.id?.takeIf { it.isNotBlank() } ?: return
+        // 优先 id：记录模型合并后 id 一定是本容器 seq；containerId 可能残留矩阵父壳值。
+        // 详情页定位与 errorInfoList 都以子 Job seq 为准，索引键必须与之对齐。
+        val containerId = container.id?.takeIf { it.isNotBlank() }
+            ?: container.containerId?.takeIf { it.isNotBlank() }
+            ?: return
         containerMap[containerId] = ContainerLocation(
             stagePosition = stagePosition,
             containerSeq = containerSeq,

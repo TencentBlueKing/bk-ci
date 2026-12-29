@@ -166,11 +166,12 @@ object BuildEndPositionCollector {
             stage.containers.forEach { container ->
                 if (container.matrixGroupFlag != true) return@forEach
                 val childIds = container.fetchGroupContainers().orEmpty().mapNotNull { child ->
-                    child.containerId?.takeIf { it.isNotBlank() } ?: child.id?.takeIf { it.isNotBlank() }
+                    // 与 resolvedContainerId 一致：优先 id，避免子 Job 残留父壳 containerId 时被当成父壳
+                    child.id?.takeIf { it.isNotBlank() } ?: child.containerId?.takeIf { it.isNotBlank() }
                 }
                 if (childIds.isEmpty() || childIds.none { it in present }) return@forEach
-                container.containerId?.takeIf { it.isNotBlank() }?.let { shells.add(it) }
                 container.id?.takeIf { it.isNotBlank() }?.let { shells.add(it) }
+                container.containerId?.takeIf { it.isNotBlank() }?.let { shells.add(it) }
             }
         }
         if (shells.isEmpty()) return positions
@@ -195,9 +196,71 @@ object BuildEndPositionCollector {
         }
     }
 
-    /** 读侧统一清洗：去矩阵父壳 + 去误 Stage 降级行 */
+    /** 读侧统一清洗：修正矩阵子 Job containerId + 去矩阵父壳 + 去误 Stage 降级行 */
     fun sanitizeCardPositions(model: Model, positions: List<EndPosition>): List<EndPosition> {
-        return dropRedundantStageFallbacks(dropMatrixGroupShells(model, positions))
+        return dropRedundantStageFallbacks(
+            dropMatrixGroupShells(model, healMatrixChildContainerIds(model, positions))
+        )
+    }
+
+    /**
+     * 读侧自愈：矩阵失败落库时若把子 Job 的 containerId 写成了父壳 seq，
+     * 前端按 groupContainers.id 定位会失败。用 taskId / containerHashId 找回子 Job seq。
+     */
+    fun healMatrixChildContainerIds(model: Model, positions: List<EndPosition>): List<EndPosition> {
+        if (positions.isEmpty()) return positions
+        val taskToChild = mutableMapOf<String, String>()
+        val hashToChild = mutableMapOf<String, String>()
+        val shellIds = mutableSetOf<String>()
+        model.stages.forEach { stage ->
+            stage.containers.forEach { container ->
+                if (container.matrixGroupFlag != true) return@forEach
+                container.id?.takeIf { it.isNotBlank() }?.let { shellIds.add(it) }
+                container.containerId?.takeIf { it.isNotBlank() }?.let { shellIds.add(it) }
+                container.fetchGroupContainers().orEmpty().forEach { child ->
+                    val childId = resolvedContainerId(child) ?: return@forEach
+                    child.containerHashId?.takeIf { it.isNotBlank() }?.let { hashToChild[it] = childId }
+                    child.elements.forEach { element ->
+                        element.id?.takeIf { it.isNotBlank() }?.let { taskToChild[it] = childId }
+                    }
+                }
+            }
+        }
+        if (taskToChild.isEmpty() && hashToChild.isEmpty()) return positions
+        return positions.map { pos ->
+            val healed = pos.taskId?.takeIf { it.isNotBlank() }?.let { taskToChild[it] }
+                ?: pos.containerHashId?.takeIf { it.isNotBlank() }?.let { hashToChild[it] }
+                ?: return@map pos
+            if (pos.containerId == healed) {
+                // containerId 已对，但历史 position 仍可能是 1-1.2-1，顺带改成 1-1002-1
+                val rewritten = rewriteMatrixPositionCode(pos.position, healed)
+                return@map if (rewritten == pos.position) pos
+                else pos.copy(position = rewritten, matrixFlag = true)
+            }
+            val shouldRewrite = pos.containerId in shellIds ||
+                (pos.matrixFlag == true && pos.containerId != healed)
+            if (!shouldRewrite) return@map pos
+            pos.copy(
+                containerId = healed,
+                matrixFlag = true,
+                position = rewriteMatrixPositionCode(pos.position, healed)
+            )
+        }
+    }
+
+    /**
+     * 矩阵位置编码中间段改为真实 containerId：`1-1.2-1` / `1-1.2` → `1-1002-1` / `1-1002`。
+     * 仅改展示字段，定位仍靠 containerId。
+     */
+    private fun rewriteMatrixPositionCode(position: String, matrixContainerId: String): String {
+        if (matrixContainerId.isBlank()) return position
+        val parts = position.split("-", limit = 3)
+        if (parts.size < 2) return position
+        return if (parts.size == 2) {
+            "${parts[0]}-$matrixContainerId"
+        } else {
+            "${parts[0]}-$matrixContainerId-${parts[2]}"
+        }
     }
 
     /**
@@ -442,7 +505,7 @@ object BuildEndPositionCollector {
                 stageIndex = walk.stageIndex,
                 containerSeq = walk.containerSeq,
                 taskSeq = elementIndex + 1,
-                matrixOrdinal = walk.matrixOrdinal
+                matrixContainerId = containerId.takeIf { walk.matrixFlag }
             ),
             componentPath = "$jobPath/${element.name}",
             statusAtEnd = status.name,
@@ -472,7 +535,7 @@ object BuildEndPositionCollector {
         position = EndPositionCodes.job(
             stageIndex = walk.stageIndex,
             containerSeq = walk.containerSeq,
-            matrixOrdinal = walk.matrixOrdinal
+            matrixContainerId = containerId.takeIf { walk.matrixFlag }
         ),
         componentPath = jobPath,
         statusAtEnd = status.name,
@@ -486,9 +549,14 @@ object BuildEndPositionCollector {
         containerHashId = walk.container.containerHashId
     )
 
-    private fun ContainerWalk.containerId(): String? {
-        return container.containerId?.takeIf { it.isNotBlank() }
-            ?: container.id?.takeIf { it.isNotBlank() }
+    private fun ContainerWalk.containerId(): String? = resolvedContainerId(container)
+
+    /**
+     * 优先 id：记录模型合并后 id 一定是本容器 seq；containerId 可能残留矩阵父壳值。
+     */
+    private fun resolvedContainerId(container: Container): String? {
+        return container.id?.takeIf { it.isNotBlank() }
+            ?: container.containerId?.takeIf { it.isNotBlank() }
     }
 
     private fun ContainerWalk.jobPath(): String {

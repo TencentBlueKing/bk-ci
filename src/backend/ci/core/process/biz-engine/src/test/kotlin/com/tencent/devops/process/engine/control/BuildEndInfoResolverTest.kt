@@ -319,12 +319,60 @@ class BuildEndInfoResolverTest {
 
         Assertions.assertEquals(1, positions.size)
         val position = positions.single()
-        Assertions.assertEquals("1-1.1-1", position.position)
+        Assertions.assertEquals("1-1001-1", position.position)
         Assertions.assertEquals("stage-1/2-2 stage-2 - 构建环境-Linux/Bash", position.componentPath)
         Assertions.assertEquals("1001", position.containerId)
         Assertions.assertEquals("e-child", position.taskId)
         Assertions.assertEquals(true, position.matrixFlag)
         Assertions.assertTrue(positions.none { it.containerId == "" || it.containerId == "2" })
+    }
+
+    @Test
+    fun `given matrix child with stale parent containerId then write child seq for locate`() {
+        // 复现详情模型合并缺陷：子 Job id 已是 1002，containerId 仍残留父壳 1。
+        // 写路径必须记 1002，否则前端按 groupContainers.id 定位失败。
+        val okChild = NormalContainer(
+            id = "1001",
+            containerId = "1",
+            containerHashId = "c-1001",
+            name = "矩阵Job",
+            status = BuildStatus.SUCCEED.name,
+            matrixContext = mapOf("matrix.case" to "ok"),
+            elements = listOf(genScriptElement(taskId = "e-ok", status = BuildStatus.SUCCEED)),
+            matrixGroupId = "1"
+        )
+        val failChild = NormalContainer(
+            id = "1002",
+            containerId = "1",
+            containerHashId = "c-1002",
+            name = "矩阵Job",
+            status = BuildStatus.FAILED.name,
+            matrixContext = mapOf("matrix.case" to "fail"),
+            elements = listOf(genScriptElement(taskId = "e-child", status = BuildStatus.FAILED)),
+            matrixGroupId = "1"
+        )
+        val parent = genContainer(
+            containerId = "1",
+            name = "矩阵Job",
+            status = BuildStatus.FAILED,
+            matrixGroupFlag = true,
+            groupContainers = mutableListOf(okChild, failChild)
+        )
+        val context = genContext(
+            model = genModel(parent),
+            buildStatus = BuildStatus.FAILED,
+            errorInfoList = listOf(
+                genErrorInfo(containerId = "1002", taskId = "e-child", matrixFlag = true)
+            )
+        )
+
+        val position = resolver.resolve(context)!!.positions!!.single()
+
+        Assertions.assertEquals("1002", position.containerId)
+        Assertions.assertEquals("e-child", position.taskId)
+        Assertions.assertEquals(true, position.matrixFlag)
+        Assertions.assertEquals("c-1002", position.containerHashId)
+        Assertions.assertEquals("1-1002-1", position.position)
     }
 
     @Test

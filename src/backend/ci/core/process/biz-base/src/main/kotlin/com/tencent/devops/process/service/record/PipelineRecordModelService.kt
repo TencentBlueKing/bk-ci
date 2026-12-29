@@ -264,7 +264,11 @@ class PipelineRecordModelService @Autowired constructor(
         containerId: String
     ): MutableMap<String, Any> {
         val containerVarMap = recordContainer.containerVar.dropLargeVariables()
+        // id / containerId 同为流水线内 seq。矩阵子 Job 的 base 来自父壳深拷贝，若不显式覆盖
+        // containerId，会残留父壳 ID；构建结束写 buildEndInfo 时不会走详情页的 fixContainerDetail，
+        // 卡片会把子 Job 记成父壳 containerId，前端无法定位。
         containerVarMap[Container::id.name] = containerId
+        containerVarMap[Container::containerId.name] = containerId
         containerVarMap[Container::status.name] = recordContainer.status ?: ""
         containerVarMap[Container::executeCount.name] = recordContainer.executeCount
         containerVarMap[Container::containPostTaskFlag.name] = recordContainer.containPostTaskFlag ?: false
