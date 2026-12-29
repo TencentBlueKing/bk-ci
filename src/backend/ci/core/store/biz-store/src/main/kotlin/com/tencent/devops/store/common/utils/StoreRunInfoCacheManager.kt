@@ -44,41 +44,71 @@ import java.util.concurrent.TimeUnit
 /**
  * 组件运行时信息两级缓存（本地 Caffeine + Redis）。
  *
- * 读路径：本地缓存(L1) → Redis(L2) → 未命中由调用方回源 DB。
- * 写/删路径：同步刷新 L1 与 L2，保证本机立即生效；跨实例依赖 L1 短 TTL 最终一致。
+ * ## 职责边界
+ * - 管运行时信息（AtomRunInfo）和大版本测试标识（VersionTestFlag）的读写删
+ * - 不负责「是否调试项目」判断、legacy 结构判定、回源 DB；这些仍由业务层完成
  *
- * Key 由 [StoreUtils.getStoreRunInfoKey] 生成，Redis 写入后按配置设置过期时间。
+ * ## 读路径
+ * 本地缓存(L1) → Redis(L2) → 未命中返回 null，由调用方回源 DB 后通过 [setAtomRunInfo] 回写
+ *
+ * ## 写/删路径
+ * 本机同步刷新 L1 与 Redis，保证本实例立即生效。
+ * 跨实例没有广播失效，依赖 L1 TTL 到期后重读 Redis 达到最终一致。
+ *
+ * ## TTL 说明
+ * - Redis TTL 默认 300s（[cacheExpireSeconds]）
+ * - 本地运行时 TTL 默认 60s（[localCacheExpireSeconds]），决定跨实例脏读窗口上限
+ * - 本地 TTL 与 Redis TTL 无硬绑定；建议本地更短，使过期后优先从 Redis 回填，而不是频繁访问 DB
+ *
+ * ## 降级
+ * [localCacheEnabled]=false 时读路径只走 Redis，写/删仍更新 Redis。
+ *
  */
 @Component
 class StoreRunInfoCacheManager @Autowired constructor(
     private val redisOperation: RedisOperation
 ) {
 
+    /** Redis 缓存过期时间（秒）。写入/续期时使用；<=0 表示不主动设置过期。 */
     @Value("\${store.atom.runInfo.cacheExpireSeconds:300}")
     private val cacheExpireSeconds: Long = DEFAULT_REDIS_EXPIRE_SECONDS
 
     /**
-     * 本地缓存总开关。关闭后读路径仅访问 Redis，写/删仍正常更新 Redis（便于紧急降级）。
+     * 本地缓存总开关。
+     * false：读路径跳过 L1，只访问 Redis；写/删仍正常更新 Redis，便于紧急降级。
      */
     @Value("\${store.atom.runInfo.localCacheEnabled:true}")
     private val localCacheEnabled: Boolean = true
 
+    /**
+     * 本地运行时信息缓存过期时间（秒）。
+     * 跨实例无主动失效时，其他实例最多延迟这么久才看到 Redis 新值。
+     * 建议短于 Redis TTL，使本地过期后仍能从 Redis 回填。
+     */
     @Value("\${store.atom.runInfo.localCacheExpireSeconds:60}")
     private val localCacheExpireSeconds: Long = DEFAULT_LOCAL_EXPIRE_SECONDS
 
+    /** 本地运行时信息缓存最大条目数，key 形如 atomCode:version。 */
     @Value("\${store.atom.runInfo.localCacheMaxSize:10000}")
     private val localCacheMaxSize: Long = DEFAULT_LOCAL_MAX_SIZE
 
+    /**
+     * 大版本测试标识本地缓存过期时间（秒）。
+     * 该标识主要服务调试项目；普通项目业务层会跳过读取，因此本地缓存收益有限但可降低调试流量 Redis 压力。
+     */
     @Value("\${store.atom.runInfo.versionTestFlagLocalCacheExpireSeconds:30}")
     private val versionTestFlagLocalExpireSeconds: Long = DEFAULT_VERSION_TEST_FLAG_LOCAL_EXPIRE_SECONDS
 
+    /** 大版本测试标识本地缓存最大条目数。 */
     @Value("\${store.atom.runInfo.versionTestFlagLocalCacheMaxSize:5000}")
     private val versionTestFlagLocalMaxSize: Long = DEFAULT_VERSION_TEST_FLAG_LOCAL_MAX_SIZE
 
+    /** L1：插件运行时信息。key=[localCacheKey]。 */
     private lateinit var atomRunInfoLocalCache: Cache<String, AtomRunInfo>
 
     /**
-     * 用包装类型缓存 Redis 中可能为 null 的测试版本标识，避免 Caffeine 对 null 不落盘。
+     * L1：大版本内是否存在测试中版本。
+     * 用包装类型缓存 Redis 中可能为 null 的值，避免 Caffeine 对 null 不落盘。
      */
     private lateinit var versionTestFlagLocalCache: Cache<String, VersionTestFlagHolder>
 
@@ -102,7 +132,8 @@ class StoreRunInfoCacheManager @Autowired constructor(
 
     /**
      * 获取单个插件运行时信息：L1 → Redis → 反序列化后回填 L1。
-     * 未命中返回 null，由调用方决定是否回源 DB。
+     *
+     * @return 命中时返回对象副本；未命中或解析失败返回 null，由调用方决定是否回源 DB
      */
     fun getAtomRunInfo(atomCode: String, version: String): AtomRunInfo? {
         if (atomCode.isBlank() || version.isBlank()) {
@@ -110,7 +141,7 @@ class StoreRunInfoCacheManager @Autowired constructor(
         }
         val localKey = localCacheKey(atomCode, version)
         if (localCacheEnabled) {
-            // 返回副本，避免调用方改写 var 字段污染本地缓存中的共享对象
+            // AtomRunInfo 含 var 字段，返回副本避免调用方改写污染 L1 共享对象
             atomRunInfoLocalCache.getIfPresent(localKey)?.let { return it.copy() }
         }
 
@@ -133,7 +164,9 @@ class StoreRunInfoCacheManager @Autowired constructor(
      * 2. 未命中按 atomCode 分组，用 hmGet 一次拉取该插件多个版本，减少 Redis RTT；
      * 3. 命中后回填本地缓存。
      *
-     * @return key 为 [localCacheKey]，仅包含命中项
+     * 返回值仅包含命中项；调用方对缺失项自行回源 DB。
+     *
+     * @return key 为 [localCacheKey]（atomCode:version），value 为对象副本
      */
     fun batchGetAtomRunInfos(atomCodeVersions: Collection<Pair<String, String>>): Map<String, AtomRunInfo> {
         if (atomCodeVersions.isEmpty()) {
@@ -162,6 +195,7 @@ class StoreRunInfoCacheManager @Autowired constructor(
             return result
         }
 
+        // 同一插件多个版本合并为一次 hmGet，避免 N 次 hget
         redisMisses.groupBy({ it.first }, { it.second }).forEach { (atomCode, versions) ->
             val distinctVersions = versions.distinct()
             val values = try {
@@ -188,7 +222,11 @@ class StoreRunInfoCacheManager @Autowired constructor(
 
     /**
      * 获取「大版本内是否有测试中版本」标识：L1 → Redis。
+     *
      * 返回值语义与 Redis hget 一致（可为 null）。
+     * 注意：业务层对 null 与 "true" 都会按「需要走测试版本/DB」处理；
+     * Redis 异常时本方法也会返回 null，并可能短暂写入 L1（TTL 见 [versionTestFlagLocalExpireSeconds]），
+     * 主要影响调试项目路径。
      */
     fun getAtomVersionTestFlag(atomCode: String, latestVersion: String): String? {
         if (atomCode.isBlank() || latestVersion.isBlank()) {
@@ -206,13 +244,15 @@ class StoreRunInfoCacheManager @Autowired constructor(
             null
         }
         if (localCacheEnabled) {
+            // 含 null：与 Redis miss/异常语义对齐；Caffeine 不能直接 put null，故用 Holder 包装
             versionTestFlagLocalCache.put(localKey, VersionTestFlagHolder(redisValue))
         }
         return redisValue
     }
 
     /**
-     * 写入「大版本内是否有测试中版本」标识，同步刷新 L1。
+     * 写入「大版本内是否有测试中版本」标识，同步刷新本机 L1。
+     * 其他实例依赖测试标识本地 TTL 最终一致。
      */
     fun setAtomVersionTestFlag(atomCode: String, latestVersion: String, values: String) {
         if (atomCode.isBlank() || latestVersion.isBlank()) {
@@ -229,7 +269,8 @@ class StoreRunInfoCacheManager @Autowired constructor(
     }
 
     /**
-     * 写入插件运行时缓存并刷新 Key 过期时间，同时回填本地缓存。
+     * 写入插件运行时缓存：先写 Redis 并刷新过期，再解析回填本机 L1。
+     * 解析失败时 Redis 已写入，但不会污染 L1（[parseAndCache] 失败直接返回 null）。
      */
     fun setAtomRunInfo(atomCode: String, version: String, values: String) {
         val key = StoreUtils.getStoreRunInfoKey(StoreTypeEnum.ATOM.name, atomCode)
@@ -239,7 +280,10 @@ class StoreRunInfoCacheManager @Autowired constructor(
     }
 
     /**
-     * 按插件编码精确删除运行时缓存（Redis + 本地），不扫描 Redis。
+     * 按插件编码精确删除运行时缓存（Redis + 本机 L1），不扫描 Redis。
+     * 同时清理该插件相关的 VersionTestFlag 本地缓存。
+     * 注意：只保证本机 L1 立即失效，其他实例仍依赖各自 L1 TTL。
+     *
      * @return 删除的 Redis key 数量
      */
     fun deleteAtomRunInfoCache(atomCodes: Collection<String>): Int {
@@ -255,13 +299,15 @@ class StoreRunInfoCacheManager @Autowired constructor(
     }
 
     /**
-     * 仅失效本地缓存（本机），用于运维排查或扩展失效通道。
+     * 仅失效本机本地缓存（运行时信息 + 测试标识）。
+     * 不删除 Redis；用于运维排查，或后续扩展跨实例失效通道时复用。
      */
     fun invalidateLocalCache(atomCodes: Collection<String>) {
         val codes = atomCodes.filter { it.isNotBlank() }.distinct().toSet()
         if (codes.isEmpty()) {
             return
         }
+        // key 形如 atomCode:version，按 atomCode 前缀批量剔除该插件全部版本
         atomRunInfoLocalCache.asMap().keys.removeIf { key ->
             val atomCode = key.substringBefore(':', missingDelimiterValue = "")
             atomCode in codes
@@ -272,8 +318,13 @@ class StoreRunInfoCacheManager @Autowired constructor(
         }
     }
 
+    /** 本地/批量结果统一 key：atomCode:version。 */
     fun localCacheKey(atomCode: String, version: String): String = "$atomCode:$version"
 
+    /**
+     * 反序列化 JSON 并在开关开启时写入 L1。
+     * @return 解析成功返回对象；失败打日志并返回 null，不写入 L1
+     */
     private fun parseAndCache(
         localKey: String,
         atomCode: String,
@@ -307,6 +358,7 @@ class StoreRunInfoCacheManager @Autowired constructor(
         }
     }
 
+    /** 包装 VersionTestFlag，允许缓存 Redis 的 null miss 语义。 */
     private data class VersionTestFlagHolder(val value: String?)
 
     companion object {
