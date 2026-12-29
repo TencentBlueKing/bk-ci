@@ -77,6 +77,16 @@ func NewRunnerWithEvent(workDir string, eventf EventLogFunc) *Runner {
 	}
 }
 
+// WithRuntime pins this runner to the task's engine. Empty retains compatibility
+// with older servers; explicit Docker/Podman overrides machine environment variables.
+// A runner belongs to one task, so changing node settings cannot switch a running task.
+func (r *Runner) WithRuntime(binary string) *Runner {
+	if binary != "" {
+		r.binary = binary
+	}
+	return r
+}
+
 func (r *Runner) Binary() string {
 	return r.binary
 }
@@ -166,8 +176,12 @@ func (r *Runner) ContainerLogs(ctx context.Context, containerID string) (string,
 	return stdout + stderr, err
 }
 
+// Podman 3.x renders tabs as padding. Use an explicit delimiter outside the
+// character set for IDs and names. The final status field may contain spaces.
+const containerListFormat = "{{.ID}}|{{.Names}}|{{.CreatedAt}}|{{.State}}|{{.Status}}"
+
 func (r *Runner) ListContainers(ctx context.Context, all bool) ([]ContainerInfo, error) {
-	args := []string{"ps", "--format", "{{.ID}}\t{{.Names}}\t{{.CreatedAt}}\t{{.State}}\t{{.Status}}"}
+	args := []string{"ps", "--format", containerListFormat}
 	if all {
 		args = append(args, "-a")
 	}
@@ -175,25 +189,34 @@ func (r *Runner) ListContainers(ctx context.Context, all bool) ([]ContainerInfo,
 	if err != nil {
 		return nil, err
 	}
+	return parseContainerList(stdout), nil
+}
+
+func parseContainerList(stdout string) []ContainerInfo {
 	var result []ContainerInfo
 	for _, line := range strings.Split(strings.TrimSpace(stdout), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
-		parts := strings.SplitN(line, "\t", 5)
+		parts := strings.SplitN(line, "|", 5)
 		if len(parts) < 5 {
 			continue
+		}
+		// Podman 3.x may report "Up 2 days" in both State and Status.
+		state := parts[3]
+		if state == "Up" || strings.HasPrefix(state, "Up ") {
+			state = "running"
 		}
 		result = append(result, ContainerInfo{
 			ID:        parts[0],
 			Name:      parts[1],
 			CreatedAt: parts[2],
-			State:     parts[3],
+			State:     state,
 			Status:    parts[4],
 		})
 	}
-	return result, nil
+	return result
 }
 
 func (r *Runner) InspectContainerMountSource(ctx context.Context, containerID, target string) (string, error) {
@@ -342,6 +365,7 @@ func looksLikeWarning(output string) bool {
 func DebugContainerCreatedLongAgo(createdAt string, maxAge time.Duration) bool {
 	for _, layout := range []string{
 		"2006-01-02 15:04:05 -0700 MST",
+		"2006-01-02 15:04:05 -0700 -0700", // Podman 未提供时区名称时会重复输出偏移量
 		time.RFC3339,
 		time.RFC3339Nano,
 	} {

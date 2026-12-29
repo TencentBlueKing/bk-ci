@@ -9,12 +9,12 @@ Windows 支持三种安装模式：
 | 模式 | 命令 | 适用场景 |
 |------|------|---------|
 | `service` | `devopsAgent.exe install` | 默认模式，后台服务运行，适合大多数场景 |
-| `session` | `devopsAgent.exe install session` | 需要访问桌面 UI 的构建（如 GUI 测试、UWP 打包） |
-| `task` | `devopsAgent.exe install task` | **已废弃**，计划任务模式，保留兼容 |
+| `task` | `devopsAgent.exe install task` | 当前用户登录后在桌面运行，适合 UI 测试 |
+| `session` | `devopsAgent.exe install session` | 兼容已有的桌面会话服务 |
 
 ### Service 模式（默认）
 
-Agent 以 Windows 服务方式运行，通过 `sc.exe` 注册：
+默认安装命令使用 LocalSystem 注册 Windows 服务。
 
 ```powershell
 .\devopsAgent.exe install
@@ -26,9 +26,18 @@ Agent 以 Windows 服务方式运行，通过 `sc.exe` 注册：
 - 运行在 Session 0，**无法访问桌面**
 - 使用 `sc.exe start/stop` 管理
 
+#### 指定服务登录账号
+
+选择 SERVICE 并填写账号和密码后，下载脚本会直接以指定账号注册、启动服务，并等待服务进入运行状态。只填一项会报错。安装类型仍为 `SERVICE`，无需用户登录桌面，也不会配置 Windows 自动登录。域账号使用延迟自动启动，降低开机时域控制器尚不可用的风险。
+
+- 用管理员身份执行安装。支持本机账号 `user`、`.\user` 和域账号 `DOMAIN\user`、`user@domain`。确保该账号能读取程序并写入安装目录、日志和工作区。
+- 安装器在缺少“作为服务登录”权限时尝试为该账号添加本机 `SeServiceLogonRight`。不会解除“拒绝作为服务登录”策略。域策略可能覆盖本机设置，请在管理该主机的策略中核对。该权限可由多个服务共享，卸载时不会撤销。
+- 下载脚本包含凭据，请妥善保管并在安装后清理。脚本通过标准输入向 Agent 传递凭据。`reinstall` 会复用本目录已有的指定账号服务。需要更新密码时，在 Windows 服务管理器的“登录”页更新并重启服务。
+- 启动失败时查看事件查看器中“Windows 日志 → 系统”的 Service Control Manager 事件。7041 优先检查登录权限和拒绝策略，7038 按具体错误检查账号密码、首次登录必须修改密码或域控制器可用性。若服务已运行但 Agent 离线，查看 `logs/devopsDaemon.log` 和 `logs/devopsAgent.log`。
+
 ### Session 模式
 
-当构建需要与桌面交互时（例如运行 GUI 测试、访问剪贴板、使用 RDP），使用 Session 模式。
+已有的 Session 服务继续通过 WTS 在用户会话中启动 Agent。新装桌面节点推荐选择[计划任务](#task-模式)。
 
 ```powershell
 # 基本 Session 模式（依赖当前已登录用户）
@@ -81,9 +90,20 @@ Agent 以 Windows 服务方式运行，通过 `sc.exe` 注册：
 > 5. **密码变更后需重新配置**：如果用户密码发生变更，需使用新密码重新执行 `install session --auto-logon` 命令。
 
 
-### Task 模式（已废弃）
+### Task 模式
 
-通过 Windows 计划任务（`schtasks`）管理 Agent，使用 `devopsctl.vbs` 隐藏窗口。此模式已废弃，建议迁移到 `service` 或 `session` 模式。
+在页面上选择“计划任务”后，下载脚本会执行 `devopsAgent.exe install task`。任务绑定执行安装命令的账号，直接启动同目录的 `devopsDaemon.exe`，不依赖 VBS。注册后会尝试立即启动。重启机器后需要该用户登录，注销会结束桌面进程。
+
+如需从已有服务手动切换，先结束运行中的构建，以目标桌面账号在安装目录运行以下命令。该账号需要有权停启和删除原服务。
+
+```powershell
+.\devopsAgent.exe install task
+.\devopsAgent.exe status
+```
+
+切换时先核对原服务路径和同名任务的归属，确认新任务注册成功后再移除旧服务。切换不会修改 Windows 自动登录设置。注册成功后仍需通过 `status` 确认 Daemon 和 Agent 已启动。
+
+升级保留原启动模式。仅当原计划任务属于当前账号和目录、通过 `devopsctl.vbs` 或 `devopsctl-task.vbs` 启动，且已换用无控制台版 Daemon 时，升级器才将任务改为直启 Daemon，并保留原运行权限。已直启的任务、普通服务、Session 服务和手动启动均不会自动切换。只升级 Worker 或插件不触发任务更新。
 
 ## 环境变量自动刷新
 

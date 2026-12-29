@@ -171,6 +171,8 @@ func CheckParallelTaskCount() (dockerCanRun bool, normalCanRun bool) {
 	return dockerCanRun, normalCanRun
 }
 
+const agentIPEnv = "BK_CI_AGENT_IP"
+
 // runBuild 启动构建
 func runBuild(buildInfo *api.ThirdPartyBuildInfo) error {
 	defer func() {
@@ -231,6 +233,7 @@ func runBuild(buildInfo *api.ThirdPartyBuildInfo) error {
 			return true
 		})
 	}
+	goEnv[agentIPEnv] = buildInfo.AgentIp
 	// #5806 定义临时目录
 	tmpDir, tmpMkErr := systemutil.MkBuildTmpDir()
 	if tmpMkErr != nil {

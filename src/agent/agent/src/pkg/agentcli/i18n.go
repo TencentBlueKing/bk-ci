@@ -60,14 +60,14 @@ func printUsageLocalized() {
 		fmt.Print("服务管理:\n")
 		if isWin {
 			fmt.Print(`  install [模式] [选项]  安装并启动 Agent 守护进程
-    (默认)             安装为 Windows 服务
+    service (默认)     安装为 Windows 服务
+    task               使用当前用户安装登录计划任务
     session            安装为 Windows 服务 + 配置桌面会话访问
       --auto-logon 用户名 密码
                        配置 Windows 自动登录 (注销/重启后自动恢复)
                        注意: 必须使用密码登录, 不能使用 PIN 码;
                        需关闭 Windows Hello PIN 登录, 否则自动登录不生效。
                        同时需确认无组策略禁用自动登录、无锁屏密码保护等。
-    task               [已废弃] 安装为计划任务
 `)
 		} else if isMac {
 			fmt.Print(`  install [模式]       安装并启动 Agent 守护进程
@@ -85,7 +85,7 @@ func printUsageLocalized() {
   start                启动守护进程
   stop                 停止守护进程
 
-  注: 模式相同时 install 不重复执行; 模式不同时自动先卸载再安装。
+  切换安装模式前请先结束正在运行的构建。
 
 维护:
   repair               修复文件: 停止 → 重新解压依赖 → 重启
@@ -108,7 +108,8 @@ func printUsageLocalized() {
 		fmt.Print("Service management:\n")
 		if isWin {
 			fmt.Print(`  install [mode] [options]  Install and start agent daemon
-    (default)          Install as Windows service
+    service (default)  Install as Windows service
+    task               Install a logon task for the current user
     session            Install as service + configure desktop session access
       --auto-logon USER PASSWORD
                        Enable auto-logon (recovers after logoff/reboot)
@@ -116,7 +117,6 @@ func printUsageLocalized() {
                        disable PIN sign-in, otherwise auto-logon will not work.
                        Also ensure no Group Policy disables auto-logon and
                        no lock-screen password protection is enforced.
-    task               [deprecated] Install as scheduled task
 `)
 		} else if isMac {
 			fmt.Print(`  install [mode]       Install and start agent daemon
@@ -134,7 +134,7 @@ func printUsageLocalized() {
   start                Start agent daemon
   stop                 Stop agent daemon
 
-  Note: install skips if same mode; auto-uninstalls if switching modes.
+  Finish running builds before switching installation modes.
 
 Maintenance:
   repair               Repair files: stop -> re-extract dependencies -> restart

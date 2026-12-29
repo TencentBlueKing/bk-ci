@@ -1,9 +1,12 @@
 package imagedebug
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/TencentBlueKing/bk-ci/agent/src/pkg/common/logs"
 )
@@ -46,6 +49,8 @@ func Test_checkPortRangeFormat(t *testing.T) {
 			want1: 0,
 			want2: false,
 		},
+		{name: "single port", args: args{rg: "30123-30123"}, want: 30123, want1: 30123, want2: true},
+		{name: "ephemeral port", args: args{rg: "0-30000"}},
 		{
 			name: "ok",
 			args: args{
@@ -72,59 +77,53 @@ func Test_checkPortRangeFormat(t *testing.T) {
 	}
 }
 
-func TestAllocateNodePort(t *testing.T) {
+func TestRouterKeepsOnlyDebugPort(t *testing.T) {
 	logs.UNTestDebugInit()
 	Init()
+	ctx := context.Background()
+	const host = "127.0.0.1"
+	pa := &PortAllocator{nodePortRangeStart: 30000, nodePortRangeSize: 2048}
+	conf := &ConsoleProxyConfig{Address: host}
+	server, err := pa.startRouter(ctx, &fakeManager{}, conf, make(chan error, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	if conf.Port < 30000 || conf.Port >= 32048 {
+		t.Fatalf("port out of range: %d", conf.Port)
+	}
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", host, conf.Port), time.Second)
+	if err != nil {
+		t.Fatalf("reported port is not listening: %v", err)
+	}
+	conn.Close()
 
-	t.Run("returns_valid_port_in_range", func(t *testing.T) {
-		pa := &PortAllocator{
-			maxNodePortAllocRetries: 100,
-			nodePortRangeSize:       100,
-			nodePortRangeStart:      40000,
+	// A second session restricted to the same port must not take it over.
+	only := &PortAllocator{nodePortRangeStart: conf.Port, nodePortRangeSize: 1}
+	if s, err := only.startRouter(ctx, &fakeManager{}, &ConsoleProxyConfig{Address: host}, make(chan error, 1)); !debugPortInUse(err) {
+		if s != nil {
+			s.Close()
 		}
-		port, err := pa.AllocateNodePort()
-		if err != nil {
-			t.Fatalf("AllocateNodePort() error = %v", err)
-		}
-		if port < 40000 || port >= 40100 {
-			t.Errorf("port %d out of range [40000, 40100)", port)
-		}
-	})
+		t.Fatalf("expected an occupied port error, got %v", err)
+	}
+}
 
-	t.Run("skips_occupied_port", func(t *testing.T) {
-		ln, err := net.Listen("tcp", ":40050")
-		if err != nil {
-			t.Skipf("cannot bind test port: %v", err)
+func TestRouterPortErrors(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	pa := &PortAllocator{nodePortRangeStart: 30000, nodePortRangeSize: 2}
+	conf := &ConsoleProxyConfig{Address: "127.0.0.1"}
+	errCh := make(chan error, 1)
+	if s, err := pa.startRouter(ctx, &fakeManager{}, conf, errCh); !errors.Is(err, context.Canceled) {
+		if s != nil {
+			s.Close()
 		}
-		defer ln.Close()
+		t.Fatalf("expected cancellation, got %v", err)
+	}
 
-		pa := &PortAllocator{
-			maxNodePortAllocRetries: 200,
-			nodePortRangeSize:       1,
-			nodePortRangeStart:      40050,
-		}
-		_, err = pa.AllocateNodePort()
-		if err == nil {
-			t.Error("expected error when only port is occupied, got nil")
-		}
-	})
-
-	t.Run("no_double_check_race", func(t *testing.T) {
-		pa := &PortAllocator{
-			maxNodePortAllocRetries: 50,
-			nodePortRangeSize:       50,
-			nodePortRangeStart:      41000,
-		}
-		for i := 0; i < 20; i++ {
-			port, err := pa.AllocateNodePort()
-			if err != nil {
-				t.Fatalf("iteration %d: AllocateNodePort() error = %v", i, err)
-			}
-			ln, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
-			if err != nil {
-				t.Fatalf("iteration %d: port %d returned as free but cannot bind: %v", i, port, err)
-			}
-			ln.Close()
-		}
-	})
+	// A port outside the TCP range must fail immediately, without trying the rest.
+	pa.nodePortRangeStart = 65536
+	if _, err := pa.startRouter(context.Background(), &fakeManager{}, conf, errCh); err == nil || debugPortInUse(err) {
+		t.Fatalf("expected invalid port error, got %v", err)
+	}
 }

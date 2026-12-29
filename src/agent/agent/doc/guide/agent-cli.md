@@ -38,11 +38,11 @@ devopsAgent <command> [options]
 |------|---------|------|------|
 | **Linux** | `service` / `user` / `direct` | root: `service`; 非 root: `direct` | `service` = 系统级 systemd; `user` = 用户级 systemd; `direct` = 直接启动 |
 | **macOS** | `login` / `background` | `login` | `login` = 直接启动, 需登录桌面; `background` = launchd 无头模式 |
-| **Windows** | `service` / `session` / `task` | `service` | `service` = Windows 服务; `session` = 服务 + 桌面会话; `task` = [计划废弃] 计划任务 |
+| **Windows** | `service` / `task` / `session` | `service` | `service` 为 Windows 服务，`task` 为当前用户的登录计划任务，`session` 兼容已有桌面会话服务 |
 
 ### 重复执行与模式切换
 
-每次执行 `install` 都会先自动卸载已有安装，再重新安装目标模式。无需手动 `uninstall`：
+切换模式前请先结束构建，无需手动 `uninstall`。Windows 切换到 `task` 时会先检查并注册新任务，详见 [Windows 平台指南](platform-windows.md#task-模式)。
 
 ```bash
 # 首次安装（root 默认 service 模式）
@@ -86,7 +86,10 @@ sudo ./devopsAgent install
 # 默认服务模式
 .\devopsAgent.exe install
 
-# 服务 + Session 模式
+# 桌面构建，在目标用户下注册登录计划任务
+.\devopsAgent.exe install task
+
+# 兼容已有 Session 服务
 .\devopsAgent.exe install session
 .\devopsAgent.exe install session --auto-logon builduser P@ssw0rd
 ```
@@ -122,7 +125,8 @@ sudo ./devopsAgent install
 | Linux `DIRECT` | 直接启动 daemon | 通过 PID 文件杀进程 |
 | macOS `LOGIN` | 直接启动 daemon | 通过 PID 文件杀进程 |
 | macOS `BACKGROUND` | `launchctl bootstrap` + `kickstart` | `launchctl bootout` |
-| Windows | `sc.exe start` | `sc.exe stop` |
+| Windows `SERVICE` / `SESSION` | `sc.exe start` | `sc.exe stop` |
+| Windows `TASK` | `schtasks /run` | `schtasks /end` |
 
 ---
 
@@ -206,6 +210,7 @@ sudo ./devopsAgent install
 | macOS | `login`（默认） | 直接后台启动 daemon | 无 |
 | macOS | `background` | `~/Library/LaunchAgents/devops_agent_{id}.plist` | `devops_agent_{id}` |
 | Windows | `service`（默认） | Windows 服务 (`sc.exe create`) | `devops_agent_{id}` |
+| Windows | `task` | 当前用户登录计划任务 | `devops_agent_{id}` |
 | Windows | `session` | Windows 服务 + 桌面会话（可选 auto-logon） | `devops_agent_{id}` |
 
 ---
@@ -216,9 +221,7 @@ Agent 支持自动升级：agent 二进制更新为新版本，但用户机器�
 
 ### 旧脚本操作新 Agent
 
-所有旧脚本（`start.sh`、`stop.sh`、`uninstall.sh`、`install.sh` 等）**不调用 `devopsAgent` CLI**，
-而是直接操作系统服务管理器（systemd/launchd/sc.exe）和进程（kill/nohup），
-因此与新版 agent 二进制**完全兼容**，无需做任何修改。
+旧版 Unix 脚本可继续使用原有服务管理器。旧 Windows 目录中的 `install_schtasks_for_ui.bat` 可能仍调用 `install session`。要手动切换到计划任务，请直接执行 `devopsAgent.exe install task`。
 
 ### 新旧 systemd unit 格式差异
 

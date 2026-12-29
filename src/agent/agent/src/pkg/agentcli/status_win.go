@@ -51,14 +51,10 @@ func handleStatus(workDir string, args []string) error {
 			statusLine(msg("Service state", "服务状态"), msg("not registered", "未注册"))
 		}
 
-		// Scheduled task (legacy)
-		hasSchtask := false
-		if serviceName != "" {
-			err := exec.Command("schtasks", "/query", "/tn", serviceName).Run()
-			hasSchtask = err == nil
-		}
-		if hasSchtask {
-			statusLine(msg("Scheduled task", "计划任务"), msg("exists (legacy)", "存在 (旧版)")+" ⚠")
+		if serviceName != "" && schtasksExists(serviceName) {
+			statusLine(msg("Scheduled task", "计划任务"), msg("registered", "已注册")+" ✓")
+		} else if strings.EqualFold(installType, modeTaskUpper) {
+			statusLine(msg("Scheduled task", "计划任务"), msg("missing", "未注册")+" ✗")
 		}
 
 		// Process status
@@ -67,28 +63,28 @@ func handleStatus(workDir string, args []string) error {
 		statusLine(msg("Daemon PID", "守护进程 PID"), pidStatus(daemonPid))
 		statusLine(msg("Agent PID", "Agent PID"), pidStatus(agentPid))
 
-		// Session mode details
-		statusBlankLine()
-		printStep(msg("Session Mode Details", "会话模式详情"))
-		printStep("--------------------------------------------")
+		if strings.EqualFold(installType, modeSessionUpper) {
+			statusBlankLine()
+			printStep(msg("Session Mode Details", "会话模式详情"))
+			printStep("--------------------------------------------")
 
-		autoLogon := checkAutoLogonEnabled()
-		autoLogonUser := readAutoLogonUser()
+			autoLogon := checkAutoLogonEnabled()
+			autoLogonUser := readAutoLogonUser()
 
-		if autoLogon {
-			statusLine(msg("Windows auto-logon", "Windows 自动登录"),
-				msgf("enabled (user: %s)", "已启用 (用户: %s)", autoLogonUser)+" ✓")
-		} else {
-			statusLine(msg("Windows auto-logon", "Windows 自动登录"), msg("disabled", "未启用"))
+			if autoLogon {
+				statusLine(msg("Windows auto-logon", "Windows 自动登录"),
+					msgf("enabled (user: %s)", "已启用 (用户: %s)", autoLogonUser)+" ✓")
+			} else {
+				statusLine(msg("Windows auto-logon", "Windows 自动登录"), msg("disabled", "未启用"))
+			}
+
+			hasAutoLogonPass := checkLsaSecretExists("DefaultPassword")
+			if hasAutoLogonPass {
+				statusLine(msg("Auto-logon password", "自动登录密码"), msg("stored in LSA Secret", "已加密存储于 LSA Secret")+" ✓")
+			} else if autoLogon {
+				statusLine(msg("Auto-logon password", "自动登录密码"), msg("missing!", "缺失!")+" ✗")
+			}
 		}
-
-		hasAutoLogonPass := checkLsaSecretExists("DefaultPassword")
-		if hasAutoLogonPass {
-			statusLine(msg("Auto-logon password", "自动登录密码"), msg("stored in LSA Secret", "已加密存储于 LSA Secret")+" ✓")
-		} else if autoLogon {
-			statusLine(msg("Auto-logon password", "自动登录密码"), msg("missing!", "缺失!")+" ✗")
-		}
-
 		checkPropertiesFile(workDir)
 
 		// Dependencies
@@ -125,14 +121,14 @@ func detectRunMode(serviceName, installType string) string {
 		hasSchtask = err == nil
 	}
 
-	if strings.Contains(it, "SESSION") && hasSvc {
+	if strings.Contains(it, modeSessionUpper) && hasSvc {
 		return msg("SERVICE + SESSION (desktop session access)", "服务 + 会话模式 (桌面会话访问)")
 	}
 	if hasSvc {
 		return msg("SERVICE (Windows service)", "服务模式 (Windows 服务)")
 	}
 	if hasSchtask {
-		return msg("TASK (scheduled task, legacy)", "计划任务模式 (旧版)")
+		return msg("TASK (scheduled task)", "计划任务模式")
 	}
 	return msg("MANUAL (not installed as service)", "手动模式 (未注册为服务)")
 }

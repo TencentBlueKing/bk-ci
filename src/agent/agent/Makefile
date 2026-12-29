@@ -16,10 +16,12 @@ MACOS_TEAM_ID ?=
 # -trimpath: 将编译时记录到二进制中的源码文件路径去掉构建机绝对路径前缀，
 # 使堆栈/错误日志显示相对于 module 的短路径（github.com/TencentBlueKing/bk-ci/agent/...），
 # 同时避免泄露构建机器目录结构。
-BUILD_FLAGS := -trimpath -ldflags="-w -s -X github.com/TencentBlueKing/bk-ci/agent/src/pkg/config.BuildTime=$(BuildTime) \
+AGENT_LDFLAGS := -w -s -X github.com/TencentBlueKing/bk-ci/agent/src/pkg/config.BuildTime=$(BuildTime) \
 -X github.com/TencentBlueKing/bk-ci/agent/src/pkg/config.GitCommit=$(GitCommit) -X github.com/TencentBlueKing/bk-ci/agent/src/pkg/config.AgentVersion=$(AGENT_VERSION) \
 -X 'github.com/TencentBlueKing/bk-ci/agent/src/pkg/config.WinCertOrgName=$(WIN_CERT_ORG)' \
--X 'github.com/TencentBlueKing/bk-ci/agent/src/pkg/config.MacosTeamId=$(MACOS_TEAM_ID)'"
+-X 'github.com/TencentBlueKing/bk-ci/agent/src/pkg/config.MacosTeamId=$(MACOS_TEAM_ID)'
+BUILD_FLAGS := -trimpath -ldflags="$(AGENT_LDFLAGS)"
+WINDOWS_DAEMON_FLAGS := -trimpath -ldflags="-H=windowsgui $(AGENT_LDFLAGS)"
 
 # 编译外部出包版本时需要设置当前变量为out
 BUILD_OUT_TAG=out
@@ -106,13 +108,13 @@ build_macos_arm64_no_cgo: test clean i18nfilegen
 
 build_windows: test clean i18nfilegen
 	mkdir -p $(BINDIR)
-	GO111MODULE=on CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -tags=${BUILD_OUT_TAG} ${BUILD_FLAGS} -o $(BINDIR)/devopsDaemon.exe $(CMDDIR)/daemon/
+	GO111MODULE=on CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -tags=${BUILD_OUT_TAG} $(WINDOWS_DAEMON_FLAGS) -o $(BINDIR)/devopsDaemon.exe $(CMDDIR)/daemon/
 	GO111MODULE=on CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -tags=${BUILD_OUT_TAG} ${BUILD_FLAGS} -o $(BINDIR)/devopsAgent.exe $(CMDDIR)/agent/main.go
 	GO111MODULE=on CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -tags=${BUILD_OUT_TAG} ${BUILD_FLAGS} -o $(BINDIR)/upgrader.exe $(CMDDIR)/upgrader/main.go
 	ls -la $(BINDIR)
 build_windows_386: test clean i18nfilegen
 	mkdir -p $(BINDIR)
-	GO111MODULE=on CGO_ENABLED=0 GOOS=windows GOARCH=386 $(GO) build -tags=${BUILD_OUT_TAG} ${BUILD_FLAGS} -o $(BINDIR)/devopsDaemon_386.exe $(CMDDIR)/daemon/
+	GO111MODULE=on CGO_ENABLED=0 GOOS=windows GOARCH=386 $(GO) build -tags=${BUILD_OUT_TAG} $(WINDOWS_DAEMON_FLAGS) -o $(BINDIR)/devopsDaemon_386.exe $(CMDDIR)/daemon/
 	GO111MODULE=on CGO_ENABLED=0 GOOS=windows GOARCH=386 $(GO) build -tags=${BUILD_OUT_TAG} ${BUILD_FLAGS} -o $(BINDIR)/devopsAgent_386.exe $(CMDDIR)/agent/main.go
 	GO111MODULE=on CGO_ENABLED=0 GOOS=windows GOARCH=386 $(GO) build -tags=${BUILD_OUT_TAG} ${BUILD_FLAGS} -o $(BINDIR)/upgrader_386.exe $(CMDDIR)/upgrader/main.go
 	ls -la $(BINDIR)

@@ -39,6 +39,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -331,8 +332,7 @@ func launchAgentInUserSession(agentPath, workDir string) bool {
 	return true
 }
 
-// launchAgentDirect starts the agent as a direct child process (interactive
-// mode or fallback when no user session is available).
+// launchAgentDirect 在当前会话拉起 Agent。旧 SESSION 服务仍走单独的用户会话启动流程。
 func launchAgentDirect(agentPath, workDir string) {
 	if err := codesign.Verify(agentPath); err != nil {
 		logs.WithError(err).Error("agent signature verify failed, refuse to launch")
@@ -342,6 +342,10 @@ func launchAgentDirect(agentPath, workDir string) {
 
 	cmd := exec.Command(agentPath)
 	cmd.Dir = workDir
+	if !isServiceMode {
+		// TASK 直接启动无控制台的 Daemon。只隐藏内部 Agent 的控制台，保留构建自行创建窗口的能力。
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	}
 
 	err := cmd.Start()
 	if err != nil {
@@ -366,6 +370,10 @@ func launchAgentDirect(agentPath, workDir string) {
 		if errors.As(err, &exitErr) {
 			if exitErr.ExitCode() == constant.DaemonExitCode {
 				logs.Warnf("exit code %d daemon exit", constant.DaemonExitCode)
+				// 88 是主动停止守护进程的约定。向计划任务报告正常结束，避免触发失败重启。
+				if !isServiceMode {
+					systemutil.ExitProcess(0)
+				}
 				systemutil.ExitProcess(constant.DaemonExitCode)
 			}
 		}

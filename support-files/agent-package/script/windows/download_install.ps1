@@ -1,3 +1,5 @@
+$install_type = "##installType##"
+
 function Unzip-File {
     param(
         [string]$ZipFile,
@@ -31,18 +33,17 @@ function Unzip-File {
     }
 }
 
-function Check-Files {
-    $fileCount = (Get-ChildItem -File -Path . | Measure-Object).Count
-    if ($fileCount -gt 0) {
-        Write-Host "fatal: current directory is not empty, please install in an empty directory" -ForegroundColor Red
-        Pause
-        return
-    }
-}
-
 $ProgressPreference = 'SilentlyContinue'
 
-Check-Files
+# Use the same directory for validation, extraction and installation. Allow the installer itself.
+$installer = $MyInvocation.MyCommand.Path
+if ($installer) {
+    Set-Location -LiteralPath (Split-Path -Parent $installer) -ErrorAction Stop
+}
+$work_dir = (Get-Location).Path
+$existing = Get-ChildItem -LiteralPath $work_dir -File -Force -ErrorAction Stop |
+    Where-Object { $_.FullName -ne $installer } | Select-Object -First 1
+if ($existing) { throw "Installation directory is not empty" }
 
 $Uri = '##agent_url##'
 $InvalidHeaders = @{
@@ -68,6 +69,7 @@ try {
         Write-Host "error detail: $($_.Exception.Message)" -ForegroundColor Yellow
     }
     Remove-Item -Path agent.zip -Force -ErrorAction SilentlyContinue
+    if ($install_type -eq "TASK") { throw "Agent package preparation failed" }
     Pause
     return
 }
@@ -76,6 +78,7 @@ Write-Host "agent.zip downloaded. start unzip it"
 Unzip-File "$PWD/agent.zip" "$PWD"
 if (-not $?) {
     Write-Host "unzip agent.zip error" -ForegroundColor Red
+    if ($install_type -eq "TASK") { throw "Agent package preparation failed" }
     Pause
     return
 }
@@ -86,20 +89,9 @@ $agent_id = "##agentId##"
 Write-Host "agent_id=$agent_id"
 $service_name = "devops_agent_$agent_id"
 Write-Host "service_name=$service_name"
-$service_username = "##serviceUsername##"
-Write-Host "service_username=$service_username"
-$service_password = "##servicePassword##"
-Write-Host "service_password=$service_password"
-$install_type = "##installType##"
 Write-Host "install_type=$install_type"
 
-if ($MyInvocation.MyCommand.Path) {
-    $work_dir = Split-Path -Parent $MyInvocation.MyCommand.Path
-} else {
-    $work_dir = Get-Location
-}
 Write-Host "work_dir: $work_dir"
-Set-Location $work_dir
 
 if (Test-Path "jdk17.zip") {
     if (Test-Path "jdk17") {
@@ -127,16 +119,50 @@ New-Item -ItemType Directory -Force -Path "$work_dir\logs" | Out-Null
 New-Item -ItemType Directory -Force -Path "$work_dir\workspace" | Out-Null
 
 $agent_exe = "$work_dir\devopsAgent.exe"
-Write-Host "Installing agent service via CLI..."
+Write-Host "Installing agent via CLI..."
 if ([string]::IsNullOrEmpty($install_type) -or $install_type -eq "SERVICE") {
-    if (![string]::IsNullOrEmpty($service_username) -and (![string]::IsNullOrEmpty($service_password))) {
-        Write-Host "both service_username and service_password are defined"
-        & $agent_exe install session --auto-logon $service_username $service_password
-    }else{
-        & $agent_exe install
+    # Limit credential variables to this scope, including when run via Invoke-Expression.
+    & {
+        $ErrorActionPreference = 'Stop'
+        # A literal prefix prevents a leading '@ in either value from ending a here-string.
+        $service_username = (@'
+x##serviceUsername##
+'@).Substring(1)
+        $service_password = (@'
+x##servicePassword##
+'@).Substring(1)
+        if ([string]::IsNullOrEmpty($service_username) -and [string]::IsNullOrEmpty($service_password)) {
+            & $agent_exe install
+            if ($LASTEXITCODE -ne 0) { throw "Service installation failed (exit $LASTEXITCODE)" }
+            return
+        }
+        if ([string]::IsNullOrWhiteSpace($service_username) -or [string]::IsNullOrEmpty($service_password)) {
+            throw "Both the service account and password are required"
+        }
+        # Send only ASCII over native stdin, even under a profile that emits a BOM.
+        $OutputEncoding = [Text.Encoding]::ASCII
+        $credentials = ConvertTo-Json -Compress -InputObject @{ username = $service_username; password = $service_password }
+        [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($credentials)) | & $agent_exe install service-account
+        if ($LASTEXITCODE -ne 0) { throw "Service account installation failed (exit $LASTEXITCODE)" }
     }
 } elseif ($install_type -eq "TASK") {
-    & $agent_exe install session
+    & {
+        # Windows PowerShell 5.1 treats redirected native stderr as error records.
+        # Keep the CLI diagnostics and check the native exit code explicitly.
+        $ErrorActionPreference = 'Continue'
+        & $agent_exe install task 2>&1 | ForEach-Object {
+            if ($_ -is [System.Management.Automation.ErrorRecord] -and
+                $_.FullyQualifiedErrorId -notlike 'NativeCommandError*') {
+                throw $_
+            }
+            $_.ToString()
+        }
+        if ($LASTEXITCODE -ne 0) {
+            throw "Task registration failed (exit $LASTEXITCODE)"
+        }
+    }
+    Write-Host "Agent task registered" -ForegroundColor Green
+    return
 } else {
     Write-Host "Unknown install_type: $install_type install failed" -ForegroundColor Red
     Pause

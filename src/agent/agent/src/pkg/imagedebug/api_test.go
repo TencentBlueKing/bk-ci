@@ -151,9 +151,18 @@ func TestInitRouter(t *testing.T) {
 	Init()
 	fm := &fakeManager{}
 	errCh := make(chan error, 1)
-	srv := InitRouter(context.Background(), fm, &ConsoleProxyConfig{Address: "127.0.0.1", Port: 0}, errCh)
-	if srv == nil {
-		t.Fatal("expected server")
+	srv, err := InitRouter(context.Background(), fm, &ConsoleProxyConfig{Address: "127.0.0.1", Port: 0}, errCh)
+	if err != nil {
+		t.Fatal(err)
 	}
 	_ = srv.Close()
+}
+
+func TestInitRouterReturnsListenError(t *testing.T) {
+	errCh := make(chan error, 1)
+	conf := &ConsoleProxyConfig{Address: "127.0.0.1", Port: 65536}
+	if srv, err := InitRouter(context.Background(), &fakeManager{}, conf, errCh); err == nil {
+		_ = srv.Close()
+		t.Fatal("expected an invalid debug port to fail before reporting the session URL")
+	}
 }

@@ -69,7 +69,7 @@ tasks:
     requires:
       vars: [TARGET_OS, TARGET_ARCH, CGO, DAEMON_OUT, AGENT_OUT, UPGRADER_OUT]
     cmds:
-      - '{{.GO_CMD}} build -tags={{.BUILD_OUT_TAG}} -trimpath -ldflags="{{.LDFLAGS}}" -o bin/{{.DAEMON_OUT}} ./src/cmd/daemon/'
+      - '{{.GO_CMD}} build -tags={{.BUILD_OUT_TAG}} -trimpath -ldflags="{{if eq .TARGET_OS "windows"}}-H=windowsgui {{end}}{{.LDFLAGS}}" -o bin/{{.DAEMON_OUT}} ./src/cmd/daemon/'
       - '{{.GO_CMD}} build -tags={{.BUILD_OUT_TAG}} -trimpath -ldflags="{{.LDFLAGS}}" -o bin/{{.AGENT_OUT}} ./src/cmd/agent/main.go'
       - '{{.GO_CMD}} build -tags={{.BUILD_OUT_TAG}} -trimpath -ldflags="{{.LDFLAGS}}" -o bin/{{.UPGRADER_OUT}} ./src/cmd/upgrader/main.go'
     env:

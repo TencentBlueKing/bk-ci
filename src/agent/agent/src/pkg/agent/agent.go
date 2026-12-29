@@ -167,6 +167,9 @@ func doAsk() {
 		})
 	}
 
+	if resp.Build != nil {
+		resp.Build.AgentIp = heart.AgentIp
+	}
 	// 执行各类任务
 	doAgentJob(enable, resp)
 }

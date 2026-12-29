@@ -148,7 +148,7 @@ func DoUpgradeAgent() error {
 
 	// Wait for killed processes to exit (SERVICE mode keeps daemon alive until after replacement)
 	daemonExist := true
-	agentExist := true
+	agentExist := agentChange
 	for i := 0; i < 15; i++ {
 		if daemonExist && daemonPid != 0 {
 			exist, err := process.PidExists(int32(daemonPid))
@@ -176,9 +176,11 @@ func DoUpgradeAgent() error {
 		time.Sleep(1 * time.Second)
 	}
 
+	swapOK := true
 	if agentChange {
 		err = replaceAgentFile(config.GetClienAgentFile())
 		if err != nil {
+			swapOK = false
 			logs.WithError(err).Error("replace agent file failed")
 		}
 	}
@@ -190,12 +192,23 @@ func DoUpgradeAgent() error {
 			err = replaceAgentFile(config.GetClientDaemonFile())
 		}
 		if err != nil {
+			swapOK = false
 			logs.WithError(err).Error("replace daemon file failed")
 		}
 	}
 
+	// 只更新原来由计划任务启动的节点。服务和 SESSION 沿用 SCM 升级流程。
+	taskHandled := false
+	if swapOK && shouldUpgradeTask(startT, config.GAgentEnv.InstallType) {
+		if err := upgradeTask(systemutil.GetWorkDir(), serviceName, daemonChange); err != nil {
+			logs.WithError(err).Warn("task upgrade failed, falling back to original startup")
+		} else {
+			taskHandled = true
+		}
+	}
+
 	// Post-replacement: restart the daemon with the new binary.
-	if daemonChange {
+	if daemonChange && !taskHandled {
 		switch startT {
 		case wintask.TaskStart:
 			if _, err = winTask.Run(); err != nil {

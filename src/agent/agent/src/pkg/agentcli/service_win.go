@@ -17,7 +17,8 @@ import (
 )
 
 const (
-	modeTaskUpper = "TASK"
+	modeTaskUpper    = "TASK"
+	modeSessionUpper = "SESSION"
 )
 
 func platformUnzip(src, dest string) error {
@@ -99,11 +100,25 @@ func handleInstall(workDir string, args []string) error {
 		args = args[1:]
 	}
 
-	cleanupBeforeInstallWin(workDir)
-
 	switch mode {
+	case "service-account":
+		if len(args) != 0 {
+			return cliErrorf("service-account reads credentials from stdin", "service-account 只从标准输入读取凭据")
+		}
+		return installServiceAccount(workDir, os.Stdin)
 	case modeServiceLower:
+		if strings.EqualFold(readInstallTypeFile(workDir), "SERVICE") {
+			if reused, err := reuseAccountService(workDir); reused || err != nil {
+				return err
+			}
+		}
+		cleanupBeforeInstallWin(workDir)
 		return installService(workDir)
+	case "task":
+		if len(args) != 0 {
+			return cliErrorf("install task takes no arguments", "install task 不接受额外参数")
+		}
+		return installTask(workDir)
 	case "session":
 		var user, pass string
 		var autoLogon bool
@@ -121,14 +136,8 @@ func handleInstall(workDir string, args []string) error {
 			user, pass = remaining[0], remaining[1]
 		}
 		return enableSession(workDir, user, pass, autoLogon)
-	case "task":
-		printWarn(msg(
-			"[DEPRECATED] Task mode is deprecated. Consider using 'install session' for desktop access.",
-			"[已废弃] 计划任务模式已废弃, 建议使用 'install session' 获取桌面访问能力。"))
-		return installTask(workDir)
 	default:
-		return fmt.Errorf(msgf("unknown install mode: %s (valid: service, session, task)",
-			"未知安装模式: %s (可选: service, session, task)", mode))
+		return cliErrorf("unknown install mode: %s (valid: service, session, task)", "未知安装模式: %s (可选: service, session, task)", mode)
 	}
 }
 
@@ -156,8 +165,8 @@ func readInstallMode(workDir string) string {
 	}
 	m := strings.TrimSpace(string(data))
 	switch strings.ToUpper(m) {
-	case "SESSION":
-		return "SESSION"
+	case modeSessionUpper:
+		return modeSessionUpper
 	case modeTaskUpper:
 		return modeTaskUpper
 	}
@@ -179,7 +188,7 @@ func cleanupBeforeInstallWin(workDir string) {
 			stopService(serviceName)
 			deleteService(serviceName)
 		}
-		cleanupLegacySchtasks(serviceName)
+		removeScheduledTask(workDir, serviceName)
 	}
 	stopProcesses(workDir)
 }
@@ -198,7 +207,7 @@ func installService(workDir string) error {
 	}
 
 	printStep(msg("Step 2: registering Windows service ...", "步骤 2: 注册 Windows 服务 ..."))
-	cleanupLegacySchtasks(serviceName)
+	removeScheduledTask(workDir, serviceName)
 
 	if serviceExists(serviceName) {
 		stopService(serviceName)
@@ -237,70 +246,9 @@ func installService(workDir string) error {
 	return nil
 }
 
-func installTask(workDir string) error {
-	printDivider()
-	printStep(msg("Installing agent as scheduled task (Windows) [DEPRECATED]",
-		"以计划任务方式安装 Agent (Windows) [已废弃]"))
-	printDivider()
-
-	printStep(msg("Step 1: preparing work directory ...", "步骤 1: 准备工作目录 ..."))
-	prepareWorkDir(workDir)
-
-	serviceName, err := getServiceName(workDir)
-	if err != nil {
-		return err
-	}
-
-	printStep(msg("Step 2: creating scheduled task ...", "步骤 2: 创建计划任务 ..."))
-
-	if serviceExists(serviceName) {
-		stopService(serviceName)
-		deleteService(serviceName)
-		time.Sleep(2 * time.Second)
-	}
-	cleanupLegacySchtasks(serviceName)
-
-	daemonPath := filepath.Join(workDir, daemonBinary())
-	if _, err := os.Stat(daemonPath); os.IsNotExist(err) {
-		return fmt.Errorf(msgf("daemon binary not found: %s", "守护进程二进制未找到: %s", daemonPath))
-	}
-
-	vbsPath := filepath.Join(workDir, "devopsctl.vbs")
-	vbsContent := fmt.Sprintf("Set ws = CreateObject(\"Wscript.Shell\")\nws.run \"\"\"%s\"\"\",0", daemonPath)
-	if err := os.WriteFile(vbsPath, []byte(vbsContent), 0644); err != nil {
-		return fmt.Errorf(msgf("write devopsctl.vbs failed: %v", "写入 devopsctl.vbs 失败: %v", err))
-	}
-	printStep(msgf("Created %s", "已创建 %s", vbsPath))
-
-	tr := fmt.Sprintf(`wscript.exe "%s"`, vbsPath)
-	out, err := exec.Command("schtasks", "/create", "/tn", serviceName,
-		"/tr", tr, "/sc", "onlogon", "/rl", "highest", "/f").CombinedOutput()
-	if err != nil {
-		return cliErrorf("schtasks create failed: %s (%v)", "schtasks create 失败: %s (%v)", strings.TrimSpace(string(out)), err)
-	}
-	printStep(msgf("Scheduled task %s created (trigger: on logon)",
-		"计划任务 %s 已创建 (触发: 用户登录时)", serviceName))
-
-	writeInstallType(workDir, modeTaskUpper)
-
-	printStep(msg("Step 3: starting scheduled task ...", "步骤 3: 启动计划任务 ..."))
-	out, err = exec.Command("schtasks", "/run", "/tn", serviceName).CombinedOutput()
-	if err != nil {
-		printWarn(msgf("schtasks run: %s", "schtasks run: %s", strings.TrimSpace(string(out))))
-	} else {
-		printStep(msgf("Scheduled task %s started", "计划任务 %s 已启动", serviceName))
-	}
-
-	printStep(msg("Install complete", "安装完成"))
-	printWarn(msg(
-		"Task mode is deprecated. Use 'devopsAgent install session' for desktop access.",
-		"计划任务模式已废弃。请使用 'devopsAgent install session' 获取桌面访问能力。"))
-	return nil
-}
-
 func handleUninstall(workDir string) error {
 	printDivider()
-	printStep(msg("Uninstalling agent daemon service (Windows)", "卸载 Agent 守护进程服务 (Windows)"))
+	printStep(msg("Uninstalling Agent (Windows)", "卸载 Agent (Windows)"))
 	printDivider()
 
 	serviceName, err := getServiceName(workDir)
@@ -308,9 +256,10 @@ func handleUninstall(workDir string) error {
 		return err
 	}
 
-	printStep(msg("Removing session configuration ...", "移除会话配置 ..."))
-	removeSessionSecrets()
-	removeAutoLogon()
+	if readInstallMode(workDir) == modeSessionUpper {
+		removeSessionSecrets()
+		removeAutoLogon()
+	}
 	os.Remove(filepath.Join(workDir, ".install_type"))
 
 	if serviceExists(serviceName) {
@@ -319,7 +268,7 @@ func handleUninstall(workDir string) error {
 		deleteService(serviceName)
 	}
 
-	cleanupLegacySchtasks(serviceName)
+	removeScheduledTask(workDir, serviceName)
 
 	printStep(msg("Stopping processes ...", "停止进程 ..."))
 	stopProcesses(workDir)
@@ -395,7 +344,7 @@ func handleStop(workDir string) error {
 	}
 	// 结束计划任务正在运行的实例（task 模式）
 	if schtasksExists(serviceName) {
-		_ = exec.Command("schtasks", "/end", "/tn", serviceName).Run()
+		endScheduledTask(workDir, serviceName)
 	}
 	stopProcesses(workDir)
 	printStep(msg("Agent stopped", "Agent 已停止"))
@@ -448,9 +397,23 @@ func deleteService(name string) {
 	_ = exec.Command("sc.exe", "delete", name).Run()
 }
 
-func cleanupLegacySchtasks(serviceName string) {
+// 先让计划任务正常结束，避免直接 kill Daemon 触发失败重试。兼容旧脚本已启动
+// 但尚未写入 PID 的子进程，给后续 stopProcesses 留出按 PID 清理的机会。
+func endScheduledTask(workDir, name string) {
+	_ = exec.Command("schtasks", "/end", "/tn", name).Run()
+	pidFile := filepath.Join(workDir, "runtime", "daemon.pid")
+	for i := 0; i < 10; i++ {
+		if pid := readPid(pidFile); pid > 0 && isProcessAlive(pid) {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func removeScheduledTask(workDir, serviceName string) {
 	if schtasksExists(serviceName) {
-		printStep(msgf("Removing legacy scheduled task: %s", "移除旧版计划任务: %s", serviceName))
+		endScheduledTask(workDir, serviceName)
+		printStep(msgf("Removing scheduled task: %s", "移除计划任务: %s", serviceName))
 		_ = exec.Command("schtasks", "/delete", "/tn", serviceName, "/f").Run()
 	}
 }
