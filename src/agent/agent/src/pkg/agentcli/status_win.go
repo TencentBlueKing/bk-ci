@@ -63,7 +63,7 @@ func handleStatus(workDir string, args []string) error {
 		statusLine(msg("Daemon PID", "守护进程 PID"), pidStatus(daemonPid))
 		statusLine(msg("Agent PID", "Agent PID"), pidStatus(agentPid))
 
-		if strings.EqualFold(installType, "SESSION") {
+		if strings.EqualFold(installType, modeSessionUpper) {
 			statusBlankLine()
 			printStep(msg("Session Mode Details", "会话模式详情"))
 			printStep("--------------------------------------------")
@@ -121,7 +121,7 @@ func detectRunMode(serviceName, installType string) string {
 		hasSchtask = err == nil
 	}
 
-	if strings.Contains(it, "SESSION") && hasSvc {
+	if strings.Contains(it, modeSessionUpper) && hasSvc {
 		return msg("SERVICE + SESSION (desktop session access)", "服务 + 会话模式 (桌面会话访问)")
 	}
 	if hasSvc {

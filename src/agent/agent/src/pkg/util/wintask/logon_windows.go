@@ -21,9 +21,9 @@ func logonTaskXML(sid, dir string, highest bool) string {
 	var path, workDir bytes.Buffer
 	_ = xml.EscapeText(&path, []byte(filepath.Join(dir, "devopsDaemon.exe")))
 	_ = xml.EscapeText(&workDir, []byte(dir))
-	level := "LeastPrivilege"
+	level := runLevelLeastPrivilege
 	if highest {
-		level = "HighestAvailable"
+		level = runLevelHighestAvailable
 	}
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">

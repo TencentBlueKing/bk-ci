@@ -17,7 +17,8 @@ import (
 )
 
 const (
-	modeTaskUpper = "TASK"
+	modeTaskUpper    = "TASK"
+	modeSessionUpper = "SESSION"
 )
 
 func platformUnzip(src, dest string) error {
@@ -164,8 +165,8 @@ func readInstallMode(workDir string) string {
 	}
 	m := strings.TrimSpace(string(data))
 	switch strings.ToUpper(m) {
-	case "SESSION":
-		return "SESSION"
+	case modeSessionUpper:
+		return modeSessionUpper
 	case modeTaskUpper:
 		return modeTaskUpper
 	}
@@ -255,7 +256,7 @@ func handleUninstall(workDir string) error {
 		return err
 	}
 
-	if readInstallMode(workDir) == "SESSION" {
+	if readInstallMode(workDir) == modeSessionUpper {
 		removeSessionSecrets()
 		removeAutoLogon()
 	}

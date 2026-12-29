@@ -83,7 +83,7 @@ func enableSession(workDir, user, password string, autoLogon bool) error {
 		}
 	}
 
-	writeInstallType(workDir, "SESSION")
+	writeInstallType(workDir, modeSessionUpper)
 
 	printStepf("%s", msgf("starting service %s", "启动服务 %s", serviceName))
 	if out, err := runSc("start", serviceName); err != nil {

@@ -15,6 +15,12 @@ import (
 	"golang.org/x/text/encoding/unicode"
 )
 
+const (
+	runLevelLeastPrivilege   = "LeastPrivilege"
+	runLevelHighestAvailable = "HighestAvailable"
+	xmlFalse                 = "false"
+)
+
 // Snapshot 保留可回滚的原始任务定义。Current 表示已使用最新启动方式，
 // Highest 记录原有运行级别，禁止在迁移时直接覆盖用户的提权设置。
 type Snapshot struct {
@@ -82,7 +88,7 @@ func inspectXML(text, dir, sid string) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	p := t.Principal
-	if p.LogonType != "InteractiveToken" || p.UserID != sid || len(t.Actions) != 1 || len(t.Logons) != 1 || t.Settings.Enabled == "false" {
+	if p.LogonType != "InteractiveToken" || p.UserID != sid || len(t.Actions) != 1 || len(t.Logons) != 1 || t.Settings.Enabled == xmlFalse {
 		return Snapshot{}, fmt.Errorf("not an enabled interactive task for the installing user")
 	}
 	action := t.Actions[0]
@@ -98,7 +104,7 @@ func inspectXML(text, dir, sid string) (Snapshot, error) {
 		}
 	}
 	// Windows 导出时可能用 DOMAIN\user 表示触发器账户，默认的 LeastPrivilege 则可能省略。
-	if p.RunLevel != "" && p.RunLevel != "LeastPrivilege" && p.RunLevel != "HighestAvailable" {
+	if p.RunLevel != "" && p.RunLevel != runLevelLeastPrivilege && p.RunLevel != runLevelHighestAvailable {
 		return Snapshot{}, fmt.Errorf("unknown task run level: %s", p.RunLevel)
 	}
 	trigger := t.Logons[0].UserID
@@ -116,7 +122,7 @@ func inspectXML(text, dir, sid string) (Snapshot, error) {
 	current := direct && strings.EqualFold(filepath.Clean(action.WorkingDirectory), filepath.Clean(dir)) &&
 		settings.RestartOnFailure.Interval == "PT1M" && settings.RestartOnFailure.Count == 3 &&
 		settings.Priority == 4 && settings.ExecutionTimeLimit == "PT0S" &&
-		settings.DisallowStartIfOnBatteries == "false" && settings.StopIfGoingOnBatteries == "false" &&
+		settings.DisallowStartIfOnBatteries == xmlFalse && settings.StopIfGoingOnBatteries == xmlFalse &&
 		settings.MultipleInstancesPolicy == "IgnoreNew" && trigger != ""
-	return Snapshot{text: text, Current: current, Highest: p.RunLevel == "HighestAvailable", Legacy: !direct}, nil
+	return Snapshot{text: text, Current: current, Highest: p.RunLevel == runLevelHighestAvailable, Legacy: !direct}, nil
 }
