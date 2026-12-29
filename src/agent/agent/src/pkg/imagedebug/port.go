@@ -1,11 +1,13 @@
 package imagedebug
 
 import (
-	"fmt"
+	"context"
 	"math/rand"
-	"net"
+	"net/http"
+	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/pkg/errors"
 
@@ -13,14 +15,13 @@ import (
 )
 
 const (
-	MIN_PORT = 0
+	MIN_PORT = 1
 	MAX_PORT = 65535
 )
 
 type PortAllocator struct {
-	maxNodePortAllocRetries int
-	nodePortRangeSize       int
-	nodePortRangeStart      int
+	nodePortRangeSize  int
+	nodePortRangeStart int
 }
 
 func NewPortAllocator() *PortAllocator {
@@ -30,9 +31,8 @@ func NewPortAllocator() *PortAllocator {
 	}
 
 	return &PortAllocator{
-		maxNodePortAllocRetries: si - fi + 1,
-		nodePortRangeSize:       si - fi,
-		nodePortRangeStart:      fi,
+		nodePortRangeSize:  si - fi + 1,
+		nodePortRangeStart: fi,
 	}
 }
 
@@ -60,38 +60,45 @@ func checkPortRangeFormat(rg string) (int, int, bool) {
 		return 0, 0, false
 	}
 
-	if fi >= si {
+	if fi > si {
 		return 0, 0, false
 	}
 
 	return fi, si, true
 }
 
-func (p *PortAllocator) AllocateNodePort() (int, error) {
-	return p.randomUnusedNodePort()
-}
-
-func (p *PortAllocator) randomUnusedNodePort() (int, error) {
-	// Allocate a random port within the configured range
-	for i := 0; i < p.maxNodePortAllocRetries; i++ {
-		port := rand.Intn(int(p.nodePortRangeSize)) + int(p.nodePortRangeStart)
-		if !isNodePortInUse(port) {
-			return port, nil
+// startRouter binds each candidate once. Keep the successful listener in the HTTP
+// server so a concurrent process cannot claim the port between probe and bind.
+func (p *PortAllocator) startRouter(
+	ctx context.Context, backend Manager, conf *ConsoleProxyConfig, errCh chan error,
+) (*http.Server, error) {
+	if p.nodePortRangeSize < 1 {
+		return nil, errors.New("empty debug port range")
+	}
+	first := rand.Intn(p.nodePortRangeSize)
+	var lastErr error
+	for i := 0; i < p.nodePortRangeSize; i++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
+		conf.Port = p.nodePortRangeStart + (first+i)%p.nodePortRangeSize
+		server, err := InitRouter(ctx, backend, conf, errCh)
+		if err == nil {
+			return server, nil
+		}
+		if !debugPortInUse(err) {
+			return nil, err
+		}
+		lastErr = err
 	}
-
-	return 0, errors.New("unable to allocate a free node port")
+	return nil, errors.Wrap(lastErr, "no available debug port")
 }
 
-func isNodePortInUse(port int) bool {
-	// Check if the port is already in use
-	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
-	if err != nil {
-		imageDebugLogs.Infof("Port %d is already in use", port)
-		return true
+func debugPortInUse(err error) bool {
+	if runtime.GOOS == "windows" {
+		// Winsock reports WSAEADDRINUSE for a busy socket.
+		const wsaAddrInUse syscall.Errno = 10048
+		return errors.Is(err, wsaAddrInUse)
 	}
-	listener.Close()
-	imageDebugLogs.Infof("Port %d is available", port)
-
-	return false
+	return errors.Is(err, syscall.EADDRINUSE)
 }

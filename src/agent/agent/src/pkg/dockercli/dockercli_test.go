@@ -242,12 +242,22 @@ func TestNewRunnerWithEvent(t *testing.T) {
 }
 
 func TestListContainersParse(t *testing.T) {
-	lines := "id1\tname1\t2024-01-01 00:00:00 +0000 UTC\trunning\tUp 1 hour\nid2\tname2\t2024-01-02 00:00:00 +0000 UTC\texited\tExited (0)"
-	_ = lines
-	// parsing is indirectly tested via the split logic: keep a smoke test on tab count
-	parts := len([]rune(lines))
-	if parts == 0 {
-		t.Fatal("unexpected empty test data")
+	rows := parseContainerList("d1|docker|2024-01-01 00:00:00 +0000 UTC|running|Up 1 hour\n" +
+		"p1|podman|2024-01-01 00:00:00.123456789 +0000 UTC|Up 2 days|Up 2 days\n" +
+		"p2|stopped|2024-01-02 00:00:00 -0700 -0700|Exited (0) 2 days ago|Exited (0) 2 days ago\n" +
+		"malformed\n")
+	want := []ContainerInfo{
+		{"d1", "docker", "2024-01-01 00:00:00 +0000 UTC", "running", "Up 1 hour"},
+		{"p1", "podman", "2024-01-01 00:00:00.123456789 +0000 UTC", "running", "Up 2 days"},
+		{"p2", "stopped", "2024-01-02 00:00:00 -0700 -0700", "Exited (0) 2 days ago", "Exited (0) 2 days ago"},
+	}
+	if len(rows) != len(want) {
+		t.Fatalf("unexpected rows: %+v", rows)
+	}
+	for i := range want {
+		if rows[i] != want[i] {
+			t.Errorf("row %d: got %+v, want %+v", i, rows[i], want[i])
+		}
 	}
 }
 

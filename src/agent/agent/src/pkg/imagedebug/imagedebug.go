@@ -371,11 +371,6 @@ func CreateExecServer(
 		return nil
 	}
 
-	port, err := NewPortAllocator().AllocateNodePort()
-	if err != nil {
-		imageDebugLogs.WithError(err).Error("allocator port error")
-		return err
-	}
 	token, err := newDebugToken()
 	if err != nil {
 		imageDebugLogs.WithError(err).Error("generate debug token error")
@@ -384,7 +379,6 @@ func CreateExecServer(
 
 	conf := &ConsoleProxyConfig{
 		Address:          "0.0.0.0",
-		Port:             port,
 		ServCert:         &CertConfig{},
 		ContainerRuntime: debugInfo.ContainerRuntime,
 		Privilege:        false,
@@ -405,14 +399,14 @@ func CreateExecServer(
 	}
 
 	errChan := make(chan error, 1)
-	server, err := InitRouter(ctx, backend, conf, errChan)
+	server, err := NewPortAllocator().startRouter(ctx, backend, conf, errChan)
 	if err != nil {
 		return errors.Wrap(err, "start exec server error")
 	}
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		server.Shutdown(ctx)
-		imageDebugLogs.WithField("port", port).Info("debug server stop")
+		imageDebugLogs.WithField("port", conf.Port).Info("debug server stop")
 		cancel()
 	}()
 

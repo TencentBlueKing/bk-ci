@@ -31,15 +31,18 @@ engine=${0##*/}
 case "$1" in
   ps)
     [ "$engine" != "$UNAVAILABLE" ] || exit 1
+    [ "$3" = '{{.ID}}|{{.Names}}|{{.CreatedAt}}|{{.State}}|{{.Status}}' ] || exit 2
+    state=running
+    [ "$engine" != podman ] || state='Up 2 days'
     old='2020-01-01 00:00:00 +0000 UTC'
     [ "$engine" != podman ] || old='2020-01-01 00:00:00.123456789 -0700 -0700'
-    printf '%s-old\tbkcidebug-b-old\t%s\trunning\tUp\n' "$engine" "$old"
+    printf '%s-old|bkcidebug-b-old|%s|%s|Up\n' "$engine" "$old" "$state"
     case " $* " in
-      *" -a "*) printf '%s-stopped\tbkcidebug-b-stopped\t%s\texited\tExited\n' "$engine" "$old" ;;
+      *" -a "*) printf '%s-stopped|bkcidebug-b-stopped|%s|exited|Exited\n' "$engine" "$old" ;;
     esac
-    printf 'new\tbkcidebug-b-new\t%s\trunning\tUp\n' "$RECENT"
-    printf 'build\tdispatch-b-old\t%s\trunning\tUp\n' "$old"
-    printf 'other\tunrelated-bkcidebug-b-old\t%s\trunning\tUp\n' "$old"
+    printf 'new|bkcidebug-b-new|%s|running|Up\n' "$RECENT"
+    printf 'build|dispatch-b-old|%s|running|Up\n' "$old"
+    printf 'other|unrelated-bkcidebug-b-old|%s|running|Up\n' "$old"
     ;;
   *) echo "$engine $*" >> "$CALLS" ;;
 esac
