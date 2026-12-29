@@ -269,6 +269,7 @@ object Runner {
                         val finishKillFlag = task.getFinishKillFlag()
                         val projectId = buildVariables.projectId
                         handleTaskProcess(finishKillFlag, projectId, buildTask)
+                        LoggerService.flushTask()
                         EngineService.completeTask(buildTaskRst)
                         logger.info("Finish completing the task ($buildTask)")
                     } catch (ignore: Throwable) {
@@ -350,6 +351,7 @@ object Runner {
             errorCode = trueException.errorCode
         )
 
+        LoggerService.flushTask()
         EngineService.completeTask(buildResult)
     }
 

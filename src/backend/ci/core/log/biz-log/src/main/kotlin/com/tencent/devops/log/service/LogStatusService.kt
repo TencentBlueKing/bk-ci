@@ -40,7 +40,8 @@ import org.springframework.stereotype.Service
 @Service
 class LogStatusService @Autowired constructor(
     private val dslContext: DSLContext,
-    private val logStatusDao: LogStatusDao
+    private val logStatusDao: LogStatusDao,
+    private val logVisibilityTracker: LogVisibilityTracker? = null
 ) {
 
     fun finish(
@@ -57,8 +58,8 @@ class LogStatusService @Autowired constructor(
         JooqUtils.retryWhenDeadLock {
             logStatusDao.finish(
                 dslContext = dslContext,
-                buildId = buildId,
                 // #8804 将db中保存字段兜底为空字符串，方便唯一键冲突判断
+                buildId = buildId,
                 tag = tag ?: "",
                 subTags = subTag ?: "",
                 containerHashId = containerHashId ?: "",
@@ -69,6 +70,16 @@ class LogStatusService @Autowired constructor(
                 stepId = stepId
             )
         }
+        logVisibilityTracker?.recordFinish(
+            buildId = buildId,
+            tag = tag,
+            subTag = subTag,
+            containerHashId = containerHashId,
+            executeCount = executeCount,
+            jobId = jobId,
+            stepId = stepId,
+            finish = finish
+        )
     }
 
     fun updateStorageMode(
@@ -114,15 +125,29 @@ class LogStatusService @Autowired constructor(
         executeCount: Int?,
         jobId: String?,
         stepId: String?
-    ) = logStatusDao.isFinish(
-        dslContext = dslContext,
-        buildId = buildId,
-        // #8804 将db中保存字段兜底为空字符串，方便唯一键冲突判断
-        containerHashId = containerHashId,
-        tag = tag ?: "",
-        subTags = subTag ?: "",
-        executeCount = executeCount ?: 1,
-        jobId = jobId,
-        stepId = stepId
-    )
+    ): Boolean {
+        val dbFinished = logStatusDao.isFinish(
+            dslContext = dslContext,
+            buildId = buildId,
+            // #8804 将db中保存字段兜底为空字符串，方便唯一键冲突判断
+            containerHashId = containerHashId,
+            tag = tag ?: "",
+            subTags = subTag ?: "",
+            executeCount = executeCount ?: 1,
+            jobId = jobId,
+            stepId = stepId
+        )
+        if (!dbFinished) {
+            return false
+        }
+        return logVisibilityTracker?.isFinishSettled(
+            buildId = buildId,
+            tag = tag,
+            subTag = subTag,
+            containerHashId = containerHashId,
+            executeCount = executeCount,
+            jobId = jobId,
+            stepId = stepId
+        ) ?: true
+    }
 }

@@ -199,8 +199,12 @@
                         'CALL_WAITING',
                         'WAITING'
                     ].includes(this.plugin?.status)
+                    if (logMode === 'ARCHIVING') {
+                        this.$bkMessage({ theme: 'primary', message: this.$t('pipeline.archivingLog') })
+                        return
+                    }
                     if (logMode === 'LOCAL' && pluginRunning) {
-                        this.$bkMessage({ theme: 'primary', message: this.$t('pipeline.uploadLog') })
+                        this.$bkMessage({ theme: 'primary', message: this.$t('pipeline.localLogPendingArchive') })
                         return
                     }
                     if (logMode === 'ARCHIVE_FAILED' || logMode === 'LOCAL') {
