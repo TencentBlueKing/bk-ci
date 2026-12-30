@@ -1241,3 +1241,26 @@
     body: "${publishContent}\n\n[詳細を見る](${detailUrl})"
   creator: "system"
   modifior: "system"
+- index: 57
+  id: "f562d5d604ec4eb4a6a528104e8ec3fa"
+  templateCode: "PROJECT_ORG_PATROL_INVALID_NOTIFY"
+  templateName: "プロジェクト組織情報無効通知"
+  notifyTypeScope:
+    - "EMAIL"
+    - "WEWORK"
+  priority: 0
+  source: 0
+  emailTemplate:
+    id: "786859aa6d63467a8de8ae6ffe35f6cf"
+    title: "プロジェクト所属組織の無効化について、早急にご対応ください"
+    body: "<div style=\"font-size:14px;line-height:1.7;color:#707070;\"><p style=\"margin:0;\">お客様が管理されているプロジェクトの所属組織が無効になっています。1週間後に、プロジェクト【管理者】ロールの個人メンバーが最も多く所属する組織へ自動的に変更されます。</p><p style=\"margin:8px 0 0;\">自動変更が不要な場合は、ご自身で修正してください。</p>${items}</div>"
+    sender: "DevOps"
+    bodyFormat: 1
+    emailType: 1
+  weworkTemplate:
+    id: "6553332e632b46eab312dad93a36241e"
+    sender: "DevOps"
+    title: "プロジェクト所属組織の無効化について、早急にご対応ください"
+    body: "お客様が管理されているプロジェクトの所属組織が無効になっています。1週間後に、プロジェクト【管理者】ロールの個人メンバーが最も多く所属する組織へ自動的に変更されます。\n自動変更が不要な場合は、ご自身で修正してください。\n\n${items}"
+  creator: "system"
+  modifior: "system"

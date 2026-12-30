@@ -47,6 +47,7 @@ import com.tencent.devops.project.pojo.enums.ProjectApproveStatus
 import com.tencent.devops.project.pojo.enums.ProjectAuthSecrecyStatus
 import com.tencent.devops.project.pojo.enums.ProjectChannelCode
 import com.tencent.devops.project.pojo.enums.ProjectScopeType
+import com.tencent.devops.project.pojo.orgsync.ProjectOrgIds
 import com.tencent.devops.project.pojo.user.UserDeptDetail
 import com.tencent.devops.project.util.ProjectUtils
 import org.jooq.Condition
@@ -238,6 +239,29 @@ class ProjectDao {
                 .and(APPROVAL_STATUS.notIn(UNSUCCESSFUL_CREATE_STATUS))
                 .and(AUTH_SECRECY.eq(ProjectAuthSecrecyStatus.PUBLIC.value))
                 .limit(limit).offset(offset).fetch()
+        }
+    }
+
+    /**
+     * 巡检游标查询：按主键升序取下一批启用、未下线且不命中排除前缀的项目。
+     *
+     * @param minId 上一批的最大 ID，首次传 0
+     * @param limit 本批最大条数
+     */
+    fun listPatrolProjectsByCursor(
+        dslContext: DSLContext,
+        minId: Long,
+        limit: Int
+    ): Result<TProjectRecord> {
+        return with(TProject.T_PROJECT) {
+            dslContext.selectFrom(this)
+                .where(ID.gt(minId))
+                .and(ENABLED.eq(true))
+                .and(IS_OFFLINED.eq(false))
+                .and(DSL.and(PATROL_EXCLUDED_PROJECT_LIKES.map { ENGLISH_NAME.notLike(it) }))
+                .orderBy(ID.asc())
+                .limit(limit)
+                .fetch()
         }
     }
 
@@ -1168,6 +1192,39 @@ class ProjectDao {
         }
     }
 
+    /**
+     * 按四层原始组织 ID 做条件更新，同时写入 ID 与名称。
+     *
+     * 四层 ID 使用 `isNotDistinctFrom`（MySQL `<=>`）比较，对 NULL 安全——历史项目可能只有中心没有部门，
+     * 用 `=` 会导致 `NULL = NULL` 恒为 false，更新永不命中。
+     *
+     * @return 影响行数；0 表示期间项目被删除或组织已被他人修改
+     */
+    fun updateOrganizationIfOrgIds(
+        dslContext: DSLContext,
+        englishName: String,
+        originOrgIds: ProjectOrgIds,
+        projectOrganizationInfo: ProjectOrganizationInfo
+    ): Int {
+        with(TProject.T_PROJECT) {
+            return dslContext.update(this)
+                .set(BG_ID, projectOrganizationInfo.bgId)
+                .set(BG_NAME, projectOrganizationInfo.bgName)
+                .set(BUSINESS_LINE_ID, projectOrganizationInfo.businessLineId)
+                .set(BUSINESS_LINE_NAME, projectOrganizationInfo.businessLineName)
+                .set(DEPT_ID, projectOrganizationInfo.deptId)
+                .set(DEPT_NAME, projectOrganizationInfo.deptName)
+                .set(CENTER_ID, projectOrganizationInfo.centerId)
+                .set(CENTER_NAME, projectOrganizationInfo.centerName)
+                .where(ENGLISH_NAME.eq(englishName))
+                .and(BG_ID.isNotDistinctFrom(originOrgIds.bgId))
+                .and(BUSINESS_LINE_ID.isNotDistinctFrom(originOrgIds.businessLineId))
+                .and(CENTER_ID.isNotDistinctFrom(originOrgIds.centerId))
+                .and(DEPT_ID.isNotDistinctFrom(originOrgIds.deptId))
+                .execute()
+        }
+    }
+
     fun getExistedEnglishName(dslContext: DSLContext, englishNameList: List<String>): List<String>? {
         with(TProject.T_PROJECT) {
             return dslContext.select(ENGLISH_NAME)
@@ -1181,6 +1238,16 @@ class ProjectDao {
         if (properties?.remotedev == true) true else null
 
     companion object {
+        /**
+         * 巡检排除的项目英文名前缀：以任一前缀开头的项目不参与组织失效巡检。
+         */
+        val PATROL_EXCLUDED_PROJECT_PREFIXES = listOf("CODE_", "CODE1_", "SCAN_")
+
+        // '_' 是 LIKE 通配符，需转义，否则 CODE_% 会同时匹配 CODE1_xxx
+        private val PATROL_EXCLUDED_PROJECT_LIKES = PATROL_EXCLUDED_PROJECT_PREFIXES.map {
+            it.replace("_", "\\_") + "%"
+        }
+
         private val UNSUCCESSFUL_CREATE_STATUS = listOf(
             ProjectApproveStatus.CREATE_PENDING.status,
             ProjectApproveStatus.CREATE_REJECT.status

@@ -109,7 +109,7 @@ class WeworkServiceImpl(
     }
 
     override fun sendTextMessage(weworkNotifyTextMessage: WeworkNotifyTextMessage): Boolean {
-        with(weworkNotifyTextMessage) {
+        return with(weworkNotifyTextMessage) {
             kotlin.runCatching {
                 val (toUser, toParty) =
                     receivers.chunkedReceivers(receiverType)
@@ -131,12 +131,13 @@ class WeworkServiceImpl(
             }.fold({
                 LOG.info("send message success, $weworkNotifyTextMessage")
                 saveResult(receivers, "type:$textType\n$message", true, null)
+                true
             }, {
                 LOG.warn("send message failed, $weworkNotifyTextMessage", it)
                 saveResult(receivers, "type:$textType\n$message", false, it.message)
+                false
             })
         }
-        return true
     }
 
     override fun sendTemplateCardMessage(
