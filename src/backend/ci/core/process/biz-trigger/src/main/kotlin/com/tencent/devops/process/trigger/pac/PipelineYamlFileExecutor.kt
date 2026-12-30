@@ -1,10 +1,7 @@
 package com.tencent.devops.process.trigger.pac
 
-import com.tencent.devops.process.constant.PacMessageCode
 import com.tencent.devops.process.pojo.pipeline.PipelineYamlVersion
 import com.tencent.devops.process.pojo.pipeline.enums.YamlFileActionType
-import com.tencent.devops.process.pojo.trigger.PipelineTriggerDetailMessageCode
-import com.tencent.devops.process.pojo.trigger.PipelineTriggerReason
 import com.tencent.devops.process.pojo.trigger.PipelineTriggerReasonDetail
 import com.tencent.devops.process.service.pipeline.PipelineYamlVersionResolver
 import com.tencent.devops.process.trigger.event.PipelineYamlFileEvent
@@ -122,16 +119,7 @@ class PipelineYamlFileExecutor @Autowired constructor(
 
     private fun PipelineYamlFileEvent.sync() {
         try {
-            if (!pipelineYamlFileManager.createOrUpdateYamlFile(this)) {
-                // 失败原因已由createOrUpdateYamlFile记录到触发详情,这里只能拿到通用原因
-                syncFailed(
-                    reason = PipelineTriggerReason.TRIGGER_FAILED.name,
-                    reasonDetail = PipelineTriggerDetailMessageCode(
-                        messageCode = PacMessageCode.BK_YAML_PIPELINE_CREATE_FAILED
-                    )
-                )
-                return
-            }
+            pipelineYamlFileManager.createOrUpdateYamlFile(this)
             pipelineYamlSyncService.syncSuccess(
                 projectId = projectId,
                 repoHashId = repoHashId,
