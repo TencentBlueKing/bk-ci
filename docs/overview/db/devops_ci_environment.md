@@ -2,7 +2,7 @@
 
 **数据库名：** devops_ci_environment
 
-**文档版本：** 1.0.28
+**文档版本：** 1.0.30
 
 **文档描述：** devops_ci_environment的数据库文档
 | 表名                  | 说明       |
@@ -13,6 +13,7 @@
 | T_AGENT_INSTALL_SESSION_NODE | 第三方构建机安装会话节点结果表 |
 | T_AGENT_INSTALL_SESSION_TAG | 第三方构建机安装会话标签快照表 |
 | T_AGENT_PIPELINE_REF |  |
+| T_AGENT_RESOURCE_SNAPSHOT | Agent最新调度监控，不保存历史 |
 | T_AGENT_SHARE_PROJECT |  |
 | T_ENV | 环境信息表 |
 | T_ENVIRONMENT_AGENT_PIPELINE |  |
@@ -22,12 +23,15 @@
 | T_ENVIRONMENT_THIRDPARTY_AGENT_OFFLINE_PERIOD | Agent离线时段统计表 |
 | T_ENVIRONMENT_THIRDPARTY_ENABLE_PROJECTS |  |
 | T_ENV_DISPATCH_STRATEGY | 环境调度策略表 |
+| T_ENV_DOCKER_CONFIG | 按需创建的环境容器默认上限 |
 | T_ENV_NODE | 环境-节点映射表 |
 | T_ENV_OPERATE_LOG | 环境操作记录表 |
 | T_ENV_SHARE_PROJECT |  |
 | T_ENV_TAG | 环境-标签映射表 |
 | T_ENV_TAG_NODE_ENABLE | 动态环境-节点开关映射表 |
 | T_NODE | 节点信息表 |
+| T_NODE_DOCKER_CONFIG | 按需创建的节点容器配置 |
+| T_NODE_SPEC | 节点静态硬件规格与并发占用扩展表 |
 | T_NODE_TAGS |  |
 | T_NODE_TAG_INTERNAL_KEY | 内部标签，ID需要是负数和用户标签区分 |
 | T_NODE_TAG_INTERNAL_VALUES | 内部标签，ID需要是负数和用户标签区分 |
@@ -141,6 +145,24 @@
 |  9   | JOB_NAME |   varchar   | 255 |   0    |    N     |  N   |       | JOBNAME  |
 |  10   | LAST_BUILD_TIME |   datetime   | 19 |   0    |    Y     |  N   |       | 最近构建时间  |
 
+**表名：** <a>T_AGENT_RESOURCE_SNAPSHOT</a>
+
+**说明：** Agent最新调度监控，不保存历史
+
+**数据列：**
+
+| 序号 | 名称 | 数据类型 |  长度  | 小数位 | 允许空值 | 主键 | 默认值 | 说明 |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+|  1   | AGENT_ID |   bigint   | 20 |   0    |    N     |  Y   |       | AgentID  |
+|  2   | PROJECT_ID |   varchar   | 64 |   0    |    N     |  N   |       | Agent所属项目  |
+|  3   | CPU_IDLE |   double   | 23 |   0    |    Y     |  N   |       | 整机CPU剩余百分比  |
+|  4   | CPU_TIME |   bigint   | 20 |   0    |    Y     |  N   |       | CPU采样毫秒时间戳  |
+|  5   | MEMORY_AVAILABLE |   double   | 23 |   0    |    Y     |  N   |       | 可用内存百分比，含可回收缓存  |
+|  6   | MEMORY_TIME |   bigint   | 20 |   0    |    Y     |  N   |       | 内存采样毫秒时间戳  |
+|  7   | DISK_FREE |   double   | 23 |   0    |    Y     |  N   |       | Agent工作目录所在盘剩余百分比  |
+|  8   | DISK_TIME |   bigint   | 20 |   0    |    Y     |  N   |       | 磁盘采样毫秒时间戳  |
+|  9   | UPDATED_TIME |   bigint   | 20 |   0    |    N     |  N   |   0    | 最后更新毫秒时间戳  |
+
 **表名：** <a>T_AGENT_SHARE_PROJECT</a>
 
 **说明：** 
@@ -178,6 +200,7 @@
 |  12   | IS_DELETED |   bit   | 1 |   0    |    N     |  N   |       | 是否删除  |
 |  13   | ENV_NODE_TYPE |   varchar   | 32 |   0    |    N     |  N   |   NODE    | 环境节点类型（节点静态环境{NODE}|标签动态环境{TAG}  |
 |  14   | OS |   varchar   | 16 |   0    |    Y     |  N   |       | 环境节点系统类型  |
+|  15   | NODE_SOURCE |   varchar   | 32 |   0    |    Y     |  N   |       | 创作流环境节点类型：IEG_IMATE数字分身/CLOUD_DESKTOP_NODE云桌面，为空表示存量环境不限制  |
 
 **表名：** <a>T_ENVIRONMENT_AGENT_PIPELINE</a>
 
@@ -306,12 +329,29 @@
 |  7   | SCOPE |   varchar   | 32 |   0    |    N     |  N   |       | Agent范围：PRE_BUILD-最近使用,ALL-全部节点  |
 |  8   | NODE_RULE |   varchar   | 32 |   0    |    Y     |  N   |       | 节点规则：IDLE-空闲节点,AVAILABLE-可用节点  |
 |  9   | LABEL_SELECTOR |   text   | 65535 |   0    |    Y     |  N   |       | 标签选择器JSON  |
-|  10   | ENABLED |   bit   | 1 |   0    |    N     |  N   |   b'1'    | 是否启用  |
-|  11   | PRIORITY |   int   | 10 |   0    |    N     |  N   |   0    | 优先级，数字越小越优先  |
-|  12   | CREATED_USER |   varchar   | 64 |   0    |    N     |  N   |       | 创建者  |
-|  13   | UPDATED_USER |   varchar   | 64 |   0    |    N     |  N   |       | 修改者  |
-|  14   | CREATED_TIME |   datetime   | 19 |   0    |    N     |  N   |   CURRENT_TIMESTAMP    | 创建时间  |
-|  15   | UPDATED_TIME |   datetime   | 19 |   0    |    N     |  N   |   CURRENT_TIMESTAMP    | 更新时间  |
+|  10   | RESOURCE_REMAINING |   text   | 65535 |   0    |    Y     |  N   |       | 资源剩余阈值JSON  |
+|  11   | NODE_SELECT_STRATEGY |   varchar   | 32 |   0    |    N     |  N   |   DEFAULT    | 多节点满足条件时的挑选方式：DEFAULT-默认,RANDOM-随机  |
+|  12   | ENABLED |   bit   | 1 |   0    |    N     |  N   |   b'1'    | 是否启用  |
+|  13   | PRIORITY |   int   | 10 |   0    |    N     |  N   |   0    | 优先级，数字越小越优先  |
+|  14   | CREATED_USER |   varchar   | 64 |   0    |    N     |  N   |       | 创建者  |
+|  15   | UPDATED_USER |   varchar   | 64 |   0    |    N     |  N   |       | 修改者  |
+|  16   | CREATED_TIME |   datetime   | 19 |   0    |    N     |  N   |   CURRENT_TIMESTAMP    | 创建时间  |
+|  17   | UPDATED_TIME |   datetime   | 19 |   0    |    N     |  N   |   CURRENT_TIMESTAMP    | 更新时间  |
+
+**表名：** <a>T_ENV_DOCKER_CONFIG</a>
+
+**说明：** 按需创建的环境容器默认上限
+
+**数据列：**
+
+| 序号 | 名称 | 数据类型 |  长度  | 小数位 | 允许空值 | 主键 | 默认值 | 说明 |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+|  1   | PROJECT_ID |   varchar   | 64 |   0    |    N     |  Y   |       | 项目ID  |
+|  2   | RESOURCE_ID |   bigint   | 20 |   0    |    N     |  Y   |       | 环境ID  |
+|  3   | CPUS |   varchar   | 64 |   0    |    Y     |  N   |       | 容器CPU上限，NULL为不限  |
+|  4   | MEMORY |   varchar   | 64 |   0    |    Y     |  N   |       | 容器内存上限，如512m、4g，NULL为不限  |
+|  5   | UPDATED_USER |   varchar   | 64 |   0    |    N     |  N   |       | 修改人  |
+|  6   | UPDATED_TIME |   datetime   | 19 |   0    |    N     |  N   |       | 修改时间  |
 
 **表名：** <a>T_ENV_NODE</a>
 
@@ -429,6 +469,41 @@
 |  32   | SERVER_ID |   bigint   | 20 |   0    |    Y     |  N   |       | 服务器id  |
 |  33   | SYSTEM_UPDATE_TIME |   timestamp   | 19 |   0    |    Y     |  N   |       | 系统任务更新数据时间  |
 |  34   | SIZE |   varchar   | 32 |   0    |    Y     |  N   |       | 机型  |
+
+**表名：** <a>T_NODE_DOCKER_CONFIG</a>
+
+**说明：** 按需创建的节点容器配置
+
+**数据列：**
+
+| 序号 | 名称 | 数据类型 |  长度  | 小数位 | 允许空值 | 主键 | 默认值 | 说明 |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+|  1   | PROJECT_ID |   varchar   | 64 |   0    |    N     |  Y   |       | 项目ID  |
+|  2   | RESOURCE_ID |   bigint   | 20 |   0    |    N     |  Y   |       | 节点ID  |
+|  3   | CPUS |   varchar   | 64 |   0    |    Y     |  N   |       | 容器CPU上限，NULL为不限  |
+|  4   | MEMORY |   varchar   | 64 |   0    |    Y     |  N   |       | 容器内存上限，如512m、4g，NULL为不限  |
+|  5   | CONTAINER_RUNTIME |   varchar   | 16 |   0    |    Y     |  N   |       | docker或podman，NULL为docker  |
+|  6   | UPDATED_USER |   varchar   | 64 |   0    |    N     |  N   |       | 修改人  |
+|  7   | UPDATED_TIME |   datetime   | 19 |   0    |    N     |  N   |       | 修改时间  |
+
+**表名：** <a>T_NODE_SPEC</a>
+
+**说明：** 节点静态硬件规格与并发占用扩展表
+
+**数据列：**
+
+| 序号 | 名称 | 数据类型 |  长度  | 小数位 | 允许空值 | 主键 | 默认值 | 说明 |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+|  1   | PROJECT_ID |   varchar   | 64 |   0    |    N     |  Y   |       | 项目ID  |
+|  2   | NODE_ID |   bigint   | 20 |   0    |    N     |  Y   |       | 节点ID（与T_NODE.NODE_ID严格1:1）  |
+|  3   | AGENT_ID |   bigint   | 20 |   0    |    Y     |  N   |       | 最近上报该规格的AgentID  |
+|  4   | NCPUS |   int   | 10 |   0    |    Y     |  N   |       | CPU核数  |
+|  5   | MEM_TOTAL_BYTES |   bigint   | 20 |   0    |    Y     |  N   |       | 内存总量（字节，用于精确排序）  |
+|  6   | MEM_TOTAL_NUM |   decimal   | 11 |   1    |    Y     |  N   |       | 内存展示数值（如16.0，单位不参与，用于精确搜索）  |
+|  7   | MEM_TOTAL_DISPLAY |   varchar   | 32 |   0    |    Y     |  N   |       | 内存展示文案（如16.0GB）  |
+|  8   | BUSY_TASK_SIZE |   int   | 10 |   0    |    Y     |  N   |       | 构建并发当前占用数（心跳同步）  |
+|  9   | DOCKER_BUSY_TASK_SIZE |   int   | 10 |   0    |    Y     |  N   |       | Docker构建并发当前占用数（心跳同步）  |
+|  10   | UPDATED_TIME |   datetime   | 19 |   0    |    N     |  N   |       | 最后更新时间  |
 
 **表名：** <a>T_NODE_TAGS</a>
 

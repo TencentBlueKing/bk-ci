@@ -1,4 +1,7 @@
 <!-- BEGIN MUNGE: GENERATED_TOC -->
+- [v4.2.0-rc.12](#v420-rc12)
+   - [Changelog since v4.2.0-rc.10](#changelog-since-v420-rc10)
+
 - [v4.2.0-rc.10](#v420-rc10)
    - [Changelog since v4.2.0-rc.9](#changelog-since-v420-rc9)
 
@@ -34,6 +37,176 @@
 
 
 <!-- NEW RELEASE NOTES ENTRY -->
+# v4.2.0-rc.12
+## 2026-12-28
+### Changelog since v4.2.0-rc.10
+### 变更概述
+当前版本主要变更特性如下:
+
+**特性**
+- 支持蓝盾智能助手与创作流数字分身，AI 助手支持不活跃休眠/销毁
+- 流水线代码变更记录支持 AI 生成摘要
+- TAPD 与 Git 事件触发能力增强：支持状态设置、触发变量，以及按变更行数阈值绕过路径过滤
+- 流水线/创作流通知时机支持构建取消、发布版本时
+- 环境管理增强：支持批量启停节点、批量复制 IP、指定容器 CPU 与内存上限
+- 流水线模板编辑支持复制系统变量，保存流水线时校验子流水线循环依赖
+- 支持展示制品自动化测试结果
+
+**Bug 修复**
+- 修复 dispatch 重试标记未清除导致无限重试的问题
+- 修复容器化部署升级后 AES 加密密钥变为空串、存量凭证无法解密的问题
+- 修复修改流水线会删除通过接口注册的流水线级回调的问题
+- 修复开启 PAC 后代码库同步状态一直显示同步中的问题
+
+#### 新增
+
+##### 流水线
+- [新增] feat: 支持通过 OpenAPI 获取流水线构建详情短链接 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14084)
+- [新增] feat: Git 事件触发支持按变更行数阈值（≥1000 行）绕过路径过滤 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14033)
+- [新增] feat: tapd 事件触发增加触发变量 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14080)
+- [新增] feat：流水线通知，增加发送时机「构建取消」时 [链接](http://github.com/TencentBlueKing/bk-ci/issues/11699)
+- [新增] feat: 流水线模板编辑支持复制系统变量 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13984)
+- [新增] feat: stage的阶段成功场景也需要加上待人工处理的入口 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14026)
+- [新增] feat：TAPD 触发器器支持状态设置 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13898)
+- [新增] feat：保存流水线时，校验是否有子流水线循环依赖 [链接](http://github.com/TencentBlueKing/bk-ci/issues/10479)
+- [新增] feat：流水线代码变更记录，支持 AI 生成摘要 [链接](http://github.com/TencentBlueKing/bk-ci/issues/11228)
+- [新增] feat：支持 UI 界面禁用/启用 PAC 流水线 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13505)
+- [新增] feat：支持展示制品自动化测试结果 [链接](http://github.com/TencentBlueKing/bk-ci/issues/11462)
+- [新增] feat：私有构建机 Docker Job 可以选择不挂载工作空间 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13748)
+
+##### 代码库
+- [新增] feat: 已关联的代码库能在原有配置中调整代码库地址 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13130)
+- [新增] feat: 触发事件支持按事件源ID(commitId/mrId等)查询 [链接](http://github.com/TencentBlueKing/bk-ci/issues/12931)
+
+##### 研发商店
+- [新增] feat: 研发商店支持查所有可安装的应用的OPENAPI接口 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14073)
+- [新增] 【研发商店】支持展示版本日志 [链接](http://github.com/TencentBlueKing/bk-ci/issues/1761)
+
+##### 环境管理
+- [新增] feat：【环境管理】构建环境支持批量启停节点，所有环境支持批量复制 IP [链接](http://github.com/TencentBlueKing/bk-ci/issues/13749)
+- [新增] feat：【环境管理】节点列表补版本、并发、核数和内存 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13747)
+- [新增] feat: 环境管理-支持创作流数字分身 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13765)
+- [新增] feat：【环境管理】构建环境与节点支持指定容器 CPU、内存上限 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13759)
+
+##### 权限中心
+- [新增] feat：auth服务 open类接口整改 [链接](http://github.com/TencentBlueKing/bk-ci/issues/10403)
+
+##### 其他
+- [新增] feat：蓝盾AI助手助手支持不活跃休眠/销毁功能 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14097)
+- [新增] bug: 代码库分支/Tag列表 api接口与v4_repository_get 网关路由冲突 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13992)
+- [新增] feat：蓝盾智能助手支持新特性 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13955)
+- [新增] feat:创作流支持数字分身 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13770)
+- [新增] feat：创作流支持数字分身 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13702)
+- [新增] api: 将 skill 和 mcp 依赖的资源单独标识 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13964)
+- [新增] feat: 优化dispatch性能 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13925)
+- [新增] feat：开源jdk镜像升级 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13957)
+- [新增] 流水线日志 Tab 优化 [链接]()
+- [新增] feat：创作流手动触发场景补齐node_ip等参数 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13927)
+- [新增] feat: 增加构建态获取工蜂合作版oauth token接口 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13907)
+- [新增] feat：支持蓝盾智能助手 [链接](http://github.com/TencentBlueKing/bk-ci/issues/12737)
+- [新增] feat: 增加权限授权时的敏感操作提示 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13863)
+- [新增] feat: 流水线/创作流通知时机支持取消时、发布版本时 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13489)
+
+#### 优化
+
+##### 流水线
+- [优化] pref:Job 心跳时取出被取消的插件任务ID逻辑优化 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13948)
+- [优化] perf：日志背景色和加载卡顿优化 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14054)
+- [优化] perf: 优化 SCM webhook 解析与增强流程，减少跨服务流量和无效触发事件 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13998)
+- [优化] perf：env 关键字下引用 settings 上下文不生效问题优化 [链接](http://github.com/TencentBlueKing/bk-ci/issues/12281)
+- [优化] perf: process 错误码按领域拆分，减少合并冲突和撞号 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13930)
+- [优化] perf：支持超过 4K 的流水线变量 [链接](http://github.com/TencentBlueKing/bk-ci/issues/12636)
+- [优化] perf: 定时触发在项目禁用、流水线禁用、代码未变更时不发送失败通知 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14035)
+- [优化] perf: 将 Webhook 与定时触发从 Process 独立出来 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13582)
+- [优化] perf: 优化触发事件触发不匹配的文案 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13471)
+- [优化] feat: 子流水里某个任务失败了点重试后父流水线状态变更为RUNNING [链接](http://github.com/TencentBlueKing/bk-ci/issues/8609)
+- [优化] perf: 重构trigger服务包结构 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13832)
+- [优化] perf: 移出cds触发器相关的代码 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13696)
+- [优化] perf:查询流水线轻量历史构建模型数据映射的代码兼容老版本kotlin [链接](http://github.com/TencentBlueKing/bk-ci/issues/12671)
+
+##### 代码库
+- [优化] perf：group 组件描述展示优化 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14082)
+
+##### 环境管理
+- [优化] perf：构建任务统计数据展示优化 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13972)
+
+##### 日志服务
+- [优化] feat：流水线日志 Tab 优化 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13576)
+
+##### 权限中心
+- [优化] perf：project服务查询/创建/编辑优化 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14031)
+
+##### Agent
+- [优化] docs: 纳入前端 AGENTS.md 与代码风格规范，并清理与之冲突的构建与检查配置 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13598)
+
+##### 其他
+- [优化] perf：复制流水线时支持复制为草稿，待用户修改完毕后再发布 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13036)
+- [优化] perf: 【pac】yaml 生成流水线版本失败后，后续触发只提示“分支版本不存在”，用户无法得知失败原因 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13971)
+- [优化] feat: 增加安全规范提醒 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13905)
+- [优化] pref: 优化权限中心搜索功能 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13931)
+- [优化] feat: 可以跟进buildID查到对应的commit记录 [链接](http://github.com/TencentBlueKing/bk-ci/issues/6305)
+
+#### 修复
+
+##### 流水线
+- [修复] bug: 失败 Job 的日志结论栏不应同时展示已跳过的步骤数 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13991)
+- [修复] bug: 子流水线调用插件，传递给子流水线的参数变量类型为复选框的时候，无法手动配置变量 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14079)
+- [修复] bug: 修复某些场景下取消了流水线后重试第二次执行的耗时等数据问题 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14028)
+- [修复] bugfix: dispatch 重试标记未清除导致无限重试 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14070)
+- [修复] bug: 通过 OpenAPI 更新模板编排会重置模板基础设置（标签 / 并发配置等） [链接](http://github.com/TencentBlueKing/bk-ci/issues/14011)
+- [修复] bug: 人工审核插件审核弹窗中步骤输出变量未被替换 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14042)
+- [修复] bug: 【pac】开启 PAC 后同步文件列表未落库，代码库同步状态异常（一直同步中） [链接](http://github.com/TencentBlueKing/bk-ci/issues/14040)
+- [修复] bug: TAPD 触发事件描述缺少后端国际化配置 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14038)
+- [修复] bug: 编辑模板，添加定时触发指定了多选类型入参时，UI方式的入参值展示优化以及升级实例后的值优化 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14017)
+- [修复] bug: github issue 触发器受理人过滤仅在 assignee 字段有值时生效 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13942)
+- [修复] feat: stage和插件审核支持企微的卡片按钮 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13390)
+- [修复] bug: tapd状态变更时,变量${{ci.tapd_title}}输出为空 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13899)
+- [修复] feat: GitHub 事件触发支持包含以下人员配置 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13939)
+- [修复] bug: 修改流水线会删除通过接口注册的流水线级回调 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13912)
+- [修复] bug: 当模版版本名相同时,更新实例化不应该刷新流水线编排 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13449)
+- [修复] bug: T_PIPELINE_SETTING保存时报Deadlock found when trying to get lock; try restarting transaction [链接](http://github.com/TencentBlueKing/bk-ci/issues/13570)
+- [修复] bug：获取项目列表排序问题 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13729)
+- [修复] bug: 流水线模板更新实例化失败问题修复 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13773)
+
+##### 代码库
+- [修复] bug: TGit 代码库开启 PAC 时未设置 Webhook Secret，导致回调校验失败 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14093)
+- [修复] bug: 按别名查询代码库时，重复解码导致特殊字符解析错误 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13871)
+- [修复] bug: 先打开工蜂重置授权再打开 TGit 时授权数据不回显 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14059)
+- [修复] bug: 代码库触发事件详情 reason 为 undefined 时 listEventDetail 接口返回 400 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14057)
+- [修复] bug: OAuth 关联代码库时授权账号写成蓝盾用户，导致找不到授权身份 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14048)
+- [修复] bug: 非 OAuth 代码库开启 PAC 时被自动改为 OAuth，导致 url 被修改且 OAuth 身份越权 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14045)
+- [修复] fix：代码库事件触发结果切换结果分类时查询有问题 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13977)
+
+##### 研发商店
+- [修复] bug: 项目组件安装版本查询可能报错或返回旧版本 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13880)
+- [修复] bug:研发商店版本发布记录缺失时，发布流程空指针 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13920)
+
+##### 凭证管理
+- [修复] bug: 容器化部署升级后 AES 加密密钥变为空串，存量凭证等加密数据无法解密 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14015)
+
+##### 权限中心
+- [修复] bug: 流水线组关闭权限管理后重新开启，默认用户组未创建，权限角色页一直 loading [链接](http://github.com/TencentBlueKing/bk-ci/issues/14006)
+
+##### 项目管理
+- [修复] perf : 脚本set/export环境变量逻辑优化 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13124)
+- [修复] feat：支持个人项目 [链接](http://github.com/TencentBlueKing/bk-ci/issues/12852)
+
+##### 其他
+- [修复] bug:归档删除误用归档数据源执行公共变量引用清理 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13923)
+- [修复] fix: artifactory本地磁盘模式缺少参数校验 [链接](http://github.com/TencentBlueKing/bk-ci/issues/14001)
+- [修复] bug: 插件同时适用创作环境和云任务环境时，在云任务环境下无法使用 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13995)
+- [修复] bug:【OpenAPI】v4_user_pipeline_lock 启用流水线失败：enable=true 时请求体为 null，返回 Body parameter 4 was null [链接](http://github.com/TencentBlueKing/bk-ci/issues/13963)
+- [修复] bug:流水线版本最新版本不在前15条里，点击了切换至最新版本无法正常切换 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13674)
+- [修复] bug: 创作流定时触发只能在创作流集群触发 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13934)
+- [修复] bugfix: 环境管理启停功能被覆盖，动态环境没启停 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13398)
+- [修复] bug: 插件关联流水线查询在启用 ONLY_FULL_GROUP_BY 时失败 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13877)
+- [修复] bug: 研发商店模板管理中点击移除无响应 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13826)
+- [修复] bug: 流水线模板初始化失败后错误展示无权限且未回退列表 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13824)
+- [修复] bug: 流水线模板安装页面搜索后重复显示模板 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13822)
+- [修复] bug: PAC 文件没有访问地址时仍显示可点击链接 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13820)
+- [修复] bug: 流水线模板类型筛选使用枚举展示值，查不到对应类型 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13811)
+- [修复] bug: 克隆流水线模板时并发策略和排队参数未完整继承 [链接](http://github.com/TencentBlueKing/bk-ci/issues/13812)
+
 # v4.2.0-rc.10
 ## 2026-11-24
 ### Changelog since v4.2.0-rc.9
