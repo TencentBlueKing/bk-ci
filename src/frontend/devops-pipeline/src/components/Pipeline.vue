@@ -31,6 +31,7 @@
                     :can-skip-element="canSkipElement"
                     :is-preview="isPreview"
                     :match-rules="curMatchRules"
+                    :ai-atom-code-map="aiAtomCodeMap"
                     @change="handlePipelineChange"
                     @add-atom="addAtom"
                     @click="handlePipelineClick"
@@ -194,7 +195,8 @@
                 'insertStageIndex',
                 'insertStageIsFinally',
                 'isAddParallelStage',
-                'showStageReviewPanel'
+                'showStageReviewPanel',
+                'aiAtomCodeMap'
             ]),
             userName () {
                 return this.$userInfo && this.$userInfo.username ? this.$userInfo.username : ''
@@ -282,6 +284,7 @@
         },
         created () {
             loadI18nMessages(this.$i18n)
+            this.fetchAiAtomCodes()
         },
         beforeDestroy () {
             this.toggleAtomSelectorPopup(false)
@@ -299,6 +302,7 @@
                 'addStage',
                 'setPipelineEditing',
                 'toggleStageReviewPanel',
+                'fetchAiAtomCodes',
                 'setPipelineWithoutTrigger'
             ]),
             handleAddStage ({ stageIndex, isParallel, isFinally }) {

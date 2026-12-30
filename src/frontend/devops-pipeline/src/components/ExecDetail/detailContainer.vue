@@ -14,7 +14,7 @@
             />
         </button>
         <section
-            v-bk-clickoutside="closeLog"
+            v-bk-clickoutside="handleClickOutside"
             ref="logMain"
             :class="[
                 currentTab && currentTab !== 'log' ? 'white-theme' : 'black-theme over-hidden',
@@ -57,6 +57,16 @@
 <script>
     import angleRightIcon from '../../../../svg-sprites/devops/angle-right.svg'
     import statusIcon from './status'
+
+    const CLICK_OUTSIDE_IGNORE_SELECTOR = [
+        '.bk-dialog-wrapper',
+        '.bk-message',
+        '.bk-popconfirm-content',
+        '.tippy-popper',
+        '.bk-select-dropdown-content',
+        '.context-view',
+        '.monaco-menu-container'
+    ].join(', ')
 
     export default {
         components: {
@@ -131,6 +141,10 @@
                 const tools = this.$refs.headTools
                 const scrollable = Boolean(tools && tools.scrollWidth > tools.clientWidth)
                 if (this.isScrollableTools !== scrollable) this.isScrollableTools = scrollable
+            },
+            handleClickOutside (mouseup) {
+                if (mouseup?.target?.closest?.(CLICK_OUTSIDE_IGNORE_SELECTOR)) return
+                this.closeLog()
             },
             closeLog (event) {
                 this.$emit('close')

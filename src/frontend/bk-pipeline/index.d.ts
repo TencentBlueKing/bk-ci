@@ -210,6 +210,12 @@ export interface BkPipelineEvents {
    * @param payload - Sub pipeline access event payload
    */
   "sub-pipeline-access": (payload: SubPipelineAccessEventPayload) => void;
+
+  /**
+   * Emitted when clicking AI pending decision tag on an atom
+   * @param payload - AI decision event payload
+   */
+  "atom-ai-decision": (payload: { atom: any; pendingInfo: any }) => void;
 }
 
 /**
@@ -270,6 +276,18 @@ export interface BkPipelineProps {
   userName?: string;
 
   isCreativeStream?: boolean;
+
+  /**
+   * Pending AI decision tasks keyed by atom/task id
+   * @default {}
+   */
+  aiPendingTaskMap?: Record<string, any>;
+
+  /**
+   * AI-tagged plugin atomCode lookup map (atomCode -> true)
+   * @default {}
+   */
+  aiAtomCodeMap?: Record<string, boolean>;
 
   /**
    * Match rules array
