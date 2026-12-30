@@ -38,6 +38,7 @@ import com.tencent.devops.common.pipeline.enums.BuildStatus
 import com.tencent.devops.common.pipeline.enums.JobRunCondition
 import com.tencent.devops.common.pipeline.option.JobControlOption
 import com.tencent.devops.common.pipeline.pojo.element.Element
+import com.tencent.devops.common.pipeline.pojo.element.ElementAdditionalOptions
 import com.tencent.devops.common.pipeline.pojo.element.RunCondition
 import com.tencent.devops.common.pipeline.pojo.element.trigger.ManualTriggerElement
 import com.tencent.devops.common.pipeline.pojo.element.trigger.RemoteTriggerElement
@@ -126,7 +127,7 @@ object ModelUtils {
                 if (c.matrixGroupFlag == true) {
                     // 矩阵父容器：下钻到分裂后的子容器，按子容器与子插件状态计算 canRetry/canSkip
                     refreshMatrixGroup(c)
-                } else if (c.canRetry == true) {
+                } else {
                     refreshContainer(c)
                 }
             }
@@ -135,8 +136,21 @@ object ModelUtils {
 
     private fun refreshContainer(container: Container) {
         container.elements.forEach { e ->
-            refreshElement(element = e)
+            if (!e.showSkippedFailure() && container.canRetry == true) {
+                refreshElement(element = e)
+            }
         }
+    }
+
+    // 详情记录显式关闭两个按钮时，保留实际失败状态，展示与自动继续一致。
+    // 只改展示模型，不能改写后续重试的原编排或矩阵兄弟共用的模板。
+    private fun Element.showSkippedFailure(): Boolean {
+        if (canSkip != false || canRetry != false) return false
+        val result = BuildStatus.parse(status)
+        if (!result.isFailure() && !result.isCancel()) return false
+        additionalOptions = additionalOptions?.copy(manualSkip = false, manualRetry = false)
+            ?: ElementAdditionalOptions(continueWhenFailed = true, manualSkip = false, manualRetry = false)
+        return true
     }
 
     /**
@@ -166,6 +180,7 @@ object ModelUtils {
      * 再结合子插件 [childElement] 自身的运行状态判定。
      */
     private fun refreshMatrixElement(templateElement: Element?, childElement: Element) {
+        if (childElement.showSkippedFailure()) return
         val additionalOptions = templateElement?.additionalOptions
         if (additionalOptions == null || !additionalOptions.enable) {
             childElement.canRetry = null
