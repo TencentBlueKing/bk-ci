@@ -48,6 +48,7 @@ import com.tencent.devops.common.pipeline.container.VMBuildContainer
 import com.tencent.devops.common.pipeline.enums.ChannelCode
 import com.tencent.devops.common.pipeline.pojo.element.Element
 import com.tencent.devops.common.pipeline.type.StoreDispatchType
+import com.tencent.devops.common.pipeline.type.docker.ImageType
 import com.tencent.devops.common.service.utils.SpringContextUtil
 import com.tencent.devops.common.web.utils.BkApiUtil
 import com.tencent.devops.common.web.utils.I18nUtil
@@ -1148,6 +1149,10 @@ abstract class MarketTemplateServiceImpl @Autowired constructor() : MarketTempla
         val storeType = StoreTypeEnum.IMAGE.name
         if (container is VMBuildContainer && container.dispatchType is StoreDispatchType) {
             val dispatchType = container.dispatchType as StoreDispatchType
+            // 第三方镜像跳过商店镜像可见性校验
+            if (dispatchType.imageType == ImageType.THIRD) {
+                return
+            }
             val imageCode = dispatchType.imageCode
             val imageName = dispatchType.imageName
             // 可用的镜像无需再检查

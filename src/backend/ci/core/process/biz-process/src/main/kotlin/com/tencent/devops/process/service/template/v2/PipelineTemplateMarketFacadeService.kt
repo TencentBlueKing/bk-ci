@@ -12,6 +12,7 @@ import com.tencent.devops.common.pipeline.enums.VersionStatus
 import com.tencent.devops.common.pipeline.template.PipelineTemplateType
 import com.tencent.devops.common.pipeline.template.UpgradeStrategyEnum
 import com.tencent.devops.common.pipeline.type.StoreDispatchType
+import com.tencent.devops.common.pipeline.type.docker.ImageType
 import com.tencent.devops.common.redis.RedisOperation
 import com.tencent.devops.process.dao.PipelineSettingDao
 import com.tencent.devops.process.engine.control.lock.PipelineTemplateTriggerUpgradesLock
@@ -488,7 +489,7 @@ class PipelineTemplateMarketFacadeService @Autowired constructor(
              *
              * 逻辑说明：
              * 1. 获取模板资源与其模型，仅在模板类型为 PIPELINE 时检查镜像；否则直接返回 null。
-             * 2. 遍历所有阶段与容器，仅处理 VMBuildContainer 且分发类型为 StoreDispatchType 的场景。
+             * 2. 遍历所有阶段与容器，仅处理 VMBuildContainer 且分发类型为 StoreDispatchType 的场景，第三方镜像（THIRD）跳过校验。
              * 3. 以 `imageCode@imageVersion` 作为唯一键去重，避免对相同镜像重复调用远端状态接口。
              * 4. 一旦发现第一个未发布的镜像，立即短路返回该镜像的 imageCode；若全部发布则返回 null。
              *
@@ -525,8 +526,9 @@ class PipelineTemplateMarketFacadeService @Autowired constructor(
 
         outer@ for (stage in templateModel.stages) {
             for (container in stage.containers) {
-                // 仅处理构建机容器，并且分发方式为商店镜像（StoreDispatchType）
+                // 仅处理构建机容器，并且分发方式为商店镜像（StoreDispatchType），第三方镜像跳过校验
                 val dispatch = (container as? VMBuildContainer)?.dispatchType as? StoreDispatchType ?: continue
+                if (dispatch.imageType == ImageType.THIRD) continue
                 val imageCode = dispatch.imageCode
                 val imageVersion = dispatch.imageVersion
                 if (imageCode.isNullOrBlank() || imageVersion.isNullOrBlank()) continue
