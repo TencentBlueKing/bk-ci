@@ -97,6 +97,14 @@ interface PipelinePermissionService {
         pipelineIds: List<String>
     ): Map<AuthPermission, List<String>>
 
+    // 实时订阅和状态回查必须显式校验，不能沿用部分通道的列表透传语义。
+    fun filterRealtimePipelines(
+        userId: String,
+        projectId: String,
+        permission: AuthPermission,
+        pipelineIds: List<String>
+    ): List<String> = pipelineIds.filter { checkPipelinePermission(userId, projectId, it, permission) }
+
     /**
      * 注册流水线到权限中心与权限关联
      * @param userId userId

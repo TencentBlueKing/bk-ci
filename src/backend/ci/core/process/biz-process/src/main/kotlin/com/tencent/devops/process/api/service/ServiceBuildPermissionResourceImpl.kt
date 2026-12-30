@@ -27,6 +27,7 @@
 
 package com.tencent.devops.process.api.service
 
+import com.tencent.devops.common.api.context.ChannelContext
 import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.common.auth.api.AuthPermission
 import com.tencent.devops.common.web.RestResource
@@ -56,12 +57,14 @@ class ServiceBuildPermissionResourceImpl @Autowired constructor(
                 Result(data = false)
             }
             else -> Result(
-                pipelinePermissionService.checkPipelinePermission(
-                    userId = userId,
-                    projectId = projectId,
-                    pipelineId = pipelineId,
-                    permission = AuthPermission.VIEW
-                )
+                ChannelContext.withChannel(buildInfo.channelCode.name) {
+                    pipelinePermissionService.checkPipelinePermission(
+                        userId = userId,
+                        projectId = projectId,
+                        pipelineId = pipelineId,
+                        permission = AuthPermission.VIEW
+                    )
+                }
             )
         }
     }

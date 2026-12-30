@@ -20,6 +20,8 @@
 import { statusAlias } from '@/utils/pipelineStatus'
 import { convertMStoStringByRule, convertMStoString, convertTime, isShallowEqual, navConfirm } from '@/utils/util'
 import { mapActions, mapGetters, mapMutations, mapState } from 'vuex'
+import { watchRealtime } from '../../../common-lib/websocket/bridge'
+import { beginStatusRequest, loadStatusBatches, pipelineStatusPatch } from '../../../common-lib/websocket/pipelineStatus'
 
 import {
     ALL_PIPELINE_VIEW_ID,
@@ -40,6 +42,8 @@ import {
 
 import { ORDER_ENUM, PIPELINE_SORT_FILED, pipelineTabIdMap, VERSION_STATUS_ENUM } from '@/utils/pipelineConst'
 
+const buildDescriptionKeys = ['lastBuildMsg', 'latestBuildUserId', 'startType', 'webhookAliasName', 'webhookMessage']
+
 export default {
     data () {
         return {
@@ -56,6 +60,9 @@ export default {
         currentGroup () {
             return this.groupMap?.[this.$route.params.viewId]
         },
+        realtimePipelineKey () {
+            return `${this.$route.params.projectId}:${Object.keys(this.pipelineMap).sort().join(',')}`
+        },
         statusIconMap () {
             return {
                 SUCCEED: 'check-circle-shape',
@@ -67,7 +74,50 @@ export default {
             }
         }
     },
+    watch: {
+        realtimePipelineKey () { this.startRealtimeStatus() }
+    },
+    beforeDestroy () { this.realtimeStatus?.dispose() },
     methods: {
+        async loadPipelineStatus (projectId, ids) {
+            const isCurrent = beginStatusRequest(ids.map(id => this.pipelineMap[id]).filter(Boolean))
+            const data = await loadStatusBatches(ids, pipelineIds =>
+                this.$store.dispatch('pipelines/requestPipelineRuntimeStatus', { projectId, pipelineIds }))
+            return { data, isCurrent, projectId }
+        },
+        applyPipelineStatus ({ data, isCurrent, projectId }) {
+            if (this.$route.params.projectId === projectId) this.updatePipelineStatus(data, isCurrent)
+        },
+        refreshPipelineStatus () {
+            return this.loadPipelineStatus(this.$route.params.projectId, Object.keys(this.pipelineMap))
+                .then(this.applyPipelineStatus)
+                .catch(console.error)
+        },
+        startRealtimeStatus () {
+            this.realtimeStatus?.dispose()
+            const projectId = this.$route.params.projectId
+            const pipelineIds = Object.keys(this.pipelineMap)
+            this.deniedPipelineIds = new Set()
+            this.realtimeStatus = watchRealtime({
+                topics: pipelineIds.map(id => `ps:${projectId}:${id}`),
+                immediate: false,
+                load: dirtyTopics => {
+                    const ids = dirtyTopics?.length
+                        ? dirtyTopics.map(topic => topic.split(':')[2]).filter(id => id && pipelineIds.includes(id))
+                        : pipelineIds
+                    return this.loadPipelineStatus(projectId, ids)
+                },
+                apply: this.applyPipelineStatus,
+                onForbidden: topic => {
+                    const id = topic.split(':')[2]
+                    this.updatePipelineStatus({ [id]: { latestBuildId: null } })
+                    this.deniedPipelineIds.add(id)
+                    if (this.pipelineMap[id]) Object.assign(this.pipelineMap[id], {
+                        latestBuildRoute: null, pipelineActions: [], disabled: true
+                    })
+                }
+            })
+        },
         ...mapMutations('pipelines', [
             'updatePipelineActionState',
             'addCollectViewPipelineCount'
@@ -196,7 +246,7 @@ export default {
             return latestBuildStartTime ? convertTime(latestBuildStartTime) : '--'
         },
         calcDuration ({ latestBuildEndTime, latestBuildStartTime, latestBuildNum }) {
-            if (latestBuildNum) {
+            if (latestBuildNum && latestBuildEndTime && latestBuildStartTime) {
                 const duration = convertMStoStringByRule(latestBuildEndTime - latestBuildStartTime)
                 return this.$t('history.tableMap.totalTime', [duration])
             }
@@ -210,8 +260,9 @@ export default {
             return this.$t((pipeline.lock || pipeline.yamlLocked) ? 'pipelineLockTips' : 'pipelineManualDisable')
         },
         calcProgress ({ latestBuildStatus, lastBuildFinishCount = 0, lastBuildTotalCount = 1, currentTimestamp, latestBuildStartTime }) {
-            if (latestBuildStatus === statusAlias.RUNNING) {
-                return `${this.$t('execedTimes')}${convertMStoStringByRule(currentTimestamp - latestBuildStartTime)}(${Math.floor((lastBuildFinishCount / lastBuildTotalCount) * 100)}%)`
+            if (latestBuildStatus === statusAlias.RUNNING && latestBuildStartTime && currentTimestamp) {
+                const percent = lastBuildTotalCount ? Math.floor((lastBuildFinishCount / lastBuildTotalCount) * 100) : 0
+                return `${this.$t('execedTimes')}${convertMStoStringByRule(currentTimestamp - latestBuildStartTime)}(${percent}%)`
             }
             return ''
         },
@@ -612,19 +663,59 @@ export default {
                 statusCls: stage.status
             })) : null
         },
-        updatePipelineStatus (data, isFirst = false) {
-            Object.keys(data).forEach(pipelineId => {
-                const item = data[pipelineId]
-                if (this.pipelineMap[pipelineId]) {
-                    // 单独修改当前任务是否在执行的状态, 拼接右下角按钮
-                    Object.assign(this.pipelineMap[pipelineId], {
-                        ...item,
-                        latestBuildStartDate: this.getLatestBuildFromNow(item.latestBuildStartTime),
-                        duration: this.calcDuration(item),
-                        progress: this.calcProgress(item),
-                        latestBuildStageStatus: this.getLatestBuildStageStatus(item)
-                    })
+        scheduleBuildDescription (pipelineId, row, buildId) {
+            const token = `${pipelineId}:${buildId}`
+            if (!this.pendingBuildDescriptions) this.pendingBuildDescriptions = new Set()
+            if (this.pendingBuildDescriptions.has(token)) return
+            this.pendingBuildDescriptions.add(token)
+            this.fillBuildDescription(pipelineId, row, buildId)
+                .catch(console.error)
+                .finally(() => this.pendingBuildDescriptions.delete(token))
+        },
+        async fillBuildDescription (pipelineId, row, buildId, attempt = 0) {
+            const projectId = this.$route.params.projectId
+            const data = await this.$store.dispatch('pipelines/requestPipelineRuntimeStatus', {
+                projectId, pipelineIds: [pipelineId]
+            })
+            const status = data?.[pipelineId]
+            const current = this.$route.params.projectId === projectId && this.pipelineMap[pipelineId] === row &&
+                !this.deniedPipelineIds?.has(pipelineId) && row.latestBuildId === buildId
+            if (!current) return
+            // 回查期间可能已收到终态，只补展示字段，不回写运行状态。
+            if (status?.latestBuildId === buildId) {
+                for (const key of buildDescriptionKeys) {
+                    if (row[key] == null && status[key] != null) this.$set(row, key, status[key])
                 }
+            }
+            // 构建号推送可能早于描述落库，描述仍空时短暂重试。
+            if (attempt < 2 && buildDescriptionKeys.some(key => row[key] == null)) {
+                await new Promise(resolve => setTimeout(resolve, 1000))
+                if (this.pipelineMap[pipelineId] !== row || row.latestBuildId !== buildId) return
+                return this.fillBuildDescription(pipelineId, row, buildId, attempt + 1)
+            }
+        },
+        updatePipelineStatus (data, isCurrent) {
+            Object.keys(data || {}).forEach(pipelineId => {
+                const row = this.pipelineMap[pipelineId]
+                if (!row || this.deniedPipelineIds?.has(pipelineId) || (isCurrent && !isCurrent(row))) return
+                const patch = pipelineStatusPatch(row, data[pipelineId], this.getLatestBuildStageStatus)
+                if (!patch) return
+                // 旧 STOMP 推送不含构建描述，同一构建的空字段不能覆盖已补齐的值。
+                if (!isCurrent && patch.latestBuildId && buildDescriptionKeys.every(key => patch[key] == null)) {
+                    const switched = patch.latestBuildId !== row.latestBuildId
+                    const missing = buildDescriptionKeys.some(key => row[key] == null)
+                    if (switched || missing) this.scheduleBuildDescription(pipelineId, row, patch.latestBuildId)
+                    if (!switched) buildDescriptionKeys.forEach(key => delete patch[key])
+                }
+                Object.keys(patch).forEach(key => this.$set(row, key, patch[key]))
+                Object.assign(row, {
+                    latestBuildStartDate: this.getLatestBuildFromNow(row.latestBuildStartTime),
+                    duration: this.calcDuration(row),
+                    progress: this.calcProgress(row),
+                    pipelineActions: this.getPipelineActions(row),
+                    disabled: this.isDisabledPipeline(row),
+                    tooltips: this.disabledTips(row)
+                })
             })
         },
         copyAsTemplateInstance (pipeline) {

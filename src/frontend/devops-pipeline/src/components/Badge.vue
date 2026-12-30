@@ -6,7 +6,7 @@
     >
         <img
             class="pipeline-exec-badge"
-            :src="badgeImageUrl"
+            :src="displayBadgeUrl"
         />
         <section
             class="badge-link-content"
@@ -33,6 +33,7 @@
 </template>
 
 <script>
+    import { bus } from '@/utils/bus'
     import { copyToClipboard } from '@/utils/util'
     export default {
         props: {
@@ -45,7 +46,14 @@
                 required: true
             }
         },
+        data () {
+            return { badgeRevision: Date.now() }
+        },
         computed: {
+            displayBadgeUrl () {
+                // 仅展示图片绕过缓存，复制的图片和 Markdown 链接始终使用固定地址。
+                return this.badgeImageUrl ? `${this.badgeImageUrl}&t=${this.badgeRevision}` : ''
+            },
             badgeImageUrl () {
                 const { projectId, pipelineId } = this
                 if (!projectId || !pipelineId) {
@@ -70,7 +78,18 @@
             }
         },
 
+        mounted () {
+            bus.$on('pipeline-history-loaded', this.refreshBadge)
+        },
+        beforeDestroy () {
+            bus.$off('pipeline-history-loaded', this.refreshBadge)
+        },
         methods: {
+            refreshBadge (topic) {
+                if (topic === `ph:${this.projectId}:${this.pipelineId}`) {
+                    this.badgeRevision = Math.max(Date.now(), this.badgeRevision + 1)
+                }
+            },
             copy (ref) {
                 try {
                     const copyUrl = ref === 'markdownLink' ? this.markdownLinkUrl : this.badgeImageUrl
