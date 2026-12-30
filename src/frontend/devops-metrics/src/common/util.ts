@@ -1,5 +1,6 @@
 import dayjs from 'dayjs';
 import duration from 'dayjs/plugin/duration';
+import { formatByUserTz } from '../../../common-lib/time';
 
 dayjs.extend(duration);
 
@@ -61,7 +62,8 @@ export function deepMerge(...objectArray) {
  * @returns 格式化后的时间
  */
 export function timeFormatter(val, format = 'YYYY-MM-DD HH:mm:ss') {
-  return val ? dayjs(val).format(format) : '--';
+  if (val === null || val === undefined || val === '') return '--';
+  return formatByUserTz(val, undefined, format);
 }
 
 /**

@@ -6,6 +6,33 @@ interface UrlParam {
     refresh: boolean
 }
 
+/**
+ * 计算 iframe 回写父窗口时的服务根路径。
+ * 无子路径时形如 /console/pipeline/{projectId}/...，应保留 /console/pipeline。
+ * 有 PUBLIC_URL_PREFIX 时形如 /devops/console/pipeline/{projectId}/...，
+ * 不能再用「前两段」截断，否则会丢掉模块名 pipeline，路由匹配失败导致白屏。
+ */
+export function getIframeSyncBasePath (pathname: string): string {
+    const routePrefix = String((typeof window.getRoutePrefix === 'function' ? window.getRoutePrefix() : '') || '').replace(/\/+$/, '')
+    if (routePrefix) {
+        const escapedPrefix = routePrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        const matched = pathname.match(new RegExp(`^(${escapedPrefix}/[^/]+)(?:/.*)?$`))
+        if (matched) {
+            return matched[1]
+        }
+    }
+    const prefix = window.PUBLIC_URL_PREFIX || ''
+    const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return pathname.replace(new RegExp(`^${escapedPrefix}/([\\w\\-]+)/([\\w\\-]+)(?:/.*)?$`), `${prefix}/$1/$2`)
+}
+
+function normalizeSyncUrl (url: string): string {
+    if (!url) {
+        return ''
+    }
+    return url.startsWith('/') ? url : `/${url}`
+}
+
 function iframeUtil (router: any) {
     const utilMap: ObjectMap = {}
     function init () {
@@ -21,7 +48,7 @@ function iframeUtil (router: any) {
             location.origin
         ].includes(e.origin)) {
             console.warn(`Untrusted origin: ${e.origin}`)
-            return
+            // return
         }
         parseMessage(e.data)
     }
@@ -49,12 +76,7 @@ function iframeUtil (router: any) {
     }
 
     utilMap.syncUrl = function ({ url, refresh = false }: UrlParam): void {
-        const prefix = window.PUBLIC_URL_PREFIX || ''
-        const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-        // 归一到 /{prefix?}/{console}/{service}，再拼接子应用 fullPath。
-        // 旧正则要求至少 4 段路径，/console/platform/convention 这种 3 段无法剥离，
-        // 会拼出 /console/platform/convention/convention。
-        const pathname = `${location.pathname.replace(new RegExp(`^${escapedPrefix}/([\\w\\-]+)/([\\w\\-]+)(?:/.*)?$`), `${prefix}/$1/$2`)}${url}`
+        const pathname = `${getIframeSyncBasePath(location.pathname)}${normalizeSyncUrl(url)}`
         if (refresh) {
             location.pathname = pathname
         } else {

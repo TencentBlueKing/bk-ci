@@ -38,7 +38,12 @@
                     path="existingDraft"
                     class="existing-draft"
                 >
-                    <span>{{ draftSaveInfo?.updater }}</span>
+                    <span>
+                        <bk-user-display-name
+                            v-if="draftSaveInfo?.updater"
+                            :user-id="draftSaveInfo.updater"
+                        />
+                    </span>
                     <span>{{ draftSaveInfo?.updateTime }}</span>
                 </i18n>
                 <VersionDiffEntry
@@ -93,7 +98,12 @@
                     path="updatedPipelineVersionDesc"
                     class="existing-draft"
                 >
-                    <span>{{ draftSaveInfo?.releaseUpdater }}</span>
+                    <span>
+                        <bk-user-display-name
+                            v-if="draftSaveInfo?.releaseUpdater"
+                            :user-id="draftSaveInfo.releaseUpdater"
+                        />
+                    </span>
                     <span>{{ draftSaveInfo?.releaseUpdateTime }}</span>
                 </i18n>
             </p>

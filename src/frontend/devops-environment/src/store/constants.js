@@ -26,6 +26,18 @@ export const SERVICE_RESOURCE_TYPE = {
     CREATE: 'creative-stream'
 }
 
+// 创作流服务是否出现在服务菜单里。未配置、已删除或 status 为 planning 时不展示
+export function isCreativeStreamServiceEnabled () {
+    const serviceMap = window.serviceObject && window.serviceObject.serviceMap
+    const service = serviceMap && serviceMap[SERVICE_RESOURCE_TYPE.CREATE]
+    return !!service && service.status !== 'planning'
+}
+
+// 仅当创作流服务启用且路由资源类型为创作流时才视为创作流模式，防止外源通过 URL/缓存绕过门控
+export function isCreateResourceType (resType) {
+    return resType === SERVICE_RESOURCE_TYPE.CREATE && isCreativeStreamServiceEnabled()
+}
+
 /**
  * 创作流节点 createWorkspaceSource / nodeSource 枚举
  * - REMOTEDEV / IEG_IMATE：同属「数字同事」，走同一套数字同事鉴权

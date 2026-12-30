@@ -45,8 +45,8 @@ class AccessTokenFilter constructor(
         try {
             val tokenInfo = client.get(ServiceTokenResource::class).validateToken(accessToken).data!!
             logger.info("OPENAPI|verifyJWT|accessToken=$accessToken|tokenInfo=$tokenInfo")
-            requestContext.requestContext.headers.add(AUTH_HEADER_USER_ID, tokenInfo.userId)
-            return ApiFilterFlowState.CONTINUE
+            requestContext.requestContext.headers.putSingle(AUTH_HEADER_USER_ID, tokenInfo.userId)
+            return ApiFilterFlowState.AUTHORIZED
         } catch (ignore: Throwable) {
             logger.warn("OPENAPI|verifyJWT with error:", ignore)
             requestContext.requestContext.abortWith(

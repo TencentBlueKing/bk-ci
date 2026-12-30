@@ -61,7 +61,11 @@
                 <span class="meta-separator">|</span>
                 <span class="meta-item">
                     <span class="meta-label">{{ $t('submitter') }}：</span>
-                    <span>{{ (taskData?.creator) || '--' }}</span>
+                    <bk-user-display-name
+                        v-if="taskData?.creator"
+                        :user-id="taskData.creator"
+                    />
+                    <span v-else>--</span>
                 </span>
             </div>
         </div>

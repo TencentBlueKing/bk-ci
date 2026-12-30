@@ -31,6 +31,7 @@ import com.tencent.devops.openapi.filter.manager.ApiFilterManagerCache
 import com.tencent.devops.openapi.filter.manager.ApiFilterManagerChain
 import com.tencent.devops.openapi.filter.manager.DefaultApiFilterChain
 import com.tencent.devops.openapi.service.op.DefaultOpAppUserService
+import com.tencent.devops.openapi.utils.ApiGatewayUtil
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean
@@ -47,5 +48,8 @@ class OpenAPiConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(ApiFilterManagerChain::class)
-    fun defaultApiFilterChain(@Autowired managerCache: ApiFilterManagerCache) = DefaultApiFilterChain(managerCache)
+    fun defaultApiFilterChain(
+        @Autowired managerCache: ApiFilterManagerCache,
+        @Autowired apiGatewayUtil: ApiGatewayUtil
+    ) = DefaultApiFilterChain(managerCache, apiGatewayUtil)
 }

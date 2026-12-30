@@ -4,8 +4,8 @@ import useEnvDetail from './useEnvDetail'
 
 import {
     ENV_TYPE_MAP,
-    SERVICE_RESOURCE_TYPE,
-    CREATE_NODE_SOURCE_FILTERS
+    CREATE_NODE_SOURCE_FILTERS,
+    isCreateResourceType
 } from '@/store/constants'
 
 const envList = ref([])
@@ -44,7 +44,7 @@ export default function useEnvAside () {
     const envId = computed(() => proxy.$route.params.envId)
     const projectId = computed(() => proxy.$route.params.projectId)
     const resType = computed(() => proxy.$route.params.resType)
-    const isCreateResType = computed(() => resType.value === SERVICE_RESOURCE_TYPE.CREATE)
+    const isCreateResType = computed(() => isCreateResourceType(resType.value))
     
     // 计算环境总数
     const totalEnvCount = computed(() => {

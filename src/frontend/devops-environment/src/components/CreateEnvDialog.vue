@@ -138,9 +138,9 @@
     import {
         ENV_TYPE_MAP,
         OS_LABEL_MAP,
-        SERVICE_RESOURCE_TYPE,
         NODE_SOURCE,
-        CREATE_NODE_SOURCE_FILTERS
+        CREATE_NODE_SOURCE_FILTERS,
+        isCreateResourceType
     } from '@/store/constants'
     
     export default {
@@ -156,7 +156,7 @@
                 closeCreateEnvDialog
             } = useCreateEnv(onSuccess, onError)
 
-            const isCreateResType = computed(() => proxy.$route.params.resType === SERVICE_RESOURCE_TYPE.CREATE)
+            const isCreateResType = computed(() => isCreateResourceType(proxy.$route.params.resType))
             const envTypeEnums = computed(() => ([
                 ENV_TYPE_MAP.BUILD,
                 // ENV_TYPE_MAP.PROD,

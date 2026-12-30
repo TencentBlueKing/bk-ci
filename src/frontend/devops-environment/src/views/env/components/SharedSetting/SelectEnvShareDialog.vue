@@ -45,7 +45,15 @@
                 <bk-table-column
                     :label="$t('environment.envInfo.creator')"
                     prop="creator"
-                ></bk-table-column>
+                >
+                    <template slot-scope="{ row }">
+                        <bk-user-display-name
+                            v-if="row.creator"
+                            :user-id="row.creator"
+                        />
+                        <span v-else>--</span>
+                    </template>
+                </bk-table-column>
                 <bk-table-column
                     :label="$t('environment.envInfo.creationTime')"
                     prop="formatTime"

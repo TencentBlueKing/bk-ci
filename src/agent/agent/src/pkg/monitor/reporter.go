@@ -23,10 +23,11 @@ import (
 
 // reporter.go 负责把一批 metric 序列化并 POST 到 BK-CI 后端。
 //
-// 对齐 telegraf 的双输出通道（见 src/pkg/collector/telegrafConf/telegrafConf.go）：
+// 对齐原 collector/telegrafConf 的上报通道：
 //
-//   - stream 项目（projectId 以 git_ 前缀） → /agents/metrix, InfluxDB line protocol
-//   - ci 项目（其余）                       → /agents/metrics, JSON
+//   - 开源/外部版（-tags=out）              → 所有项目统一走 /agents/metrix, InfluxDB line protocol
+//   - 内部版（!out）stream 项目（git_ 前缀） → /agents/metrix, InfluxDB line protocol
+//   - 内部版（!out）普通 CI 项目            → /agents/metrics, JSON
 //
 // 认证 Header 与现有 api 包统一走 config.GAgentConfig.GetAuthHeaderMap()，
 // 保证 agent 所有上报路径的鉴权一致。
@@ -89,8 +90,9 @@ func (r *Reporter) Report(ctx context.Context, metrics []Metric) error {
 		return errors.New("reporter: empty gateway, config not ready")
 	}
 
-	// projectType 判定规则与 collector.genTelegrafConfig 一致。
-	isStream := strings.HasPrefix(config.GAgentConfig.ProjectId, StreamProjectPrefix)
+	// 开源/外部版（-tags=out）所有项目统一走 /agents/metrix（InfluxDB line protocol），
+	// 内部版（!out）按 projectId 是否为 git_ 前缀区分 stream / ci 分支。
+	lineProtocol := useLineProtocol(config.GAgentConfig.ProjectId)
 
 	var (
 		url         string
@@ -98,7 +100,7 @@ func (r *Reporter) Report(ctx context.Context, metrics []Metric) error {
 		contentType string
 		err         error
 	)
-	if isStream {
+	if lineProtocol {
 		url = gateway + ReportPathMetrix
 		body = r.encodeLineProtocol(metrics)
 		contentType = ContentTypeLineProtocol
@@ -126,8 +128,8 @@ func (r *Reporter) Report(ctx context.Context, metrics []Metric) error {
 		return fmt.Errorf("reporter: POST %s non-2xx status=%d body=%s",
 			url, status, truncateForLog(respBody, 256))
 	}
-	logs.Debugf("monitor|report ok: metrics=%d, status=%d, stream=%v",
-		len(metrics), status, isStream)
+	logs.Debugf("monitor|report ok: metrics=%d, status=%d, lineProtocol=%v",
+		len(metrics), status, lineProtocol)
 	return nil
 }
 
@@ -227,7 +229,7 @@ func (r *Reporter) buildHeaders(contentType string) map[string]string {
 // buildGateway 从配置读取 gateway 并补齐 http:// 前缀，逻辑与
 // collector.genTelegrafConfig (collector.go:154-157) 保持一致。
 func buildGateway() string {
-	gw := strings.TrimSpace(config.GAgentConfig.Gateway)
+	gw := strings.TrimRight(strings.TrimSpace(config.GAgentConfig.Gateway), "/")
 	if gw == "" {
 		return ""
 	}

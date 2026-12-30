@@ -71,7 +71,15 @@
             <bk-table-column
                 :label="$t('creator')"
                 prop="pipelineCreator"
-            ></bk-table-column>
+            >
+                <template slot-scope="{ row }">
+                    <bk-user-display-name
+                        v-if="row.pipelineCreator"
+                        :user-id="row.pipelineCreator"
+                    />
+                    <span v-else>--</span>
+                </template>
+            </bk-table-column>
             <bk-table-column
                 :label="$t('execStatus')"
             >

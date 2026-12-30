@@ -18,7 +18,7 @@
  */
 
 import Vue from 'vue'
-import { SERVICE_RESOURCE_TYPE } from './constants'
+import { isCreateResourceType } from './constants'
 
 const prefix = 'environment/api'
 const dispatchPrefix = 'dispatch/api'
@@ -27,7 +27,7 @@ const vue = new Vue()
 
 const withDevopsChannel = (config = {}) => {
     const resType = window.devops?.$route?.params?.resType
-    if (resType !== SERVICE_RESOURCE_TYPE.CREATE) {
+    if (!isCreateResourceType(resType)) {
         return config
     }
 

@@ -49,7 +49,11 @@ include_dict = {
     'bkCiPrivateUrl': '{{ if empty .Values.config.bkCiPrivateUrl }}{{ .Release.Name }}-bk-ci-gateway{{ else }}{{ .Values.config.bkCiPrivateUrl }}{{ end }}',
     'bkRepoPrivateUrl': '{{ if empty .Values.config.bkRepoPrivateUrl }}{{ .Release.Name }}-bk-ci-gateway{{ else }}{{ .Values.config.bkRepoPrivateUrl }}{{ end }}',
     'bkCiFrontendHost': '{{ printf "%s-frontend" (include "bkci.names.fullname" .) }}',
-     # 对应 spring 配置 pipeline.script.envReplaceDefaultEnabled，值写在 values.yaml，不进生成的 config 段。
+    'bkCiDevopsToken': '{{ include "bkci.devopsToken" . }}',
+    # 新 key 未出现时回落到旧 key，避免存量 values 只写了 bkCiSyncCronEnabled
+    'bkCiAuthSyncCronEnabled': '{{ include "bkci.authSyncCronEnabled" . }}',
+    'bkCiArtifactWebhookSecret': '{{ include "bkci.webhookSecret" (dict "name" "artifact" "context" .) | quote }}',
+    # 对应 spring 配置 pipeline.script.envReplaceDefaultEnabled，值写在 values.yaml，不进生成的 config 段。
     'bkCiEnvReplaceDefaultEnabled': '{{ .Values.pipeline.script.envReplaceDefaultEnabled }}'
 }
 

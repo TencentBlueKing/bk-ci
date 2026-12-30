@@ -25,7 +25,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 
 @Service
-class BlueKingApiFilter constructor(
+open class BlueKingApiFilter constructor(
     private val apiGatewayUtil: ApiGatewayUtil
 ) : ApiFilterManager {
     companion object {
@@ -44,80 +44,62 @@ class BlueKingApiFilter constructor(
         return !requestContext.requestContext.getHeaderString(jwtHeader).isNullOrBlank()
     }
 
-    @Suppress("ComplexMethod", "NestedBlockDepth")
+    @Suppress("ComplexMethod", "NestedBlockDepth", "ReturnCount")
     override fun verify(requestContext: FilterContext): ApiFilterFlowState {
         val bkApiJwt = requestContext.requestContext.getHeaderString(jwtHeader)
         if (bkApiJwt.isNullOrBlank()) {
             logger.error("Request bk api jwt is empty for ${requestContext.requestContext.request}")
-            requestContext.requestContext.abortWith(
-                Response.status(Response.Status.BAD_REQUEST)
-                    .entity("Request bkapi jwt is empty.")
-                    .build()
-            )
+            abortBadRequest(requestContext, "Request bkapi jwt is empty.")
             return ApiFilterFlowState.BREAK
         }
 
         val jwt = parseJwt(bkApiJwt)
         logger.debug("Get the bkApiJwt header|X-Bkapi-JWT={}|jwt={}", bkApiJwt, jwt)
 
-        // 验证应用身份信息
-        if (jwt.contains("app")) {
-            val app = jwt["app"] as Map<String, Any>
-            // 应用身份登录
-            if (app.contains(appCodeHeader)) {
-                val appCode = app[appCodeHeader]?.toString()
-                val verified = app["verified"].toString().toBoolean()
-                if (requestContext.apiType == ApiPathFilter.ApiType.APP && (appCode.isNullOrEmpty() || !verified)) {
-                    requestContext.requestContext.abortWith(
-                        Response.status(Response.Status.BAD_REQUEST)
-                            .entity("Devops OpenAPI Auth fail：app auth fail.")
-                            .build()
-                    )
-                    return ApiFilterFlowState.BREAK
-                } else {
-                    if (!appCode.isNullOrBlank()) {
-                        // 将appCode头部置空
-                        requestContext.requestContext.headers[AUTH_HEADER_DEVOPS_APP_CODE]?.set(0, null)
-                        if (requestContext.requestContext.headers[AUTH_HEADER_DEVOPS_APP_CODE] != null) {
-                            requestContext.requestContext.headers[AUTH_HEADER_DEVOPS_APP_CODE]?.set(0, appCode)
-                        } else {
-                            requestContext.requestContext.headers.add(AUTH_HEADER_DEVOPS_APP_CODE, appCode)
-                        }
-                    }
-                }
-            }
+        val headers = requestContext.requestContext.headers
+        headers.remove(AUTH_HEADER_DEVOPS_APP_CODE)
+        if (requestContext.apiType == ApiPathFilter.ApiType.USER) {
+            headers.remove(AUTH_HEADER_DEVOPS_USER_ID)
         }
-        // 在验证应用身份信息
-        if (jwt.contains("user")) {
-            // 先做app的验证再做
-            val user = jwt["user"] as Map<String, Any>
-            // 用户身份登录
-            if (user.contains("username")) {
-                val username = user["username"]?.toString() ?: ""
-                val verified = user["verified"].toString().toBoolean()
-                // 名字为空或者没有通过认证的时候，直接失败
-                if (username.isNotBlank() && verified) {
-                    // 将user头部置空
-                    requestContext.requestContext.headers[AUTH_HEADER_DEVOPS_USER_ID]?.set(0, null)
-                    if (requestContext.requestContext.headers[AUTH_HEADER_DEVOPS_USER_ID] != null) {
-                        requestContext.requestContext.headers[AUTH_HEADER_DEVOPS_USER_ID]?.set(0, username)
-                    } else {
-                        requestContext.requestContext.headers.add(AUTH_HEADER_DEVOPS_USER_ID, username)
-                    }
-                } else if (requestContext.apiType == ApiPathFilter.ApiType.USER) {
-                    requestContext.requestContext.abortWith(
-                        Response.status(Response.Status.BAD_REQUEST)
-                            .entity("Request don't has user's access_token.")
-                            .build()
-                    )
-                    return ApiFilterFlowState.BREAK
-                }
-            }
+
+        val app = jwt["app"] as? Map<*, *>
+        val appCode = app?.get(appCodeHeader)?.toString()
+        val isAppValid = !appCode.isNullOrBlank() && app["verified"]?.toString()?.toBoolean() == true
+        if (requestContext.apiType == ApiPathFilter.ApiType.APP && !isAppValid) {
+            abortBadRequest(requestContext, "Devops OpenAPI Auth fail：app auth fail.")
+            return ApiFilterFlowState.BREAK
+        }
+        if (isAppValid) {
+            headers.putSingle(AUTH_HEADER_DEVOPS_APP_CODE, appCode)
+        }
+
+        val user = jwt["user"] as? Map<*, *>
+        val username = user?.get("username")?.toString()
+        val isUserValid = !username.isNullOrBlank() && user["verified"]?.toString()?.toBoolean() == true
+        if (isUserValid) {
+            headers.putSingle(AUTH_HEADER_DEVOPS_USER_ID, username)
+        } else if (requestContext.apiType == ApiPathFilter.ApiType.USER) {
+            abortBadRequest(requestContext, "Request don't has user's access_token.")
+            return ApiFilterFlowState.BREAK
+        }
+
+        if (requestContext.apiType == ApiPathFilter.ApiType.DEFAULT && !isAppValid && !isUserValid) {
+            headers.remove(AUTH_HEADER_DEVOPS_USER_ID)
+            abortBadRequest(requestContext, "Devops OpenAPI Auth fail: neither app nor user verified.")
+            return ApiFilterFlowState.BREAK
         }
         return ApiFilterFlowState.AUTHORIZED
     }
 
-    private fun parseJwt(bkApiJwt: String): Map<String, Any> {
+    private fun abortBadRequest(requestContext: FilterContext, message: String) {
+        requestContext.requestContext.abortWith(
+            Response.status(Response.Status.BAD_REQUEST)
+                .entity(message)
+                .build()
+        )
+    }
+
+    internal open fun parseJwt(bkApiJwt: String): Map<String, Any> {
         var reader: PEMParser? = null
         try {
             val key = SpringContextUtil.getBean(ApiGatewayPubFile::class.java).getPubOuter().toByteArray()

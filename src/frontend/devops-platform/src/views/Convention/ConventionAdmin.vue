@@ -161,7 +161,15 @@
             prop="userId"
             :width="240"
             show-overflow-tooltip
-          />
+          >
+            <template #default="{ row }">
+              <bk-user-display-name
+                v-if="useTenantUserDisplay && row.userId"
+                :user-id="row.userId"
+              />
+              <span v-else>{{ row.userId || '--' }}</span>
+            </template>
+          </bk-table-column>
           <bk-table-column
             :label="t('签署时间')"
             prop="agreeTime"
@@ -180,11 +188,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { Message } from 'bkui-vue'
 import { debounce } from 'lodash'
 import http from '@/http/api'
+import { hasTenantUserApi } from '../../../../common-lib/time'
 import ConventionHtml from './ConventionHtml.vue'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
+const useTenantUserDisplay = computed(() => hasTenantUserApi())
 
 const bodyLoading = ref(true)
 const recordsLoading = ref(false)

@@ -26,7 +26,7 @@
                 ></param-value>
                 <i
                     class="bk-icon icon-info"
-                    v-bk-tooltips="param.desc"
+                    v-bk-tooltips="{ content: param.desc, allowHTML: false }"
                     v-if="param.desc"
                 ></i>
                 <span

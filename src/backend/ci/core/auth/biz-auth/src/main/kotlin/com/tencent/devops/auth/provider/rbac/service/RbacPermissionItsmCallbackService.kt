@@ -33,6 +33,7 @@ import com.tencent.devops.auth.provider.rbac.pojo.enums.AuthItsmApprovalType
 import com.tencent.devops.auth.provider.rbac.pojo.event.AuthItsmCallbackEvent
 import com.tencent.devops.auth.service.iam.PermissionItsmCallbackService
 import com.tencent.devops.common.event.dispatcher.trace.TraceEventDispatcher
+import com.tencent.devops.common.service.tenant.TenantUtils
 import org.slf4j.LoggerFactory
 
 class RbacPermissionItsmCallbackService constructor(
@@ -49,7 +50,11 @@ class RbacPermissionItsmCallbackService constructor(
         val sn = itsmCallBackInfo.sn
         logger.info("itsm create|sn=$sn|step=verify|start")
         try {
-            itsmService.verifyItsmToken(itsmCallBackInfo.token)
+            if (TenantUtils.disableEsb()) {
+                itsmService.verifyItsmTicket(itsmCallBackInfo.sn)
+            } else {
+                itsmService.verifyItsmToken(itsmCallBackInfo.token)
+            }
         } catch (e: Exception) {
             logger.error("itsm create|sn=$sn|step=verify|failed", e)
             throw e
@@ -70,7 +75,11 @@ class RbacPermissionItsmCallbackService constructor(
     override fun updateProjectCallback(itsmCallBackInfo: ItsmCallBackInfo) {
         logger.info("auth itsm update callback|sn=${itsmCallBackInfo.sn}")
         // 校验itsm回调token
-        itsmService.verifyItsmToken(itsmCallBackInfo.token)
+        if (TenantUtils.disableEsb()) {
+            itsmService.verifyItsmTicket(itsmCallBackInfo.sn)
+        } else {
+            itsmService.verifyItsmToken(itsmCallBackInfo.token)
+        }
         traceEventDispatcher.dispatch(
             AuthItsmCallbackEvent(
                 approveType = AuthItsmApprovalType.UPDATE.name,

@@ -18,6 +18,14 @@
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
+import {
+    ALLNODE,
+    CREATE_NODE_SOURCE_FILTERS,
+    ENV_TYPE_MAP,
+    SERVICE_RESOURCE_TYPE,
+    isCreativeStreamServiceEnabled
+} from '../store/constants'
+
 // 环境管理入口
 const envHome = () => import(/* webpackChunkName: 'envHome' */ '../views/index.vue')
 
@@ -37,6 +45,29 @@ const routes = [
     {
         path: 'environment/:projectId?/:resType?',
         component: envHome,
+        beforeEnter (to, from, next) {
+            if (to.params.resType === SERVICE_RESOURCE_TYPE.CREATE && !isCreativeStreamServiceEnabled()) {
+                const nextParams = {
+                    ...to.params,
+                    resType: SERVICE_RESOURCE_TYPE.PIPELINE
+                }
+                if (CREATE_NODE_SOURCE_FILTERS.includes(nextParams.envType) || nextParams.envType === ENV_TYPE_MAP.CREATE) {
+                    nextParams.envType = ENV_TYPE_MAP.ALL
+                    nextParams.envId = undefined
+                }
+                if (CREATE_NODE_SOURCE_FILTERS.includes(nextParams.nodeType)) {
+                    nextParams.nodeType = ALLNODE
+                }
+                next({
+                    name: to.name || 'envList',
+                    params: nextParams,
+                    query: to.query,
+                    replace: true
+                })
+                return
+            }
+            next()
+        },
         children: [
             {
                 path: 'env',

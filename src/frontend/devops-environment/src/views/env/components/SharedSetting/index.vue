@@ -51,12 +51,24 @@
                 :label="$t('environment.operateUser')"
                 prop="creator"
                 min-width="120"
-            />
+            >
+                <template slot-scope="{ row }">
+                    <bk-user-display-name
+                        v-if="row.creator"
+                        :user-id="row.creator"
+                    />
+                    <span v-else>--</span>
+                </template>
+            </bk-table-column>
             <bk-table-column
                 :label="$t('environment.operateTime')"
                 prop="updateTime"
                 min-width="160"
-            />
+            >
+                <template slot-scope="{ row }">
+                    <time-display :value="row.updateTime" />
+                </template>
+            </bk-table-column>
             <bk-table-column
                 :label="$t('environment.operation')"
                 fixed="right"
@@ -95,12 +107,14 @@
     import SearchSelect from '@blueking/search-select'
     import '@blueking/search-select/dist/styles/index.css'
     import SelectEnvShareDialog from './SelectEnvShareDialog'
+    import TimeDisplay from '../../../../../../common-lib/time-display'
     
     export default {
         name: 'SharedSetting',
         components: {
             SearchSelect,
-            SelectEnvShareDialog
+            SelectEnvShareDialog,
+            TimeDisplay
         },
         setup () {
             const { proxy } = useInstance()

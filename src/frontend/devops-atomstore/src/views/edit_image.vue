@@ -225,7 +225,7 @@
                         </bk-option>
                         <a
                             v-if="form.projectCode"
-                            :href="`/console/ticket/${form.projectCode}/createCredential/USERNAME_PASSWORD/true`"
+                            :href="createCredentialUrl"
                             slot="extension"
                             target="_blank"
                         > {{ $t('store.新增凭证') }} </a>
@@ -339,7 +339,15 @@
                     ref="publisher"
                     error-display-type="normal"
                 >
+                    <BkUserSelector
+                        v-if="$tenantApiBaseUrl"
+                        v-model="form.publisher"
+                        :api-base-url="$tenantApiBaseUrl"
+                        :tenant-id="$tenantId || undefined"
+                        :placeholder="$t('store.请输入发布者')"
+                    />
                     <bk-input
+                        v-else
                         v-model="form.publisher"
                         :placeholder="$t('store.请输入发布者')"
                     ></bk-input>
@@ -396,12 +404,15 @@
     import selectLogo from '@/components/common/selectLogo'
     import codeSection from '@/components/common/detailTab/codeSection'
     import breadCrumbs from '@/components/bread-crumbs.vue'
+    import BkUserSelector from '@blueking/bk-user-selector/vue2'
+    import '@blueking/bk-user-selector/vue2/vue2.css'
 
     export default {
         components: {
             selectLogo,
             codeSection,
-            breadCrumbs
+            breadCrumbs,
+            BkUserSelector
         },
 
         data () {
@@ -464,6 +475,9 @@
             },
             mavenLang () {
                 return this.$i18n.locale === 'en-US' ? 'en' : this.$i18n.locale
+            },
+            createCredentialUrl () {
+                return `${window.getRoutePrefix()}/ticket/${this.form.projectCode}/createCredential/USERNAME_PASSWORD/true`
             }
         },
 

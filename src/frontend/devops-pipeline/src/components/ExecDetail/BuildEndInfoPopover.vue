@@ -53,7 +53,14 @@
                         <span>{{ formatStartTime }} {{ $t('details.startExecute') }}</span>
                         <template v-if="triggerUser || triggerTypeDesc">
                             <span class="meta-divider">|</span>
-                            <span>{{ triggerUser || '--' }} {{ triggerTypeDesc }}</span>
+                            <span>
+                                <bk-user-display-name
+                                    v-if="triggerUser"
+                                    :user-id="triggerUser"
+                                />
+                                <template v-else>--</template>
+                                {{ triggerTypeDesc }}
+                            </span>
                         </template>
                     </template>
                     <template v-else-if="isStartWaitMeta">
@@ -64,7 +71,16 @@
                         </template>
                     </template>
                     <template v-else>
-                        <span>{{ summaryMetaPrimary }}</span>
+                        <span v-if="endTypeRule.metaMode === 'operator'">
+                            {{ formatEndTime }}
+                            <bk-user-display-name
+                                v-if="buildEndInfo?.operator"
+                                :user-id="buildEndInfo.operator"
+                            />
+                            <template v-else>--</template>
+                            {{ metaActionText }}
+                        </span>
+                        <span v-else>{{ summaryMetaPrimary }}</span>
                         <template v-if="showSummaryDuration">
                             <span class="meta-divider">|</span>
                             <span>{{ durationLabel }} {{ runningDuration }}</span>
@@ -97,7 +113,7 @@
                         <span
                             v-if="parentPipelineInfo.operator"
                             class="bei-extra-operator"
-                        >{{ parentPipelineInfo.operator }} {{ $t('cancel') }}</span>
+                        ><bk-user-display-name :user-id="parentPipelineInfo.operator" /> {{ $t('cancel') }}</span>
                     </div>
                     <i
                         v-if="relatedPipelineUrl"
@@ -159,21 +175,25 @@
                                         v-if="(row.item.reviewGroupSeq || row.item.reviewGroupName) && (isStageReviewPendingPosition ? row.item.reviewers?.length : row.item.operator)"
                                         class="meta-divider"
                                     >|</span>
-                                    <span
+                                    <i18n
                                         v-if="isStageReviewPendingPosition && row.item.reviewers?.length"
+                                        path="details.reviewersReview"
+                                        tag="span"
                                         v-bk-overflow-tips
                                         class="position-action-text"
-                                    >{{ $t('details.reviewersReview', [joinReviewers(row.item.reviewers)]) }}</span>
+                                    >
+                                        <bk-user-display-name :user-id="row.item.reviewers" />
+                                    </i18n>
                                     <span
                                         v-if="isStageReviewPosition && row.item.operator"
                                         class="position-action-text"
-                                    >{{ row.item.operator }} {{ $t('details.reject') }}</span>
+                                    ><bk-user-display-name :user-id="row.item.operator" /> {{ $t('details.reject') }}</span>
                                 </template>
                                 <!-- 失败-人工审核驳回：操作人 -->
                                 <span
                                     v-else-if="row.item.endType === BUILD_END_TYPE.FAIL_REVIEW && row.item.operator"
                                     class="position-action-text"
-                                >{{ row.item.operator }} {{ $t('details.reject') }}</span>
+                                ><bk-user-display-name :user-id="row.item.operator" /> {{ $t('details.reject') }}</span>
                                 <bk-button
                                     v-if="row.actionLabel"
                                     text

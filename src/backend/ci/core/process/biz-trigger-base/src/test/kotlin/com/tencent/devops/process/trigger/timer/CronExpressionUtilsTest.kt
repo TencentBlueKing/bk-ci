@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.util.Calendar
+import java.util.TimeZone
 
 class CronExpressionUtilsTest {
 
@@ -40,13 +41,17 @@ class CronExpressionUtilsTest {
         // */5 30 11：每天 11:30 内每 5 秒一次。下一次触发取决于当前时间，
         // 跑在 11:30 这一分钟里时第一次不是 11:30:00，不能把时刻写死。
         val cron = "*/5 30 11 * * ? *"
+        val timeZone = TimerTimeZoneUtils.DEFAULT_LEGACY_TIME_ZONE
         val recentTriggerTimes = CronExpressionUtils.getRecentTriggerTime(
             cron = cron,
-            numTimes = 2
+            numTimes = 2,
+            timeZone = timeZone
         )
         assertEquals(2, recentTriggerTimes.size)
+        // cron 按 IANA 墙上时间解释，断言必须用同一时区，不能依赖 runner 的 JVM 默认时区（GitHub Actions 为 UTC）
+        val tz = TimeZone.getTimeZone(timeZone)
         recentTriggerTimes.forEach { date ->
-            val calendar = Calendar.getInstance().apply { time = date }
+            val calendar = Calendar.getInstance(tz).apply { time = date }
             assertEquals(11, calendar.get(Calendar.HOUR_OF_DAY))
             assertEquals(30, calendar.get(Calendar.MINUTE))
             assertEquals(0, calendar.get(Calendar.SECOND) % 5)

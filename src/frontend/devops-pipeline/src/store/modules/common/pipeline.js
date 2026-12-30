@@ -28,6 +28,7 @@ import {
     STORE_API_URL_PREFIX
 } from '@/store/constants'
 import request from '@/utils/request'
+import { isServiceEnabled } from '@/utils/util'
 
 import {
     INTERCEPT_ATOM_MUTATION,
@@ -106,7 +107,7 @@ export const mutations = {
 
     [QUALITY_ATOM_MUTATION]: (state, { qualityAtom }) => {
         const atoms = []
-        qualityAtom.forEach(item => atoms.push(...item.controlPoints))
+        ;(qualityAtom || []).forEach(item => atoms.push(...(item?.controlPoints || [])))
         return Object.assign(state, {
             qualityAtom: atoms
         })
@@ -202,58 +203,74 @@ export const actions = {
     },
 
     requestQualityAtom: async ({ commit }, { projectId }) => {
+        if (!projectId || !isServiceEnabled('quality')) {
+            commit(QUALITY_ATOM_MUTATION, { qualityAtom: [] })
+            return
+        }
         try {
             const response = await request.get(`/${QUALITY_API_URL_PREFIX}/user/controlPoints/v2/list?projectId=${projectId}`)
 
             commit(QUALITY_ATOM_MUTATION, {
-                qualityAtom: response.data
+                qualityAtom: response.data || []
             })
         } catch (e) {
-            if (e.code === 403) {
-                e.message = ''
-            }
-            rootCommit(commit, FETCH_ERROR, e)
+            console.warn('[quality] requestQualityAtom failed, degraded silently:', e)
+            commit(QUALITY_ATOM_MUTATION, { qualityAtom: [] })
         }
     },
     requestInterceptAtom: async ({ commit }, { projectId, ...params }) => {
+        if (!projectId || !params.pipelineId || !isServiceEnabled('quality')) {
+            commit(INTERCEPT_ATOM_MUTATION, { ruleList: [] })
+            return
+        }
         try {
-            if (!projectId || !params.pipelineId) {
-                return
-            }
             const response = await request.get(`/${QUALITY_API_URL_PREFIX}/user/rules/v2/${projectId}/matchRuleList`, { params })
 
             commit(INTERCEPT_ATOM_MUTATION, {
-                ruleList: response.data
+                ruleList: response.data || []
             })
         } catch (e) {
-            if (e.code === 403) {
-                e.message = ''
-            }
-            rootCommit(commit, FETCH_ERROR, e)
+            console.warn('[quality] requestInterceptAtom failed, degraded silently:', e)
+            commit(INTERCEPT_ATOM_MUTATION, { ruleList: [] })
         }
     },
     requestPipelineCheckVersion: async ({ commit }, { projectId, pipelineId, atomCode, version }) => {
-        return request.get(`/${QUALITY_API_URL_PREFIX}/user/rules/v2/project/${projectId}/pipeline/${pipelineId}/listAtomRule?atomCode=${atomCode}&atomVersion=${version}`).then(response => {
+        if (!projectId || !pipelineId || !atomCode || !isServiceEnabled('quality')) {
+            return null
+        }
+        try {
+            const response = await request.get(`/${QUALITY_API_URL_PREFIX}/user/rules/v2/project/${projectId}/pipeline/${pipelineId}/listAtomRule?atomCode=${atomCode}&atomVersion=${version}`)
             return response.data
-        })
+        } catch (e) {
+            console.warn('[quality] requestPipelineCheckVersion failed, degraded silently:', e)
+            return null
+        }
     },
     requestTemplateCheckVersion: async ({ commit }, { projectId, templateId, atomCode, version }) => {
-        return request.get(`/${QUALITY_API_URL_PREFIX}/user/rules/v2/project/${projectId}/template/${templateId}/listTemplateAtomRule?atomCode=${atomCode}&atomVersion=${version}`).then(response => {
+        if (!projectId || !templateId || !atomCode || !isServiceEnabled('quality')) {
+            return null
+        }
+        try {
+            const response = await request.get(`/${QUALITY_API_URL_PREFIX}/user/rules/v2/project/${projectId}/template/${templateId}/listTemplateAtomRule?atomCode=${atomCode}&atomVersion=${version}`)
             return response.data
-        })
+        } catch (e) {
+            console.warn('[quality] requestTemplateCheckVersion failed, degraded silently:', e)
+            return null
+        }
     },
     requestMatchTemplateRuleList: async ({ commit }, { projectId, templateId }) => {
+        if (!projectId || !templateId || !isServiceEnabled('quality')) {
+            commit(INTERCEPT_TEMPLATE_MUTATION, { templateRuleList: [] })
+            return
+        }
         try {
             const response = await request.get(`/${QUALITY_API_URL_PREFIX}/user/rules/v2/${projectId}/matchTemplateRuleList?templateId=${templateId}`)
-            console.log('get', response.data)
             commit(INTERCEPT_TEMPLATE_MUTATION, {
-                templateRuleList: response.data
+                templateRuleList: response.data || []
             })
         } catch (e) {
-            if (e.code === 403) {
-                e.message = ''
-            }
-            rootCommit(commit, FETCH_ERROR, e)
+            console.warn('[quality] requestMatchTemplateRuleList failed, degraded silently:', e)
+            commit(INTERCEPT_TEMPLATE_MUTATION, { templateRuleList: [] })
         }
     },
     startDebugDocker: async ({ commit }, data) => {

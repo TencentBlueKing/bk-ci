@@ -410,7 +410,15 @@
                     prop="createdUser"
                     min-width="120"
                     show-overflow-tooltip
-                ></bk-table-column>
+                >
+                    <template slot-scope="props">
+                        <bk-user-display-name
+                            v-if="props.row.createdUser"
+                            :user-id="props.row.createdUser"
+                        />
+                        <span v-else>-</span>
+                    </template>
+                </bk-table-column>
                 <bk-table-column
                     v-if="allRenderColumnMap.lastModifyBy"
                     :label="$t('environment.lastModifier')"
@@ -418,7 +426,15 @@
                     prop="lastModifyUser"
                     min-width="120"
                     show-overflow-tooltip
-                ></bk-table-column>
+                >
+                    <template slot-scope="props">
+                        <bk-user-display-name
+                            v-if="props.row.lastModifyUser"
+                            :user-id="props.row.lastModifyUser"
+                        />
+                        <span v-else>-</span>
+                    </template>
+                </bk-table-column>
                 <bk-table-column
                     v-if="allRenderColumnMap.lastModifyTime"
                     :label="$t('environment.nodeInfo.lastModifyTime')"
@@ -428,7 +444,7 @@
                     show-overflow-tooltip
                 >
                     <template slot-scope="props">
-                        {{ props.row.lastModifyTime || '-' }}
+                        <time-display :value="props.row.lastModifyTime" />
                     </template>
                 </bk-table-column>
                 <bk-table-column
@@ -457,7 +473,7 @@
                     show-overflow-tooltip
                 >
                     <template slot-scope="props">
-                        {{ props.row.lastBuildTime || '--' }}
+                        <time-display :value="props.row.lastBuildTime" />
                     </template>
                 </bk-table-column>
                 <bk-table-column
@@ -678,11 +694,12 @@
         CREATIVE_STREAM_NODE_RESOURCE_ACTION,
         CREATIVE_NODE_RESOURCE_TYPE
     } from '@/utils/permission'
-    import { ENV_ACTIVE_NODE_TYPE, ALLNODE, SERVICE_RESOURCE_TYPE, CREATE_WORKSPACE_TYPE } from '@/store/constants'
+    import { ENV_ACTIVE_NODE_TYPE, ALLNODE, CREATE_WORKSPACE_TYPE, isCreateResourceType } from '@/store/constants'
     import { mapActions } from 'vuex'
     import useEnvDetail from '@/hooks/useEnvDetail'
     import useResourceType from '@/hooks/useResourceType'
     import { fetchNodeRelations, invalidateNodeRelationsCache } from '@/hooks/useNodeRelations'
+    import TimeDisplay from '../../../../common-lib/time-display'
     const NODE_TABLE_COLUMN_CACHE = 'node_list_columns'
     const CAPACITY_COLUMNS_MIGRATED_KEY = 'node_list_capacity_columns_v1'
     const CAPACITY_COLUMN_IDS = ['buildConcurrency', 'dockerConcurrency', 'cpuCores', 'memory']
@@ -739,7 +756,8 @@
     export default {
         components: {
             EmptyTableStatus,
-            NodeActionConfirmDialog
+            NodeActionConfirmDialog,
+            TimeDisplay
         },
         props: {
             nodeList: {
@@ -887,7 +905,7 @@
                 return this.$route.params.resType
             },
             isCreateResType () {
-                return this.currentResType === SERVICE_RESOURCE_TYPE.CREATE
+                return isCreateResourceType(this.currentResType)
             },
             tableColumn () {
                 const columns = [
@@ -1303,7 +1321,7 @@
             },
             handleToPipelineDetail (param) {
                 if (!param.projectId) return
-                window.open(`${window.location.origin}/console/pipeline/${param.projectId}/${param.pipelineId}/detail/${param.buildId}/executeDetail`, '_blank')
+                window.open(`${window.location.origin}${window.getRoutePrefix()}/pipeline/${param.projectId}/${param.pipelineId}/detail/${param.buildId}/executeDetail`, '_blank')
             },
             handleSetTag (row) {
                 this.isShowSetTagSlider = true

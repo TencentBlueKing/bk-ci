@@ -57,7 +57,7 @@
                                 </p>
                                 <p class="repo-url">
                                     <span>{{ nameConflictData.pipelineId }}</span>
-                                    <span class="creator-info">{{ $t('creator') }}：{{ nameConflictData.creator }}</span>
+                                    <span class="creator-info">{{ $t('creator') }}：<bk-user-display-name :user-id="nameConflictData.creator" /></span>
                                 </p>
                             </div>
                         </div>
@@ -93,7 +93,7 @@
                                     class="repo-url"
                                 >
                                     <span class="id-conflict">{{ idConflictData.pipelineId }}</span>
-                                    <span class="creator-info">{{ $t('creator') }}：{{ idConflictData.creator }}</span>
+                                    <span class="creator-info">{{ $t('creator') }}：<bk-user-display-name :user-id="idConflictData.creator" /></span>
                                 </p>
                             </div>
                         </div>

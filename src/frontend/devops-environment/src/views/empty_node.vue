@@ -54,7 +54,7 @@
         ENV_RESOURCE_ACTION,
         ENV_RESOURCE_TYPE
     } from '@/utils/permission'
-    import { SERVICE_RESOURCE_TYPE } from '@/store/constants'
+    import { isCreateResourceType } from '@/store/constants'
     export default {
         props: {
             isEnv: {
@@ -77,7 +77,7 @@
                 return this.$route.params.projectId
             },
             isCreateResType () {
-                return this.$route.params.resType === SERVICE_RESOURCE_TYPE.CREATE
+                return isCreateResourceType(this.$route.params.resType)
             },
             currentResourceType () {
                 return this.isCreateResType ? CREATIVE_NODE_RESOURCE_TYPE : NODE_RESOURCE_TYPE

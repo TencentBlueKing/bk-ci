@@ -10,7 +10,10 @@
                 @click="handleShowDraftList"
             >
                 <span>{{ $t("lastSaveTime") }}：</span>
-                {{ formatTime(draftList[0]?.updateTime) }} {{ draftList[0]?.updater }}
+                {{ formatTime(draftList[0]?.updateTime) }} <bk-user-display-name
+                    v-if="draftList[0]?.updater"
+                    :user-id="draftList[0].updater"
+                />
                 <i :class="['bk-icon', `icon-angle-${isShowDraftList ? 'up' : 'down'}`]" />
             </p>
 
@@ -30,7 +33,10 @@
                     :class="['draft-item', item.draftVersion === draftList[0]?.draftVersion ? 'draft-item-active' : '']"
                 >
                     <p class="left-tit">
-                        <span class="update-info">{{ formatTime(item.updateTime) }} {{ item.updater }}</span>
+                        <span class="update-info">{{ formatTime(item.updateTime) }} <bk-user-display-name
+                            v-if="item.updater"
+                            :user-id="item.updater"
+                        /></span>
                         <span
                             class="version-name"
                             v-if="item.baseVersionName"
@@ -101,7 +107,12 @@
                     v-if="isConflictStatus || isOutDatedStatus"
                 >
                     <span class="label">{{ $t('conflictingDraft') }}: </span>
-                    <span>{{ conflictDraftInfo?.updater }} </span>
+                    <span>
+                        <bk-user-display-name
+                            v-if="conflictDraftInfo?.updater"
+                            :user-id="conflictDraftInfo.updater"
+                        />
+                    </span>
                     <span class="label"> {{ $t('savedAt') }}: </span>
                     <span>{{ formatTime(conflictDraftInfo?.updateTime) }}</span>
 
@@ -129,7 +140,12 @@
                     v-else
                 >
                     <span class="label">{{ $t('publisher') }}: </span>
-                    <span>{{ publishedInfo?.updater }} </span>
+                    <span>
+                        <bk-user-display-name
+                            v-if="publishedInfo?.updater"
+                            :user-id="publishedInfo.updater"
+                        />
+                    </span>
                     <span class="label"> {{ $t('publishTime') }}: </span>
                     <span>{{ formatTime(publishedInfo?.updateTime) }}</span>
 

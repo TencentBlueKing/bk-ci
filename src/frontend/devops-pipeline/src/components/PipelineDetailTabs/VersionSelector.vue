@@ -39,7 +39,10 @@
             <p class="pipeline-version-name">
                 <span v-bk-overflow-tips>
                     <template v-if="isActiveDraft">
-                        <span v-if="shouldLoadDraftList">{{ convertTime(activeVersion.updateTime) + ` ${activeVersion.updater} ` }}</span>
+                        <span v-if="shouldLoadDraftList">
+                            <time-display :value="activeVersion.updateTime" />
+                            <bk-user-display-name :user-id="activeVersion.updater" />
+                        </span>
                         {{ $t('editPage.draftVersion', [draftBaseVersionName]) }}
                     </template>
                     <template v-else>
@@ -97,7 +100,20 @@
                 />
                 <p class="pipeline-version-name">
                     <span>
-                        <span v-bk-overflow-tips>
+                        <span
+                            v-if="item.isDraftVersion"
+                            v-bk-overflow-tips
+                        >
+                            <time-display :value="item.updateTime" />
+                            <bk-user-display-name
+                                v-if="item.updater"
+                                :user-id="item.updater"
+                            />
+                        </span>
+                        <span
+                            v-else
+                            v-bk-overflow-tips
+                        >
                             {{ item.displayName }}
                         </span>
                         <i
@@ -151,12 +167,14 @@
     import { bus, SHOW_VERSION_HISTORY_SIDESLIDER } from '@/utils/bus'
     import { VERSION_STATUS_ENUM } from '@/utils/pipelineConst'
     import { convertTime } from '@/utils/util'
+    import TimeDisplay from '../../../../common-lib/time-display'
     import { mapActions, mapState } from 'vuex'
     export default {
         name: 'VersionSelector',
         emit: ['input', 'change', 'showAllVersion'],
         components: {
-            Logo
+            Logo,
+            TimeDisplay
         },
         props: {
             extCls: {

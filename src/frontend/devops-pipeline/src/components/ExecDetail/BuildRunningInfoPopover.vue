@@ -73,9 +73,15 @@
                     <!-- 执行态：开始执行时间 + 触发人/触发方式 -->
                     <template v-else>
                         <span>{{ formatStartTime }} {{ $t('details.startExecute') }}</span>
-                        <template v-if="triggerMetaText">
+                        <template v-if="buildRunningInfo?.triggerUser || buildRunningInfo?.triggerDesc">
                             <span class="meta-divider">|</span>
-                            <span>{{ triggerMetaText }}</span>
+                            <span>
+                                <bk-user-display-name
+                                    v-if="buildRunningInfo?.triggerUser"
+                                    :user-id="buildRunningInfo.triggerUser"
+                                />
+                                {{ buildRunningInfo?.triggerDesc }}
+                            </span>
                         </template>
                     </template>
                 </div>

@@ -31,15 +31,20 @@ import com.tencent.devops.openapi.filter.manager.impl.AccessTokenFilter
 import com.tencent.devops.openapi.filter.manager.impl.ApiPathFilter
 import com.tencent.devops.openapi.filter.manager.impl.BlueKingApiFilter
 import com.tencent.devops.openapi.filter.manager.impl.NoPermissionFilter
+import com.tencent.devops.openapi.utils.ApiGatewayUtil
 import jakarta.ws.rs.container.ContainerRequestContext
 
 class DefaultApiFilterChain(
-    private val managerCache: ApiFilterManagerCache
+    private val managerCache: ApiFilterManagerCache,
+    private val apiGatewayUtil: ApiGatewayUtil
 ) : ApiFilterManagerChain {
 
     override fun doFilterCheck(requestContext: ContainerRequestContext) {
         doFilterCheck(
-            requestContext = FilterContext(requestContext),
+            requestContext = FilterContext(
+                requestContext = requestContext,
+                needCheckPermissions = apiGatewayUtil.isAuth()
+            ),
             chain = listOf(
                 managerCache.getFilter(ApiPathFilter::class.java),
                 managerCache.getFilter(AccessTokenFilter::class.java),

@@ -50,12 +50,18 @@
                                     fill="#34d97b"
                                 />
                                 {{ statusLabel }}
-                                <span
+                                <bk-popover
                                     v-if="!execDetail.buildEndInfo"
-                                    v-bk-tooltips="`${$t('details.canceller')}：${execDetail.cancelUserId || '--'}`"
-                                    class="devops-icon icon-info-circle"
+                                    placement="top"
                                 >
-                                </span>
+                                    <span class="devops-icon icon-info-circle"></span>
+                                    <div slot="content">
+                                        {{ $t('details.canceller') }}：<bk-user-display-name
+                                            v-if="execDetail.cancelUserId"
+                                            :user-id="execDetail.cancelUserId"
+                                        /><template v-else>--</template>
+                                    </div>
+                                </bk-popover>
                                 <span
                                     v-else
                                     class="devops-icon icon-info-circle"
@@ -122,10 +128,9 @@
                         size="24"
                     />
                     <span v-if="startUser">
+                        <bk-user-display-name :user-id="startUser" />
                         {{
                             $t("details.executorInfo", [
-                                startUser,
-                                execDetail.trigger,
                                 execFormatStartTime
                             ])
                         }}
@@ -308,7 +313,7 @@
                 pendingDetailKey: '',
                 pendingRealtimeDetail: null,
                 loadedDetailKey: '',
-                linkUrl: WEB_URL_PREFIX + location.pathname,
+                linkUrl: WEB_URL_PREFIX + (window.PUBLIC_URL_PREFIX && location.pathname.indexOf(window.PUBLIC_URL_PREFIX) === 0 ? location.pathname.slice(window.PUBLIC_URL_PREFIX.length) : location.pathname),
                 show: false,
                 summaryVisible: true,
                 noPermissionTipsConfig: {

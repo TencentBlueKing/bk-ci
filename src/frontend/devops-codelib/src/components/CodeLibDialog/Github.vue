@@ -55,7 +55,7 @@
                         v-for="user in oauthUserOptions"
                         :key="user.username"
                         :id="user.username"
-                        :name="user.username"
+                        :name="user.userDisplayName"
                     >
                     </bk-option>
                 </bk-select>

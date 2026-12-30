@@ -143,3 +143,23 @@ func TestDoOneGather_EmptySkipsReport(t *testing.T) {
 		t.Errorf("empty gather should not trigger HTTP, posted=%d", posted)
 	}
 }
+
+func TestCollect_ReturnsImmediatelyWhenCollectorOff(t *testing.T) {
+	orig := config.GAgentConfig
+	t.Cleanup(func() { config.GAgentConfig = orig })
+	config.GAgentConfig = &config.AgentConfig{
+		CollectorOn: false,
+	}
+
+	done := make(chan struct{})
+	go func() {
+		Collect()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Collect should return immediately when CollectorOn is false")
+	}
+}

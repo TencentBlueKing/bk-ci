@@ -36,7 +36,7 @@ class BlueShieldWebSocket {
         if (this.isConnecting || (this.stompClient || {}).connected || !navigator.onLine) return
         clearTimeout(this.retryTimer)
         this.retryTimer = null
-        const socket = new SockJS(`/websocket/ws/user?sessionId=${this.uuid}`)
+        const socket = new SockJS(`${window.PUBLIC_URL_PREFIX || ''}/websocket/ws/user?sessionId=${this.uuid}`)
         const stompClient = Stomp.over(socket)
         this.stompClient = stompClient
         stompClient.debug = null
@@ -242,7 +242,7 @@ class BlueShieldWebSocket {
             const tagName = activeElement.tagName || ''
             // a标签也会触发这个事件，需要屏蔽
             if (tagName === 'A') return
-            navigator.sendBeacon(`/websocket/api/user/websocket/sessions/${this.uuid}/userIds/${this.userName}/clear`)
+            navigator.sendBeacon(`${window.PUBLIC_URL_PREFIX || ''}/websocket/api/user/websocket/sessions/${this.uuid}/userIds/${this.userName}/clear`)
             this.disconnectStompClient()
             this.hasConnect = false
         })

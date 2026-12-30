@@ -324,9 +324,9 @@
     import {
         ENV_ACTIVE_NODE_TYPE,
         ALLNODE,
-        SERVICE_RESOURCE_TYPE,
         NODE_SOURCE,
-        CREATE_NODE_SOURCE_FILTERS
+        CREATE_NODE_SOURCE_FILTERS,
+        isCreateResourceType
     } from '@/store/constants'
     import useResourceType from '@/hooks/useResourceType'
     import CollapseLayout from '@/components/CollapseLayout'
@@ -693,7 +693,7 @@
                 }
             },
             isCreateResType () {
-                return this.$route.params.resType === SERVICE_RESOURCE_TYPE.CREATE
+                return isCreateResourceType(this.$route.params.resType)
             },
             showAgentCapacity () {
                 if (this.isCreateResType) return true
@@ -1065,7 +1065,9 @@
                 if (!this.$route.params.nodeType) return
             
                 const nodeType = this.$route.params.nodeType
-                const typeFilters = ['allNode', 'THIRDPARTY', 'CMDB', ...CREATE_NODE_SOURCE_FILTERS]
+                const typeFilters = this.isCreateResType
+                    ? ['allNode', ...CREATE_NODE_SOURCE_FILTERS]
+                    : ['allNode', 'THIRDPARTY', 'CMDB']
                 if (typeFilters.includes(nodeType)) {
                     // 创作流分类走 nodeSource，不写入 currentNodeType
                     this.currentNodeType = (!this.isCreateResType && nodeType !== ALLNODE) ? nodeType : ''
@@ -1157,7 +1159,10 @@
                 this.currentTags = []
                 this.updateTagSearchValue(null)
                 const routeNodeType = this.$route.params.nodeType
-                const isTypeFilter = ['allNode', 'THIRDPARTY', 'CMDB', ...CREATE_NODE_SOURCE_FILTERS].includes(routeNodeType)
+                const isTypeFilter = (this.isCreateResType
+                    ? ['allNode', ...CREATE_NODE_SOURCE_FILTERS]
+                    : ['allNode', 'THIRDPARTY', 'CMDB']
+                ).includes(routeNodeType)
                 // 仅当当前路由是「标签值」而非节点类型/分类时，才回退到全部节点
                 if (!this.currentNodeType && !isTypeFilter) {
                     this.$router.push({ name: 'nodeList', params: { nodeType: ALLNODE } })
@@ -1405,7 +1410,7 @@
 
             handleToPipelineDetail (param) {
                 if (!param.projectId) return
-                window.open(`${window.location.origin}/console/pipeline/${param.projectId}/${param.pipelineId}/detail/${param.buildId}/executeDetail`, '_blank')
+                window.open(`${window.location.origin}${window.getRoutePrefix()}/pipeline/${param.projectId}/${param.pipelineId}/detail/${param.buildId}/executeDetail`, '_blank')
             },
 
             formatTime (date) {

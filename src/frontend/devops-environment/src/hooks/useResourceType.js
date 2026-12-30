@@ -3,7 +3,8 @@ import {
     NODE_SOURCE,
     CREATE_NODE_SOURCE_FILTERS,
     DIGITAL_COLLEAGUE_SOURCES,
-    ALLNODE
+    ALLNODE,
+    isCreateResourceType
 } from '@/store/constants'
 
 /**
@@ -20,7 +21,7 @@ export default function useResourceType () {
         const resType = typeof routeOrResType === 'string'
             ? routeOrResType
             : routeOrResType?.params?.resType
-        return resType === SERVICE_RESOURCE_TYPE.CREATE
+        return isCreateResourceType(resType)
     }
 
     const isPipelineResType = (routeOrResType) => {
