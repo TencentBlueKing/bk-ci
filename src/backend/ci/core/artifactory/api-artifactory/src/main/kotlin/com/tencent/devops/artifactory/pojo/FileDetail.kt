@@ -55,5 +55,7 @@ data class FileDetail(
     @get:Schema(title = "下载链接", required = false)
     val url: String? = null,
     @get:Schema(title = "移动客户端下载链接", required = false)
-    val shortUrl: String? = null
+    val shortUrl: String? = null,
+    @get:Schema(title = "镜像Tag", required = false)
+    val tag: String? = null
 )
