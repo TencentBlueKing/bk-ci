@@ -30,6 +30,7 @@ package com.tencent.devops.common.pipeline.pojo.element.market
 import com.tencent.devops.common.pipeline.NameAndValue
 import com.tencent.devops.common.pipeline.pojo.element.Element
 import com.tencent.devops.common.pipeline.pojo.element.ElementAdditionalOptions
+import com.tencent.devops.common.pipeline.pojo.element.ElementAiGovernance
 import com.tencent.devops.common.pipeline.pojo.transfer.PreStep
 import com.tencent.devops.common.pipeline.utils.TransferUtil
 import io.swagger.v3.oas.annotations.media.Schema
@@ -55,8 +56,10 @@ data class MarketBuildAtomElement(
     @get:Schema(title = "插件参数数据", required = true)
     var data: Map<String, Any> = mapOf(),
     @get:Schema(title = "附加参数", required = false)
-    override var additionalOptions: ElementAdditionalOptions? = null
-) : Element(name, id, status, additionalOptions = additionalOptions) {
+    override var additionalOptions: ElementAdditionalOptions? = null,
+    @get:Schema(title = "交互式AI插件步骤级治理配置", required = false)
+    override var aiGovernance: ElementAiGovernance? = null
+) : Element(name, id, status, additionalOptions = additionalOptions, aiGovernance = aiGovernance) {
 
     companion object {
         const val classType = "marketBuild"

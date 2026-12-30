@@ -29,8 +29,11 @@ package com.tencent.devops.store.atom.service
 
 import com.tencent.devops.common.api.pojo.Result
 import com.tencent.devops.store.pojo.atom.AtomClassifyInfo
+import com.tencent.devops.store.pojo.atom.AtomUpdateRequest
 import com.tencent.devops.store.pojo.atom.MarketAtomClassify
+import com.tencent.devops.store.pojo.atom.MarketAtomUpdateRequest
 import com.tencent.devops.store.pojo.common.enums.ServiceScopeEnum
+import org.jooq.DSLContext
 
 /**
  * 插件市场-插件分类业务逻辑类
@@ -50,4 +53,31 @@ interface MarketAtomClassifyService {
      * @return 插件分类信息
      */
     fun getAtomClassifyInfo(atomCode: String): Result<AtomClassifyInfo?>
+
+    /**
+     * 查询所有归属 AI Agent 分类的插件标识列表
+     */
+    fun listAiAtomCodes(): List<String>
+
+    /**
+     * 判断 task.json 的 props 是否声明了交互式 AI 能力（config.interactive）
+     */
+    fun hasInteractiveConfig(propsJson: String?): Boolean
+
+    /**
+     * 解析插件发布/升级请求分类：若 props 声明了交互式 AI 能力，则自动归到 AI Agent 分类（aiAgent）
+     */
+    fun resolveMarketUpdateRequestWithAiClassify(
+        context: DSLContext,
+        request: MarketAtomUpdateRequest,
+        propsJson: String?
+    ): MarketAtomUpdateRequest
+
+    /**
+     * 解析 OP 更新插件请求分类：若 props 声明了交互式 AI 能力，则自动归到 AI Agent 分类（aiAgent）
+     */
+    fun resolveAtomUpdateRequestWithAiClassify(
+        context: DSLContext,
+        request: AtomUpdateRequest
+    ): AtomUpdateRequest
 }

@@ -27,6 +27,7 @@
 
 package com.tencent.devops.process.engine.service.vmbuild
 
+import com.fasterxml.jackson.core.type.TypeReference
 import com.tencent.devops.common.api.check.Preconditions
 import com.tencent.devops.common.api.exception.ErrorCodeException
 import com.tencent.devops.common.api.exception.OperationException
@@ -58,6 +59,7 @@ import com.tencent.devops.common.pipeline.enums.BuildTaskStatus
 import com.tencent.devops.common.pipeline.pojo.BuildParameters
 import com.tencent.devops.common.pipeline.pojo.JobHeartbeatRequest
 import com.tencent.devops.common.pipeline.pojo.element.Element
+import com.tencent.devops.common.pipeline.pojo.element.ElementAiGovernance
 import com.tencent.devops.common.pipeline.pojo.element.RunCondition
 import com.tencent.devops.common.pipeline.pojo.element.agent.LinuxScriptElement
 import com.tencent.devops.common.pipeline.pojo.element.agent.WindowsScriptElement
@@ -171,6 +173,57 @@ class EngineVMBuildService @Autowired(required = false) constructor(
     companion object {
         private val LOG = LoggerFactory.getLogger(EngineVMBuildService::class.java)
         const val ENV_CONTEXT_KEY_PREFIX = "envs."
+        const val ENV_AI_INTERACT_ENABLE = "BK_CI_AI_INTERACT_ENABLE"
+        const val ENV_AI_AUTONOMY = "BK_CI_AI_AUTONOMY"
+        const val ENV_AI_CONFIRM_HIGH_RISK = "BK_CI_AI_CONFIRM_HIGH_RISK"
+        private val AI_GOVERNANCE_ENV_KEYS = setOf(
+            ENV_AI_INTERACT_ENABLE,
+            ENV_AI_AUTONOMY,
+            ENV_AI_CONFIRM_HIGH_RISK
+        )
+
+        /**
+         * 将步骤级 Element.aiGovernance 开关与偏好合并进 BuildTask.params["customEnv"]，
+         * 复用 worker-agent 现有 Runner.kt customEnv 注入链路，无需升级构建机。
+         */
+        internal fun injectAiGovernanceCustomEnv(
+            rawParams: Map<String, Any>,
+            serializedParams: Map<String, String>
+        ): Map<String, String> {
+            val rawGov = rawParams[Element::aiGovernance.name] ?: return serializedParams
+            val governance = try {
+                JsonUtil.toOrNull(
+                    JsonUtil.toJson(rawGov, formatted = false),
+                    ElementAiGovernance::class.java
+                )
+            } catch (ignore: Throwable) {
+                LOG.warn("Parse aiGovernance failed, skip env injection", ignore)
+                null
+            } ?: return serializedParams
+
+            val existing = serializedParams[Element::customEnv.name]?.let {
+                try {
+                    JsonUtil.toOrNull(it, object : TypeReference<List<NameAndValue>>() {})
+                } catch (ignore: Throwable) {
+                    LOG.warn("Parse existing customEnv failed when injecting aiGovernance", ignore)
+                    null
+                }
+            }.orEmpty().filterNot { it.key in AI_GOVERNANCE_ENV_KEYS }
+
+            val injected = mutableListOf(
+                NameAndValue(ENV_AI_INTERACT_ENABLE, governance.enable.toString())
+            )
+            governance.autonomy?.trim()?.takeIf { it.isNotBlank() }?.let {
+                injected.add(NameAndValue(ENV_AI_AUTONOMY, it))
+            }
+            governance.confirmHighRisk?.let {
+                injected.add(NameAndValue(ENV_AI_CONFIRM_HIGH_RISK, it.toString()))
+            }
+
+            val merged = serializedParams.toMutableMap()
+            merged[Element::customEnv.name] = JsonUtil.toJson(existing + injected, formatted = false)
+            return merged
+        }
 
         // 任务结束上报Key
         private fun completeTaskKey(buildId: String, vmSeqId: String) = "build:$buildId:job:$vmSeqId:ending_task"
@@ -924,23 +977,27 @@ class EngineVMBuildService @Autowired(required = false) constructor(
                     stepId = task.stepId,
                     executeCount = task.executeCount,
                     type = task.taskType,
-                    params = task.taskParams.map {
-                        val obj = if (replaceOnEngine) {
-                            BuildVarExprOverflowHelper.replaceEnvVarWithOverflow(
-                                value = it.value,
+                    params = injectAiGovernanceCustomEnv(
+                        rawParams = task.taskParams,
+                        serializedParams = task.taskParams.map {
+
+                            val obj = if (replaceOnEngine) {
+                                BuildVarExprOverflowHelper.replaceEnvVarWithOverflow(
+                                    value = it.value,
                                 variables = buildVariable,
                                 buildVariableService = buildVariableService,
                                 projectId = task.projectId,
                                 pipelineId = task.pipelineId,
                                 buildId = buildId
-                            )
-                        } else {
-                            it.value
-                        }
-                        it.key to JsonUtil.toJson(obj, formatted = false)
-                    }.filter {
-                        !it.first.startsWith("@type")
-                    }.toMap(),
+                                )
+                            } else {
+                                it.value
+                            }
+                            it.key to JsonUtil.toJson(obj, formatted = false)
+                        }.filter {
+                            !it.first.startsWith("@type")
+                        }.toMap()
+                    ),
                     buildVariable = buildVariable,
                     containerType = task.containerType,
                     signToken = signToken,

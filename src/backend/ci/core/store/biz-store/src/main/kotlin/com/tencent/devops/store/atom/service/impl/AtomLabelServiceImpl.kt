@@ -28,11 +28,11 @@
 package com.tencent.devops.store.atom.service.impl
 
 import com.tencent.devops.store.atom.dao.AtomLabelRelDao
-import com.tencent.devops.store.pojo.common.KEY_ID
-import com.tencent.devops.store.pojo.common.label.Label
 import com.tencent.devops.store.atom.service.AtomLabelService
 import com.tencent.devops.store.common.service.LabelService
+import com.tencent.devops.store.pojo.common.KEY_ID
 import com.tencent.devops.store.pojo.common.enums.ServiceScopeEnum
+import com.tencent.devops.store.pojo.common.label.Label
 import org.jooq.DSLContext
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service

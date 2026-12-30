@@ -1241,3 +1241,108 @@
     body: "${publishContent}\n\n[詳細を見る](${detailUrl})"
   creator: "system"
   modifior: "system"
+- index: 57
+  id: "c1b2c3d4e5f640718a9b0c1d2e3f4a01"
+  templateCode: "AI_INTERACT_WAITING_NOTIFY_TEMPLATE"
+  templateName: "AIコラボ判断待ち通知テンプレート"
+  notifyTypeScope:
+    - "EMAIL"
+    - "WEWORK"
+    - "WECHAT"
+    - "WEWORK_GROUP"
+  priority: 0
+  source: 0
+  emailTemplate:
+    id: "c1b2c3d4e5f640718a9b0c1d2e3f4a02"
+    title: "【AIコラボ】${taskName} 第${roundNo}ラウンド 判断待ち"
+    body: "<table class=\"template-table\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\" width=\"100%\" style=\"font-size: 14px; background: #fff;\"><tbody><tr><td align=\"center\" valign=\"top\" style=\"padding: 16px;\"><table cellpadding=\"0\" cellspacing=\"0\" width=\"760\" style=\"font-size: 14px; border: 1px solid #e6e6e6;\"><tr><td style=\"padding: 20px 32px; border-bottom: 1px solid #e6e6e6; background: #fff; font-size: 20px;\">【AIコラボ】${taskName} 第${roundNo}ラウンド 判断待ち</td></tr><tr><td style=\"padding: 20px 32px; background: #fff; color: #707070; line-height: 1.8;\"><p>プロジェクト：${projectId}</p><p>タスク：${taskName}（第${roundNo}ラウンド）</p><p>リスクレベル：${riskLevel}</p><p>対象項目：${cardSummary}</p><p><a href=\"${decisionUrl}\" style=\"color: #3c96ff;\">判断パネルを開く</a></p><p style=\"text-align: right; color: #bebebe;\">${dataTime}</p></td></tr></table></td></tr></tbody></table>"
+    sender: "DevOps"
+    bodyFormat: 1
+    emailType: 1
+  weworkTemplate:
+    id: "c1b2c3d4e5f640718a9b0c1d2e3f4a03"
+    sender: "DevOps"
+    title: "【AIコラボ】${taskName} 第${roundNo}ラウンド 判断待ち"
+    body: "プロジェクト：${projectId}\nリスクレベル：${riskLevel}\n対象項目：${cardSummary}\n\n判断パネル：${decisionUrl}"
+  wechatTemplate:
+    id: "c1b2c3d4e5f640718a9b0c1d2e3f4a04"
+    sender: "DevOps"
+    title: "【AIコラボ】${taskName} 第${roundNo}ラウンド 判断待ち"
+    body: "【AIコラボ】${taskName} 第${roundNo}ラウンド 判断待ち\nプロジェクト：${projectId}\nリスクレベル：${riskLevel}\n対象項目：${cardSummary}\n\nリンク：${decisionUrl}"
+  weworkGroupTemplate:
+    id: "c1b2c3d4e5f640718a9b0c1d2e3f4a05"
+    sender: "DevOps"
+    title: "【AIコラボ】${taskName} 第${roundNo}ラウンド 判断待ち"
+    body: "プロジェクト：${projectId}\nリスクレベル：${riskLevel}\n対象項目：${cardSummary}\n\n[判断パネルを開く](${decisionUrl})"
+  creator: "system"
+  modifior: "system"
+- index: 58
+  id: "c1b2c3d4e5f640718a9b0c1d2e3f4a11"
+  templateCode: "AI_INTERACT_REMINDER_NOTIFY_TEMPLATE"
+  templateName: "AIコラボ判断リマインド通知テンプレート"
+  notifyTypeScope:
+    - "EMAIL"
+    - "WEWORK"
+    - "WECHAT"
+    - "WEWORK_GROUP"
+  priority: 1
+  source: 0
+  emailTemplate:
+    id: "c1b2c3d4e5f640718a9b0c1d2e3f4a12"
+    title: "【AIコラボリマインド】${taskName} 第${roundNo}ラウンド 残り約${remainingTime}"
+    body: "<table class=\"template-table\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\" width=\"100%\" style=\"font-size: 14px; background: #fff;\"><tbody><tr><td align=\"center\" valign=\"top\" style=\"padding: 16px;\"><table cellpadding=\"0\" cellspacing=\"0\" width=\"760\" style=\"font-size: 14px; border: 1px solid #e6e6e6;\"><tr><td style=\"padding: 20px 32px; border-bottom: 1px solid #e6e6e6; background: #fff; font-size: 20px;\">【AIコラボリマインド】${taskName} 第${roundNo}ラウンド まもなくタイムアウト</td></tr><tr><td style=\"padding: 20px 32px; background: #fff; color: #707070; line-height: 1.8;\"><p>プロジェクト：${projectId}</p><p>タスク：${taskName}（第${roundNo}ラウンド）</p><p>残り時間：約${remainingTime}</p><p>リスクレベル：${riskLevel}</p><p>対象項目：${cardSummary}</p><p><a href=\"${decisionUrl}\" style=\"color: #3c96ff;\">今すぐ判断パネルを開く</a></p><p style=\"text-align: right; color: #bebebe;\">${dataTime}</p></td></tr></table></td></tr></tbody></table>"
+    sender: "DevOps"
+    bodyFormat: 1
+    emailType: 1
+  weworkTemplate:
+    id: "c1b2c3d4e5f640718a9b0c1d2e3f4a13"
+    sender: "DevOps"
+    title: "【AIコラボリマインド】${taskName} 第${roundNo}ラウンド 残り約${remainingTime}"
+    body: "プロジェクト：${projectId}\nリスクレベル：${riskLevel}\n対象項目：${cardSummary}\n\nお早めに判断してください：${decisionUrl}"
+  wechatTemplate:
+    id: "c1b2c3d4e5f640718a9b0c1d2e3f4a14"
+    sender: "DevOps"
+    title: "【AIコラボリマインド】${taskName} 第${roundNo}ラウンド 残り約${remainingTime}"
+    body: "【AIコラボリマインド】${taskName} 第${roundNo}ラウンド 残り約${remainingTime}\nプロジェクト：${projectId}\nリスクレベル：${riskLevel}\n対象項目：${cardSummary}\n\nリンク：${decisionUrl}"
+  weworkGroupTemplate:
+    id: "c1b2c3d4e5f640718a9b0c1d2e3f4a15"
+    sender: "DevOps"
+    title: "【AIコラボリマインド】${taskName} 第${roundNo}ラウンド 残り約${remainingTime}"
+    body: "プロジェクト：${projectId}\nリスクレベル：${riskLevel}\n対象項目：${cardSummary}\n\n[今すぐ判断パネルを開く](${decisionUrl})"
+  creator: "system"
+  modifior: "system"
+- index: 59
+  id: "c1b2c3d4e5f640718a9b0c1d2e3f4a21"
+  templateCode: "AI_INTERACT_TIMEOUT_NOTIFY_TEMPLATE"
+  templateName: "AIコラボ判断タイムアウト通知テンプレート"
+  notifyTypeScope:
+    - "EMAIL"
+    - "WEWORK"
+    - "WECHAT"
+    - "WEWORK_GROUP"
+  priority: 1
+  source: 0
+  emailTemplate:
+    id: "c1b2c3d4e5f640718a9b0c1d2e3f4a22"
+    title: "【AIコラボタイムアウト】${taskName} 第${roundNo}ラウンド タイムアウト終了"
+    body: "<table class=\"template-table\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\" width=\"100%\" style=\"font-size: 14px; background: #fff;\"><tbody><tr><td align=\"center\" valign=\"top\" style=\"padding: 16px;\"><table cellpadding=\"0\" cellspacing=\"0\" width=\"760\" style=\"font-size: 14px; border: 1px solid #e6e6e6;\"><tr><td style=\"padding: 20px 32px; border-bottom: 1px solid #e6e6e6; background: #fff; font-size: 20px;\">【AIコラボタイムアウト】${taskName} 第${roundNo}ラウンド 終了</td></tr><tr><td style=\"padding: 20px 32px; background: #fff; color: #707070; line-height: 1.8;\"><p>プロジェクト：${projectId}</p><p>タスク：${taskName}（第${roundNo}ラウンド）</p><p>未処理項目：${cardSummary}</p><p><a href=\"${decisionUrl}\" style=\"color: #3c96ff;\">セッション詳細を見る</a></p><p style=\"text-align: right; color: #bebebe;\">${dataTime}</p></td></tr></table></td></tr></tbody></table>"
+    sender: "DevOps"
+    bodyFormat: 1
+    emailType: 1
+  weworkTemplate:
+    id: "c1b2c3d4e5f640718a9b0c1d2e3f4a23"
+    sender: "DevOps"
+    title: "【AIコラボタイムアウト】${taskName} 第${roundNo}ラウンド タイムアウト終了"
+    body: "プロジェクト：${projectId}\n未処理項目：${cardSummary}\n\n詳細を見る：${decisionUrl}"
+  wechatTemplate:
+    id: "c1b2c3d4e5f640718a9b0c1d2e3f4a24"
+    sender: "DevOps"
+    title: "【AIコラボタイムアウト】${taskName} 第${roundNo}ラウンド タイムアウト終了"
+    body: "【AIコラボタイムアウト】${taskName} 第${roundNo}ラウンド 終了\nプロジェクト：${projectId}\n未処理項目：${cardSummary}\n\nリンク：${decisionUrl}"
+  weworkGroupTemplate:
+    id: "c1b2c3d4e5f640718a9b0c1d2e3f4a25"
+    sender: "DevOps"
+    title: "【AIコラボタイムアウト】${taskName} 第${roundNo}ラウンド タイムアウト終了"
+    body: "プロジェクト：${projectId}\n未処理項目：${cardSummary}\n\n[セッション詳細を見る](${decisionUrl})"
+  creator: "system"
+  modifior: "system"

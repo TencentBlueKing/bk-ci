@@ -324,6 +324,15 @@ interface UserMarketAtomResource {
         atomCode: String
     ): Result<List<AtomOutput>>
 
+    @Operation(summary = "获取 AI Agent 分类的插件标识列表")
+    @GET
+    @Path("/atom/ai/codes")
+    fun listAiAtomCodes(
+        @Parameter(description = "userId", required = true)
+        @HeaderParam(AUTH_HEADER_USER_ID)
+        userId: String
+    ): Result<List<String>>
+
     @Operation(summary = "更新插件自定义错误码信息")
     @PUT
     @Path("/{projectCode}/atom/errorCodeInfo")

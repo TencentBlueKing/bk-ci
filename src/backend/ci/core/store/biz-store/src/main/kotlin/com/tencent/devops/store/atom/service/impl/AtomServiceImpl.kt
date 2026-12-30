@@ -65,6 +65,7 @@ import com.tencent.devops.store.atom.dao.AtomLabelRelDao
 import com.tencent.devops.store.atom.dao.AtomQueryParam
 import com.tencent.devops.store.atom.dao.MarketAtomFeatureDao
 import com.tencent.devops.store.atom.service.AtomLabelService
+import com.tencent.devops.store.atom.service.MarketAtomClassifyService
 import com.tencent.devops.store.atom.service.AtomService
 import com.tencent.devops.store.atom.service.MarketAtomCommonService
 import com.tencent.devops.store.atom.util.AtomOsMapUtil
@@ -204,6 +205,9 @@ abstract class AtomServiceImpl @Autowired constructor() : AtomService {
 
     @Autowired
     lateinit var atomLabelService: AtomLabelService
+
+    @Autowired
+    lateinit var marketAtomClassifyService: MarketAtomClassifyService
 
     @Autowired
     lateinit var atomServiceScopeUtil: AtomServiceScopeUtil
@@ -1166,8 +1170,12 @@ abstract class AtomServiceImpl @Autowired constructor() : AtomService {
             val atomCode = atomRecord.atomCode
             dslContext.transaction { t ->
                 val context = DSL.using(t)
-                atomDao.updateAtomFromOp(context, userId, id, classType, atomUpdateRequest)
-                val recommendFlag = atomUpdateRequest.recommendFlag
+                val effectiveUpdateRequest = marketAtomClassifyService.resolveAtomUpdateRequestWithAiClassify(
+                    context = context,
+                    request = atomUpdateRequest
+                )
+                atomDao.updateAtomFromOp(context, userId, id, classType, effectiveUpdateRequest)
+                val recommendFlag = effectiveUpdateRequest.recommendFlag
                 if (null != recommendFlag) {
                     val atomFeatureRecord = atomFeatureDao.getAtomFeature(context, atomCode)
                     if (null != atomFeatureRecord) {
@@ -1175,9 +1183,9 @@ abstract class AtomServiceImpl @Autowired constructor() : AtomService {
                             context, userId, AtomFeatureRequest(
                                 atomCode = atomCode,
                                 recommendFlag = recommendFlag,
-                                yamlFlag = atomUpdateRequest.yamlFlag,
-                                qualityFlag = atomUpdateRequest.qualityFlag,
-                                certificationFlag = atomUpdateRequest.certificationFlag
+                                yamlFlag = effectiveUpdateRequest.yamlFlag,
+                                qualityFlag = effectiveUpdateRequest.qualityFlag,
+                                certificationFlag = effectiveUpdateRequest.certificationFlag
                             )
                         )
                     } else {
@@ -1185,15 +1193,15 @@ abstract class AtomServiceImpl @Autowired constructor() : AtomService {
                             context, userId, AtomFeatureRequest(
                                 atomCode = atomCode,
                                 recommendFlag = recommendFlag,
-                                yamlFlag = atomUpdateRequest.yamlFlag,
-                                qualityFlag = atomUpdateRequest.qualityFlag,
-                                certificationFlag = atomUpdateRequest.certificationFlag
+                                yamlFlag = effectiveUpdateRequest.yamlFlag,
+                                qualityFlag = effectiveUpdateRequest.qualityFlag,
+                                certificationFlag = effectiveUpdateRequest.certificationFlag
                             )
                         )
                     }
                 }
                 // 更新标签信息
-                val labelIdList = atomUpdateRequest.serviceScopeConfigs
+                val labelIdList = effectiveUpdateRequest.serviceScopeConfigs
                     ?.flatMap { it.labelIdList.orEmpty() }
                     ?.distinct()
                     ?.takeIf { it.isNotEmpty() }
