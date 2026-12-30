@@ -58,9 +58,8 @@ class BuildVariableServiceTest {
     private val pipelineBuildVarDao: PipelineBuildVarDao = mockk()
     private val redisOperation: RedisOperation = RedisOperation(
         masterRedisTemplate = mockk(),
-        slaveRedisTemplate = mockk(),
         lockRedisTemplate = mockk(),
-        splitMode = mockk()
+        splitExecutor = mockk(relaxUnitFun = true)
     )
     private val pipelineAsCodeService: PipelineAsCodeService = mockk(relaxed = true)
     private val buildVarOverflowStorage: BuildVarOverflowStorage = mockk(relaxed = true)

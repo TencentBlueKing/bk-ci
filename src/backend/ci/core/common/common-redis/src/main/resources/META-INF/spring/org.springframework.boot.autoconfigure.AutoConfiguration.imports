@@ -1,1 +1,2 @@
 com.tencent.devops.common.redis.RedisAutoConfiguration
+com.tencent.devops.common.redis.health.RedisProxyHealthAutoConfiguration

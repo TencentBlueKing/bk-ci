@@ -48,9 +48,8 @@ class MutexControlTest {
     private val buildLogPrinter: BuildLogPrinter = BuildLogPrinter(mockk(), mockk())
     private val redisOperation: RedisOperation = RedisOperation(
         masterRedisTemplate = mockk(),
-        slaveRedisTemplate = mockk(),
         lockRedisTemplate = mockk(),
-        splitMode = mockk()
+        splitExecutor = mockk(relaxUnitFun = true)
     )
     private val variables: Map<String, String> = mapOf(Pair("var1", "Test"))
     private val buildId: String = "b-12345678901234567890123456789012"

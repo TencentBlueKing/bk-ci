@@ -47,6 +47,7 @@ config = {
         host = "__BK_CI_REDIS_HOST__",
         port = __BK_CI_REDIS_PORT__,
         pass = "__BK_CI_REDIS_PASSWORD__", -- redis 密码，没有密码的话，把这行注释掉
+        proxy = __BK_CI_REDIS_PROXY__,     -- Proxy 模式下不执行 SELECT
         database = __BK_CI_REDIS_DB__,     -- 默认选择db0
         max_idle_time = 600000,            -- 保留在连接池的时间
         pool_size = 5,                     -- 连接池的大小
