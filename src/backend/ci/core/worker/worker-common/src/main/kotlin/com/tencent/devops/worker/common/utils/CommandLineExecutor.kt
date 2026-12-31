@@ -34,6 +34,7 @@ import com.tencent.devops.worker.common.logger.LoggerService
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption.READ
@@ -49,6 +50,8 @@ class CommandLineExecutor : DefaultExecutor() {
 
     internal var onLogError: (String) -> Unit = { LoggerService.addErrorLine(it) }
     internal var fifoDirectory: Path? = null
+    internal var scriptCommands: (() -> OutputStream)? = null
+    internal var outputStallMs = CommandOutput.STALL_MS
 
     override fun execute(command: CommandLine, environment: MutableMap<String, String>?): Int {
         if (workingDirectory != null && !workingDirectory.exists()) {
@@ -111,7 +114,7 @@ class CommandLineExecutor : DefaultExecutor() {
                 putAll(environment)
             }
         }
-        val output = CommandOutput(streams, onLogError)
+        val output = CommandOutput(streams, onLogError, scriptCommands, outputStallMs)
         val (process, inputs) = startProcess(builder, output)
         try {
             output.start(process, inputs)

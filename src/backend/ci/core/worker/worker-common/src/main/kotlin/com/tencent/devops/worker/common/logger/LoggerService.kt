@@ -84,7 +84,6 @@ import org.slf4j.LoggerFactory
 object LoggerService {
 
     private const val BATCH_RECOVER_COOLDOWN_MS = 30_000L
-    private const val UPLOAD_STALL_MS = 1_000L
     private const val MIN_IDLE_WAIT_MS = 50L
 
     private val logResourceApi = ApiFactory.create(LogSDKApi::class)
@@ -606,29 +605,19 @@ object LoggerService {
     }
 
     /**
-     * 短暂突发仍等待队列腾出空间。持续阻塞时先切当前任务到本地归档，让采集线程继续
-     * 解析脚本指令、脱敏和落盘，不能一直等远端上传，导致进程输出管道写满。
+     * 队列满不代表熔断。只要消费还在推进，就保留当前行的上报机会。
+     * 上传线程退出或长期无进展才转本地，避免卡死；熔断、服务拒绝和停止时及时退出。
      */
     private fun enqueueLog(message: LogMessage) {
-        var waitedMs = 0L
-        while (true) {
-            if (shouldSkipUpload(message.tag) || !running.get()) {
-                return
+        if (!running.get() || shouldSkipUpload(message.tag)) return
+        try {
+            val accepted = uploadQueue.offerUntilStalled(message) {
+                running.get() && !shouldSkipUpload(message.tag) && future?.isDone != true
             }
-            try {
-                if (uploadQueue.offer(message, LoggerUploadBatch.QUEUE_OFFER_TIMEOUT_MS)) {
-                    return
-                }
-            } catch (ignored: InterruptedException) {
-                logger.error("Writing to upload queue interrupted", ignored)
-                Thread.currentThread().interrupt()
-                return
-            }
-            waitedMs += LoggerUploadBatch.QUEUE_OFFER_TIMEOUT_MS
-            if (waitedMs >= UPLOAD_STALL_MS) {
-                onUploadStalled(message)
-                return
-            }
+            if (!accepted && running.get() && !shouldSkipUpload(message.tag)) onUploadStalled(message)
+        } catch (ignored: InterruptedException) {
+            logger.error("Writing to upload queue interrupted", ignored)
+            Thread.currentThread().interrupt()
         }
     }
 
@@ -650,7 +639,11 @@ object LoggerService {
         saveLocalLog(message.tag, message.executeCount ?: effectiveContext().executeCount, notice)
         // 不递归调用 addErrorLine；满队列恢复后尽力补发一次提示，上传不可用时仍有本地记录。
         thread(name = "worker-upload-notice", isDaemon = true) {
-            runCatching { uploadQueue.offer(notice, LoggerUploadBatch.RETRY_BACKOFF_MAX_MS) }
+            runCatching {
+                uploadQueue.offerUntilStalled(notice, LoggerUploadBatch.RETRY_BACKOFF_MAX_MS) {
+                    running.get() && !isUploadDisabled() && future?.isDone != true
+                }
+            }
         }
     }
 

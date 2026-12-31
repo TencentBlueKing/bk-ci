@@ -1,5 +1,6 @@
 package com.tencent.devops.worker.common.utils
 
+import com.tencent.devops.worker.common.task.script.ScriptEnvUtils
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -111,19 +112,92 @@ class CommandLineExecutorTest {
     }
 
     @Test
-    fun blockedSinkCannotHoldProcessOpen() {
+    fun blockedSinkStillParsesCommandsAfterQueueFills() {
         val latch = CountDownLatch(1)
         val sink = object : OutputStream() {
             override fun write(b: Int) = latch.await()
         }
+        val failures = LinkedBlockingQueue<Exception>()
+        val executor = executor(sink).apply {
+            outputStallMs = 200
+            scriptCommands = CommandLineUtils.scriptCommands(dir.toFile(), "UTF-8", "", "build", "job", "step", null) {
+                failures.add(it)
+            }
+        }
         try {
-            val command = shell("set -e; dd if=/dev/zero bs=65536 count=256 2>/dev/null; echo ok > done")
-            Assertions.assertEquals(0, executor(sink).execute(command))
-            Assertions.assertTrue(dir.resolve("done").toFile().exists())
+            val command = shell(
+                """
+                    set -e
+                    echo '::set-variable name=first::1'
+                    dd if=/dev/zero bs=65536 count=256 2>/dev/null
+                    echo
+                    echo '::set-variable name=VERSION::1.0.0'
+                    echo '::set-output name=image::demo'
+                    echo '::set-remark built'
+                    echo '::set-error error_code=42,error_message=check'
+                    printf '::set-gate-value name=coverage::80'
+                """.trimIndent()
+            )
+            Assertions.assertEquals(0, executor.execute(command))
+            Assertions.assertTrue(failures.isEmpty())
+            val context = dir.resolve(ScriptEnvUtils.getContextFile("build")).toFile().readLines()
+            Assertions.assertEquals(
+                listOf(
+                    "variables.first=1",
+                    "variables.VERSION=1.0.0",
+                    "jobs.job.steps.step.outputs.image=demo",
+                    "BK_CI_BUILD_REMARK=built"
+                ),
+                context
+            )
+            Assertions.assertEquals(mapOf("42" to "check"), ScriptEnvUtils.getSetError("build", dir.toFile()))
+            val gate = dir.resolve(ScriptEnvUtils.getQualityGatewayEnvFile()).toFile()
+            Assertions.assertEquals("coverage=80\n", gate.readText())
             assertOneNotice()
         } finally {
             latch.countDown()
+            ExecutorUtil.removeThreadLocal()
         }
+    }
+
+    @Test
+    fun fallbackParsesSplitCommandsWithoutJoiningDifferentStreams() {
+        val executor = executor().apply {
+            fifoDirectory = dir.resolve("missing")
+            scriptCommands = CommandLineUtils.scriptCommands(dir.toFile(), "UTF-8", "", null, null, null, null) {
+                throw it
+            }
+        }
+        val command = shell(
+            """
+                printf '::set-gate-value name=coverage::'
+                echo 'diagnostic' >&2
+                printf '80\n'
+                printf '::set-gate-value name=tests::42' >&2
+            """.trimIndent()
+        )
+        Assertions.assertEquals(0, executor.execute(command))
+        val gate = dir.resolve(ScriptEnvUtils.getQualityGatewayEnvFile()).toFile()
+        Assertions.assertEquals(listOf("coverage=80", "tests=42"), gate.readLines().sorted())
+        assertOneNotice()
+    }
+
+    @Test
+    fun slowButProgressingSinkDrainsAfterProcessExit() {
+        val sink = object : OutputStream() {
+            override fun write(b: Int) = captured.write(b)
+
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                // 总耗时超过多个停滞窗口，但每个窗口都有进展。
+                Thread.sleep(30)
+                captured.write(b, off, len)
+            }
+        }
+        val executor = executor(sink).apply { outputStallMs = 250 }
+        val command = shell("dd if=/dev/zero bs=8192 count=16 2>/dev/null; printf tail")
+        Assertions.assertEquals(0, executor.execute(command))
+        Assertions.assertArrayEquals(ByteArray(8192 * 16) + "tail".toByteArray(), captured.toByteArray())
+        Assertions.assertTrue(notices.isEmpty())
     }
 
     @Test
@@ -175,7 +249,7 @@ class CommandLineExecutorTest {
 
     private fun assertOneNotice() {
         val notice = notices.poll(1, TimeUnit.SECONDS).orEmpty()
-        Assertions.assertTrue(notice.contains("联系平台开发者") && notice.contains("本地原始日志"))
+        Assertions.assertTrue(notice.contains("联系平台开发者") && notice.contains("可能缺失"))
         Assertions.assertTrue(notices.isEmpty())
     }
 }
