@@ -436,10 +436,12 @@ class PipelineBuildRecordService @Autowired constructor(
         val storedEndInfo = storedRaw
             ?.alignedTo(
                 status = recordStatus,
+                model = model,
                 modelFailPositions = modelFailPositions,
                 modelCancelPositions = modelCancelPositions,
                 latestStatusAtEnd = { pos -> latestStatusAtEnd(pos, model) }
             )
+            ?.withoutMatrixGroupShells(model)
             ?.refineUserCancelCount()
         val buildEndInfo = (
             storedEndInfo ?: synthesizeEndInfo(

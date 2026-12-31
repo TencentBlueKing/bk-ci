@@ -291,6 +291,199 @@ class BuildEndInfoResolverTest {
         Assertions.assertNull(resolver.resolve(context))
     }
 
+    @Test
+    fun `given split matrix child error then only child plugin position is returned`() {
+        val child = genContainer(
+            containerId = "1001",
+            name = "2-2 stage-2 - 构建环境-Linux",
+            status = BuildStatus.FAILED,
+            elements = listOf(genScriptElement(taskId = "e-child", status = BuildStatus.FAILED)),
+            matrixGroupId = "2"
+        )
+        val parent = genContainer(
+            containerId = "2",
+            name = "stage-2",
+            status = BuildStatus.FAILED,
+            matrixGroupFlag = true,
+            groupContainers = mutableListOf(child)
+        )
+        val context = genContext(
+            model = genModel(parent),
+            buildStatus = BuildStatus.FAILED,
+            errorInfoList = listOf(
+                genErrorInfo(containerId = "1001", taskId = "e-child", matrixFlag = true)
+            )
+        )
+
+        val positions = resolver.resolve(context)!!.positions!!
+
+        Assertions.assertEquals(1, positions.size)
+        val position = positions.single()
+        Assertions.assertEquals("1-1001-1", position.position)
+        Assertions.assertEquals("stage-1/2-2 stage-2 - 构建环境-Linux/Bash", position.componentPath)
+        Assertions.assertEquals("1001", position.containerId)
+        Assertions.assertEquals("e-child", position.taskId)
+        Assertions.assertEquals(true, position.matrixFlag)
+        Assertions.assertTrue(positions.none { it.containerId == "" || it.containerId == "2" })
+    }
+
+    @Test
+    fun `given matrix child with stale parent containerId then write child seq for locate`() {
+        // 复现详情模型合并缺陷：子 Job id 已是 1002，containerId 仍残留父壳 1。
+        // 写路径必须记 1002，否则前端按 groupContainers.id 定位失败。
+        val okChild = NormalContainer(
+            id = "1001",
+            containerId = "1",
+            containerHashId = "c-1001",
+            name = "矩阵Job",
+            status = BuildStatus.SUCCEED.name,
+            matrixContext = mapOf("matrix.case" to "ok"),
+            elements = listOf(genScriptElement(taskId = "e-ok", status = BuildStatus.SUCCEED)),
+            matrixGroupId = "1"
+        )
+        val failChild = NormalContainer(
+            id = "1002",
+            containerId = "1",
+            containerHashId = "c-1002",
+            name = "矩阵Job",
+            status = BuildStatus.FAILED.name,
+            matrixContext = mapOf("matrix.case" to "fail"),
+            elements = listOf(genScriptElement(taskId = "e-child", status = BuildStatus.FAILED)),
+            matrixGroupId = "1"
+        )
+        val parent = genContainer(
+            containerId = "1",
+            name = "矩阵Job",
+            status = BuildStatus.FAILED,
+            matrixGroupFlag = true,
+            groupContainers = mutableListOf(okChild, failChild)
+        )
+        val context = genContext(
+            model = genModel(parent),
+            buildStatus = BuildStatus.FAILED,
+            errorInfoList = listOf(
+                genErrorInfo(containerId = "1002", taskId = "e-child", matrixFlag = true)
+            )
+        )
+
+        val position = resolver.resolve(context)!!.positions!!.single()
+
+        Assertions.assertEquals("1002", position.containerId)
+        Assertions.assertEquals("e-child", position.taskId)
+        Assertions.assertEquals(true, position.matrixFlag)
+        Assertions.assertEquals("c-1002", position.containerHashId)
+        Assertions.assertEquals("1-1002-1", position.position)
+        Assertions.assertEquals("stage-1/矩阵Job(fail)/Bash", position.componentPath)
+    }
+
+    @Test
+    fun `given matrix child errors missing from model then do not fallback to stage positions`() {
+        val parent = genContainer(
+            containerId = "2",
+            name = "构建环境-Linux",
+            status = BuildStatus.SUCCEED,
+            matrixGroupFlag = true,
+            groupContainers = null
+        )
+        val context = genContext(
+            model = genModel(parent),
+            buildStatus = BuildStatus.FAILED,
+            errorInfoList = listOf("1001", "1002", "1003").map { childId ->
+                genErrorInfo(containerId = childId, taskId = "e-child", matrixFlag = true)
+            }
+        )
+
+        val positions = resolver.resolve(context)!!.positions.orEmpty()
+
+        // 有 containerId 却定位不到时丢弃，禁止刷出多条「N stage-X」假 Stage 行
+        Assertions.assertTrue(positions.none { it.containerId.isBlank() })
+        Assertions.assertTrue(positions.none { it.componentPath == STAGE_ID })
+        Assertions.assertTrue(positions.none { it.containerId == "2" })
+    }
+
+    @Test
+    fun `given failed matrix parent and missing children then parent shell is not written`() {
+        val parent = genContainer(
+            containerId = "2",
+            name = "构建环境-Linux",
+            status = BuildStatus.FAILED,
+            matrixGroupFlag = true,
+            groupContainers = emptyList<NormalContainer>().toMutableList()
+        )
+        val context = genContext(
+            model = genModel(parent),
+            buildStatus = BuildStatus.FAILED,
+            errorInfoList = listOf("1001", "1002", "1003").map { childId ->
+                genErrorInfo(containerId = childId, taskId = "e-child", matrixFlag = true)
+            }
+        )
+
+        val positions = resolver.resolve(context)!!.positions.orEmpty()
+
+        // 失败写路径始终跳过矩阵父壳；未分裂保留父 Job 只走取消链路
+        Assertions.assertTrue(positions.none { it.containerId == "2" })
+        Assertions.assertTrue(positions.none { it.containerId.isBlank() })
+    }
+
+    @Test
+    fun `given blank containerId quality error then stage position is kept`() {
+        // Stage 准出红线失败时 Job 通常已成功；若 Job 也是 FAILED，还会多出 Job 级 FAIL_EXEC，
+        // 本用例只验证 blank containerId 仍能落到 Stage 位置且不被误丢弃。
+        val context = genContext(
+            model = genModel(genContainer(containerId = "1", name = "job-A", status = BuildStatus.SUCCEED)),
+            buildStatus = BuildStatus.FAILED,
+            errorInfoList = listOf(
+                ErrorInfo(
+                    stageId = STAGE_ID,
+                    containerId = "",
+                    taskId = "",
+                    taskName = "",
+                    atomCode = "",
+                    errorType = ErrorType.USER.num,
+                    errorCode = ErrorCode.USER_QUALITY_CHECK_FAIL,
+                    errorMsg = "Stage quality check failed"
+                )
+            )
+        )
+
+        val position = resolver.resolve(context)!!.positions!!.single()
+
+        Assertions.assertEquals("", position.containerId)
+        Assertions.assertEquals(STAGE_ID, position.componentPath)
+        Assertions.assertEquals(BuildEndType.FAIL_QUALITY, position.endType)
+    }
+
+    @Test
+    fun `given many plugin errors then mutex job level position is still kept`() {
+        val pluginContainers = (1..50).map { id ->
+            genContainer(
+                containerId = "$id",
+                name = "job-$id",
+                status = BuildStatus.FAILED,
+                elements = listOf(genScriptElement(taskId = "e-$id", status = BuildStatus.FAILED))
+            )
+        }
+        val mutexContainer = genContainer(
+            containerId = "51",
+            name = "job-mutex",
+            status = BuildStatus.FAILED,
+            mutexGroup = MutexGroup(enable = true, mutexGroupName = "lock-cap", queueEnable = false)
+        )
+        val context = genContext(
+            model = genModel(*(pluginContainers + mutexContainer).toTypedArray()),
+            buildStatus = BuildStatus.FAILED,
+            errorInfoList = (1..50).map { id -> genErrorInfo(containerId = "$id", taskId = "e-$id") }
+        )
+
+        val positions = resolver.resolve(context)!!.positions!!
+
+        Assertions.assertEquals(50, positions.size)
+        val mutex = positions.single { it.containerId == "51" }
+        Assertions.assertEquals(BuildEndType.FAIL_EXEC, mutex.endType)
+        Assertions.assertEquals(ProcessMessageCode.BK_BUILD_END_FAIL_MUTEX_QUEUE_DISABLED, mutex.reasonCode)
+        Assertions.assertEquals(listOf("lock-cap"), mutex.reasonParams)
+    }
+
     private fun genContext(
         model: Model,
         buildStatus: BuildStatus,
@@ -322,7 +515,10 @@ class BuildEndInfoResolverTest {
         name: String,
         status: BuildStatus,
         mutexGroup: MutexGroup? = null,
-        elements: List<Element> = emptyList()
+        elements: List<Element> = emptyList(),
+        matrixGroupFlag: Boolean = false,
+        matrixGroupId: String? = null,
+        groupContainers: MutableList<NormalContainer>? = null
     ) = NormalContainer(
         id = containerId,
         containerId = containerId,
@@ -331,13 +527,31 @@ class BuildEndInfoResolverTest {
         status = status.name,
         jobId = "job_$containerId",
         mutexGroup = mutexGroup,
-        elements = elements
+        elements = elements,
+        matrixGroupFlag = matrixGroupFlag,
+        matrixGroupId = matrixGroupId,
+        groupContainers = groupContainers
     )
 
-    private fun genErrorInfo(containerId: String, errorCode: Int) = ErrorInfo(
+    private fun genScriptElement(taskId: String, status: BuildStatus) = LinuxScriptElement(
+        id = taskId,
+        name = "Bash",
+        status = status.name,
+        scriptType = BuildScriptType.SHELL,
+        script = "exit 1",
+        continueNoneZero = false
+    )
+
+    private fun genErrorInfo(
+        containerId: String,
+        errorCode: Int = ErrorCode.USER_SCRIPT_TASK_FAIL,
+        taskId: String = "t-$containerId",
+        matrixFlag: Boolean = false
+    ) = ErrorInfo(
         stageId = STAGE_ID,
         containerId = containerId,
-        taskId = "t-$containerId",
+        matrixFlag = matrixFlag,
+        taskId = taskId,
         taskName = "Bash",
         atomCode = "linuxScript",
         errorType = ErrorType.USER.num,

@@ -352,6 +352,409 @@ class BuildEndPositionCollectorTest {
     }
 
     @Test
+    fun `matrix fail positions skip parent and mark child matrixFlag`() {
+        val child = NormalContainer(
+            id = "1001",
+            containerId = "1001",
+            name = "matrix-job (os=linux)",
+            status = BuildStatus.FAILED.name,
+            elements = listOf(
+                LinuxScriptElement(
+                    id = "e-child",
+                    name = "Bash",
+                    status = BuildStatus.FAILED.name,
+                    scriptType = BuildScriptType.SHELL,
+                    script = "exit 1",
+                    continueNoneZero = false
+                )
+            )
+        )
+        val parent = NormalContainer(
+            id = "1",
+            containerId = "1",
+            name = "matrix-job",
+            status = BuildStatus.FAILED.name,
+            matrixGroupFlag = true,
+            elements = listOf(
+                LinuxScriptElement(
+                    id = "e-template",
+                    name = "Bash",
+                    status = BuildStatus.FAILED.name,
+                    scriptType = BuildScriptType.SHELL,
+                    script = "exit 1",
+                    continueNoneZero = false
+                )
+            ),
+            groupContainers = mutableListOf(child)
+        )
+
+        val positions = BuildEndPositionCollector.collectFailPositions(stageModel(listOf(parent)))
+
+        Assertions.assertEquals(1, positions.size)
+        Assertions.assertEquals("1001", positions[0].containerId)
+        Assertions.assertEquals("e-child", positions[0].taskId)
+        Assertions.assertEquals("1-1001-1", positions[0].position)
+        Assertions.assertEquals(true, positions[0].matrixFlag)
+        Assertions.assertTrue(positions.none { it.containerId == "1" })
+    }
+
+    @Test
+    fun `matrix fail prefers child id when containerId still points to parent shell`() {
+        val child = NormalContainer(
+            id = "1002",
+            containerId = "1",
+            containerHashId = "c-1002",
+            name = "matrix-job",
+            status = BuildStatus.FAILED.name,
+            matrixContext = mapOf("matrix.case" to "fail"),
+            elements = listOf(
+                LinuxScriptElement(
+                    id = "e-child",
+                    name = "Bash",
+                    status = BuildStatus.FAILED.name,
+                    scriptType = BuildScriptType.SHELL,
+                    script = "exit 1",
+                    continueNoneZero = false
+                )
+            )
+        )
+        val parent = NormalContainer(
+            id = "1",
+            containerId = "1",
+            name = "matrix-job",
+            status = BuildStatus.FAILED.name,
+            matrixGroupFlag = true,
+            elements = emptyList(),
+            groupContainers = mutableListOf(
+                NormalContainer(
+                    id = "1001",
+                    containerId = "1",
+                    name = "matrix-job",
+                    status = BuildStatus.SUCCEED.name,
+                    elements = emptyList()
+                ),
+                child
+            )
+        )
+
+        val positions = BuildEndPositionCollector.collectFailPositions(stageModel(listOf(parent)))
+
+        Assertions.assertEquals(1, positions.size)
+        Assertions.assertEquals("1002", positions.single().containerId)
+        Assertions.assertEquals(true, positions.single().matrixFlag)
+        Assertions.assertEquals("1-1002-1", positions.single().position)
+        // 与详情页画布一致：矩阵Job(fail)，不是 matrixJob(matrix.case=fail)
+        Assertions.assertEquals("stage-1/matrix-job(fail)/Bash", positions.single().componentPath)
+    }
+
+    @Test
+    fun `heal matrix child containerId rewritten from parent shell by taskId`() {
+        val child = NormalContainer(
+            id = "1002",
+            containerId = "1002",
+            containerHashId = "c-1002",
+            name = "matrix-job",
+            status = BuildStatus.FAILED.name,
+            elements = listOf(
+                LinuxScriptElement(
+                    id = "e-child",
+                    name = "Bash",
+                    status = BuildStatus.FAILED.name,
+                    scriptType = BuildScriptType.SHELL,
+                    script = "exit 1",
+                    continueNoneZero = false
+                )
+            )
+        )
+        val model = stageModel(
+            listOf(
+                NormalContainer(
+                    id = "1",
+                    containerId = "1",
+                    name = "matrix-job",
+                    status = BuildStatus.FAILED.name,
+                    matrixGroupFlag = true,
+                    elements = emptyList(),
+                    groupContainers = mutableListOf(child)
+                )
+            )
+        )
+        val stored = listOf(
+            EndPosition(
+                position = "1-1.1-1",
+                componentPath = "stage-1/matrix-job/Bash",
+                statusAtEnd = BuildStatus.FAILED.name,
+                endType = BuildEndType.FAIL_EXEC,
+                stageId = "stage-1",
+                containerId = "1",
+                taskId = "e-child",
+                matrixFlag = true,
+                containerHashId = "c-1002"
+            )
+        )
+
+        val healed = BuildEndPositionCollector.sanitizeCardPositions(model, stored)
+
+        Assertions.assertEquals(1, healed.size)
+        Assertions.assertEquals("1002", healed.single().containerId)
+        Assertions.assertEquals(true, healed.single().matrixFlag)
+        Assertions.assertEquals("1-1002-1", healed.single().position)
+    }
+
+    @Test
+    fun `matrix fail positions use unique containerIds in position codes`() {
+        fun failedChild(id: String, taskId: String) = NormalContainer(
+            id = id,
+            containerId = id,
+            name = "matrix-job ($id)",
+            status = BuildStatus.FAILED.name,
+            elements = listOf(
+                LinuxScriptElement(
+                    id = taskId,
+                    name = "Bash",
+                    status = BuildStatus.FAILED.name,
+                    scriptType = BuildScriptType.SHELL,
+                    script = "exit 1",
+                    continueNoneZero = false
+                )
+            )
+        )
+        val parent = NormalContainer(
+            id = "2",
+            containerId = "2",
+            name = "matrix-job",
+            status = BuildStatus.FAILED.name,
+            matrixGroupFlag = true,
+            elements = emptyList(),
+            groupContainers = mutableListOf(
+                failedChild("1001", "e-1"),
+                failedChild("1002", "e-2"),
+                failedChild("1003", "e-3")
+            )
+        )
+
+        val positions = BuildEndPositionCollector.collectFailPositions(stageModel(listOf(parent)))
+
+        Assertions.assertEquals(3, positions.size)
+        // 矩阵中间段用真实 containerId：1-{childId}-1
+        Assertions.assertEquals(listOf("1-1001-1", "1-1002-1", "1-1003-1"), positions.map { it.position })
+        Assertions.assertEquals(listOf("1001", "1002", "1003"), positions.map { it.containerId })
+        Assertions.assertTrue(positions.all { it.matrixFlag == true })
+    }
+
+    @Test
+    fun `matrix cancel positions include job level cancel on child`() {
+        val child = NormalContainer(
+            id = "1001",
+            containerId = "1001",
+            name = "matrix-job (os=linux)",
+            status = BuildStatus.CANCELED.name,
+            elements = listOf(
+                LinuxScriptElement(
+                    id = "e-unexec",
+                    name = "Bash",
+                    status = BuildStatus.UNEXEC.name,
+                    scriptType = BuildScriptType.SHELL,
+                    script = "echo",
+                    continueNoneZero = false
+                )
+            )
+        )
+        val parent = NormalContainer(
+            id = "1",
+            containerId = "1",
+            name = "matrix-job",
+            status = BuildStatus.CANCELED.name,
+            matrixGroupFlag = true,
+            elements = emptyList(),
+            groupContainers = mutableListOf(child)
+        )
+
+        val positions = BuildEndPositionCollector.collectCancelPositions(stageModel(listOf(parent)))
+
+        Assertions.assertEquals(1, positions.size)
+        Assertions.assertEquals("1001", positions[0].containerId)
+        Assertions.assertNull(positions[0].taskId)
+        Assertions.assertEquals("1-1001", positions[0].position)
+        Assertions.assertEquals(true, positions[0].matrixFlag)
+        Assertions.assertEquals(BuildStatus.CANCELED.name, positions[0].statusAtEnd)
+        Assertions.assertTrue(positions.none { it.containerId == "1" })
+    }
+
+    @Test
+    fun `matrix group that has not split stays a cancel position`() {
+        val parent = NormalContainer(
+            id = "1",
+            containerId = "1",
+            name = "matrix-job",
+            status = BuildStatus.CANCELED.name,
+            matrixGroupFlag = true,
+            elements = emptyList(),
+            groupContainers = null
+        )
+
+        val positions = BuildEndPositionCollector.collectCancelPositions(stageModel(listOf(parent)))
+
+        Assertions.assertEquals(listOf("1"), positions.map { it.containerId })
+        Assertions.assertNull(positions.single().taskId)
+    }
+
+    @Test
+    fun `drop stored matrix group shell only when a child job is already listed`() {
+        val child = NormalContainer(
+            id = "1001",
+            containerId = "1001",
+            name = "matrix-job (os=linux)",
+            status = BuildStatus.CANCELED.name,
+            elements = emptyList()
+        )
+        val model = stageModel(
+            listOf(
+                NormalContainer(
+                    id = "1",
+                    containerId = "1",
+                    name = "matrix-job",
+                    status = BuildStatus.CANCELED.name,
+                    matrixGroupFlag = true,
+                    elements = emptyList(),
+                    groupContainers = mutableListOf(child)
+                )
+            )
+        )
+        val stored = listOf(
+            EndPosition(
+                position = "1-1",
+                componentPath = "stage-1/matrix-job",
+                statusAtEnd = BuildStatus.CANCELED.name,
+                stageId = "stage-2",
+                containerId = "1"
+            ),
+            EndPosition(
+                position = "1-1",
+                componentPath = "stage-1/matrix-job (os=linux)",
+                statusAtEnd = BuildStatus.CANCELED.name,
+                stageId = "stage-2",
+                containerId = "1001",
+                matrixFlag = true
+            )
+        )
+
+        val filtered = BuildEndPositionCollector.dropMatrixGroupShells(model, stored)
+
+        Assertions.assertEquals(listOf("1001"), filtered.map { it.containerId })
+    }
+
+    @Test
+    fun `keep matrix group shell when no child job has a position yet`() {
+        val model = stageModel(
+            listOf(
+                NormalContainer(
+                    id = "1",
+                    containerId = "1",
+                    name = "matrix-job",
+                    status = BuildStatus.CANCELED.name,
+                    matrixGroupFlag = true,
+                    elements = emptyList(),
+                    groupContainers = mutableListOf(
+                        NormalContainer(
+                            id = "1001",
+                            containerId = "1001",
+                            name = "matrix-job (os=linux)",
+                            status = BuildStatus.CANCELED.name,
+                            elements = emptyList()
+                        )
+                    )
+                )
+            )
+        )
+        val stored = listOf(
+            EndPosition(
+                position = "1-1",
+                componentPath = "stage-1/matrix-job",
+                statusAtEnd = BuildStatus.CANCELED.name,
+                stageId = "stage-2",
+                containerId = "1"
+            )
+        )
+
+        val filtered = BuildEndPositionCollector.dropMatrixGroupShells(model, stored)
+
+        Assertions.assertEquals(listOf("1"), filtered.map { it.containerId })
+    }
+
+    @Test
+    fun `drop matrix group shell when child is listed without matrixFlag`() {
+        val child = NormalContainer(
+            id = "1001",
+            containerId = "1001",
+            name = "matrix-job (os=linux)",
+            status = BuildStatus.FAILED.name,
+            elements = emptyList()
+        )
+        val model = stageModel(
+            listOf(
+                NormalContainer(
+                    id = "1",
+                    containerId = "1",
+                    name = "matrix-job",
+                    status = BuildStatus.FAILED.name,
+                    matrixGroupFlag = true,
+                    elements = emptyList(),
+                    groupContainers = mutableListOf(child)
+                )
+            )
+        )
+        val stored = listOf(
+            EndPosition(
+                position = "1-1",
+                componentPath = "stage-1/matrix-job",
+                statusAtEnd = BuildStatus.FAILED.name,
+                stageId = "stage-2",
+                containerId = "1"
+            ),
+            EndPosition(
+                position = "1-1-1",
+                componentPath = "stage-1/matrix-job (os=linux)/Bash",
+                statusAtEnd = BuildStatus.FAILED.name,
+                stageId = "stage-2",
+                containerId = "1001",
+                taskId = "e-child"
+            )
+        )
+
+        val filtered = BuildEndPositionCollector.dropMatrixGroupShells(model, stored)
+
+        Assertions.assertEquals(listOf("1001"), filtered.map { it.containerId })
+    }
+
+    @Test
+    fun `plain job level cancel without mutex is collected`() {
+        val job = NormalContainer(
+            id = "1",
+            containerId = "1",
+            name = "构建环境-Linux",
+            status = BuildStatus.CANCELED.name,
+            elements = listOf(
+                LinuxScriptElement(
+                    id = "e-unexec",
+                    name = "Bash",
+                    status = BuildStatus.UNEXEC.name,
+                    scriptType = BuildScriptType.SHELL,
+                    script = "echo",
+                    continueNoneZero = false
+                )
+            )
+        )
+
+        val positions = BuildEndPositionCollector.collectCancelPositions(stageModel(listOf(job)))
+
+        Assertions.assertEquals(1, positions.size)
+        Assertions.assertEquals("1", positions[0].containerId)
+        Assertions.assertNull(positions[0].taskId)
+        Assertions.assertEquals("1-1", positions[0].position)
+    }
+
+    @Test
     fun `display reason collapses whitespace and truncates`() {
         val raw = "Script command execution failed with exit code(127)\n\n" +
             "Error message:tracking-tmp/devops_script_user_${"x".repeat(300)}"

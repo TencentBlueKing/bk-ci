@@ -27,9 +27,15 @@
 
 package com.tencent.devops.common.pipeline.pojo
 
+import com.tencent.devops.common.pipeline.Model
+import com.tencent.devops.common.pipeline.container.NormalContainer
+import com.tencent.devops.common.pipeline.container.Stage
 import com.tencent.devops.common.pipeline.enums.BuildEndCategory
 import com.tencent.devops.common.pipeline.enums.BuildEndType
+import com.tencent.devops.common.pipeline.enums.BuildScriptType
 import com.tencent.devops.common.pipeline.enums.BuildStatus
+import com.tencent.devops.common.pipeline.pojo.element.agent.LinuxScriptElement
+import com.tencent.devops.common.pipeline.utils.BuildEndPositionCollector
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
 
@@ -484,6 +490,353 @@ class BuildEndInfoAlignTest {
     }
 
     @Test
+    fun `aligned fail drops stored matrix group parent when child listed`() {
+        val child = NormalContainer(
+            id = "1001",
+            containerId = "1001",
+            name = "matrix-job (os=linux)",
+            status = BuildStatus.FAILED.name,
+            elements = emptyList()
+        )
+        val model = Model(
+            name = "p",
+            desc = null,
+            stages = listOf(
+                Stage(containers = emptyList(), id = "stage-0", name = "trigger"),
+                Stage(
+                    id = "stage-2",
+                    name = "stage-1",
+                    containers = listOf(
+                        NormalContainer(
+                            id = "1",
+                            containerId = "1",
+                            name = "matrix-job",
+                            status = BuildStatus.FAILED.name,
+                            matrixGroupFlag = true,
+                            elements = emptyList(),
+                            groupContainers = mutableListOf(child)
+                        )
+                    )
+                )
+            )
+        )
+        val stored = BuildEndInfo.of(endType = BuildEndType.FAIL_EXEC)
+            .withPositions(
+                listOf(
+                    EndPosition(
+                        position = "1-1-1",
+                        componentPath = "stage-1/matrix-job/Bash",
+                        statusAtEnd = BuildStatus.FAILED.name,
+                        endType = BuildEndType.FAIL_EXEC,
+                        stageId = "stage-2",
+                        containerId = "1",
+                        taskId = "e-parent"
+                    ),
+                    EndPosition(
+                        position = "1-1-1",
+                        componentPath = "stage-1/matrix-job (os=linux)/Bash",
+                        statusAtEnd = BuildStatus.FAILED.name,
+                        endType = BuildEndType.FAIL_EXEC,
+                        stageId = "stage-2",
+                        containerId = "1001",
+                        taskId = "e-child",
+                        matrixFlag = true
+                    )
+                )
+            )
+
+        val aligned = stored.alignedTo(status = BuildStatus.FAILED, model = model)
+
+        Assertions.assertEquals(1, aligned!!.positionCount)
+        Assertions.assertEquals("1001", aligned.positions!!.single().containerId)
+        Assertions.assertEquals(true, aligned.positions!!.single().matrixFlag)
+    }
+
+    @Test
+    fun `aligned fail heals matrix child containerId written as parent shell`() {
+        val child = NormalContainer(
+            id = "1002",
+            containerId = "1002",
+            containerHashId = "c-1002",
+            name = "matrix-job",
+            status = BuildStatus.FAILED.name,
+            elements = listOf(
+                LinuxScriptElement(
+                    id = "e-child",
+                    name = "Bash",
+                    status = BuildStatus.FAILED.name,
+                    scriptType = BuildScriptType.SHELL,
+                    script = "exit 1",
+                    continueNoneZero = false
+                )
+            )
+        )
+        val model = Model(
+            name = "p",
+            desc = null,
+            stages = listOf(
+                Stage(containers = emptyList(), id = "stage-0", name = "trigger"),
+                Stage(
+                    id = "stage-2",
+                    name = "矩阵失败Stage",
+                    containers = listOf(
+                        NormalContainer(
+                            id = "1",
+                            containerId = "1",
+                            name = "矩阵Job",
+                            status = BuildStatus.FAILED.name,
+                            matrixGroupFlag = true,
+                            elements = emptyList(),
+                            groupContainers = mutableListOf(child)
+                        )
+                    )
+                )
+            )
+        )
+        val stored = BuildEndInfo.of(endType = BuildEndType.FAIL_EXEC)
+            .withPositions(
+                listOf(
+                    EndPosition(
+                        position = "1-1.1-1",
+                        componentPath = "矩阵失败Stage/矩阵Job(fail)/矩阵脚本",
+                        statusAtEnd = BuildStatus.FAILED.name,
+                        endType = BuildEndType.FAIL_EXEC,
+                        stageId = "stage-2",
+                        containerId = "1",
+                        taskId = "e-child",
+                        matrixFlag = true,
+                        containerHashId = "c-1002"
+                    )
+                )
+            )
+
+        val aligned = stored.alignedTo(status = BuildStatus.FAILED, model = model)
+
+        Assertions.assertEquals(1, aligned!!.positionCount)
+        Assertions.assertEquals("1002", aligned.positions!!.single().containerId)
+        Assertions.assertEquals("e-child", aligned.positions!!.single().taskId)
+        Assertions.assertEquals(true, aligned.positions!!.single().matrixFlag)
+        Assertions.assertEquals("1-1002-1", aligned.positions!!.single().position)
+    }
+
+    @Test
+    fun `aligned fail heals stage fallback spam with matrix child from model`() {
+        val child = NormalContainer(
+            id = "1001",
+            containerId = "1001",
+            name = "构建环境-Linux",
+            status = BuildStatus.FAILED.name,
+            elements = listOf(
+                LinuxScriptElement(
+                    id = "e-bash",
+                    name = "Bash",
+                    status = BuildStatus.FAILED.name,
+                    scriptType = BuildScriptType.SHELL,
+                    script = "git df",
+                    continueNoneZero = false
+                ).apply { errorMsg = "Script command execution failed with exit code(1)" }
+            )
+        )
+        val model = Model(
+            name = "p",
+            desc = null,
+            stages = listOf(
+                Stage(containers = emptyList(), id = "stage-0", name = "trigger"),
+                Stage(
+                    id = "stage-2",
+                    name = "stage-2",
+                    containers = listOf(
+                        NormalContainer(
+                            id = "1",
+                            containerId = "1",
+                            name = "构建环境-Linux",
+                            status = BuildStatus.FAILED.name,
+                            matrixGroupFlag = true,
+                            elements = emptyList(),
+                            groupContainers = mutableListOf(child)
+                        )
+                    )
+                )
+            )
+        )
+        val stored = BuildEndInfo.of(endType = BuildEndType.FAIL_EXEC)
+            .withPositions(
+                listOf(
+                    EndPosition(
+                        position = "2",
+                        componentPath = "stage-2",
+                        statusAtEnd = BuildStatus.FAILED.name,
+                        endType = BuildEndType.FAIL_EXEC,
+                        reason = "Script command execution failed with exit code(1)",
+                        errorCode = 2199011,
+                        stageId = "stage-2",
+                        containerId = ""
+                    ),
+                    EndPosition(
+                        position = "2",
+                        componentPath = "stage-2",
+                        statusAtEnd = BuildStatus.FAILED.name,
+                        endType = BuildEndType.FAIL_EXEC,
+                        reason = "Script command execution failed with exit code(1)",
+                        errorCode = 2199011,
+                        stageId = "stage-2",
+                        containerId = ""
+                    ),
+                    EndPosition(
+                        position = "2",
+                        componentPath = "stage-2",
+                        statusAtEnd = BuildStatus.FAILED.name,
+                        endType = BuildEndType.FAIL_EXEC,
+                        reason = "Script command execution failed with exit code(1)",
+                        errorCode = 2199011,
+                        stageId = "stage-2",
+                        containerId = ""
+                    ),
+                    EndPosition(
+                        position = "2-2",
+                        componentPath = "stage-2/构建环境-Linux",
+                        statusAtEnd = BuildStatus.FAILED.name,
+                        endType = BuildEndType.FAIL_EXEC,
+                        stageId = "stage-2",
+                        containerId = "1"
+                    )
+                )
+            )
+        val modelFailPositions = BuildEndPositionCollector.collectFailPositions(model)
+
+        val aligned = stored.alignedTo(
+            status = BuildStatus.FAILED,
+            model = model,
+            modelFailPositions = modelFailPositions
+        )?.withoutMatrixGroupShells(model)
+
+        Assertions.assertEquals(1, aligned!!.positionCount)
+        Assertions.assertEquals("1001", aligned.positions!!.single().containerId)
+        Assertions.assertEquals("e-bash", aligned.positions!!.single().taskId)
+        Assertions.assertEquals(true, aligned.positions!!.single().matrixFlag)
+        Assertions.assertTrue(aligned.positions!!.none { it.containerId.isBlank() })
+        Assertions.assertTrue(aligned.positions!!.none { it.containerId == "1" })
+    }
+
+    @Test
+    fun `aligned cancel keeps matrix child job level and drops parent`() {
+        val child = NormalContainer(
+            id = "1001",
+            containerId = "1001",
+            name = "matrix-job (os=linux)",
+            status = BuildStatus.CANCELED.name,
+            elements = emptyList()
+        )
+        val model = Model(
+            name = "p",
+            desc = null,
+            stages = listOf(
+                Stage(containers = emptyList(), id = "stage-0", name = "trigger"),
+                Stage(
+                    id = "stage-2",
+                    name = "stage-1",
+                    containers = listOf(
+                        NormalContainer(
+                            id = "1",
+                            containerId = "1",
+                            name = "matrix-job",
+                            status = BuildStatus.CANCELED.name,
+                            matrixGroupFlag = true,
+                            elements = emptyList(),
+                            groupContainers = mutableListOf(child)
+                        )
+                    )
+                )
+            )
+        )
+        val stored = BuildEndInfo.ofCancelUser(operator = "ccc", reasonCode = "bkBuildCancelUserInFlightStopped")
+            .withPositions(
+                listOf(
+                    EndPosition(
+                        position = "1-1",
+                        componentPath = "stage-1/matrix-job",
+                        statusAtEnd = BuildStatus.RUNNING.name,
+                        stageId = "stage-2",
+                        containerId = "1"
+                    ),
+                    EndPosition(
+                        position = "1-1",
+                        componentPath = "stage-1/matrix-job (os=linux)",
+                        statusAtEnd = BuildStatus.PREPARE_ENV.name,
+                        stageId = "stage-2",
+                        containerId = "1001",
+                        matrixFlag = true
+                    )
+                )
+            )
+        val modelCancelPositions = listOf(
+            EndPosition(
+                position = "1-1",
+                componentPath = "stage-1/matrix-job (os=linux)",
+                statusAtEnd = BuildStatus.CANCELED.name,
+                stageId = "stage-2",
+                containerId = "1001",
+                matrixFlag = true
+            )
+        )
+
+        val aligned = stored.alignedTo(
+            status = BuildStatus.CANCELED,
+            model = model,
+            modelCancelPositions = modelCancelPositions
+        )
+
+        Assertions.assertEquals(1, aligned!!.positionCount)
+        Assertions.assertEquals("1001", aligned.positions!!.single().containerId)
+        Assertions.assertNull(aligned.positions!!.single().taskId)
+        Assertions.assertEquals(true, aligned.positions!!.single().matrixFlag)
+    }
+
+    @Test
+    fun `aligned cancel keeps unsplit matrix parent job`() {
+        val model = Model(
+            name = "p",
+            desc = null,
+            stages = listOf(
+                Stage(containers = emptyList(), id = "stage-0", name = "trigger"),
+                Stage(
+                    id = "stage-2",
+                    name = "stage-1",
+                    containers = listOf(
+                        NormalContainer(
+                            id = "1",
+                            containerId = "1",
+                            name = "matrix-job",
+                            status = BuildStatus.CANCELED.name,
+                            matrixGroupFlag = true,
+                            elements = emptyList(),
+                            groupContainers = null
+                        )
+                    )
+                )
+            )
+        )
+        val stored = BuildEndInfo.ofCancelUser(operator = "ccc", reasonCode = "bkBuildCancelUserInFlightStopped")
+            .withPositions(
+                listOf(
+                    EndPosition(
+                        position = "1-1",
+                        componentPath = "stage-1/matrix-job",
+                        statusAtEnd = BuildStatus.QUEUE.name,
+                        stageId = "stage-2",
+                        containerId = "1"
+                    )
+                )
+            )
+
+        val aligned = stored.alignedTo(status = BuildStatus.CANCELED, model = model)
+            ?.withoutMatrixGroupShells(model)
+
+        Assertions.assertEquals(1, aligned!!.positionCount)
+        Assertions.assertEquals("1", aligned.positions!!.single().containerId)
+    }
+
+    @Test
     fun `preserve system cause when fail card has no reason`() {
         val existing = BuildEndInfo.ofCancelSystem(
             reasonCode = "bkBuildCancelSystemHeartbeat",
@@ -507,6 +860,98 @@ class BuildEndInfoAlignTest {
 
         Assertions.assertEquals("指标超标", merged.reason)
         Assertions.assertNull(merged.reasonCode)
+    }
+
+    @Test
+    fun `preserve system cause merges pause positions from cancel snapshot`() {
+        val existing = BuildEndInfo.ofCancelSystem(
+            reasonCode = "bkBuildCancelSystemJobExecTimeout",
+            reasonParams = listOf("30")
+        ).withPositions(
+            listOf(
+                EndPosition(
+                    position = "1-1-1",
+                    componentPath = "stage-1/job-A/pause",
+                    statusAtEnd = BuildStatus.CANCELED.name,
+                    reasonCode = BuildEndPositionCollector.REASON_PAUSE_TERMINATED,
+                    stageId = "stage-2",
+                    containerId = "1",
+                    taskId = "e-pause"
+                ),
+                EndPosition(
+                    position = "1-2",
+                    componentPath = "stage-1/job-B",
+                    statusAtEnd = BuildStatus.CANCELED.name,
+                    stageId = "stage-2",
+                    containerId = "2"
+                )
+            )
+        )
+        val incoming = BuildEndInfo.of(endType = BuildEndType.FAIL_EXEC).withPositions(
+            listOf(
+                EndPosition(
+                    position = "1-3-1",
+                    componentPath = "stage-1/job-C/Bash",
+                    statusAtEnd = BuildStatus.FAILED.name,
+                    endType = BuildEndType.FAIL_EXEC,
+                    stageId = "stage-2",
+                    containerId = "3",
+                    taskId = "e-bash"
+                )
+            )
+        )
+
+        val merged = incoming.preserveSystemCause(existing)
+
+        Assertions.assertEquals("bkBuildCancelSystemJobExecTimeout", merged.reasonCode)
+        Assertions.assertEquals(listOf("30"), merged.reasonParams)
+        val positions = merged.positions!!
+        Assertions.assertEquals(2, positions.size)
+        Assertions.assertTrue(positions.any { it.taskId == "e-bash" })
+        val pause = positions.single { it.taskId == "e-pause" }
+        Assertions.assertEquals(BuildEndType.FAIL_EXEC, pause.endType)
+        Assertions.assertEquals(BuildEndPositionCollector.REASON_PAUSE_TERMINATED, pause.reasonCode)
+        // 普通取消 Job 行不并进失败卡片
+        Assertions.assertTrue(positions.none { it.containerId == "2" })
+    }
+
+    @Test
+    fun `preserve system cause merges pause positions even when fail reason exists`() {
+        val existing = BuildEndInfo.ofCancelSystem(reasonCode = "bkBuildCancelSystemHeartbeat")
+            .withPositions(
+                listOf(
+                    EndPosition(
+                        position = "1-1-1",
+                        componentPath = "stage-1/job-A/pause",
+                        statusAtEnd = BuildStatus.CANCELED.name,
+                        reasonCode = BuildEndPositionCollector.REASON_PAUSE_TERMINATED,
+                        stageId = "stage-2",
+                        containerId = "1",
+                        taskId = "e-pause"
+                    )
+                )
+            )
+        val incoming = BuildEndInfo.of(endType = BuildEndType.FAIL_QUALITY, reason = "指标超标")
+            .withPositions(
+                listOf(
+                    EndPosition(
+                        position = "1",
+                        componentPath = "stage-1",
+                        statusAtEnd = BuildStatus.QUALITY_CHECK_FAIL.name,
+                        endType = BuildEndType.FAIL_QUALITY,
+                        stageId = "stage-2",
+                        containerId = ""
+                    )
+                )
+            )
+
+        val merged = incoming.preserveSystemCause(existing)
+
+        Assertions.assertEquals("指标超标", merged.reason)
+        Assertions.assertNull(merged.reasonCode)
+        Assertions.assertEquals(BuildEndType.FAIL_MULTIPLE, merged.endType)
+        Assertions.assertEquals(2, merged.positionCount)
+        Assertions.assertTrue(merged.positions!!.any { it.taskId == "e-pause" })
     }
 
     @Test

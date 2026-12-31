@@ -89,17 +89,178 @@ object BuildEndPositionCollector {
     /**
      * 失败/超时类位置：失败插件、审核驳回、执行前暂停被终止、Job 超时插件，
      * 以及没有任何插件错误的互斥组 / Job 超时容器。
+     *
+     * 矩阵已分裂时位置只落到子 Job；尚未分裂时保留父 Job，避免卡片空白。
      */
     fun collectFailPositions(model: Model): List<EndPosition> {
-        return traverseModel(model) { ctx -> collectFailFromContainer(ctx) }
+        return dropMatrixGroupShells(model, traverseModel(model) { ctx -> collectFailFromContainer(ctx) })
     }
 
     /**
-     * 取消类位置：已被取消/终止/仍停在暂停的用户插件。
+     * 从单个容器采集失败/超时类**插件级**位置（不含 Job 级兜底）。
+     * 供写路径在已有 Model 位置索引时复用，避免再整棵遍历一遍编排。
+     *
+     * 矩阵父壳若已分裂，调用方应跳过本容器；本方法不感知兄弟子 Job。
+     */
+    fun collectFailPluginPositions(
+        stageIndex: Int,
+        stageName: String,
+        stageId: String,
+        container: Container,
+        containerSeq: Int,
+        matrixFlag: Boolean = false,
+        matrixOrdinal: Int? = null
+    ): List<EndPosition> {
+        val positions = mutableListOf<EndPosition>()
+        val walk = ContainerWalk(
+            positions = positions,
+            stageIndex = stageIndex,
+            stageName = stageName,
+            stageId = stageId,
+            container = container,
+            containerSeq = containerSeq,
+            matrixFlag = matrixFlag,
+            matrixOrdinal = matrixOrdinal
+        )
+        val containerId = walk.containerId() ?: return emptyList()
+        val jobPath = walk.jobPath()
+        container.elements.forEachIndexed { elementIndex, element ->
+            if (isControlElement(element)) return@forEachIndexed
+            val classified = classifyFailPlugin(element, container) ?: return@forEachIndexed
+            positions.add(
+                pluginPosition(
+                    walk = walk,
+                    containerId = containerId,
+                    jobPath = jobPath,
+                    element = element,
+                    elementIndex = elementIndex,
+                    endType = classified.endType,
+                    reason = classified.reason,
+                    reasonCode = classified.reasonCode,
+                    reasonParams = classified.reasonParams
+                )
+            )
+        }
+        return positions
+    }
+
+    /**
+     * 取消类位置：已被取消/终止/仍停在暂停的用户插件，以及没有可见插件时的 Job 级取消。
      * 未执行（UNEXEC）的后续步骤不进入卡片，避免把整条流水线都列进去。
+     *
+     * 矩阵已分裂且子 Job 已有位置时去掉父壳；尚未分裂时保留父 Job。
      */
     fun collectCancelPositions(model: Model): List<EndPosition> {
-        return traverseModel(model) { ctx -> collectCancelFromContainer(ctx) }
+        return dropMatrixGroupShells(model, traverseModel(model) { ctx -> collectCancelFromContainer(ctx) })
+    }
+
+    /**
+     * 去掉矩阵父容器位置：仅当列表里已经出现该组的子 Job（按模型 childId 命中，不依赖 matrixFlag）时才删父壳。
+     * 尚未分裂、或子 Job 还没有任何位置时保留父 Job，避免取消/失败卡片空白。
+     */
+    fun dropMatrixGroupShells(model: Model, positions: List<EndPosition>): List<EndPosition> {
+        if (positions.isEmpty()) return positions
+        val present = positions.map { it.containerId }.filter { it.isNotBlank() }.toSet()
+        val shells = mutableSetOf<String>()
+        model.stages.forEach { stage ->
+            stage.containers.forEach { container ->
+                if (container.matrixGroupFlag != true) return@forEach
+                val childIds = container.fetchGroupContainers().orEmpty().mapNotNull { child ->
+                    // 与 resolvedContainerId 一致：优先 id，避免子 Job 残留父壳 containerId 时被当成父壳
+                    child.id?.takeIf { it.isNotBlank() } ?: child.containerId?.takeIf { it.isNotBlank() }
+                }
+                if (childIds.isEmpty() || childIds.none { it in present }) return@forEach
+                container.id?.takeIf { it.isNotBlank() }?.let { shells.add(it) }
+                container.containerId?.takeIf { it.isNotBlank() }?.let { shells.add(it) }
+            }
+        }
+        if (shells.isEmpty()) return positions
+        return positions.filterNot { it.containerId in shells }
+    }
+
+    /**
+     * 读侧自愈：同 Stage 已有真实 Job/插件位置时，丢掉误降级的 Stage 行。
+     * 矩阵子 Job 定位失败时曾把插件错误写成「N stage-X」重复行；质量红线等真 Stage 错误保留。
+     */
+    fun dropRedundantStageFallbacks(positions: List<EndPosition>): List<EndPosition> {
+        if (positions.isEmpty()) return positions
+        val stagesWithConcrete = positions
+            .filter { it.containerId.isNotBlank() }
+            .mapTo(mutableSetOf()) { it.stageId }
+        if (stagesWithConcrete.isEmpty()) return positions
+        return positions.filterNot { pos ->
+            pos.containerId.isBlank() &&
+                pos.stageId in stagesWithConcrete &&
+                pos.endType != BuildEndType.FAIL_QUALITY &&
+                pos.endType?.category != BuildEndCategory.SUCCESS
+        }
+    }
+
+    /** 读侧统一清洗：修正矩阵子 Job containerId + 去矩阵父壳 + 去误 Stage 降级行 */
+    fun sanitizeCardPositions(model: Model, positions: List<EndPosition>): List<EndPosition> {
+        return dropRedundantStageFallbacks(
+            dropMatrixGroupShells(model, healMatrixChildContainerIds(model, positions))
+        )
+    }
+
+    /**
+     * 读侧自愈：矩阵失败落库时若把子 Job 的 containerId 写成了父壳 seq，
+     * 前端按 groupContainers.id 定位会失败。用 taskId / containerHashId 找回子 Job seq。
+     */
+    fun healMatrixChildContainerIds(model: Model, positions: List<EndPosition>): List<EndPosition> {
+        if (positions.isEmpty()) return positions
+        val taskToChild = mutableMapOf<String, String>()
+        val hashToChild = mutableMapOf<String, String>()
+        val shellIds = mutableSetOf<String>()
+        model.stages.forEach { stage ->
+            stage.containers.forEach { container ->
+                if (container.matrixGroupFlag != true) return@forEach
+                container.id?.takeIf { it.isNotBlank() }?.let { shellIds.add(it) }
+                container.containerId?.takeIf { it.isNotBlank() }?.let { shellIds.add(it) }
+                container.fetchGroupContainers().orEmpty().forEach { child ->
+                    val childId = resolvedContainerId(child) ?: return@forEach
+                    child.containerHashId?.takeIf { it.isNotBlank() }?.let { hashToChild[it] = childId }
+                    child.elements.forEach { element ->
+                        element.id?.takeIf { it.isNotBlank() }?.let { taskToChild[it] = childId }
+                    }
+                }
+            }
+        }
+        if (taskToChild.isEmpty() && hashToChild.isEmpty()) return positions
+        return positions.map { pos ->
+            val healed = pos.taskId?.takeIf { it.isNotBlank() }?.let { taskToChild[it] }
+                ?: pos.containerHashId?.takeIf { it.isNotBlank() }?.let { hashToChild[it] }
+                ?: return@map pos
+            if (pos.containerId == healed) {
+                // containerId 已对，但历史 position 仍可能是 1-1.2-1，顺带改成 1-1002-1
+                val rewritten = rewriteMatrixPositionCode(pos.position, healed)
+                return@map if (rewritten == pos.position) pos
+                else pos.copy(position = rewritten, matrixFlag = true)
+            }
+            val shouldRewrite = pos.containerId in shellIds ||
+                (pos.matrixFlag == true && pos.containerId != healed)
+            if (!shouldRewrite) return@map pos
+            pos.copy(
+                containerId = healed,
+                matrixFlag = true,
+                position = rewriteMatrixPositionCode(pos.position, healed)
+            )
+        }
+    }
+
+    /**
+     * 矩阵位置编码中间段改为真实 containerId：`1-1.2-1` / `1-1.2` → `1-1002-1` / `1-1002`。
+     * 仅改展示字段，定位仍靠 containerId。
+     */
+    private fun rewriteMatrixPositionCode(position: String, matrixContainerId: String): String {
+        if (matrixContainerId.isBlank()) return position
+        val parts = position.split("-", limit = 3)
+        if (parts.size < 2) return position
+        return if (parts.size == 2) {
+            "${parts[0]}-$matrixContainerId"
+        } else {
+            "${parts[0]}-$matrixContainerId-${parts[2]}"
+        }
     }
 
     /**
@@ -135,7 +296,9 @@ object BuildEndPositionCollector {
         val stageId: String,
         val container: Container,
         val containerSeq: Int,
-        val matrixFlag: Boolean
+        val matrixFlag: Boolean,
+        /** 矩阵子 Job 在组内的 1-based 序号；非矩阵为 null */
+        val matrixOrdinal: Int? = null
     )
 
     private fun traverseModel(
@@ -148,24 +311,31 @@ object BuildEndPositionCollector {
             val stageId = stage.id ?: return@forEachIndexed
             val stageName = stage.name.orEmpty()
             stage.containers.forEachIndexed { containerIndex, container ->
-                collect(
-                    ContainerWalk(
-                        positions = positions,
-                        stageIndex = stageIndex,
-                        stageName = stageName,
-                        stageId = stageId,
-                        container = container,
-                        containerSeq = containerIndex + 1,
-                        matrixFlag = false
+                val containerSeq = containerIndex + 1
+                val matrixChildren = container.fetchGroupContainers()
+                // 已分裂：父壳上的 MatrixStatusElement 只是模板占位，真实失败/取消在子 Job。
+                // 未分裂：没有子 Job 可定位，必须采集父 Job，否则卡片空白。
+                val skipMatrixParent = container.matrixGroupFlag == true && !matrixChildren.isNullOrEmpty()
+                if (!skipMatrixParent) {
+                    collect(
+                        ContainerWalk(
+                            positions = positions,
+                            stageIndex = stageIndex,
+                            stageName = stageName,
+                            stageId = stageId,
+                            container = container,
+                            containerSeq = containerSeq,
+                            matrixFlag = false
+                        )
                     )
-                )
-                // 卡片只留前 POSITION_MAX_SIZE 个，顺序就是这次遍历的顺序。
-                // 一个容器必须收完再停：里面没有插件错误时，收尾才会补 Job 超时或互斥组那一行。
-                // 停在容器之间再截断，留下的位置与走完整个编排后 take 相同。
-                if (positions.size >= POSITION_MAX_SIZE) {
-                    return positions.take(POSITION_MAX_SIZE)
+                    // 卡片只留前 POSITION_MAX_SIZE 个，顺序就是这次遍历的顺序。
+                    // 一个容器必须收完再停：里面没有插件错误时，收尾才会补 Job 超时或互斥组那一行。
+                    // 停在容器之间再截断，留下的位置与走完整个编排后 take 相同。
+                    if (positions.size >= POSITION_MAX_SIZE) {
+                        return positions.take(POSITION_MAX_SIZE)
+                    }
                 }
-                container.fetchGroupContainers()?.forEach { matrixContainer ->
+                matrixChildren?.forEachIndexed { matrixIndex, matrixContainer ->
                     collect(
                         ContainerWalk(
                             positions = positions,
@@ -173,8 +343,9 @@ object BuildEndPositionCollector {
                             stageName = stageName,
                             stageId = stageId,
                             container = matrixContainer,
-                            containerSeq = containerIndex + 1,
-                            matrixFlag = true
+                            containerSeq = containerSeq,
+                            matrixFlag = true,
+                            matrixOrdinal = matrixIndex + 1
                         )
                     )
                     if (positions.size >= POSITION_MAX_SIZE) {
@@ -188,7 +359,7 @@ object BuildEndPositionCollector {
 
     private fun collectFailFromContainer(walk: ContainerWalk) {
         val containerId = walk.containerId() ?: return
-        val jobPath = "${walk.stageName}/${walk.container.name}"
+        val jobPath = walk.jobPath()
         val before = walk.positions.size
         walk.container.elements.forEachIndexed { elementIndex, element ->
             if (isControlElement(element)) return@forEachIndexed
@@ -214,7 +385,7 @@ object BuildEndPositionCollector {
 
     private fun collectCancelFromContainer(walk: ContainerWalk) {
         val containerId = walk.containerId() ?: return
-        val jobPath = "${walk.stageName}/${walk.container.name}"
+        val jobPath = walk.jobPath()
         val before = walk.positions.size
         walk.container.elements.forEachIndexed { elementIndex, element ->
             if (isControlElement(element)) return@forEachIndexed
@@ -265,16 +436,22 @@ object BuildEndPositionCollector {
         )
     }
 
+    /**
+     * 插件层没有可见取消项时，补一条 Job 级位置。
+     * 覆盖：排队/准备环境被取消、矩阵子 Job 尚未启动插件、互斥组抢锁失败被取消等。
+     * 有互斥组时带上互斥原因；普通取消只记位置，原因留在构建级文案。
+     */
     private fun collectJobLevelCancel(
         walk: ContainerWalk,
         containerId: String,
         jobPath: String
     ) {
         val status = BuildStatus.parse(walk.container.status)
-        val mutex = walk.container.enabledMutexGroup()
-        if (!status.isCancel() || mutex == null) return
+        if (!status.isCancel()) return
+        val classified = walk.container.enabledMutexGroup()?.toFailClassified()
+            ?: ClassifiedEnd(endType = null)
         walk.positions.add(
-            jobPosition(walk, containerId, jobPath, status, mutex.toFailClassified())
+            jobPosition(walk, containerId, jobPath, status, classified)
         )
     }
 
@@ -324,7 +501,12 @@ object BuildEndPositionCollector {
         val status = BuildStatus.parse(element.status)
         val review = element as? ManualReviewUserTaskElement
         return EndPosition(
-            position = "${walk.stageIndex}-${walk.containerSeq}-${elementIndex + 1}",
+            position = EndPositionCodes.plugin(
+                stageIndex = walk.stageIndex,
+                containerSeq = walk.containerSeq,
+                taskSeq = elementIndex + 1,
+                matrixContainerId = containerId.takeIf { walk.matrixFlag }
+            ),
             componentPath = "$jobPath/${element.name}",
             statusAtEnd = status.name,
             endType = endType,
@@ -350,7 +532,11 @@ object BuildEndPositionCollector {
         status: BuildStatus,
         classified: ClassifiedEnd
     ) = EndPosition(
-        position = "${walk.stageIndex}-${walk.containerSeq}",
+        position = EndPositionCodes.job(
+            stageIndex = walk.stageIndex,
+            containerSeq = walk.containerSeq,
+            matrixContainerId = containerId.takeIf { walk.matrixFlag }
+        ),
         componentPath = jobPath,
         statusAtEnd = status.name,
         endType = classified.endType,
@@ -363,9 +549,26 @@ object BuildEndPositionCollector {
         containerHashId = walk.container.containerHashId
     )
 
-    private fun ContainerWalk.containerId(): String? {
-        return container.containerId?.takeIf { it.isNotBlank() }
-            ?: container.id?.takeIf { it.isNotBlank() }
+    private fun ContainerWalk.containerId(): String? = resolvedContainerId(container)
+
+    /**
+     * 优先 id：记录模型合并后 id 一定是本容器 seq；containerId 可能残留矩阵父壳值。
+     */
+    private fun resolvedContainerId(container: Container): String? {
+        return container.id?.takeIf { it.isNotBlank() }
+            ?: container.containerId?.takeIf { it.isNotBlank() }
+    }
+
+    private fun ContainerWalk.jobPath(): String {
+        val base = "$stageName/${container.name}"
+        if (!matrixFlag) return base
+        // 与详情页画布一致：只用 matrixContext 的值，如 矩阵Job(a)，不用 key=value
+        val ctx = container.fetchMatrixContext()?.values
+            ?.filter { it.isNotBlank() }
+            ?.joinToString(", ")
+            ?.takeIf { it.isNotBlank() }
+            ?: return base
+        return "$base($ctx)"
     }
 
     private fun isCancelVisible(status: BuildStatus): Boolean {
@@ -409,7 +612,7 @@ object BuildEndPositionCollector {
     }
 
     private data class ClassifiedEnd(
-        val endType: BuildEndType,
+        val endType: BuildEndType? = null,
         val reason: String? = null,
         val reasonCode: String? = null,
         val reasonParams: List<String>? = null

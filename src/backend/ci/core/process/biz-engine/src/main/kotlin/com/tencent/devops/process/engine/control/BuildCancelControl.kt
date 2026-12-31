@@ -416,7 +416,16 @@ class BuildCancelControl @Autowired constructor(
                 if (container.status.isNullOrBlank() || BuildStatus.parse(container.status).isFinish()) {
                     return@nextC
                 }
-                collectEndPositions(endPositions, ctx, container, containerSeq)
+                // 矩阵父容器是分组壳：已有未结束的子 Job 时，卡片只记子 Job（matrixFlag=true 才能定位）。
+                // 尚未分裂、或模型里还看不到子 Job 时，记父 Job 级位置，避免取消卡片空白。
+                // 父容器仍要走 cancelContainerPendingTask，否则矩阵组状态不会收口。
+                val matrixChildren = container.fetchGroupContainers()
+                val matrixShell = container.matrixGroupFlag == true && matrixChildren.orEmpty().any { c ->
+                    !c.status.isNullOrBlank() && !BuildStatus.parse(c.status).isFinish()
+                }
+                if (!matrixShell) {
+                    collectEndPositions(endPositions, ctx, container, containerSeq)
+                }
                 cancelContainerPendingTask(
                     stageId = ctx.stageId,
                     event = event,
@@ -424,11 +433,18 @@ class BuildCancelControl @Autowired constructor(
                     container = container,
                     executeCount = executeCount
                 )
-                container.fetchGroupContainers()?.forEach matrix@{ c ->
+                matrixChildren?.forEachIndexed matrix@{ matrixIndex, c ->
                     if (c.status.isNullOrBlank() || BuildStatus.parse(c.status).isFinish()) {
                         return@matrix
                     }
-                    collectEndPositions(endPositions, ctx, c, containerSeq, matrixFlag = true)
+                    collectEndPositions(
+                        endPositions = endPositions,
+                        ctx = ctx,
+                        container = c,
+                        containerSeq = containerSeq,
+                        matrixFlag = true,
+                        matrixOrdinal = matrixIndex + 1
+                    )
                     cancelContainerPendingTask(
                         event = event,
                         stageId = ctx.stageId,
@@ -458,7 +474,8 @@ class BuildCancelControl @Autowired constructor(
         ctx: EndPositionContext,
         container: Container,
         containerSeq: Int,
-        matrixFlag: Boolean = false
+        matrixFlag: Boolean = false,
+        matrixOrdinal: Int? = null
     ) {
         val dependOnJobs = if (BuildStatus.parse(container.status) != BuildStatus.RUNNING) {
             resolveDependOnJobs(container, ctx)
@@ -469,7 +486,8 @@ class BuildCancelControl @Autowired constructor(
                 container = container,
                 containerSeq = containerSeq,
                 matrixFlag = matrixFlag,
-                dependOnJobs = dependOnJobs
+                dependOnJobs = dependOnJobs,
+                matrixOrdinal = matrixOrdinal
             )
         )
     }

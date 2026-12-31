@@ -27,6 +27,7 @@
 
 package com.tencent.devops.common.pipeline.pojo
 
+import com.tencent.devops.common.pipeline.Model
 import com.tencent.devops.common.pipeline.enums.BuildEndCategory
 import com.tencent.devops.common.pipeline.enums.BuildEndType
 import com.tencent.devops.common.pipeline.enums.BuildStatus
@@ -80,6 +81,17 @@ data class BuildEndInfo(
     val parentPipelineInfo: ParentPipelineInfo? = null
 ) {
     /**
+     * 矩阵已分裂且卡片里已有子 Job 时，去掉父壳那一行。
+     * 尚未分裂、或子 Job 还没有任何位置时保留父 Job，避免取消卡片空白。
+     */
+    fun withoutMatrixGroupShells(model: Model): BuildEndInfo {
+        val current = positions ?: return this
+        val filtered = BuildEndPositionCollector.sanitizeCardPositions(model, current)
+        if (filtered.size == current.size) return this
+        return withPositions(filtered)
+    }
+
+    /**
      * 统一设置位置列表，保证 positions 与 positionCount 不会出现不一致。
      * 空列表时 positions 置空，避免前端渲染出空的位置区块。
      */
@@ -108,21 +120,68 @@ data class BuildEndInfo(
     }
 
     /**
-     * 构建结束用失败卡片覆盖时，保留心跳/Job 超时等系统取消已经写好的成因。
-     * 不改 endType，避免失败构建再被做成取消卡片。
+     * 构建结束用失败卡片覆盖时，保留心跳/Job 超时等系统取消已经写好的成因与关键位置。
+     * 不改构建级 endType 的失败大类，避免失败构建再被做成取消卡片。
+     *
+     * Job 超时中途会先落 CANCEL_SYSTEM，并把多容器上仍停在暂停的插件并进 positions；
+     * 最终若收成 FAILED，解析器只扫终态 Model，可能漏掉这些中途快照。这里按 identity 并入
+     * 暂停终止 / 审核驳回位置，与读侧 enrichMatched 的补齐口径一致。
      */
     fun preserveSystemCause(existing: BuildEndInfo?): BuildEndInfo {
         if (existing == null) return this
         val keepCause = existing.endType == BuildEndType.CANCEL_SYSTEM ||
             existing.endType == BuildEndType.CANCEL_PARENT_PIPELINE
         if (!keepCause) return this
-        if (!reasonCode.isNullOrBlank() || !reason.isNullOrBlank()) return this
-        return copy(
-            reason = existing.reason,
-            reasonCode = existing.reasonCode,
-            reasonParams = existing.reasonParams,
+
+        val keepReason = reasonCode.isNullOrBlank() && reason.isNullOrBlank()
+        val withCause = copy(
+            reason = if (keepReason) existing.reason else reason,
+            reasonCode = if (keepReason) existing.reasonCode else reasonCode,
+            reasonParams = if (keepReason) existing.reasonParams else reasonParams,
             parentPipelineInfo = parentPipelineInfo ?: existing.parentPipelineInfo
         )
+        return withCause.mergePositionsFromSystemCancel(existing)
+    }
+
+    /**
+     * 把系统取消快照里解析器可能漏掉的暂停终止 / 审核驳回位置并进失败卡片。
+     * 取消类普通插件位置不并入，避免失败卡片混入用户取消行。
+     */
+    private fun mergePositionsFromSystemCancel(existing: BuildEndInfo): BuildEndInfo {
+        val incoming = positions.orEmpty()
+        val prior = existing.positions.orEmpty()
+        if (prior.isEmpty()) return this
+
+        val existingIds = incoming.mapNotNull { it.identity() }.toSet()
+        val extras = prior.mapNotNull { stored ->
+            val id = stored.identity() ?: return@mapNotNull null
+            if (id in existingIds) return@mapNotNull null
+            if (!stored.shouldPreserveFromSystemCancel()) return@mapNotNull null
+            // 取消快照里暂停行 endType 常为空，失败卡片按执行失败 + 暂停终止原因展示
+            if (stored.endType == null &&
+                stored.reasonCode == BuildEndPositionCollector.REASON_PAUSE_TERMINATED
+            ) {
+                stored.copy(endType = BuildEndType.FAIL_EXEC)
+            } else {
+                stored
+            }
+        }
+        if (extras.isEmpty()) return this
+
+        val merged = (incoming + extras)
+            .dropJobWhenTaskPresent()
+            .take(BuildEndPositionCollector.POSITION_MAX_SIZE)
+        val nextType = if (endType.category != BuildEndCategory.FAIL) {
+            endType
+        } else {
+            BuildEndPositionCollector.aggregateFailEndType(merged)
+        }
+        return copy(endType = nextType).withPositions(merged)
+    }
+
+    private fun EndPosition.shouldPreserveFromSystemCancel(): Boolean {
+        return endType == BuildEndType.FAIL_REVIEW ||
+            reasonCode == BuildEndPositionCollector.REASON_PAUSE_TERMINATED
     }
 
     /**
@@ -138,29 +197,46 @@ data class BuildEndInfo(
      */
     fun alignedTo(
         status: BuildStatus,
+        model: Model? = null,
         modelFailPositions: List<EndPosition> = emptyList(),
         modelCancelPositions: List<EndPosition> = emptyList(),
         latestStatusAtEnd: (EndPosition) -> String? = { null }
     ): BuildEndInfo? {
+        // 有子 Job 位置时去掉矩阵父壳；顺带清掉误 Stage 降级行；未分裂的父 Job 保留
+        fun clean(list: List<EndPosition>): List<EndPosition> =
+            if (model == null) {
+                BuildEndPositionCollector.dropRedundantStageFallbacks(list)
+            } else {
+                BuildEndPositionCollector.sanitizeCardPositions(model, list)
+            }
+
+        val failPositions = clean(modelFailPositions)
+        val cancelPositions = clean(modelCancelPositions)
         if (matchesBuildStatus(status)) {
-            return enrichMatched(status, modelFailPositions, modelCancelPositions, latestStatusAtEnd)
+            return enrichMatched(
+                status = status,
+                model = model,
+                modelFailPositions = failPositions,
+                modelCancelPositions = cancelPositions,
+                latestStatusAtEnd = latestStatusAtEnd
+            )
         }
         return when (BuildEndCategory.of(status)) {
             BuildEndCategory.FAIL -> {
                 // 用户取消文案不能出现在失败卡片上；系统取消/父流水线级联的成因（心跳失联、Job超时）仍可保留
                 val keepCause = endType == BuildEndType.CANCEL_SYSTEM ||
                     endType == BuildEndType.CANCEL_PARENT_PIPELINE
-                val failPositions = modelFailPositions.ifEmpty {
-                    positions.orEmpty().map { it.refreshStatusAtEnd(latestStatusAtEnd) }
+                val resolvedFailPositions = failPositions.ifEmpty {
+                    clean(positions.orEmpty().map { it.refreshStatusAtEnd(latestStatusAtEnd) })
                 }
                 BuildEndInfo(
-                    endType = BuildEndPositionCollector.aggregateFailEndType(failPositions),
+                    endType = BuildEndPositionCollector.aggregateFailEndType(resolvedFailPositions),
                     reason = reason.takeIf { keepCause },
                     reasonCode = reasonCode.takeIf { keepCause },
                     reasonParams = reasonParams.takeIf { keepCause },
                     endTime = endTime,
                     parentPipelineInfo = parentPipelineInfo.takeIf { keepCause }
-                ).withPositions(failPositions)
+                ).withPositions(resolvedFailPositions)
             }
             BuildEndCategory.TIMEOUT -> BuildEndInfo(
                 endType = BuildEndType.TIMEOUT_QUEUE,
@@ -177,30 +253,38 @@ data class BuildEndInfo(
      */
     private fun enrichMatched(
         status: BuildStatus,
+        model: Model?,
         modelFailPositions: List<EndPosition>,
         modelCancelPositions: List<EndPosition>,
         latestStatusAtEnd: (EndPosition) -> String?
     ): BuildEndInfo {
-        val current = positions.orEmpty()
+        val current = if (model == null) {
+            BuildEndPositionCollector.dropRedundantStageFallbacks(positions.orEmpty())
+        } else {
+            BuildEndPositionCollector.sanitizeCardPositions(model, positions.orEmpty())
+        }
         val reasonSource = modelFailPositions + modelCancelPositions
         if (BuildEndCategory.of(status) == BuildEndCategory.CANCEL && modelCancelPositions.isNotEmpty()) {
             // 编排图以模型里的插件状态为准。Job 超时只拍到当时一个容器，
             // 其它仍停在暂停的插件必须进来，并且不能再沿用快照里的「取消」。
-            return mergeCancelSnapshot(modelCancelPositions)
+            return mergeCancelSnapshot(modelCancelPositions, model)
         }
         val refreshed = current.map { pos ->
             pos.refreshStatusAtEnd(latestStatusAtEnd).fillMissingReason(reasonSource)
         }
         val existingIds = refreshed.mapNotNull { it.identity() }.toSet()
         val extras = when (BuildEndCategory.of(status)) {
+            // 暂停/审核补齐；矩阵子 Job 失败若落库时被写成 Stage 行，读侧用模型子 Job 补真位置
             BuildEndCategory.FAIL -> modelFailPositions.filter { pos ->
                 val id = pos.identity() ?: return@filter false
-                id !in existingIds && pos.shouldAppendWhenMatched()
+                id !in existingIds && (pos.shouldAppendWhenMatched() || pos.matrixFlag == true)
             }
             else -> emptyList()
         }
-        val merged = (refreshed + extras).take(BuildEndPositionCollector.POSITION_MAX_SIZE)
-        if (merged == current) return this
+        val merged = BuildEndPositionCollector.dropRedundantStageFallbacks(refreshed + extras)
+            .dropJobWhenTaskPresent()
+            .take(BuildEndPositionCollector.POSITION_MAX_SIZE)
+        if (merged == positions.orEmpty()) return this
         val nextType = if (extras.isEmpty() || endType.category != BuildEndCategory.FAIL) {
             endType
         } else {
@@ -235,19 +319,31 @@ data class BuildEndInfo(
 
     /**
      * 取消卡片的位置以模型当前插件为准，覆盖超时瞬间拍下的单容器快照。
-     * 模型里没有的 Job 级位置（排队、依赖等待）仍保留。
+     * 模型里没有的 Job 级位置（排队、依赖等待）仍保留；
+     * 矩阵父壳仅在已有子 Job 位置时去掉。
      */
-    fun mergeCancelSnapshot(modelPositions: List<EndPosition>): BuildEndInfo {
+    fun mergeCancelSnapshot(
+        modelPositions: List<EndPosition>,
+        model: Model? = null
+    ): BuildEndInfo {
         if (endType.category != BuildEndCategory.CANCEL || modelPositions.isEmpty()) return this
-        val modelTaskKeys = modelPositions.mapNotNull { it.identity() }.toSet()
-        val modelContainers = modelPositions.map { it.containerId }.filter { it.isNotBlank() }.toSet()
-        val keptJobs = positions.orEmpty().filter { stored ->
+        fun clean(list: List<EndPosition>): List<EndPosition> =
+            if (model == null) {
+                BuildEndPositionCollector.dropRedundantStageFallbacks(list)
+            } else {
+                BuildEndPositionCollector.sanitizeCardPositions(model, list)
+            }
+
+        val cleanedModel = clean(modelPositions)
+        val modelTaskKeys = cleanedModel.mapNotNull { it.identity() }.toSet()
+        val modelContainers = cleanedModel.map { it.containerId }.filter { it.isNotBlank() }.toSet()
+        val keptJobs = clean(positions.orEmpty()).filter { stored ->
             stored.taskId.isNullOrBlank() &&
                 stored.containerId.isNotBlank() &&
                 stored.containerId !in modelContainers &&
                 stored.identity() !in modelTaskKeys
         }
-        val merged = (modelPositions + keptJobs)
+        val merged = clean(cleanedModel + keptJobs)
             .dropJobWhenTaskPresent()
             .take(BuildEndPositionCollector.POSITION_MAX_SIZE)
         if (merged == positions.orEmpty()) return this
