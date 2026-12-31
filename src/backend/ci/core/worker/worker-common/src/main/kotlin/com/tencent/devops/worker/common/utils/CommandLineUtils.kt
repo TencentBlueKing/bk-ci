@@ -41,7 +41,9 @@ import com.tencent.devops.worker.common.heartbeat.Heartbeat
 import com.tencent.devops.worker.common.logger.LoggerService
 import com.tencent.devops.worker.common.task.script.ScriptEnvUtils
 import java.io.File
+import java.io.IOException
 import java.nio.charset.Charset
+import java.util.concurrent.atomic.AtomicReference
 import java.util.regex.Matcher
 import java.util.regex.Pattern
 import org.apache.commons.exec.CommandLine
@@ -97,16 +99,20 @@ object CommandLineUtils {
         if (workspace != null) {
             executor.workingDirectory = workspace
         }
-        val contextLogFile = buildId?.let { ScriptEnvUtils.getContextFile(buildId) }
-        val setErrorFile = buildId?.let { ScriptEnvUtils.getSetErrorFile(buildId) }
-
         val charset = when (charsetType?.let { CharsetType.valueOf(it) }) {
             CharsetType.UTF_8 -> "UTF-8"
             CharsetType.GBK -> "GBK"
             else -> Charset.defaultCharset().name()
         }
 
-        // CommandLineExecutor 已 redirectErrorStream，只读合并后的 stdout。
+        val commandFailure = AtomicReference<Exception>()
+        if (print2Logger) {
+            executor.scriptCommands = scriptCommands(
+                executor.workingDirectory, charset, prefix, buildId, jobId, stepId, taskId
+            ) { commandFailure.compareAndSet(null, it) }
+        }
+
+        // 日志通道只负责展示和失败摘要，不能在这里重复执行脚本指令。
         // 一律 addNormalLine：##[error] 等前缀仍由 LoggerService 分级；勿再按 fd 调 addErrorLine。
         val outputStream = object : BoundedLogOutputStream(charsetName = charset) {
 
@@ -115,23 +121,13 @@ object CommandLineUtils {
                     return
                 }
 
-                var tmpLine: String = prefix + line
-
-                lineParser.forEach {
-                    tmpLine = it.onParseLine(tmpLine)
+                val tmpLine = parseLine(prefix + line)
+                if (!print2Logger) {
+                    reportProgressRate(taskId, tmpLine, buildId)
                 }
-                reportProgressRate(
-                    taskId = taskId,
-                    tmpLine = tmpLine,
-                    buildId = buildId,
-                    print2Logger = print2Logger
-                )
                 failureTail.append(tmpLine)
                 failureTail.append("\n")
                 if (print2Logger) {
-                    appendResultToFile(executor.workingDirectory, contextLogFile, tmpLine, jobId, stepId)
-                    appendSetErrorToFile(tmpLine, executor.workingDirectory, setErrorFile)
-                    appendGateToFile(tmpLine, executor.workingDirectory, ScriptEnvUtils.getQualityGatewayEnvFile())
                     LoggerService.addNormalLine(tmpLine)
                 } else {
                     result.append(tmpLine).append("\n")
@@ -158,6 +154,8 @@ object CommandLineUtils {
                         failureTail.content()
                 )
             }
+            // 文件写入失败不同于日志上报失败，不能把缺少输出的脚本当作成功交给下游。
+            commandFailure.get()?.let { throw IOException("Failed to process script output commands", it) }
         } catch (ignored: Throwable) {
             val errorMessage = executeErrorMessage ?: "Fail to execute the command($command)"
             logger.warn(errorMessage, ignored)
@@ -171,6 +169,51 @@ object CommandLineUtils {
             )
         }
         return result.toString()
+    }
+
+    private fun parseLine(line: String) = lineParser.fold(line) { value, parser -> parser.onParseLine(value) }
+
+    internal fun scriptCommands(
+        workspace: File?,
+        charset: String,
+        prefix: String,
+        buildId: String?,
+        jobId: String?,
+        stepId: String?,
+        taskId: String?,
+        onFailure: (Exception) -> Unit
+    ): () -> BoundedLogOutputStream {
+        // 文件名依赖任务线程的 ThreadLocal，必须在创建读线程之前解析。
+        val contextFile = buildId?.let { ScriptEnvUtils.getContextFile(it) }
+        val errorFile = buildId?.let { ScriptEnvUtils.getSetErrorFile(it) }
+        val gateFile = ScriptEnvUtils.getQualityGatewayEnvFile()
+        val lock = Any()
+        return {
+            object : BoundedLogOutputStream(charsetName = charset) {
+                override fun processLine(line: String?, level: Int) {
+                    if (line == null) return
+                    val text = prefix + line
+                    if (!text.contains("::set-")) return
+                    try {
+                        val value = parseLine(text)
+                        if (value.trimStart().removePrefix("\"").startsWith("::set-progress-rate")) {
+                            // 进度提示不参与退出码判定，尤其不能因无效进度的告警上报失败而改变脚本结果。
+                            runCatching { reportProgressRate(taskId, value, buildId, print2Logger = true) }
+                                .onFailure { logger.warn("Failed to report task progress", it) }
+                            return
+                        }
+                        synchronized(lock) {
+                            appendResultToFile(workspace, contextFile, value, jobId, stepId)
+                            appendSetErrorToFile(value, workspace, errorFile)
+                            appendGateToFile(value, workspace, gateFile)
+                        }
+                    } catch (e: Exception) {
+                        // 单条指令失败也要继续读，避免后续指令丢失或子进程写满管道。
+                        onFailure(e)
+                    }
+                }
+            }
+        }
     }
 
     fun reportProgressRate(

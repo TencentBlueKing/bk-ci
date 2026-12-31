@@ -44,6 +44,71 @@ class BoundedLogQueueTest {
     }
 
     @Test
+    fun keepsUploadOpportunityAcrossTemporaryBackpressure() {
+        val queue = BoundedLogQueue(maxCount = 1)
+        assertTrue(queue.offer(log("first"), 0))
+        val waiting = CountDownLatch(1)
+        val offered = AtomicBoolean()
+        val producer = Thread {
+            offered.set(queue.offerUntilStalled(log("second")) {
+                waiting.countDown()
+                true
+            })
+        }
+        producer.start()
+        try {
+            assertTrue(waiting.await(1, TimeUnit.SECONDS))
+            producer.join(1100)
+            assertTrue(producer.isAlive)
+            val delivered = mutableListOf<LogMessage>()
+            assertEquals(1, queue.drainTo(delivered, 1, 1024))
+            producer.join(1000)
+            assertTrue(offered.get())
+            assertEquals(1, queue.drainTo(delivered, 1, 1024))
+            assertEquals(listOf("first", "second"), delivered.map { it.message })
+        } finally {
+            producer.interrupt()
+        }
+    }
+
+    @Test
+    fun circuitOpeningDoesNotRefillClearedQueue() {
+        val queue = BoundedLogQueue(maxCount = 1)
+        assertTrue(queue.offer(log("first"), 0))
+        val waiting = CountDownLatch(1)
+        val enabled = AtomicBoolean(true)
+        val offered = AtomicBoolean(true)
+        val producer = Thread {
+            offered.set(queue.offerUntilStalled(log("second")) {
+                waiting.countDown()
+                enabled.get()
+            })
+        }
+        producer.start()
+        try {
+            assertTrue(waiting.await(1, TimeUnit.SECONDS))
+            enabled.set(false)
+            queue.clear()
+            producer.join(1000)
+            assertFalse(producer.isAlive)
+            assertFalse(offered.get())
+            assertTrue(queue.isEmpty())
+        } finally {
+            producer.interrupt()
+        }
+    }
+
+    @Test
+    fun stalledQueueStopsWaitingWithoutEvictingExistingLogs() {
+        val queue = BoundedLogQueue(maxCount = 1)
+        assertTrue(queue.offer(log("first"), 0))
+        assertFalse(queue.offerUntilStalled(log("second"), stallMs = 50) { true })
+        val delivered = mutableListOf<LogMessage>()
+        assertEquals(1, queue.drainTo(delivered, 1, 1024))
+        assertEquals("first", delivered.single().message)
+    }
+
+    @Test
     fun enforcesByteCapAndAllowsSingleOversizedMessageWhenEmpty() {
         val payload = "x".repeat(200)
         val oneBytes = LoggerUploadBatch.estimateBytes(payload).toLong()

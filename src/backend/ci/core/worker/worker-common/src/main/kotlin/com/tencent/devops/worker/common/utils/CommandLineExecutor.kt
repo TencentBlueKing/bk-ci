@@ -27,23 +27,31 @@
 
 package com.tencent.devops.worker.common.utils
 
+import com.sun.jna.Library
+import com.sun.jna.Native
+import com.sun.jna.Platform
+import com.tencent.devops.worker.common.logger.LoggerService
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption.READ
+import java.nio.file.StandardOpenOption.WRITE
+import java.nio.file.attribute.PosixFilePermissions
 import org.apache.commons.exec.CommandLine
 import org.apache.commons.exec.DefaultExecutor
 import org.apache.commons.exec.ExecuteStreamHandler
 import org.apache.commons.exec.Executor
-import org.slf4j.LoggerFactory
-import java.io.File
-import java.io.IOException
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
-@Suppress("ALL")
+@Suppress("DEPRECATION")
 class CommandLineExecutor : DefaultExecutor() {
 
-    private val executor = Executors.newSingleThreadExecutor()
-
-    /** the first exception being caught to be thrown to the caller  */
-    private var exceptionCaught: IOException? = null
+    internal var onLogError: (String) -> Unit = { LoggerService.addErrorLine(it) }
+    internal var fifoDirectory: Path? = null
+    internal var scriptCommands: (() -> OutputStream)? = null
+    internal var outputStallMs = CommandOutput.STALL_MS
 
     override fun execute(command: CommandLine, environment: MutableMap<String, String>?): Int {
         if (workingDirectory != null && !workingDirectory.exists()) {
@@ -54,32 +62,32 @@ class CommandLineExecutor : DefaultExecutor() {
     }
 
     /**
-     * 子进程启动时把 stderr 并进 stdout。
-     *
-     * commons-exec 默认 [Runtime.exec] 拆成两根管道，[org.apache.commons.exec.PumpStreamHandler]
-     * 再用两个线程分别泵流，脚本交错写出的进度/反馈会在采集侧乱序。
-     * 内核合并为同一根管道后只需读 [Process.getInputStream]，行序与本地终端一致。
-     *
-     * ERROR 不再按 fd 区分：脚本或插件打 `##[error]` / `##[warning]` / `##[debug]`，
-     * [com.tencent.devops.worker.common.logger.LoggerService.addNormalLine] 按前缀分级；
-     * agent 自身失败行仍走 addErrorLine。
+     * Unix 的 redirectErrorStream(true) 让 fd 1/2 共享文件状态，子进程对 stderr 设置
+     * O_NONBLOCK 会连带使 tee 写 stdout 失败。分别打开同一 FIFO，隔离标志位，同时按内核
+     * 接收的字节顺序读取。应用层尚未 flush 的输出和超长并发写不在保序范围内。
      */
-    override fun launch(command: CommandLine, env: Map<String, String>?, dir: File?): Process {
-        if (dir != null && !dir.exists()) {
-            throw IOException("$dir doesn't exist.")
+    private fun startProcess(builder: ProcessBuilder, output: CommandOutput): Pair<Process, List<InputStream>> {
+        if (File.separatorChar == '\\') {
+            val process = builder.redirectErrorStream(true).start()
+            return process to listOf(process.inputStream)
         }
-        val builder = ProcessBuilder(*command.toStrings())
-        if (dir != null) {
-            builder.directory(dir)
+        val fifo = runCatching { CommandFifo.open(fifoDirectory) }.getOrElse {
+            // 无 JNA 或文件系统不支持 FIFO 时退回独立双管道，优先保证主任务，不再共享 fd。
+            output.report(it)
+            val process = builder.start()
+            return process to listOf(process.inputStream, process.errorStream)
         }
-        // 与 DefaultExecutor / Runtime.exec(cmd, env, dir) 对齐：env 非空则整体替换，null 则继承当前进程
-        if (env != null) {
-            val processEnv = builder.environment()
-            processEnv.clear()
-            processEnv.putAll(env)
+        try {
+            val target = ProcessBuilder.Redirect.appendTo(fifo.path.toFile())
+            // 只有准备阶段允许降级；启动失败必须原样上抛，禁止重跑可能有副作用的命令。
+            val process = builder.redirectOutput(target).redirectError(target).start()
+            return process to listOf(fifo.reader)
+        } catch (failure: Throwable) {
+            runCatching { fifo.reader.close() }
+            throw failure
+        } finally {
+            fifo.release(output)
         }
-        builder.redirectErrorStream(true)
-        return builder.start()
     }
 
     /**
@@ -96,44 +104,27 @@ class CommandLineExecutor : DefaultExecutor() {
     private fun executeInternal(
         command: CommandLine,
         environment: Map<String, String>?,
-        dir: File,
+        dir: File?,
         streams: ExecuteStreamHandler
     ): Int {
-
-        setExceptionCaught(null)
-
-        // launch 已 redirectErrorStream，process.inputStream 含原 stdout+stderr，errorStream 为空
-        val process = this.launch(command, environment, dir)
-
-        try {
-            streams.setProcessInputStream(process.outputStream)
-            streams.setProcessOutputStream(process.inputStream)
-            streams.setProcessErrorStream(process.errorStream)
-        } catch (e: IOException) {
-            process.destroy()
-            throw e
+        val builder = ProcessBuilder(*command.toStrings()).directory(dir)
+        if (environment != null) {
+            builder.environment().apply {
+                clear()
+                putAll(environment)
+            }
         }
-
-        streams.start()
-
+        val output = CommandOutput(streams, onLogError, scriptCommands, outputStallMs)
+        val (process, inputs) = startProcess(builder, output)
         try {
-
-            // add the process to the list of those to destroy if the VM exits
-            if (this.processDestroyer != null) {
-                this.processDestroyer.add(process)
-            }
-
-            // associate the watchdog with the newly created process
-            if (watchdog != null) {
-                watchdog.start(process)
-            }
-
-            var exitValue = Executor.INVALID_EXITVALUE
-
-            try {
-                exitValue = process.waitFor()
+            output.start(process, inputs)
+            processDestroyer?.add(process)
+            watchdog?.start(process)
+            val exitValue = try {
+                process.waitFor()
             } catch (e: InterruptedException) {
                 process.destroy()
+                Executor.INVALID_EXITVALUE
             } finally {
                 // see http://bugs.sun.com/view_bug.do?bug_id=6420270
                 // see https://issues.apache.org/jira/browse/EXEC-46
@@ -142,96 +133,71 @@ class CommandLineExecutor : DefaultExecutor() {
                 Thread.interrupted()
             }
 
-            if (watchdog != null) {
-                watchdog.stop()
-            }
-
-            try {
-                val future = executor.submit {
-                    try {
-                        streams.stop()
-                    } catch (e: IOException) {
-                        setExceptionCaught(e)
-                    }
-
-                    closeProcessStreams(process)
-                }
-                // Wait 3 minute for stopping the stream
-                future.get(3, TimeUnit.MINUTES)
-            } catch (t: Throwable) {
-                logger.info("Fail to close the stream", t)
-            }
-
-            if (getExceptionCaught() != null) {
-                throw getExceptionCaught()!!
-            }
-
-            if (watchdog != null) {
+            watchdog?.let {
+                it.stop()
                 try {
-                    watchdog.checkException()
+                    it.checkException()
                 } catch (e: IOException) {
                     throw e
                 } catch (e: Exception) {
-                    throw IOException(e.message)
+                    throw IOException(e.message, e)
                 }
             }
 
             return exitValue
         } finally {
-            // remove the process to the list of those to destroy if the VM exits
-            if (this.processDestroyer != null) {
-                this.processDestroyer.remove(process)
-            }
+            // 日志收尾不参与退出码判定，不能覆盖真实的脚本失败、取消或超时。
+            runCatching { output.finish() }.onFailure(output::report)
+            processDestroyer?.remove(process)
         }
     }
+}
 
-    /**
-     * Close the streams belonging to the given Process.
-     *
-     * @param process the <CODE>Process</CODE>.
-     */
-    private fun closeProcessStreams(process: Process) {
-
-        try {
-            process.inputStream.close()
-        } catch (e: IOException) {
-            setExceptionCaught(e)
-        }
-
-        try {
-            process.outputStream.close()
-        } catch (e: IOException) {
-            setExceptionCaught(e)
-        }
-
-        try {
-            process.errorStream.close()
-        } catch (e: IOException) {
-            setExceptionCaught(e)
-        }
+private class CommandFifo private constructor(
+    val path: Path,
+    val reader: InputStream,
+    private val anchor: AutoCloseable
+) {
+    fun release(output: CommandOutput) {
+        // 子进程已持有两个写端，立即移除路径。释放临时写端后，最后一个真正的写端关闭才会收到 EOF。
+        runCatching { anchor.close() }.onFailure(output::report)
+        runCatching { Files.deleteIfExists(path) }.onFailure(output::report)
+        runCatching { Files.deleteIfExists(path.parent) }.onFailure(output::report)
     }
 
-    /**
-     * Keep track of the first IOException being thrown.
-     *
-     * @param e the IOException
-     */
-    private fun setExceptionCaught(e: IOException?) {
-        if (this.exceptionCaught == null) {
-            this.exceptionCaught = e
-        }
-    }
-
-    /**
-     * Get the first IOException being thrown.
-     *
-     * @return the first IOException being caught
-     */
-    private fun getExceptionCaught(): IOException? {
-        return this.exceptionCaught
+    private interface LibC : Library {
+        fun mkfifo(path: String, mode: Int): Int
     }
 
     companion object {
-        private val logger = LoggerFactory.getLogger(CommandLineExecutor::class.java)
+        private val libc by lazy { Native.load("c", LibC::class.java) }
+        private const val OWNER_READ_WRITE = 0x180 // 0600
+
+        fun open(parent: Path?): CommandFifo {
+            // POSIX 未定义在 FIFO 上以 O_RDWR 打开的行为，只在已知支持的系统使用该握手方式。
+            check(Platform.isLinux() || Platform.isMac()) { "Unsupported FIFO platform" }
+            val mode = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"))
+            val dir = if (parent == null) {
+                Files.createTempDirectory("bk-output-", mode)
+            } else {
+                Files.createTempDirectory(parent, "bk-output-", mode)
+            }
+            val path = dir.resolve("stream")
+            var anchor: AutoCloseable? = null
+            try {
+                if (libc.mkfifo(path.toAbsolutePath().toString(), OWNER_READ_WRITE) != 0) {
+                    throw IOException("mkfifo failed: errno=${Native.getLastError()}")
+                }
+                // Linux/macOS 上先以 O_RDWR 打开，读端和 ProcessBuilder 的两个 open 均无需等待对端。
+                // 不用阻塞在 open 的后台线程，启动失败也能直接回收所有句柄。
+                anchor = Files.newByteChannel(path, READ, WRITE)
+                return CommandFifo(path, Files.newInputStream(path), anchor)
+            } catch (failure: Throwable) {
+                runCatching { anchor?.close() }
+                runCatching { Files.deleteIfExists(path) }
+                runCatching { Files.deleteIfExists(dir) }
+                throw failure
+            }
+        }
     }
 }

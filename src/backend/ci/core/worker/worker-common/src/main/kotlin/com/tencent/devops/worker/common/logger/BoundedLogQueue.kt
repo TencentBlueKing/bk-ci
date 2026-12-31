@@ -51,19 +51,36 @@ internal class BoundedLogQueue(
     private val notFull = lock.newCondition()
     private val items = ArrayDeque<Entry>()
     private var bytesInQueue: Long = 0L
+    private var drained = 0L
 
     @Throws(InterruptedException::class)
-    fun offer(message: LogMessage, timeoutMs: Long): Boolean {
+    fun offer(message: LogMessage, timeoutMs: Long): Boolean = offer(message, timeoutMs, null)
+
+    /** 与任务收尾使用相同的等待预算，但每次实际出队都重新计时。 */
+    @Throws(InterruptedException::class)
+    fun offerUntilStalled(
+        message: LogMessage,
+        stallMs: Long = LoggerUploadBatch.FINISH_FLUSH_MAX_DURATION_MS,
+        canUpload: () -> Boolean
+    ): Boolean = offer(message, stallMs, canUpload)
+
+    private fun offer(message: LogMessage, timeoutMs: Long, canUpload: (() -> Boolean)?): Boolean {
         val bytes = LoggerUploadBatch.estimateBytes(message.message)
-        var remainingNanos = TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceAtLeast(0L))
+        val budget = TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceAtLeast(0L))
         lock.lockInterruptibly()
         try {
+            var deadline = System.nanoTime() + budget
             while (!canAcceptLocked(bytes)) {
-                if (remainingNanos <= 0L) {
-                    return false
+                val remaining = deadline - System.nanoTime()
+                if (remaining <= 0L || canUpload?.invoke() == false) return false
+                val before = drained
+                val interval = TimeUnit.MILLISECONDS.toNanos(LoggerUploadBatch.QUEUE_OFFER_TIMEOUT_MS)
+                notFull.awaitNanos(if (canUpload == null) remaining else minOf(remaining, interval))
+                if (canUpload != null && drained != before) {
+                    deadline = System.nanoTime() + budget
                 }
-                remainingNanos = notFull.awaitNanos(remainingNanos)
             }
+            if (canUpload?.invoke() == false) return false
             items.addLast(Entry(message, bytes))
             bytesInQueue += bytes
             notEmpty.signal()
@@ -112,6 +129,7 @@ internal class BoundedLogQueue(
                 movedBytes += head.bytes
             }
             if (moved > 0) {
+                drained += moved
                 notFull.signalAll()
             }
             return moved

@@ -2,11 +2,14 @@ package com.tencent.devops.worker.common.utils
 
 import com.tencent.devops.common.api.exception.TaskExecuteException
 import com.tencent.devops.process.utils.PIPELINE_TASK_MESSAGE_STRING_LENGTH_MAX
+import com.tencent.devops.worker.common.api.ApiFactory
+import com.tencent.devops.worker.common.task.script.ScriptEnvUtils
 import java.io.File
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Assumptions
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 
 class CommandLineUtilsTest {
 
@@ -176,6 +179,67 @@ class CommandLineUtilsTest {
         Assertions.assertEquals(func("\"::set-gate-value name=pass_rate::0.9\""), "pass_rate=0.9\n")
         /*默认*/
         Assertions.assertEquals(func("::set-gate-value name=pass_rate::0.9"), "pass_rate=0.9\n")
+    }
+
+    @Test
+    fun executePersistsCommandsExactlyOnceBeforeReturning(@TempDir workspace: File) {
+        assumePosixShell()
+        ApiFactory.init()
+        File(workspace, "commands.sh").writeText(
+            """
+                echo '::set-variable name=VERSION::1'
+                echo '::set-output name=image::demo' >&2
+                printf '::set-gate-value name=coverage::80'
+            """.trimIndent()
+        )
+        try {
+            CommandLineUtils.execute(
+                command = "/bin/sh commands.sh",
+                workspace = workspace,
+                print2Logger = true,
+                buildId = "build",
+                jobId = "job",
+                stepId = "step"
+            )
+            Assertions.assertEquals(
+                listOf("variables.VERSION=1", "jobs.job.steps.step.outputs.image=demo"),
+                File(workspace, ScriptEnvUtils.getContextFile("build")).readLines()
+            )
+            Assertions.assertEquals(
+                listOf("coverage=80"),
+                File(workspace, ScriptEnvUtils.getQualityGatewayEnvFile()).readLines()
+            )
+        } finally {
+            ExecutorUtil.removeThreadLocal()
+        }
+    }
+
+    @Test
+    fun failedContextWriteDoesNotHideFollowingGateOrScriptFailure(@TempDir workspace: File) {
+        assumePosixShell()
+        ApiFactory.init()
+        try {
+            // 同名目录使 context 写入必然失败，不依赖运行测试的用户权限。
+            Assertions.assertTrue(File(workspace, ScriptEnvUtils.getContextFile("build")).mkdir())
+            File(workspace, "commands.sh").writeText(
+                """
+                    echo '::set-variable name=VERSION::1'
+                    echo '::set-gate-value name=coverage::80'
+                    exit "${'$'}1"
+                """.trimIndent()
+            )
+            fun run(exitCode: Int) = Assertions.assertThrows(TaskExecuteException::class.java) {
+                CommandLineUtils.execute("/bin/sh commands.sh $exitCode", workspace, true, buildId = "build")
+            }
+            Assertions.assertTrue(run(0).errorMsg.contains("Failed to process script output commands"))
+            Assertions.assertTrue(run(17).errorMsg.contains("exit code(17)"))
+            Assertions.assertEquals(
+                listOf("coverage=80", "coverage=80"),
+                File(workspace, ScriptEnvUtils.getQualityGatewayEnvFile()).readLines()
+            )
+        } finally {
+            ExecutorUtil.removeThreadLocal()
+        }
     }
 
     @Test
