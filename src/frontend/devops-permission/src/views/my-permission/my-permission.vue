@@ -32,7 +32,7 @@
           :selected-data="selectedData"
           :handle-renewal="handleRenewal"
           :handle-hand-over="handOverDialog"
-          :handle-remove="handleRemove"
+          :handle-remove="handleSingleRemove"
           :get-select-list="getSelectList"
           :handle-select-all-data="handleSelectAll"
           :handle-load-more="handleLoadMore"
@@ -89,7 +89,7 @@
           </span>
         </template>
         <template v-else>
-          <span class="text-gray">{{ selectedRow?.expiredAtDisplay }}</span class="text-blue">
+          <span class="text-gray">{{ selectedRow?.expiredAtDisplay }}</span>
           <span class="text-blue renewal">
             <img src="@/css/svg/arrows-right.svg" class="arrows-right"> 
             {{ Number(selectedRow?.expiredAtDisplay.replace(/\D/g, '')) + expiredAt }} {{ t("天") }}
@@ -120,13 +120,36 @@
     @closed="handleHandoverClosed"
   >
     <template #header>
-      <h2 class="htext">{{t("移交")}}</h2>
-      <span class="dialog-header"> {{user.id}} </span>
+      <h2 class="htext">{{ singleOperateFlag === 'remove' ? t('退出') : t('移交') }}</h2>
+      <span class="dialog-header"> {{ user?.id }}<template v-if="user?.name"> ({{ user.name }})</template> </span>
     </template>
     <template #default>
       <p class="handover-text">
         <span>{{t("用户组名")}}：</span> {{ selectedRow?.groupName }}
       </p>
+      <bk-alert
+        v-if="isProjectGroupHandover && singleAuthorizationInvalid"
+        theme="warning"
+        class="handover-check-alert"
+      >
+        <template #title>
+          <div class="check-body">
+            <p class="check-title">
+              <span>{{ singleOperateFlag === 'remove' ? t('退出该用户组，将导致') : t('移交该用户组，将导致') }}</span>
+              <span v-for="(item, index) in singleActiveItems" :key="item.key">
+                <i18n-t :keypath="item.keypath" tag="span">
+                  <span class="check-count">{{ item.count }}</span>
+                </i18n-t>
+                <span>{{ index === singleActiveItems.length - 1 ? '。' : '，' }}</span>
+              </span>
+            </p>
+            <p class="check-detail" @click="handleSingleDetail">{{ t('查看详情') }}</p>
+            <p class="check-confirm">
+              {{ singleOperateFlag === 'remove' ? t('请填写交接人，完成交接后才能成功退出。') : t('请确认是否同步移交授权。') }}
+            </p>
+          </div>
+        </template>
+      </bk-alert>
       <p class="handover-text">
         <bk-form
           ref="formRef"
@@ -143,6 +166,7 @@
             <project-user-selector
               :projectId="projectId"
               class="selector-input"
+              :key="`${singleOperateFlag}-${isShowHandover}`"
               @change="handleChangeOverFormName"
               @removeAll="handleClearOverFormName"
             >
@@ -157,7 +181,7 @@
         :loading="operatorLoading"
         @click="handleHandoverConfirm"
       >
-        {{t('申请移交')}}
+        {{ singleOperateFlag === 'remove' ? t('申请交接') : t('移交') }}
       </bk-button>
       <bk-button
         class="btn-margin"
@@ -245,7 +269,7 @@
         <div class="slider-footer" :style="{height: authorizationInvalid ? '230px' : '170px'}">
           <div class="footer-main" :class="authorizationInvalid ? '' : 'main-line-handover'">
             <div class="main-line">
-              <p
+              <div
                 v-if="authorizationInvalid"
                 class="main-text"
               >
@@ -262,7 +286,7 @@
                 <span class="remove-num remove-detail" @click="handleDetail">{{ t("查看详情") }}</span>
                 <p v-if="batchFlag === 'remove'">{{ t("请填写交接人，完成交接后才能成功退出。") }}</p>
                 <p v-if="batchFlag === 'handover'">{{ t('请确认是否同步移交授权。') }}</p>
-              </p>
+              </div>
 
               <p
                 v-else-if="batchFlag === 'remove'"
@@ -327,6 +351,28 @@
       <bk-button v-if="isDetail" class="go-back" @click="goBack">{{t("返回")}}</bk-button>
     </template>
   </bk-sideslider>
+
+  <bk-sideslider
+    v-model:isShow="isShowSingleDetail"
+    :title="singleDetailTitle"
+    :quick-close="false"
+    ext-cls="single-handover-slider"
+    width="960"
+  >
+    <template #default>
+      <div class="single-detail-body">
+        <DetailGroupTab
+          :source-list="detailSourceList"
+          :page-limit-change="detailPageLimitChange"
+          :page-value-change="detailPageValueChange"
+          @collapse-click="detailCollapseClick"
+        />
+      </div>
+    </template>
+    <template #footer>
+      <bk-button @click="isShowSingleDetail = false">{{ t('关闭') }}</bk-button>
+    </template>
+  </bk-sideslider>
 </template>
 
 <script setup name="ManageAll">
@@ -370,6 +416,12 @@ const rules = {
   ],
 };
 const isDetail = ref(false);
+const isProjectGroupHandover = ref(false);
+const isShowSingleDetail = ref(false);
+const singleCheckData = ref();
+const singleOperateFlag = ref('handover');
+let singleCheckRequestId = 0;
+let singleActionToken = 0;
 const searchGroup = ref();
 const manageSearchRef = ref(null);
 const groupTableStore = userGroupTable();
@@ -443,33 +495,56 @@ const {
   detailPageValueChange,
 } = detailGroupTable;
 
-const activeItems = computed(() => {
+function buildActiveItems(data, isRemove) {
+  if (!data) return [];
+  const toCount = value => Number(value) || 0;
   const items = [
     {
       key: 'pipeline',
       keypath: 'X个流水线权限代持失效',
-      count: checkData.value.invalidPipelineAuthorizationCount
+      count: toCount(data.invalidPipelineAuthorizationCount)
     },
     {
       key: 'repository',
       keypath: 'X个代码库授权失效',
-      count: checkData.value.invalidRepositoryAuthorizationCount
+      count: toCount(data.invalidRepositoryAuthorizationCount)
     },
     {
       key: 'manager',
       keypath: 'X个资源没有拥有者',
-      count: checkData.value.uniqueManagerCount,
-      condition: batchFlag.value === 'remove'
+      count: isRemove ? toCount(data.uniqueManagerCount) : 0
     },
     {
       key: 'envNode',
       keypath: 'X个环境节点授权失效',
-      count: checkData.value.invalidEnvNodeAuthorizationCount
+      count: toCount(data.invalidEnvNodeAuthorizationCount)
     }
   ];
-
-  return items.filter(item => item.count && (item.condition === undefined || item.condition));
-})
+  return items.filter(item => item.count > 0);
+}
+const activeItems = computed(() => buildActiveItems(checkData.value, batchFlag.value === 'remove'));
+const singleActiveItems = computed(() => buildActiveItems(singleCheckData.value, singleOperateFlag.value === 'remove'));
+const singleAuthorizationInvalid = computed(() => singleActiveItems.value.length > 0);
+const singleDetailTitle = computed(() => {
+  const member = user.value?.name
+    ? `${user.value.id} (${user.value.name})`
+    : (user.value?.id || '');
+  const groupName = selectedRow.value?.groupName || '';
+  return h('span', { style: { display: 'inline-flex', alignItems: 'center', minWidth: 0 } }, [
+    h('span', { style: { fontSize: '16px', fontWeight: 700, color: '#313238', flexShrink: 0 } }, t('待移交详情')),
+    h('span', {
+      style: {
+        marginLeft: '12px',
+        fontSize: '12px',
+        fontWeight: 400,
+        color: '#979BA5',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+      },
+    }, `${groupName} - ${member}`),
+  ]);
+});
 
 onMounted(() => {
   getUser();
@@ -509,11 +584,71 @@ async function refresh() {
   manageSearchRef.value?.clearSearch();
 }
 /**
- * 移交弹窗打开时
+ * 移交弹窗打开时。项目级用户组需要先检查代持授权是否会失效。
  */
 function handOverDialog(row, resourceType, index) {
+  singleActionToken += 1;
   formRef.value?.clearValidate();
+  resetSingleHandoverCheck();
+  singleOperateFlag.value = 'handover';
+  isProjectGroupHandover.value = resourceType === 'project';
   handleHandOver(row, resourceType, index);
+  if (resourceType === 'project') {
+    fetchSingleHandoverCheck(row, batchOperateTypes.handover);
+  }
+}
+/**
+ * 单条退出。项目级用户组先检查：可直接退出沿用原弹窗，需交接人时打开与移交相同的弹窗。
+ */
+async function handleSingleRemove(row, resourceType, index) {
+  if (resourceType !== 'project') {
+    handleRemove(row, resourceType, index);
+    return;
+  }
+  const token = ++singleActionToken;
+  try {
+    const param = formatSelectParams({
+      id: row.groupId,
+      memberType: row.memberType,
+    });
+    delete param.renewalDuration;
+    const res = await http.batchOperateCheck(projectId.value, batchOperateTypes.remove, param);
+    if (token !== singleActionToken) return;
+    if (res?.needToHandover) {
+      Object.assign(handOverForm.value, getHandOverForm());
+      formRef.value?.clearValidate();
+      singleCheckData.value = res;
+      singleOperateFlag.value = 'remove';
+      isProjectGroupHandover.value = true;
+      handleHandOver(row, resourceType, index);
+      return;
+    }
+    handleRemove(row, resourceType, index);
+  } catch (error) {
+    console.log(error);
+  }
+}
+async function fetchSingleHandoverCheck(row, operateType) {
+  const requestId = ++singleCheckRequestId;
+  try {
+    const param = formatSelectParams({
+      id: row.groupId,
+      memberType: row.memberType,
+    });
+    delete param.renewalDuration;
+    const res = await http.batchOperateCheck(projectId.value, operateType, param);
+    if (requestId !== singleCheckRequestId) return;
+    singleCheckData.value = res;
+  } catch (error) {
+    console.log(error);
+  }
+}
+function resetSingleHandoverCheck() {
+  singleCheckRequestId += 1;
+  singleCheckData.value = null;
+  isProjectGroupHandover.value = false;
+  isShowSingleDetail.value = false;
+  singleOperateFlag.value = 'handover';
 }
 /**
  * 续期弹窗提交事件
@@ -556,12 +691,25 @@ async function handleHandoverConfirm() {
 
   try {
     operatorLoading.value = true;
+    if (singleOperateFlag.value === 'remove') {
+      const removeCheck = singleCheckData.value;
+      const flowNo = await http.batchRemove(projectId.value, param);
+      if (flowNo) {
+        await handleReplaceRow(user.value.id);
+        isShowHandover.value = false;
+        cancelClear('handover');
+        showRemoveSuccessInfoBox(flowNo, removeCheck);
+        resetSingleHandoverCheck();
+      }
+      return;
+    }
     const flowNo = await http.batchHandover(projectId.value, param);
     if (flowNo) {
       await handleReplaceRow(user.value.id);
 
       isShowHandover.value = false;
       cancelClear('handover');
+      resetSingleHandoverCheck();
       InfoBox({
         type: 'success',
         title: t('移交申请提交成功'),
@@ -592,6 +740,7 @@ async function handleHandoverConfirm() {
  function handleHandoverClosed() {
   cancelClear('handover');
   isShowHandover.value = false;
+  resetSingleHandoverCheck();
 }
 /**
  * 退出弹窗提交事件
@@ -793,7 +942,7 @@ function showHandoverSuccessInfoBox(flowNo) {
   });
 }
 
-function showRemoveSuccessInfoBox(flowNo) {
+function showRemoveSuccessInfoBox(flowNo, data = checkData.value) {
   InfoBox({
     width: 500,
     type: 'success',
@@ -804,9 +953,9 @@ function showRemoveSuccessInfoBox(flowNo) {
     content: h(
       'div', { class: 'info-content' },
       [
-        checkData.value.operableCount ? h('p', { class: 'info-text info-tip' }, t('无需交接的X个用户组已成功退出。', [checkData.value.operableCount])) : null,
+        data?.operableCount ? h('p', { class: 'info-text info-tip' }, t('无需交接的X个用户组已成功退出。', [data.operableCount])) : null,
         h('div', [
-          h('p', { class: 'info-text' }, t('需要交接的X个用户组：', [checkData.value.canHandoverCount])),
+          h('p', { class: 'info-text' }, t('需要交接的X个用户组：', [data?.canHandoverCount])),
           h('p', { class: 'info-text' }, t('1. 已成功提交移交权限申请，等待交接人X确认。', [handOverForm.value.id])),
           h('p', { class: 'info-text' }, t('2. 可在“我的交接”中查看进度。')),
           h('p', { class: 'info-text' }, t('3. 完成交接后，将自动退出用户组')),
@@ -836,6 +985,24 @@ function handleChangeOverFormName({list, userList}) {
 }
 function handleClearOverFormName () {
   Object.assign(handOverForm.value, getHandOverForm());
+}
+/**
+ * 单条移交查看失效授权详情
+ */
+function handleSingleDetail() {
+  if (!selectedRow.value) return;
+  isShowSingleDetail.value = true;
+  const param = formatSelectParams({
+    id: selectedRow.value.groupId,
+    memberType: selectedRow.value.memberType,
+  });
+  delete param.renewalDuration;
+  fetchDetailList({
+    projectCode: projectId.value,
+    queryChannel: 'PREVIEW',
+    batchOperateType: singleOperateFlag.value === 'remove' ? batchOperateTypes.remove : batchOperateTypes.handover,
+    previewConditionReq: param,
+  });
 }
 /**
  * 查看详情
@@ -1046,6 +1213,47 @@ function goBack() {
     }
 
   }
+
+  .handover-check-alert {
+    margin: 4px 0 8px 100px;
+
+    ::v-deep .bk-alert-wraper {
+      align-items: flex-start;
+    }
+
+    ::v-deep .bk-alert-title {
+      flex: 1;
+      line-height: 20px;
+    }
+
+    .check-body {
+      color: #39393f;
+      font-size: 12px;
+      font-weight: 400;
+      line-height: 20px;
+    }
+
+    .check-title,
+    .check-confirm,
+    .check-detail {
+      margin: 0;
+    }
+
+    .check-confirm {
+      color: #78787d;
+    }
+
+    .check-detail {
+      margin: 2px 0;
+      color: #3A84FF;
+      cursor: pointer;
+    }
+
+    .check-count {
+      color: #3A84FF;
+      font-weight: 700;
+    }
+  }
 }
 
 .remove-dialog {
@@ -1252,5 +1460,30 @@ function goBack() {
 
 .remove-detail {
   cursor: pointer;
+}
+
+.single-handover-slider {
+  ::v-deep .bk-modal-body {
+    background-color: #F0F1F5;
+  }
+
+  .single-detail-body {
+    margin-top: 16px;
+    overflow: auto;
+    height: calc(100vh - 125px);
+
+    &::-webkit-scrollbar-thumb {
+      background-color: #c4c6cc !important;
+      border-radius: 5px !important;
+      &:hover {
+        background-color: #979ba5 !important;
+      }
+    }
+
+    &::-webkit-scrollbar {
+      width: 8px !important;
+      height: 8px !important;
+    }
+  }
 }
 </style>

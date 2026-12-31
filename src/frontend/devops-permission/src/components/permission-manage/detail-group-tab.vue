@@ -18,6 +18,7 @@
       >
         <bk-collapse-panel
           v-model="item.activeFlag"
+          alone
           :item-click="(type) => collapseClick(type, HandoverType.AUTHORIZATION)"
           :name="item.resourceType"
         >
@@ -65,6 +66,7 @@
       >
         <bk-collapse-panel
           v-model="item.activeFlag"
+          alone
           :item-click="(type) => collapseClick(type, HandoverType.GROUP)"
           :name="item.resourceType"
         >

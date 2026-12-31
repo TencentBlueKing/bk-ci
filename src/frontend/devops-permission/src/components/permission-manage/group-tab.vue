@@ -3,7 +3,7 @@
     <div class="manage-content-project" v-if="projectTable">
       <p class="project-group">{{t("项目级用户组")}}</p>
       <div class="project-group-table">
-        <bk-collapse-panel v-model="projectTable.activeFlag">
+        <bk-collapse-panel v-model="projectTable.activeFlag" alone>
           <template #header>
             <p class="group-title">
               <i :class="{
@@ -49,7 +49,7 @@
     <div class="manage-content-resource" v-if="sourceTable.length">
       <p class="project-group">{{t("资源级用户组")}}</p>
       <div class="project-group-table" v-for="item in sourceTable" :key="item.resourceType">
-        <bk-collapse-panel v-model="item.activeFlag" :item-click="collapseClick" :name="item.resourceType">
+        <bk-collapse-panel v-model="item.activeFlag" alone :item-click="collapseClick" :name="item.resourceType">
           <template #header>
             <p class="group-title">
               <i :class="{
@@ -102,7 +102,7 @@
 
 <script setup name="GroupTab">
 import { useI18n } from 'vue-i18n';
-import { defineProps, defineEmits, computed } from 'vue';
+import { defineProps, defineEmits, computed, watch, nextTick } from 'vue';
 import userGroupTable from '@/store/userGroupTable';
 import TabTable from './tab-table.vue';
 import userDetailGroupTable from "@/store/userDetailGroupTable";
@@ -169,6 +169,15 @@ const props = defineProps({
   },
 });
 const emit = defineEmits(['collapseClick']);
+
+watch(() => props.sourceList, async () => {
+  await nextTick();
+  if (projectTable.value?.tableData?.length) projectTable.value.activeFlag = true;
+  const firstSource = sourceTable.value.find(item => item.tableData?.length);
+  if (firstSource) firstSource.activeFlag = true;
+}, {
+  immediate: true,
+});
 
 /**
  * 折叠面板点击事件

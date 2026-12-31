@@ -206,5 +206,11 @@ export default {
    */
   handleBatchHandovers(params: any) {
     return fetch.post(`${apiPerfix}/auth/handover/batchHandleHanoverApplications`, params);
+  },
+  /**
+   * 查询受影响不可驳回的授权列表（同意移交用户组后失效的代持授权）
+   */
+  listAffectedAuthorizations(params: any) {
+    return fetch.post(`${apiPerfix}/auth/handover/listAffectedAuthorizations`, params);
   }
 }

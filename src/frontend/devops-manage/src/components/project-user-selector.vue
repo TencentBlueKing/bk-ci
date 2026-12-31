@@ -12,6 +12,8 @@
     allow-auto-match
     :list="userList"
     :pasteFn="pasteFn"
+    is-show-copy
+    @copy-success="val => copySuccess(val)"
     @input="handleInputUserName"
     @change="handleChange"
     @removeAll="removeAll">
@@ -23,6 +25,7 @@ import { ref, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import http from '@/http/api';
+import { Message } from 'bkui-vue';
 
 defineExpose({
   removeAll,
@@ -64,7 +67,14 @@ async function fetchProjectMembers (query) {
 }
 
 function handleChange (list) {
-  searchValue.value = list;
+  // 只允许选择一个：再次选择时保留最新一个，替换之前的选中
+  if (list?.length > 1) {
+    const latest = list[list.length - 1];
+    value.value = [latest];
+    searchValue.value = [latest];
+  } else {
+    searchValue.value = list;
+  }
   emits('change', { list: searchValue.value, userList: userList.value })
 }
 
@@ -78,4 +88,11 @@ function removeAll (val) {
   emits('removeAll', val)
   value.value=[]
 }
+
+function copySuccess (val) {
+    Message({
+      theme: 'success',
+      message: t('复制成功'),
+    });
+  };
 </script>
